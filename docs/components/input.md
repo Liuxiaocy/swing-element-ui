@@ -1,5 +1,7 @@
 # Input 输入框
 
+> 📖 方法级 API 参考：[input-select-tree](../api/input-select-tree.md)
+
 输入框组件，支持占位符、可清空、密码切换、前后缀图标、前后缀复合元素、最大长度与字数统计，以及输入建议（autocomplete）。
 
 ## 基本用法

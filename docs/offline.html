@@ -3164,6 +3164,7 @@ AstScrollBarUI.install(scrollPane);   // 可选：主题化滚动条</code></pre
 <li>生命周期：<code>removeNotify</code> 失效布局缓存；<code>dispose</code> 对仍在流式的内嵌打字机逐个 <code>complete()</code>（共享时钟收口，B1 侧终态门保证不复活）。</li>
 </ul></div>
 <div class="page" id="page_components_checkbox"><h1>Checkbox 多选框</h1>
+<p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>一组备选项中进行多选。</p>
 <h2>基本用法</h2>
 <p>基础的多选框用法。</p>
@@ -5599,6 +5600,7 @@ new javax.swing.JPanel().add(picture);   // 点击即开全屏预览</code></pre
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstImage</code></p></div>
 <div class="page" id="page_components_input"><h1>Input 输入框</h1>
+<p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>输入框组件，支持占位符、可清空、密码切换、前后缀图标、前后缀复合元素、最大长度与字数统计，以及输入建议（autocomplete）。</p>
 <h2>基本用法</h2>
 <p>基础的输入框用法。</p>
@@ -5877,6 +5879,7 @@ board.setKpis(next);   // 整组替换：旧卡出树、新卡重放 400ms 滚�
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstKpiBoard</code></p>
 <p>（Showcase 演示：「聚合组件 → 指标墙」，4 列×3 卡 + 刷新数据 + 三卡点击 toast）</p></div>
 <div class="page" id="page_components_linechart"><h1>LineChart 折线图</h1>
+<p>&gt; 📖 方法级 API 参考（基类全家族共用）：<a href="../api/chart.md">chart</a></p>
 <p>直线/平滑曲线/面积填充三态可叠加的折线图；空缺值（null）断线不跨连，</p>
 <p>值域不强制零基线；入场自左向右揭示、数据变更平滑过渡，hover 显示各系列数据点。</p>
 <pre><code>import org.swelement.chart.ChartData;
@@ -7820,6 +7823,7 @@ seg.setSize(AstSegmented.SIZE_SMALL);    // 高 28（默认档 SIZE_DEFAULT 高 
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstSegmented</code></p></div>
 <div class="page" id="page_components_select"><h1>Select 选择器</h1>
+<p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>当选项过多时，使用下拉菜单展示并选择内容。</p>
 <h2>基本用法</h2>
 <p>基础的单选下拉框。</p>
@@ -8612,6 +8616,7 @@ label.clearStyleRanges();                                      // 清除全部�
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstStyledLabel</code></p></div>
 <div class="page" id="page_components_switch"><h1>Switch 开关</h1>
+<p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>表示两种相互对立的状态间的切换。</p>
 <h2>基本用法</h2>
 <p>基础的开关用法。</p>
@@ -9714,6 +9719,7 @@ transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）</
 <li><strong>面板全选头</strong>：<code>setSelectAllEnabled(true)</code>（默认 false）——两面板标题栏三态全选框（无选/半选/全选）：点击全选/清空<strong>当前可见项</strong>（与搜索过滤共存，过滤时只作用于过滤结果）。</li>
 </ul></div>
 <div class="page" id="page_components_tree"><h1>Tree 树形控件</h1>
+<p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>层级数据导航控件：按深度优先序扁平化渲染 <code>TreeNode</code> 模型，每行带层级缩进与展开箭头，支持展开/折叠动画、单选、三态复选与节点样式定制。</p>
 <h2>基本用法</h2>
 <p>用 <code>AstTree.TreeNode</code> 搭建层级模型（有子节点的根默认自动展开），配合 JScrollPane 滚动查看全树；点击标签区域选中并回调点击监听。</p>

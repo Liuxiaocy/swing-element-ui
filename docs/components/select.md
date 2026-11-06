@@ -1,5 +1,7 @@
 # Select 选择器
 
+> 📖 方法级 API 参考：[input-select-tree](../api/input-select-tree.md)
+
 当选项过多时，使用下拉菜单展示并选择内容。
 
 ## 基本用法

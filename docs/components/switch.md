@@ -1,5 +1,7 @@
 # Switch 开关
 
+> 📖 方法级 API 参考：[input-select-tree](../api/input-select-tree.md)
+
 表示两种相互对立的状态间的切换。
 
 ## 基本用法

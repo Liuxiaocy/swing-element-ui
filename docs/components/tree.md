@@ -1,5 +1,7 @@
 # Tree 树形控件
 
+> 📖 方法级 API 参考：[input-select-tree](../api/input-select-tree.md)
+
 层级数据导航控件：按深度优先序扁平化渲染 `TreeNode` 模型，每行带层级缩进与展开箭头，支持展开/折叠动画、单选、三态复选与节点样式定制。
 
 ## 基本用法

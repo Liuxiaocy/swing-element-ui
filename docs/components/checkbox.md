@@ -1,5 +1,7 @@
 # Checkbox 多选框
 
+> 📖 方法级 API 参考：[input-select-tree](../api/input-select-tree.md)
+
 一组备选项中进行多选。
 
 ## 基本用法
