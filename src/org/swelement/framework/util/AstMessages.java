@@ -891,6 +891,11 @@ public final class AstMessages {
         DEFAULTS.put("demo.typewriter.replay", "重播");
         DEFAULTS.put("demo.typewriter.echo-streaming", "流式进行中（isStreaming=true，末行光标闪烁）…");
         DEFAULTS.put("demo.typewriter.echo-done", "完成回调已触发：complete() 停光标，isStreaming=false");
+        DEFAULTS.put("demo.typewriter.typeall-section", "逐字打印（typeAll · 40ms/字 · 等宽节奏）");
+        DEFAULTS.put("demo.typewriter.typeall-replay", "逐字重播");
+        DEFAULTS.put("demo.typewriter.typeall-text", "typeAll 逐字打印模式：整段文本按 interval 逐字符上屏，等宽步进的打字机节奏；完稿自动 complete() 触发完成回调。");
+        DEFAULTS.put("demo.tabs.icon-section", "图标标签页（setTabIcon · 标题前置图标 · 命中宽自动计入）");
+        DEFAULTS.put("demo.breadcrumb.icon-section", "项前置图标（setItemIcon · 路径项带图标）");
         DEFAULTS.put("demo.markdown.section", "Markdown 渲染（标题 / 列表 / 粗斜 / 行内码 / 代码块 / 引用 / 链接 / 分隔线）");
         DEFAULTS.put("demo.markdown.hint", "预置两份样例文（避开三星 *** 已知退化语法）；「切换样例」setMarkdown 整体替换重渲，回显 getBlockCount() 顶层块数");
         DEFAULTS.put("demo.markdown.swap", "切换样例");

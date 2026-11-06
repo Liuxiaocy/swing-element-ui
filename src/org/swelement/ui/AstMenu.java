@@ -383,6 +383,31 @@ public class AstMenu extends AstInteractiveComponent {
     }
 
     /**
+     * 添加带图标的带子菜单父项（2026-11-07 功能④）。
+     *
+     * @param label     父项文字
+     * @param icon      前置图标（null = 无图标）
+     * @param subLabels 子项文字数组
+     * @param subActions 子项点击回调数组
+     */
+    public void addSubMenu(String label, AstIcon.Type icon, String[] subLabels, Runnable[] subActions) {
+        addSubMenu(label, subLabels, subActions);
+        entries.get(entries.size() - 1).icon = icon;
+        repaint();
+    }
+
+    /**
+     * 给最后添加的项设图标（功能④·demo 侧栏菜单分类父项通道）。
+     * 与 addXxx(icon,...) 重载等价，用于「先按既有签名添加、后补图标」的调用方。
+     */
+    public void setItemIconForLastEntry(AstIcon.Type icon) {
+        if (!entries.isEmpty()) {
+            entries.get(entries.size() - 1).icon = icon;
+            repaint();
+        }
+    }
+
+    /**
      * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
      * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
      * {@link JComponent.AccessibleJComponent}，菜单容器语义经 AccessibleName 暴露给辅助技术。

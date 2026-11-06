@@ -184,6 +184,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.swelement.demo.showcase.BasicPages;
+import org.swelement.demo.showcase.ShowcaseKit;
 import org.swelement.demo.showcase.ChartPages;
 import org.swelement.demo.showcase.CompositePages;
 import org.swelement.demo.showcase.DataPages;
@@ -594,7 +595,8 @@ public class ComponentShowcase {
         m.setUniqueOpen(false);
         navPositions.clear();
         navPositions.put(HOME_KEY, new int[]{0, -1});
-        m.addMenuItem(AstMessages.get("demo.menu.overview"), new Runnable() { public void run() { navigate(HOME_KEY); } });
+        m.addMenuItem(AstMessages.get("demo.menu.overview"), AstIcon.Type.COLLECTION,
+                new Runnable() { public void run() { navigate(HOME_KEY); } });   // 功能ⓧ4：菜单图标
 
         int parent = 0;
         for (String catKey : ShowcaseRegistry.categories()) {
@@ -613,6 +615,8 @@ public class ComponentShowcase {
                 sub++;
             }
             m.addSubMenu(AstMessages.getFmt("demo.common.category-count", AstMessages.get(catKey), hits.size()), labels, actions);
+            // 功能ⓧ4：分类父项挂图标（分类→图标映射，未命中不挂）
+            m.setItemIconForLastEntry(categoryIcon(catKey));
         }
         return m;
     }
@@ -636,6 +640,20 @@ public class ComponentShowcase {
         int[] pos = navPositions.get(key);
         if (pos != null) menu.setActive(pos[0], pos[1]);
         else menu.setActive(-1);
+    }
+
+    /** 分类→图标映射（功能ⓧ4：侧栏菜单分类父项；未命中返回 null 不挂）。 */
+    private static AstIcon.Type categoryIcon(String catKey) {
+        if (ShowcaseKit.CAT_BASIC.equals(catKey)) return AstIcon.Type.STAR;
+        if (ShowcaseKit.CAT_INPUT.equals(catKey)) return AstIcon.Type.EDIT;
+        if (ShowcaseKit.CAT_DATA.equals(catKey)) return AstIcon.Type.FILE;
+        if (ShowcaseKit.CAT_CHART.equals(catKey)) return AstIcon.Type.GRAPH;
+        if (ShowcaseKit.CAT_FEEDBACK.equals(catKey)) return AstIcon.Type.BELL;
+        if (ShowcaseKit.CAT_NAV.equals(catKey)) return AstIcon.Type.MENU;
+        if (ShowcaseKit.CAT_OTHER.equals(catKey)) return AstIcon.Type.SPARKLES;
+        if (ShowcaseKit.CAT_COMPOSITE.equals(catKey)) return AstIcon.Type.EQUIPMENT;
+        if (ShowcaseKit.CAT_LAYOUT.equals(catKey)) return AstIcon.Type.ROBOT;
+        return null;
     }
 
     /** 切换中央内容区到指定导航键。 */

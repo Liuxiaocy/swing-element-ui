@@ -1058,6 +1058,29 @@ public final class FeedbackPages {
                 row(null, trigger(AstMessages.get("demo.typewriter.replay"),
                         new Runnable() { public void run() { start[0].run(); } }), echo)
         ));
+        // 功能ⓧ3（2026-11-07）：typeAll 逐字打印——interval 步进等宽节奏（与分片流式对照）
+        final AstTypewriter tw2 = new AstTypewriter();
+        final JLabel echo2 = lbl(AstMessages.get("demo.typewriter.echo-streaming"));
+        tw2.addCompletionListener(new Runnable() {
+            /** 完成回调：typeAll 完稿自动 complete()（同分片路径）。 */
+            public void run() { echo2.setText(AstMessages.get("demo.typewriter.echo-done")); }
+        });
+        final Runnable[] typeStart = new Runnable[1];
+        typeStart[0] = new Runnable() {
+            /** 逐字重播：typeAll(全文, 40ms/字)——自动流式 + 完稿 complete。 */
+            public void run() {
+                echo2.setText(AstMessages.get("demo.typewriter.echo-streaming"));
+                tw2.typeAll(AstMessages.get("demo.typewriter.typeall-text"), 40);
+            }
+        };
+        typeStart[0].run();   // 进页自动跑一次
+        JPanel tp2 = vstack();
+        tp2.add(section(AstMessages.get("demo.typewriter.typeall-section"),
+                row(null, fixed(tw2, 540, 200)),
+                row(null, trigger(AstMessages.get("demo.typewriter.typeall-replay"),
+                        new Runnable() { public void run() { typeStart[0].run(); } }), echo2)
+        ));
+        p.add(tp2);
         p.add(row(null, lbl(AstMessages.get("demo.typewriter.hint"))));
         return p;
     }

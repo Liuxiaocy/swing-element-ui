@@ -426,6 +426,18 @@ public final class NavPages {
                 row(null, fixed(v, 420, 140))
         ));
 
+        // ---- 图标标签页（功能ⓧ4，2026-11-07）：setTabIcon 在标题前置位绘图标，命中宽自动计入 ----
+        AstTabs it = new AstTabs();
+        it.addTab(AstMessages.get("demo.tabs.user"), lbl(AstMessages.get("demo.tabs.user-body")));
+        it.addTab(AstMessages.get("demo.tabs.role"), lbl(AstMessages.get("demo.tabs.role-body")));
+        it.addTab(AstMessages.get("demo.tabs.log"), lbl(AstMessages.get("demo.tabs.log-body")));
+        it.setTabIcon(0, AstIcon.Type.USER);
+        it.setTabIcon(1, AstIcon.Type.SETTING);
+        it.setTabIcon(2, AstIcon.Type.FILE);
+        p.add(section(AstMessages.get("demo.tabs.icon-section"),
+                row(null, fixed(it, 500, 160))
+        ));
+
         // ---- 可关闭标签页（批次④）：setTabClosable 在标题行尾绘 ×，点击关闭并移除面板；
         //      addTabCloseListener 收到移除前索引。AstTabs 无标签数查询 → demo 侧维护标题镜像回显；
         //      「还原」按钮先摘监听再清场重建（removeTab 同样会触发关闭监听）----
@@ -498,6 +510,15 @@ public final class NavPages {
         // ---- 展示矩阵 rollout 批 2：themeCompare——组件 idle 项对比度断言原硬编码 Color.WHITE
         //      对照面（暗色捕获必炸），已由 8b5d1ae 修复为 theme().getFillBlank()（暗色探针实证），
         //      豁免解除：8b5d1ae 前的原始说明见 rollout 批 2 报告 ----
+        // ---- 项前置图标（功能ⓧ4，2026-11-07）：setItemIcon 在项文字前置位绘图标，项宽自动计入 ----
+        AstBreadcrumb ibc = new AstBreadcrumb(new ArrayList<String>(Arrays.asList(
+                AstMessages.get("demo.breadcrumb.home"), AstMessages.get("demo.menu.v-components"), "AstBreadcrumb")));
+        ibc.setItemIcon(0, AstIcon.Type.ROBOT);
+        ibc.setItemIcon(1, AstIcon.Type.SPARKLES);
+        p.add(section(AstMessages.get("demo.breadcrumb.icon-section"),
+                row(null, ibc)
+        ));
+
         p.add(ShowcaseSections.themeCompare("AstBreadcrumb", new Supplier<JComponent>() {
             public JComponent get() {
                 return new AstBreadcrumb(new ArrayList<String>(Arrays.asList(
