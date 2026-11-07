@@ -3,8 +3,10 @@ package org.swelement.composite;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 import org.swelement.ui.AstButton;
+import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDrawer;
 import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstSteps;
 import org.swelement.ui.FormValueProvider;
 
@@ -51,14 +53,21 @@ import java.util.Map;
  *   <li>按钮行为本类自持：AstDrawer 无卡片页脚（仅标题栏 + 滚动 body），故
  *       取消/上一步/确定按钮行随 body 组装（右对齐，按钮间距 Space token）——
  *       <b>复用/镜像裁定</b>：{@link AstFormDialog} 的构建逻辑闭死在其私有
- *       {@code openOnEdt}（AstDialog 卡片页脚 + okAction 反射挂闸），跨承载不可
+ *       {@code openOnEdt}（AstDialog 卡片页脚 + 确认通道挂闸），跨承载不可
  *       复用且本批不可改其源（并行域边界），故按 spec 批七 P4 裁定取<b>镜像薄壳</b>：
  *       构建表单 → 自组按钮行 → {@code AstDrawer.show} 承载，校验闸/异步/分步逻辑
  *       与 FormDialog 逐句同款。按钮自持的副产品：校验闸为直连 ActionListener，
- *       <b>无需</b> FormDialog 的 okAction 反射；仅「提交成功后程序化关抽屉」经
- *       <b>单点反射</b> {@code AstDrawer.DrawerPanel.close()}（包私有不可跨包
- *       instanceof，BFS 按类名定位；结构变更即抛 {@code IllegalStateException}
- *       fail-fast——FormDialog 反射先例同口径）；</li>
+ *       <b>无需</b> FormDialog 的确认通道；程序化关抽屉（提交成功/取消按钮收口）经
+ *       A3 {@link AstDrawer#close(Window)}（程序路径，越用户锁走完整滑出+收口）
+ *       承载——<b>零反射</b>（A3 起弃批七「单点反射 {@code DrawerPanel.close}」旧路）；</li>
+ *   <li><b>A3</b>：{@link AstFormDialog.AsyncSubmitListener} 提交（抽屉版处理中态
+ *       <b>自持</b>——无 AstDialog 卡片托管：确定按钮 loading + 用户关闭锁 + 自带
+ *       取消按钮禁用 + 防重复闸；进入前快照开发者锁，fail 恢复到快照〔保留开发者
+ *       锁〕，后台 {@code done.success()}/{@code fail()}/{@code fail(msg)} 结算，
+ *       过期〔卡片已关/被顶替〕忽略）；{@link #setOnCancel} 注册取消回调（未提交
+ *       成功而关闭时触发：取消/Esc/×/遮罩/{@link #close()}/被顶替）；
+ *       {@link #close()} 编程式关闭本实例抽屉（不误关被顶替后的他人卡片）、
+ *       {@link #isShowing()} 查询本实例抽屉是否在显示；</li>
  *   <li>Enter = 提交（body 窗口级按键绑定，非末步 = 下一步——FormDialog 确认通道
  *       两路语义对齐；文本组件自身消费 Enter 时不受影响）；</li>
  *   <li>取消按钮/Esc/× /点遮罩：AstDrawer 既有关闭契约（不回调 onSubmit）；
@@ -90,13 +99,27 @@ public class AstFormDrawer {
     private int currentStep;
 
     // ---- 每次 show 装配/重置的会话态 ----
-    /** 本次 show 的抽屉卡片（提交成功关抽屉用）。 */
+    /** 本次 show 的抽屉卡片（提交成功关抽屉用；卸载/被顶替后 getParent()==null 即失效判据）。 */
     private JComponent card;
     /** 一次结算闸：slide-out 期间二次点击不重复回调。 */
     private boolean settled;
     private AstSteps stepsBar;
     private AstButton prevButton;
     private AstButton submitButton;
+    /** 本次 show 自带取消按钮引用（A3：进入处理中禁用、fail 恢复随开发者锁快照；无取消按钮为 null）。 */
+    private AstButton cancelButtonRef;
+
+    // ---- A3 会话态（每次 show 刷新；close()/isShowing()/处理中锁判属依据） ----
+    /** 本次 show 的宿主窗口（close() 经 AstDrawer.close(activeOwner) 按窗口定位当前抽屉）。 */
+    private Window activeOwner;
+    /** 取消回调（未提交成功而关闭时触发：取消/Esc/×/遮罩/close()/被顶替；null = 无）。 */
+    private Runnable onCancel;
+    /** 提交成功旗标（成功关抽屉时 onClosed 不误报取消；每次 show 重置 false）。 */
+    private boolean submittedOk;
+    /** 异步处理中标记（防重复提交闸：进入异步处理中置 true、结算清 false——Enter 通道亦受闸）。 */
+    private boolean processing;
+    /** 进入处理中前的开发者锁快照（A3 fail 恢复用——恢复到快照，保留开发者锁）。 */
+    private boolean closableBeforeProcessing = true;
 
     // ==================== 构造与配置 ====================
 
@@ -185,11 +208,26 @@ public class AstFormDrawer {
      *
      * @param async true 开启
      * @return this（链式）
+     * @deprecated A3（spec §4.3）：SubmitListener 在 EDT 上同步执行，listener 不返回 loading
+     *         就转不起来（阻塞 EDT，spec §5.5）——新代码请用
+     *         {@link #show(Window, AstFormDialog.AsyncSubmitListener)}（组件托管 loading/关闭锁/防重复，
+     *         后台 {@code done.success()}/{@code fail()} 结算）。行为兼容保留：存量同步契约
+     *         逐字不变，自检 ⑺ 旧外观用例仍全量回归。
      */
+    @Deprecated
     public AstFormDrawer setAsync(boolean async) {
         this.async = async;
         return this;
     }
+
+    /**
+     * A3：注册取消回调——未提交成功而关闭时触发（取消按钮/Esc/×/点遮罩/{@link #close()}/被顶替；
+     * 提交成功关抽屉不触发）。异常不外泄（单行 System.err，A6 口径）。
+     *
+     * @param r 回调（传 null 清除）
+     * @return this（链式）
+     */
+    public AstFormDrawer setOnCancel(Runnable r) { this.onCancel = r; return this; }
 
     /**
      * 启用<b>分步表单模式</b>（与 {@code AstFormDialog.setSteps} 逐句同契约）：
@@ -229,13 +267,23 @@ public class AstFormDrawer {
     // ==================== 显示与提交闸 ====================
 
     /**
-     * 显示抽屉（任意线程可调：非 EDT 自动 marshal 到 EDT；方向固定 RIGHT）。
+     * 显示抽屉（同步提交：任意线程可调，非 EDT 自动 marshal 到 EDT；方向固定 RIGHT）。
      *
      * @param owner   宿主窗口（JFrame/JDialog 等 RootPaneContainer，非 null）
      * @param listener 提交监听（非 null；复用 {@link AstFormDialog.SubmitListener}）
      * @throws IllegalArgumentException owner/listener 为 null，或 owner 不是 RootPaneContainer
      */
     public void show(final Window owner, final AstFormDialog.SubmitListener listener) {
+        showImpl(owner, listener);
+    }
+
+    /** A3：异步提交显示（组件托管 loading/用户关闭锁/防重复）。守卫与线程语义同同步版。 */
+    public void show(final Window owner, final AstFormDialog.AsyncSubmitListener listener) {
+        showImpl(owner, listener);
+    }
+
+    /** 显示公共底座：守卫（owner null → 非 RPC → listener null，同步版历史顺序）+ EDT marshal。 */
+    private void showImpl(final Window owner, final Object listener) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (!(owner instanceof RootPaneContainer)) {
             throw new IllegalArgumentException("owner must be a RootPaneContainer (JFrame/JDialog/...)");
@@ -251,11 +299,14 @@ public class AstFormDrawer {
     }
 
     /** EDT 上组装抽屉：body（表单 + 步骤指示 + 按钮行）→ AstDrawer.show 承载 → 定位卡片 → Enter 绑定。 */
-    private void openOnEdt(final Window owner, final AstFormDialog.SubmitListener listener) {
+    private void openOnEdt(final Window owner, final Object listener) {
         currentStep = 0;                       // 每次 show 从首步开始（表单实例/已输入值复用）
         settled = false;
+        processing = false;                    // A3：防重复闸随会话重置
+        submittedOk = false;                   // A3：成功旗标随会话重置（onClosed 判据）
         stepsBar = null;
         prevButton = null;
+        cancelButtonRef = null;
 
         // 按钮行：右对齐（取消 | 上一步 | 下一步/提交——FormDialog 卡片页脚同序）
         JPanel footer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT,
@@ -267,10 +318,14 @@ public class AstFormDrawer {
                     AstButton.Type.DEFAULT, false);
             cancel.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
-                    if (card != null) closeDrawerCard(card);   // RESULT_CANCEL 路径：关，不回调
+                    // A3：开发者锁/处理中锁统一经 isUserCloseEnabled 判（AstDrawer.close 程序路径
+                    // 本身越锁，闸须在 listener 前置）——RESULT_CANCEL 路径：关，不回调 onSubmit
+                    if (isUserCloseBlocked()) return;
+                    AstDrawer.close(activeOwner);
                 }
             });
             footer.add(cancel);
+            cancelButtonRef = cancel;          // A3：处理中禁用/恢复引用
         }
         if (stepTitles != null) {
             prevButton = new AstButton(AstMessages.get("formdialog.step.prev"), AstButton.Type.DEFAULT, false);
@@ -311,12 +366,25 @@ public class AstFormDrawer {
         body.add(form, BorderLayout.CENTER);
         body.add(south, BorderLayout.SOUTH);
 
-        // 承载：AstDrawer.show（右抽屉；onClosed 传 null——取消/Esc/×/遮罩路径不回调 onSubmit）
-        AstDrawer.show(owner, AstDrawer.Direction.RIGHT, title, body, width, null);
+        // 承载：AstDrawer.show（右抽屉；onClosed 挂 A3 onCancel——取消/Esc/×/遮罩/被顶替路径
+        // 未提交成功时触发取消回调，提交成功路由 submittedOk 旗标短路）
+        AstDrawer.show(owner, AstDrawer.Direction.RIGHT, title, body, width, new Runnable() { public void run() {
+            if (submittedOk) return;           // 提交成功路不触发
+            if (onCancel != null) {
+                try {
+                    onCancel.run();
+                } catch (Throwable t) {
+                    // A6 同口径：单行标记附消息、不打栈，异常不外泄到抽屉收口内部
+                    System.err.println("AstFormDrawer: onCancel threw: "
+                            + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
+                }
+            }
+        }});
         card = findDrawerCard(owner);
         if (card == null) {
             throw new IllegalStateException("AstFormDrawer: 未找到 AstDrawer 卡片（抽屉结构异常）");
         }
+        activeOwner = owner;                   // A3 会话态：close()/isShowing()/锁闸判属（每次 show 刷新）
         if (stepTitles != null) applyStep(0);
 
         // Enter = 确认闸（body 窗口级绑定；抽屉关闭随组件树摘除自动失效）
@@ -327,9 +395,13 @@ public class AstFormDrawer {
         });
     }
 
-    /** 确认闸：分步推进校验 / 末步全量校验 → listener → 关抽屉或保抽屉（FormDialog 逐句同款）。 */
-    private void runConfirmGate(final AstFormDialog.SubmitListener listener) {
-        if (settled) return;
+    /**
+     * 确认闸：分步推进校验 / 末步全量校验 → 同步 {@link AstFormDialog.SubmitListener} 或异步
+     * {@link AstFormDialog.AsyncSubmitListener}（经 instanceof 分派）→ 关抽屉或保抽屉
+     * （FormDialog 同构；异步分支处理中态<b>自持</b>——抽屉无 AstDialog 卡片托管）。
+     */
+    private void runConfirmGate(final Object listener) {
+        if (settled || processing) return;     // A3：slide-out 二次点击/异步处理中（含 Enter 通道）防重复
         if (stepTitles != null) {
             if (currentStep < stepTitles.size() - 1) {
                 List<String> labels = labelsOfStep(currentStep);
@@ -351,13 +423,26 @@ public class AstFormDrawer {
                 return;                         // 校验失败：保抽屉
             }
         }
+        if (listener instanceof AstFormDialog.AsyncSubmitListener) {
+            // A3 异步：处理中态自持（不依赖 AstDialog 卡片的 enterProcessing）——快照开发者锁 →
+            // 上用户关闭锁 → 确定 loading → 取消禁用，不结算即返，后台 done.success()/fail() 结算
+            processing = true;
+            closableBeforeProcessing = AstDrawer.isUserCloseEnabled(activeOwner);
+            AstDrawer.setUserCloseEnabled(activeOwner, false);
+            submitButton.setLoadingText(AstMessages.get("formdialog.saving"));
+            submitButton.setLoading(true);
+            if (cancelButtonRef != null) cancelButtonRef.setEnabled(false);
+            ((AstFormDialog.AsyncSubmitListener) listener).onSubmit(collectValues(), drawerCompletion());
+            return;
+        }
+        AstFormDialog.SubmitListener sync = (AstFormDialog.SubmitListener) listener;
         boolean close = false;
         try {
             if (async) {
                 submitButton.setLoadingText(AstMessages.get("formdialog.saving"));
                 submitButton.setLoading(true);
             }
-            close = listener.onSubmit(collectValues());
+            close = sync.onSubmit(collectValues());
         } catch (Throwable t) {
             // A6（A5 同口径）：单行标记附消息、不打栈——异常首行会被 UiVerifyTool
             // 的疑似失败行扫描误收进 failures[]（负向自检的预期异常污染判定列表）
@@ -368,8 +453,64 @@ public class AstFormDrawer {
         }
         if (close) {
             settled = true;
-            closeDrawerCard(card);              // 滑出关闭（onClosed=null，无二次回调）
+            submittedOk = true;                // A3：成功关抽屉，onClosed 不误报取消
+            AstDrawer.close(activeOwner);      // 滑出关闭（程序路径；onClosed 经 submittedOk 短路）
         }
+    }
+
+    /** A3：抽屉版 Completion——自实现（无 AstDialog 卡片托管）：处理中态自持、只结算一次/EDT 化/过期忽略。 */
+    private AstDialog.Completion drawerCompletion() {
+        return new AstDialog.Completion() {
+            private boolean settledOnce;
+            public void success() { settle(true, null); }
+            public void fail() { settle(false, null); }
+            public void fail(String message) { settle(false, message); }
+            private void settle(final boolean ok, final String msg) {
+                if (settledOnce) return;       // T3 教训：一次性语义每句柄一次（fail 后重试天然成立）
+                settledOnce = true;
+                Runnable edt = new Runnable() { public void run() {
+                    if (card == null || settled) return;     // 已关/被顶替：过期忽略
+                    processing = false;                      // 解除防重复闸（fail 后可重试）
+                    submitButton.setLoading(false);
+                    AstDrawer.setUserCloseEnabled(activeOwner, closableBeforeProcessing);  // 恢复开发者锁快照（保留开发者锁）
+                    if (cancelButtonRef != null) cancelButtonRef.setEnabled(closableBeforeProcessing);
+                    if (ok) {
+                        settled = true;
+                        submittedOk = true;                  // 成功关抽屉，onClosed 不误报取消
+                        AstDrawer.close(activeOwner);
+                    } else if (msg != null && !msg.isEmpty()) {
+                        AstMessage.error(activeOwner, msg);
+                    }
+                }};
+                if (SwingUtilities.isEventDispatchThread()) edt.run();
+                else SwingUtilities.invokeLater(edt);
+            }
+        };
+    }
+
+    // ==================== A3：编程式关闭与状态查询 ====================
+
+    /**
+     * A3：编程式关闭本实例抽屉（按取消结算：触发 onCancel；处理中也可关——过期结算由句柄忽略）。
+     * 已关/被顶替（card 已卸载）时无操作，不误关他人抽屉。非 EDT 自动 invokeLater。
+     */
+    public void close() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { close(); }});
+            return;
+        }
+        if (card == null || card.getParent() == null) return;   // 已关/被顶替：无操作
+        AstDrawer.close(activeOwner);   // 按窗口关 = 本实例的抽屉（card 仍挂载时必是本实例）
+    }
+
+    /** A3：本实例抽屉是否显示（EDT 上查询；卡片卸载/被顶替即 false）。 */
+    public boolean isShowing() {
+        return card != null && card.getParent() != null;
+    }
+
+    /** A3：用户关闭是否被闸（开发者锁/处理中锁统一经 isUserCloseEnabled 判；无抽屉时视为可用）。 */
+    private boolean isUserCloseBlocked() {
+        return activeOwner != null && !AstDrawer.isUserCloseEnabled(activeOwner);
     }
 
     // ==================== 分步模式内部装配（镜像 AstFormDialog） ====================
@@ -459,12 +600,13 @@ public class AstFormDrawer {
         return out;
     }
 
-    // ==================== 抽屉定位与关闭（反射单点） ====================
+    // ==================== 抽屉定位（A3 判属用；关闭经 AstDrawer.close 承载，零反射） ====================
 
     /**
-     * 宿主 GlassPane 子树 BFS 定位 AstDrawer 卡片。{@code AstDrawer.DrawerPanel} 为
-     * ui 包包私有类（跨包不可 instanceof），按类名匹配（AstFormDialog.findDialogCard
-     * BFS 同范式）。
+     * 宿主 GlassPane 子树 BFS 定位 AstDrawer 卡片（A3 仅定位判属用——关闭不再反射
+     * {@code DrawerPanel.close}，统一走 {@link AstDrawer#close(Window)}）。
+     * {@code AstDrawer.DrawerPanel} 为 ui 包包私有类（跨包不可 instanceof），按类名
+     * 匹配（AstFormDialog.findDialogCard BFS 同范式）。
      */
     private static JComponent findDrawerCard(Window owner) {
         Component gp = ((RootPaneContainer) owner).getGlassPane();
@@ -481,26 +623,6 @@ public class AstFormDrawer {
             }
         }
         return null;
-    }
-
-    /**
-     * 反射调用 {@code AstDrawer.DrawerPanel.close()} 关闭抽屉（提交成功/取消按钮路径）。
-     * 单点反射理由与失败语义见类注释「复用/镜像裁定」；AstDrawer 内部结构变更或
-     * JPMS 拒绝 setAccessible 时首用即抛 {@code IllegalStateException}（fail-fast）。
-     */
-    private static void closeDrawerCard(JComponent card) {
-        try {
-            java.lang.reflect.Method m = card.getClass().getDeclaredMethod("close");
-            m.setAccessible(true);
-            m.invoke(card);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(
-                    "AstFormDrawer: AstDrawer.DrawerPanel.close 反射关闭失败（AstDrawer 内部结构变更？）", e);
-        } catch (RuntimeException e) {
-            // JPMS：setAccessible 被拒抛 InaccessibleObjectException（RuntimeException 子类）
-            throw new IllegalStateException(
-                    "AstFormDrawer: AstDrawer.DrawerPanel.close 反射关闭失败（setAccessible 被拒——JPMS 模块封锁？）", e);
-        }
     }
 
     /** BFS 定位容器子树中首个文本组件（AstInput 内嵌 JTextField 才是可聚焦目标）。 */
@@ -548,8 +670,13 @@ public class AstFormDrawer {
         try { new AstFormDrawer("t").show(new Window((java.awt.Frame) null) { }, noopListener()); }
         catch (IllegalArgumentException e) { threw = true; }
         assert threw : "non-RPC owner"; threw = false;
-        try { new AstFormDrawer("t").show(new javax.swing.JFrame(), null); } catch (IllegalArgumentException e) { threw = true; }
+        try { new AstFormDrawer("t").show(new javax.swing.JFrame(), (AstFormDialog.SubmitListener) null); }
+        catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null listener"; threw = false;
+        // A3：异步 show 的 null listener（显式转型消歧——同参位两个重载都收 null）
+        try { new AstFormDrawer("t").show(new javax.swing.JFrame(), (AstFormDialog.AsyncSubmitListener) null); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "A3 async show null listener"; threw = false;
         try { new AstFormDrawer("t").setSteps(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setSteps(null) 应 IAE"; threw = false;
         try { new AstFormDrawer("t").setSteps(new ArrayList<String>()); } catch (IllegalArgumentException e) { threw = true; }
@@ -681,13 +808,15 @@ public class AstFormDrawer {
                 assert card != null : "宽度用例卡片";
                 assert card.getWidth() == 560
                         : "setWidth(560) 抽屉宽应 560, got " + card.getWidth();
-                closeDrawerCard(card);                         // 直连关闭（反射路径本体自证）
+                AstDrawer.close(f);                            // A3 编程式关闭收尾（弃反射路径）
             }});
             AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
 
             // ---- ⑺ setAsync：listener 抛异常 → 恢复按钮保抽屉 ----
             final boolean[] sawLoading = {false};
-            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() {
+                @SuppressWarnings("deprecation")   // ⑺ setAsync 旧外观回归：spec §4.3 弃用不删，契约保留
+                public void run() {
                 new AstFormDrawer("异步异常用例", new AstDynamicForm.FieldSpec("名称",
                         AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
                         .setAsync(true)
@@ -709,7 +838,7 @@ public class AstFormDrawer {
                 assert still != null : "listener 抛异常后应保抽屉";
                 AstButton ok = findPrimaryButton(still);
                 assert !ok.isLoading() && ok.isEnabled() : "异常后按钮应退出 loading 并恢复可用";
-                closeDrawerCard(still);                        // 收官本用例
+                AstDrawer.close(f);                            // A3 编程式关闭收官本用例
             }});
             AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "form drawer card removed");
 
@@ -769,6 +898,73 @@ public class AstFormDrawer {
                         : "listener 应收全部字段值（跨步）, got " + stepValues[0];
                 assert findDrawerCard(f) == null : "返回 true 后应关抽屉";
             }});
+
+            // ---- A3：AsyncSubmitListener（抽屉版）——处理中锁 + 取消按钮禁用 + fail 恢复 + 开发者锁保持 ----
+            final AstDialog.Completion[] drDone = {null};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                new AstFormDrawer("异步抽屉",
+                        new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                        .show(f, new AstFormDialog.AsyncSubmitListener() {
+                            public void onSubmit(Map<String, String> values, AstDialog.Completion done) { drDone[0] = done; }
+                        });
+                findPrimaryButton(findDrawerCard(f)).doClick();   // 触发提交（onSubmit 只在确认时回调——brief 漏此步，T5 同修）
+            }});
+            AwaitUtil.edtAwait(() -> drDone[0] != null && findDrawerCard(f) != null, 3000, "异步抽屉已回调");
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent card = findDrawerCard(f);
+                AstButton ok = findPrimaryButton(card);
+                assert ok.isLoading() : "抽屉处理中按钮 loading";
+                ok.doClick();                                   // 处理中重复点击（loading 禁用）不应再回调
+                // 取消按钮（DEFAULT）应禁用
+                AstButton cancel = findButtonByText(card, AstMessages.get("messagebox.button.cancel"));
+                assert cancel != null && !cancel.isEnabled() : "处理中自带取消按钮禁用";
+                org.swelement.core.ElementTheme.assertContrast(
+                        org.swelement.core.theme.ThemeManager.getCurrent().getTextRegular(),
+                        org.swelement.core.theme.ThemeManager.getCurrent().getFillBase(),
+                        "A3 AstFormDrawer 处理中取消按钮禁用文字 AA");
+            }});
+            final Thread drFail1 = new Thread(new Runnable() { public void run() { drDone[0].fail(); }});
+            drFail1.start(); drFail1.join(2000);
+            AwaitUtil.edtAwait(() -> {
+                JComponent card = findDrawerCard(f);
+                return card != null && !findPrimaryButton(card).isLoading();
+            }, 3000, "fail 恢复");
+            // 开发者锁保持：先锁 → 提交失败 → 仍锁（取消按钮仍禁用、× 仍禁用）
+            final AstDialog.Completion[] drDonePrev = {drDone[0]};   // 快照：第二次回调会用新句柄覆盖 drDone[0]
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstDrawer.setUserCloseEnabled(f, false);
+                AstButton ok = findPrimaryButton(findDrawerCard(f));
+                ok.doClick();
+            }});
+            AwaitUtil.edtAwait(() -> drDone[0] != drDonePrev[0], 3000, "第二次提交回调");
+            final Thread drFail2 = new Thread(new Runnable() { public void run() { drDone[0].fail(); }});
+            drFail2.start(); drFail2.join(2000);
+            AwaitUtil.edtAwait(() -> !AstDrawer.isUserCloseEnabled(f), 3000, "开发者锁保持");
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JComponent card = findDrawerCard(f);
+                AstButton cancel = findButtonByText(card, AstMessages.get("messagebox.button.cancel"));
+                assert !cancel.isEnabled() : "开发者锁下取消按钮仍禁用";
+                cancel.doClick();
+            }});
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) != null, 3000, "开发者锁下点取消不关抽屉");
+            AstDrawer.setUserCloseEnabled(f, true);
+            AstDrawer.close(f);
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "代码 close 收尾");
+
+            // ---- A3：实例 close()/isShowing/onCancel ----
+            final boolean[] drCancelled = {false};
+            final AstFormDrawer fd2 = new AstFormDrawer("onCancel 用例",
+                    new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT));
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                fd2.setOnCancel(new Runnable() { public void run() { drCancelled[0] = true; }})
+                   .show(f, new AstFormDialog.SubmitListener() {
+                       public boolean onSubmit(Map<String, String> values) { return true; }
+                   });
+            }});
+            AwaitUtil.edtAwait(() -> fd2.isShowing(), 3000, "fd2 显示");
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { fd2.close(); }});
+            AwaitUtil.edtAwait(() -> !fd2.isShowing(), 3000, "fd2.close 关闭");
+            assert drCancelled[0] : "close() 触发 onCancel";
 
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); }});
         } catch (Throwable t) {
