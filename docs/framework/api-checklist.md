@@ -51,7 +51,7 @@ async-and-throttle、i18n、printing、custom-component。
   build.bat 挂项由主线补）/ 文档页 ✓（crudpage.md，双模式 + 三通道 + DirtyBar + V1 边界）/
   README 索引 ✓ / Showcase ✓（聚合组件·增删改查页）；
 - **AstFormDialog**：selfCheck ✓（同上路径 formdialog）/ 文档页 ✓（formdialog.md，
-  SubmitListener 契约 + setAsync + 九类型清单）/ README 索引 ✓ /
+  SubmitListener/AsyncSubmitListener 契约 + close/setOnCancel + 九类型清单（A3））/ README 索引 ✓ /
   Showcase ✓（聚合组件·弹窗表单）；
 - **AstKpiBoard**（批二）：selfCheck ✓（同上路径 kpiboard，build.bat 挂项由主线补）/
   文档页 ✓（kpiboard.md，KpiCardSpec 链式 + delta AA 派生色 + setKpis 整组刷新 +

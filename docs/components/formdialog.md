@@ -38,9 +38,13 @@ AstFormDialog.show(frame, "新增物料",
 | `setOkText(String t)` | 确定按钮文字（默认「提交」= `formdialog.submit`）。IAE：null / 空串 |
 | `setCancelText(String t)` | 取消按钮文字（默认复用 `messagebox.button.cancel`）；**传空串隐藏取消按钮**（Esc / × 仍可取消）。IAE：null |
 | `setWidth(int w)` | 卡片首选宽（实际宽度 = max(480, w)，上限 720）。IAE：w ≤ 0 |
-| `setAsync(boolean async)` | 异步提交模式（默认 false），见下文 |
+| `setAsync(boolean async)` | **已弃用**（兼容保留；新代码用 AsyncSubmitListener，见下） |
 | `show(Window owner, SubmitListener listener)` | 显示弹窗（任意线程可调：非 EDT 自动 invokeLater）。IAE：owner / listener 为 null，owner 非 RootPaneContainer |
 | `AstFormDialog.show(Window, String, FieldSpec[], SubmitListener)` | 静态门面 = `new AstFormDialog(title, specs).show(owner, l)` |
+| `show(Window owner, AsyncSubmitListener listener)` | A3：异步提交显示（组件托管 loading/用户关闭锁/防重复，见下文）。守卫与线程语义同同步版 |
+| `close()` | A3：编程式关闭本实例弹窗（按取消结算，触发 onCancel；已关/被顶替时无操作，不误关他人卡片）。非 EDT 自动 invokeLater |
+| `isShowing()` | A3：本实例弹窗是否显示（EDT 上查询；卡片卸载/被顶替即 false） |
+| `setOnCancel(Runnable r)` | A3：注册取消回调——未提交成功而关闭（取消/Esc/×/遮罩/`close()`/被顶替）时触发；提交成功关窗不触发；传 null 清除 |
 
 ```java
 import java.util.LinkedHashMap;
@@ -68,46 +72,53 @@ new AstFormDialog("编辑物料",
 `AstFormDialog.SubmitListener` 单方法 `boolean onSubmit(Map<String, String> values)`
 （函数式接口，lambda 直赋）：校验通过后在 **EDT** 上收到全部字段值
 （标签 → 表单值串，FieldSpec 构造序）；返回 `true` 关窗，`false` 保窗
-（含异步场景：先返回 false，完成后自行重新提交/关闭），抛 `RuntimeException`
+（异步场景请用 AsyncSubmitListener，见下），抛 `RuntimeException`
 等价返回 false（保窗，堆栈打印 System.err）。
 
 | 路径 | 行为 |
 |------|------|
 | 确定 / Enter，校验通过，listener 返回 `true` | 走 `AstDialog.RESULT_OK` 关窗（淡出） |
 | 确定 / Enter，listener 返回 `false` | **保窗**（弹层不动） |
-| 确定 / Enter，listener 抛异常 | **保窗** + 堆栈打印 System.err（`setAsync` 下同时退出 loading 恢复按钮） |
+| 确定 / Enter，listener 抛异常 | **保窗** + 堆栈打印 System.err（`setAsync`〔已弃用〕下同时退出 loading 恢复按钮） |
 | 取消按钮 / Esc / × | `RESULT_CANCEL` 直接关，**不回调** onSubmit |
 | 确定 / Enter，校验失败 | **不关窗**（卡片留在 GlassPane，首个错误字段请求焦点，错误文案 / 抖动由 AstForm 既有机制呈现） |
 
 一次结算闸：淡出期内的二次点击不重复回调 onSubmit。
 
-## setAsync（异步提交）
+## 异步提交（AsyncSubmitListener，A3）
 
-`setAsync(true)`：提交时确定按钮进入 loading（`AstButton` 公开
-`setLoading` / `setLoadingText`，文案 `formdialog.saving`「保存中…」）；
-listener 返回 true 后**loading 中直接淡出关窗**，返回 false / 抛异常则恢复按钮保窗。
+组件托管异步提交：提交校验通过后回调 `onSubmit(values, done)` 并进入处理中——确定按钮
+loading（「保存中…」）、取消/×/Esc/遮罩四路用户关闭锁定、重复提交忽略；后台保存完成后
+`done.success()` 关窗，`done.fail(msg)` 保窗恢复按钮并弹 `AstMessage.error`。开发者只需
+关心保存本身。
 
 ```java
 import javax.swing.JFrame;
 import org.swelement.composite.AstFormDialog;
+import org.swelement.framework.AsyncTasks;
+import org.swelement.ui.AstDialog;
 import org.swelement.ui.AstDynamicForm;
 
 JFrame frame = new JFrame();
-new AstFormDialog("异步提交",
-        new AstDynamicForm.FieldSpec("数量", AstDynamicForm.InputType.NUMBER).required(true))
-        .setAsync(true)
-        .show(frame, values -> {
-            boolean ok = Integer.parseInt(values.get("数量")) > 0;   // 模拟服务端校验
-            if (!ok) throw new IllegalStateException("数量必须为正");  // 抛异常 = 保窗 + 按钮恢复，可再次提交
-            return true;                                              // true = loading 中淡出关窗
+new AstFormDialog("编辑物料",
+        new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true))
+        .setOnCancel(new Runnable() { public void run() { /* 释放编辑锁 */ }})
+        .show(frame, new AstFormDialog.AsyncSubmitListener() {
+            public void onSubmit(java.util.Map<String, String> values, AstDialog.Completion done) {   // EDT 上回调
+                AsyncTasks.run(new AsyncTasks.BackgroundTask<Boolean>() {
+                    public Boolean run() throws Exception { Thread.sleep(1500); return Boolean.TRUE; }
+                }, new AsyncTasks.SuccessCallback<Boolean>() {
+                    public void onSuccess(Boolean r) { done.success(); }
+                }, new AsyncTasks.FailureCallback() {
+                    public void onFailure(Exception e) { done.fail(e.getMessage()); }
+                });
+            }
         });
 ```
 
-**长耗时的推荐姿势**（SubmitListener 契约的「先返回 false」路）：listener 内经
-`AsyncTasks` 起后台任务并**立即返回 false**——EDT 不阻塞、loading 全程可见；
-后台完成后在 EDT 上重新触发提交（返回 true 关窗）。完整实景见 Showcase
-「聚合组件 → 弹窗表单」的「异步提交」演示（2 秒模拟延迟 + 一路故意抛异常保窗）。
-注意 listener 若同步 `Thread.sleep` 会阻塞 EDT，loading 观感冻结——不要这样做。
+`setAsync` 已弃用（同步监听在 EDT 上执行，loading 转不起来；行为兼容保留）。
+`onCancel`：未提交成功而关闭（取消/Esc/×/遮罩/`close()`/被新弹窗顶替）时触发；
+`close()` 只关本实例的卡片，被顶替后调用不会误关他人；`isShowing()` 查询本实例状态。
 
 ## 校验失败行为
 
@@ -144,9 +155,10 @@ new AstFormDialog("异步提交",
 
 - 无字段级禁用 / 隐藏 DSL（FieldSpec 未含 disabled/visible——按需经
   `form.getField(label)` 拿字段组件自行置位）；
-- 无程序化关闭 API：异步「先返回 false」路完成后**只能重新触发提交关窗**
-  （无 `close()`；展示层复用 `AstDialog.show` 全套，确认闸经单点反射挂接，
-  AstDialog 内部结构变更会 fail-fast 抛 `IllegalStateException`）；
+- 程序化关闭只作用于本实例（A3）：`close()` 按取消结算关本实例卡片（触发 onCancel），
+  已关或被新弹窗顶替后调用为无操作、不误关他人；展示层复用 `AstDialog.show` 全套，
+  确认闸经公开确认通道 `AstDialog.ConfirmHandler` 挂接——A3 起反射已删
+  （`CompositeBoundaryCheck` 规则③「组合层零 setAccessible」守护）；
 - `setInitialValues` 仅构造后 / show 前的回填入口（弹层未开时对表单立即生效；
   show 后再调等同改当前输入，语义一致但不复位 touched 状态）；
 - 无嵌套弹窗管理（同宿主多弹层叠加行为继承 AstDialog 二次 show 防吞卡语义）。

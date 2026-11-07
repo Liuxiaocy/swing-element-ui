@@ -78,4 +78,6 @@ owner / type / message / cb 为 null 均抛 IllegalArgumentException。按钮与
 | confirm | 确认框（指定类型） | Window owner, MessageBoxType type, String message, ConfirmCallback cb | void |
 | makeIconPanel | 类型图标面板（导出 / 自定义布局复用） | MessageBoxType t | JComponent |
 
+`AstDialog.close(owner)` 可编程式关闭当前消息框（A3）——消息框即 AstDialog 卡片。
+
 自检：java -ea -cp out org.swelement.ui.AstMessageBox

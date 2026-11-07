@@ -283,7 +283,10 @@ public class AstDialog {
     }
 
     /**
-     * A3：owner 上是否有对话框正在显示（已开始关闭即算不显示）。
+     * A3：owner 上是否有对话框正在显示。口径为 CARD_KEY 收口：卡片从 GlassPane 摘除、
+     * CARD_KEY 清空后才返回 false——关闭结算发起（用户关闭或 {@link #close(Window, int)}）
+     * 后仍有一段淡出窗口（{@code animBase}=220ms 量级）可能返回 true；二次 show 清算前卡
+     * 时同步换卡、无残余窗口。
      *
      * @param owner 宿主窗口（非 null）
      * @throws IllegalArgumentException owner 为 null

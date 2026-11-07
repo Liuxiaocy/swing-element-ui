@@ -58,7 +58,8 @@ AstDialog.show(frame, "保存配方", "保存并关闭", "仅保存", body, new 
 - Enter = 确认：装在卡片层（WHEN_ANCESTOR），焦点在卡片内任一组件时命中，刻意不装
   窗口级，避免劫持正文输入框的 Enter；
 - 防重入：Esc / Enter / 按钮 / × 多通道并发触发只结算一次（首个结果生效）；
-- 无取消按钮时 Esc 退化为确认（单按钮形态的合理语义）；
+- 无取消按钮时 Esc 退化为确认（单按钮形态的合理语义）；带确认通道（A3 `ConfirmHandler`）
+  时改按取消结算，Esc 不会意外提交；
 - 二次 show 清算：同一 owner 未关闭再次 `show`，前卡被同步清算——立即回调
   RESULT_CANCEL 并执行关闭收尾（不走异步淡出），GlassPane 上同一时间只有一张卡。
 
@@ -91,6 +92,7 @@ show 参数族（AstDialog 无实例状态，全部经静态方法传入）：
 | cancelText | 取消按钮文字 | String | null / 空串 = 不显示取消按钮 | 取消（i18n） |
 | body | 内容区组件 | JComponent | null = 空面板 | — |
 | cb | 结果回调 | ResultCallback | 可为 null | null |
+| onConfirm | 确认通道回调（A3，七参 show；EDT 上调用） | ConfirmHandler | null = 直连关窗（六参版行为） | null |
 
 结果码常量：`RESULT_OK = 1`（确定 / Enter）、`RESULT_CANCEL = 2`（取消 / × / Esc /
 二次 show 清算）。
@@ -101,14 +103,57 @@ show 参数族（AstDialog 无实例状态，全部经静态方法传入）：
 |--------|------|------|--------|
 | show | 显示模态对话框（默认按钮文字） | Window owner, String title, JComponent body, ResultCallback cb | void |
 | show | 显示模态对话框（自定义按钮文字） | Window owner, String title, String okText, String cancelText, JComponent body, ResultCallback cb | void |
+| show | 显示模态对话框并接管确认通道（A3，onConfirm 传 null 时与六参版一致） | Window owner, String title, String okText, String cancelText, JComponent body, ResultCallback cb, ConfirmHandler onConfirm | void |
 | makeCard | 构建卡片组件（自管挂载复用） | String title, String okText, String cancelText, JComponent body, ResultCallback cb, Runnable onClosed | JComponent |
 | onResult | 结果回调方法（ResultCallback 接口） | int resultCode | void |
+| close | 关闭当前对话框（默认按取消结算） | Window owner | void |
+| close | 以指定结果码关闭 | Window owner, int resultCode（RESULT_OK / RESULT_CANCEL） | void |
+| isShowing | 是否有对话框正在显示 | Window owner | boolean |
+| setUserCloseEnabled / isUserCloseEnabled | 禁止/允许用户关闭（取消/×/Esc/遮罩；程序 close 不受限；随卡片生命周期） | Window owner, boolean / Window owner | void / boolean |
 
 需要 alert / confirm 快捷形态（类型图标 + 固定按钮）时用 AstMessageBox；不需要用户
 响应的轻量反馈用 AstMessage。
 
 自检：java -ea -cp out org.swelement.ui.AstDialog
 
+
+## 编程式关闭与确认通道（A3）
+
+- `AstDialog.close(owner)` / `close(owner, resultCode)`：异步保存完成后编程式关窗；
+  无对话框时无操作，重复调用幂等。
+- `AstDialog.setUserCloseEnabled(owner, false)`：锁住用户关闭（取消按钮与 × 显示为禁用），
+  代码 close 不受影响；卡片关闭后失效。
+- **确认通道**：`show(..., ConfirmHandler)` 重载——点确定/Enter 先回调 `onConfirm(done)`；
+  返回时未结算则进入处理中（确定按钮 loading + 用户关闭锁定 + 忽略重复确认），
+  后台 `done.success()` 关窗 / `done.fail(msg)` 保窗恢复并弹错误提示。结算只生效一次，
+  弹窗已关闭后到达的结算静默忽略。
+
+```java
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import org.swelement.framework.AsyncTasks;
+import org.swelement.ui.AstDialog;
+
+JFrame frame = new JFrame();
+frame.setSize(640, 420);
+frame.setVisible(true);
+
+JPanel body = new JPanel();
+body.add(new JLabel("确认导入批次 LOT-2601？"));
+
+AstDialog.show(frame, "导入确认", "开始导入", "取消", body, null, new AstDialog.ConfirmHandler() {
+    public void onConfirm(final AstDialog.Completion done) {   // EDT 上回调；自起线程做耗时导入
+        AsyncTasks.run(new AsyncTasks.BackgroundTask<Boolean>() {
+            public Boolean run() throws Exception { Thread.sleep(100); return Boolean.TRUE; }
+        }, new AsyncTasks.SuccessCallback<Boolean>() {
+            public void onSuccess(Boolean r) { done.success(); }
+        }, new AsyncTasks.FailureCallback() {
+            public void onFailure(Exception e) { done.fail(e.getMessage()); }
+        });
+    }   // 返回时未结算 → 处理中：按钮 loading、四路用户关闭锁定、重复确认忽略
+});
+```
 
 ## 高级交互（2026-10-23）
 

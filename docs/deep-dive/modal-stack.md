@@ -89,12 +89,13 @@ AstFormDialog 的向导模式把字段按 step 分组显隐（`setFieldVisible`�
 分步向导回归（末步抓不住首步错误）当场否决，已修正并写入不变式。
 **显隐语义与校验语义的耦合关系**是本家族最容易被想当然的点。
 
-## 7. 异步提交与恢复
+## 7. 异步提交与恢复（A3 重写）
 
-`onSubmit` 返回 false / 抛异常都保持窗口打开（错误行内联显示 + shake
-动画）；async 提交期间确认按钮进入 loading 态（`setLoadingText` +
-`setLoading(true)`），完成后按 close 与否复位。提交监听器的异常隔离
-走单行标记（A6：不打栈——UiVerifyTool 的疑似失败行扫描会误收）。
+确认通道（ConfirmHandler/Completion）接管提交：onConfirm 返回时未结算 → 处理中
+（按钮 loading + 用户关闭锁定 + 重复确认忽略）；done.success()/fail(msg) 结算只生效
+一次，卡片已关闭后到达的结算静默忽略。两把锁独立记录（开发者锁 / 处理中锁），处理结束
+只解自己的锁。组合层（FormDialog/FormDrawer）经公开确认通道与 close 门面承载，反射已删
+（CompositeBoundaryCheck 规则③守护）。无取消按钮 + 确认通道时 Esc 按取消（不再意外提交）。
 
 ## 8. 不变式清单
 
@@ -108,6 +109,10 @@ AstFormDialog 的向导模式把字段按 step 分组显隐（`setFieldVisible`�
 | Esc 窗口归属过滤 | 2026-10-05 双窗齐关修复 |
 | 焦点陷阱随卡卸载 | ModalFocusTrap.uninstall |
 | 模态内弹层浮在卡上 | mountHost + ColorPicker 端到端断言 |
+| Completion 结算只生效一次 | A3 selfCheck 钉 |
+| 卡片已关闭后的过期结算静默忽略 | A3 selfCheck 钉 |
+| 开发者锁与处理中锁独立（fail 只解处理中锁） | A3 selfCheck 钉 |
+| 组合层零 setAccessible | CompositeBoundaryCheck 规则③ |
 
 ## 9. 小结
 

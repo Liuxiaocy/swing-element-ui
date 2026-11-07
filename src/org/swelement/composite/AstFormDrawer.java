@@ -42,8 +42,11 @@ import java.util.Map;
  * <pre>
  *   new AstFormDrawer("编辑物料",
  *           new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true))
- *           .setInitialValues(rowValues).setAsync(true)
- *           .show(frame, values -&gt; { dao.update(values); return true; });
+ *           .setInitialValues(rowValues)
+ *           .show(frame, new AstFormDialog.AsyncSubmitListener() {
+ *               public void onSubmit(Map&lt;String, String&gt; values, AstDialog.Completion done) {
+ *                   saveInBackground(values, done);   // done.success() 关抽屉 / done.fail(msg) 保抽屉恢复
+ *               }});
  * </pre></p>
  *
  * <p><b>与 AstFormDialog 的差异（仅承载层）</b>：</p>

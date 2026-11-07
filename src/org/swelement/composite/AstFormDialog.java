@@ -39,10 +39,13 @@ import java.util.Map;
  *           new AstDynamicForm.FieldSpec[]{ new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true) },
  *           values -&gt; { save(values); return true; });      // true=关窗，false/异常=保窗
  *
- *   // 实例配置（编辑回填/异步提交场景）
+ *   // 实例配置（编辑回填/组件托管异步提交场景）
  *   AstFormDialog d = new AstFormDialog("编辑", specs);
- *   d.setInitialValues(rowValues).setOkText("保存").setWidth(480).setAsync(true);
- *   d.show(frame, values -&gt; { dao.update(values); return true; });   // 提交期按钮 loading「保存中…」
+ *   d.setInitialValues(rowValues).setOkText("保存").setWidth(480).setOnCancel(() -&gt; releaseEditLock());
+ *   d.show(frame, new AstFormDialog.AsyncSubmitListener() {
+ *       public void onSubmit(Map&lt;String, String&gt; values, AstDialog.Completion done) {
+ *           saveInBackground(values, done);   // 完成后 done.success() 关窗 / done.fail(msg) 保窗恢复
+ *       }});
  * </pre></p>
  *
  * <p><b>行为契约</b>：</p>
@@ -55,7 +58,9 @@ import java.util.Map;
  *   <li>按钮文案：确定默认 {@code formdialog.submit}（提交）、取消默认复用
  *       {@code messagebox.button.cancel}；{@link #setCancelText("")} 传空串隐藏取消按钮
  *       （AstDialog 既有语义）；</li>
- *   <li>{@link #setAsync}(true)：提交时确定按钮进入 loading（{@link AstButton} 既有公开
+ *   <li>{@link #setAsync}(true)（<b>已弃用</b>，A3 spec §4.3：同步监听在 EDT 上执行，
+ *       loading 转不起来；行为兼容保留——新代码用 {@link AsyncSubmitListener}，组件托管
+ *       loading/关闭锁/防重复）：提交时确定按钮进入 loading（{@link AstButton} 既有公开
  *       {@code setLoading}/{@code setLoadingText}，文案 {@code formdialog.saving} 保存中…），
  *       listener 返回 true 后关窗、返回 false/抛异常恢复按钮保窗；</li>
  *   <li><b>分步模式（V2-4）</b>：{@link #setSteps}(List&lt;String&gt;) 启用——{@code FieldSpec.step(标题)}
