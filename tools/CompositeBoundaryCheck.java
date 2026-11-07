@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * 组合层边界门禁（静态源码检查，参照 {@code tools/DocSnippetCheck.java} 先例的形态：
  * default 包、javac 编译到 out/、由 run-checks 调用、退出码表达结果）。
  *
- * 断言两条（spec 2026-09-30-composite-components-design §2「组合层标识体系」）：
+ * 断言三条（spec 2026-09-30-composite-components-design §2「组合层标识体系」）：
  *   1. 依赖单向：ui/core/framework/chart 四包源码零 {@code import org.swelement.composite}
  *      （含静态 import）——组合层可依赖基础层，反向禁止。违规打印文件与行号。
  *   2. 场景后缀词表封闭：composite 包内 {@code Ast*.java} 类名必须匹配
@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
  *      对齐扩 v4（+Card/AstSectionCard）；同日批十八交接班扩 v5（+Log/AstHandoverLog
  *      ——日志类聚合件真实类别）。非 {@code Ast} 前缀的
  *      契约类型（如 {@code DataLoader.java}）不占场景后缀，豁免。
+ *   3. 组合层零 setAccessible 反射（A3）
  *
  * 用法：javac -encoding UTF-8 -d out tools\CompositeBoundaryCheck.java
  *       java -cp out CompositeBoundaryCheck [项目根目录]
@@ -46,6 +47,10 @@ public class CompositeBoundaryCheck {
     private static final Pattern SCENE_SUFFIX =
             Pattern.compile("^Ast\\w*(Page|Dialog|Bar|Board|View|Drawer|List|Card|Log)\\.java$");
 
+    /** 规则③：组合层禁止穿透基础件的反射（A3 弃反射守护；正则匹配调用形态）。 */
+    private static final Pattern SET_ACCESSIBLE =
+            Pattern.compile("\\.setAccessible\\s*\\(");
+
     private static int violations = 0;
 
     public static void main(String[] args) throws Exception {
@@ -62,6 +67,9 @@ public class CompositeBoundaryCheck {
         }
         // ② 场景后缀词表：composite 包 Ast*.java 后缀封闭
         checkSceneSuffix(src.resolve("composite"));
+        // ③ A3：组合层源码零 setAccessible（穿透基础件内部结构的反射——经公开 API 承载，
+        //    2026-11-07 A3 批弃用；新增即违规）
+        checkNoSetAccessible(src.resolve("composite"));
 
         if (violations > 0) {
             System.err.println("CompositeBoundaryCheck: FAILED, " + violations + " 处违规");
@@ -108,6 +116,32 @@ public class CompositeBoundaryCheck {
                 violations++;
                 System.err.println("FAIL " + f
                         + " 组合层组件类名后缀必须 ∈ {Page,Dialog,Bar,Board,View,Drawer,List,Card,Log}（词表 v5 封闭）: " + name);
+            }
+        }
+    }
+
+    /** 断言 composite 包源码无 .setAccessible( 调用（A3 守护）。 */
+    private static void checkNoSetAccessible(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            System.err.println("ERROR: 未找到 src/org/swelement/composite 目录");
+            System.exit(2);
+        }
+        for (Path f : collectJavaFiles(dir)) {
+            List<String> lines;
+            try {
+                lines = Files.readAllLines(f, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                System.err.println("FAIL " + f + " 无法读取: " + e.getMessage());
+                violations++;
+                continue;
+            }
+            for (int i = 0; i < lines.size(); i++) {
+                if (SET_ACCESSIBLE.matcher(lines.get(i)).find()) {
+                    violations++;
+                    System.err.println("FAIL " + f + ":" + (i + 1)
+                            + " 组合层禁止 setAccessible（穿透基础件内部——用基础层公开 API 承载；A3 弃反射裁定）: "
+                            + lines.get(i).trim());
+                }
             }
         }
     }
