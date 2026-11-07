@@ -1,7 +1,8 @@
 # A3 弹层编程式关闭设计
 
 - **日期**：2026-11-07
-- **状态**：待审阅
+- **状态**：已批准（2026-11-07）
+- **修订**：2026-11-07 写实施计划时补充 `isUserCloseEnabled` 只读方法（§4.1、§4.2、§5.5、§5.6、§8），用于 FormDrawer 失败恢复时保留开发者锁
 - **来源**：《组件功能 API 完备性全局检查报告》（`docs/superpowers/2026-11-07-api-completeness-audit.md`）批次 A 的第一个子项目
 - **分支**：`feat/a3-modal-close`
 - **遵循**：`docs/superpowers/specs/component-design-guidelines.md`（§1 对比度、开关命名族裁定、组合层规范）
@@ -57,6 +58,9 @@ public static boolean isShowing(Window owner)
 /** 允许/禁止用户关闭当前对话框（取消按钮、×、Esc、点遮罩）；代码 close 不受影响。只作用于当前卡片。 */
 public static void setUserCloseEnabled(Window owner, boolean enabled)
 
+/** 开发者是否允许用户关闭（setUserCloseEnabled 设置的值；处理中的临时锁不计入）。无对话框时返回 true。须在 EDT 调用。 */
+public static boolean isUserCloseEnabled(Window owner)
+
 /** 确认通道：用户点确定或按 Enter 时，由组件在 EDT 上调用。 */
 public interface ConfirmHandler {
     void onConfirm(Completion done);
@@ -82,6 +86,7 @@ public static void show(Window owner, String title, String okText, String cancel
 public static void close(Window owner)                                 // 滑出关闭，触发 onClosed
 public static boolean isShowing(Window owner)                          // 须在 EDT 调用
 public static void setUserCloseEnabled(Window owner, boolean enabled)  // ×、Esc、点遮罩
+public static boolean isUserCloseEnabled(Window owner)                 // 无抽屉时返回 true；须在 EDT 调用
 ```
 
 ### 4.3 AstFormDialog / AstFormDrawer
@@ -141,7 +146,7 @@ public AstFormDialog setOnCancel(Runnable r)   // AstFormDrawer 上返回 AstFor
 - **AstFormDialog**：改用 4.1 的带确认通道的 `show`，在 ConfirmHandler 内依次处理分步推进、全量校验、调用监听器：
   - 同步 SubmitListener：返回 true → `success()`；返回 false 或抛异常 → `fail()`。既有契约不变；`setAsync(true)` 时保留旧的按钮 loading 外观。
   - AsyncSubmitListener：把 done 交给开发者；确定按钮 loading 文案取既有键 `formdialog.saving`。
-- **AstFormDrawer**：自建处理中状态——提交按钮 loading（`formdialog.saving`）、自身取消按钮禁用、`AstDrawer.setUserCloseEnabled(owner, false)`；`success()` → `AstDrawer.close(owner)`；`fail()` → 恢复。Completion 由 FormDrawer 自行实现，遵循 5.3 的规则。
+- **AstFormDrawer**：自建处理中状态——提交按钮 loading（`formdialog.saving`）、自身取消按钮禁用、`AstDrawer.setUserCloseEnabled(owner, false)`；`success()` → `AstDrawer.close(owner)`；`fail()` → 恢复，抽屉的用户关闭只恢复到进入处理中之前的状态（进入前用 `AstDrawer.isUserCloseEnabled` 记录，保留开发者锁，满足 5.1「两把锁独立」）。FormDrawer 自带的取消按钮同样受开发者锁约束。Completion 由 FormDrawer 自行实现，遵循 5.3 的规则。
 - **onCancel 触发时机**：只要没有提交成功就关闭——取消按钮、Esc、×、点遮罩、`close()`、被同一窗口的新弹窗顶替。提交成功不触发。
 - **close() / isShowing() 只针对本实例最近一次 show 的卡片**：卡片已被顶替时，`close()` 无操作、`isShowing()` 返回 false，不会误关其他弹窗。
 - **去反射**：删除 `hookCardConfirm`、`closeDrawerCard`；改写两个类注释中的「承载实现说明」。
@@ -155,6 +160,7 @@ public AstFormDialog setOnCancel(Runnable r)   // AstFormDrawer 上返回 AstFor
 | `close(owner, resultCode)` | 同上；resultCode 非法也抛 IAE | 无操作 | 任意 |
 | `isShowing(owner)` | IllegalArgumentException | 返回 false | EDT |
 | `setUserCloseEnabled(owner, b)` | IllegalArgumentException | 无操作 | 任意 |
+| `isUserCloseEnabled(owner)` | IllegalArgumentException | 返回 true | EDT |
 | `Completion` 的方法 | — | — | 任意 |
 | `ConfirmHandler.onConfirm` / `AsyncSubmitListener.onSubmit` | — | — | 由组件在 EDT 上调用 |
 | AstFormDialog / AstFormDrawer 的 `close()` | — | — | 任意（自动切换到 EDT） |
@@ -188,7 +194,7 @@ public AstFormDialog setOnCancel(Runnable r)   // AstFormDrawer 上返回 AstFor
 
 **AstDialog.selfCheck 新增**：
 1. `close(owner)` → 回调 RESULT_CANCEL、`isShowing` 为 false；`close(owner, RESULT_OK)` → RESULT_OK；非法结果码与 null owner → IAE；非 RootPaneContainer owner → close 无操作、isShowing 为 false；无卡片时 close 无操作，重复 close 幂等。
-2. `setUserCloseEnabled(false)`：取消按钮、×、Esc、点遮罩（用例中开启遮罩关闭）均关不掉；取消按钮与 × 处于禁用态；代码 close 仍可关闭；卡片关闭后再次 show 默认可关闭。
+2. `setUserCloseEnabled(false)`：取消按钮、×、Esc、点遮罩（用例中开启遮罩关闭）均关不掉；取消按钮与 × 处于禁用态；代码 close 仍可关闭；卡片关闭后再次 show 默认可关闭；`isUserCloseEnabled` 随之变化。
 3. ConfirmHandler 同步 `success` → RESULT_OK 且未进入处理中；同步 `fail` → 不关闭且未进入处理中。
 4. 异步：确认后进入处理中（确定按钮 loading、用户关闭被锁）；处理中再次确认不会重复调用 onConfirm；后台线程调用 `success` → 以 RESULT_OK 关闭；`fail` → 按钮恢复、解锁。
 5. 只结算一次：`success` 后再 `fail` 无效；卡片关闭后到达的 `success` 静默忽略、不抛异常。
@@ -208,8 +214,9 @@ public AstFormDialog setOnCancel(Runnable r)   // AstFormDrawer 上返回 AstFor
 5. `close()` 不误关：实例的卡片被其他弹窗顶替后，调用 `close()` 不影响新卡片。
 6. 同步 SubmitListener 与 `setAsync` 的既有断言保持通过。
 7. 对比度（AstFormDrawer）：处理中自身取消按钮的禁用文字满足 AA（FormDialog 的取消按钮属于 AstDialog 卡片，由 AstDialog 的断言覆盖）。
+8. 开发者锁保持（AstFormDrawer）：先 `AstDrawer.setUserCloseEnabled(owner, false)` 再提交失败，抽屉仍保持锁定，自带取消按钮也关不掉。
 
-**CompositeBoundaryCheck**：新增规则「composite 包源码禁止出现 `setAccessible(`」，违规时打印文件与行号、以非 0 退出；规则自带正反用例。
+**CompositeBoundaryCheck**：新增规则「composite 包源码禁止出现 `setAccessible(`」，违规时打印文件与行号、以非 0 退出。正向用例：在临时目录放置含 `setAccessible(` 的伪组合层源码，门禁应报红（退出码 1）；反向用例：去掉反射后的真实代码库应通过。
 
 **全量门禁**：`run-checks.bat`（或 `python3 tools/run-checks.py`）全绿；DocSnippetCheck 通过。
 
