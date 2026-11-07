@@ -933,10 +933,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.form.validate-report", "校验报工");
         DEFAULTS.put("demo.form.wo-placeholder", "如 WO-2609-018");
         DEFAULTS.put("demo.form.wo-rule", "工单号须为 WO-XXXX-XXX（4 位年月 + 3 位流水）");
-        DEFAULTS.put("demo.formdialog.async-boom", "异步第 {0} 次提交：listener 抛异常（模拟）→ 保窗 + 按钮恢复，可再次提交");
-        DEFAULTS.put("demo.formdialog.async-btn", "异步提交（2 秒延迟 · 首提故意抛异常）");
+        DEFAULTS.put("demo.formdialog.async-boom", "异步第 {0} 次提交：保存失败（模拟）→ 保窗 + 按钮恢复 + 错误提示，可再次提交");
+        DEFAULTS.put("demo.formdialog.async-btn", "异步提交（2 秒延迟 · 首提失败保窗 · 处理中锁定关闭）");
         DEFAULTS.put("demo.formdialog.async-done", "异步第 {0} 次提交成功：延迟 2 秒后关窗（{1} × {2}）");
-        DEFAULTS.put("demo.formdialog.async-hint", "提交期按钮 loading「保存中…」；首提故意抛异常保窗，再次提交成功关窗");
+        DEFAULTS.put("demo.formdialog.async-hint", "提交期按钮 loading「保存中…」且取消/×/Esc/遮罩锁定；首提模拟失败恢复并可再提交，次提成功关窗");
         DEFAULTS.put("demo.formdialog.async-title", "异步提交（2 秒模拟延迟）");
         DEFAULTS.put("demo.formdialog.boom-title", "保存失败（模拟）");
         DEFAULTS.put("demo.formdialog.contract-hint", "契约：listener 返回 true 关窗；false / 抛异常保窗（取消/Esc 不回调）");
@@ -947,7 +947,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.formdialog.edit-hint", "三字段经 setInitialValues 回填；提交回显「旧名 → 新名」");
         DEFAULTS.put("demo.formdialog.edit-title", "编辑物料");
         DEFAULTS.put("demo.formdialog.saved", "已提交：{0} × {1}（返回 true → 关窗）");
-        DEFAULTS.put("demo.formdialog.section", "弹窗表单（Spec 驱动 · 校验闸 · SubmitListener 契约 · setAsync）");
+        DEFAULTS.put("demo.formdialog.section", "弹窗表单（Spec 驱动 · 校验闸 · 同步/异步提交契约）");
         DEFAULTS.put("demo.formdialog.sync-btn", "同步提交（校验失败 → 补值 → 成功）");
         DEFAULTS.put("demo.formdialog.sync-hint", "名称留空点提交：校验失败不关窗（错误文案 + 首错聚焦）；补值再提交 → 成功 toast");
         DEFAULTS.put("demo.formdialog.steps-btn", "分步表单");
@@ -958,7 +958,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.formdialog.steps-hint", "分步模式（V2-4）：setSteps 两步（基本信息/确认提交）——FieldSpec.step 标记归组；「下一步」逐步校验、末步提交走既有 onSubmit 契约（首错落非当前步自动跳回）");
         // 抽屉表单演示节（AstFormDrawer；批七收尾 2026-10-05）
         DEFAULTS.put("demo.formdrawer.section", "抽屉表单（FormDialog 同构契约 · 右侧滑出 · 提交/校验/Esc 三路）");
-        DEFAULTS.put("demo.formdrawer.hint", "「抽屉编辑」打开两字段表单（名称必填 + 数量默认 18）：提交 → 回显值并关抽屉；名称留空提交 → 校验失败保抽屉（首错聚焦 + 错误行）；Esc / × / 取消 → 关闭不回调（取消路回显）。与 AstFormDialog 完全同构（Spec / SubmitListener / setAsync / setSteps 复用），仅承载从居中弹窗换右侧抽屉（宽度 setWidth 钳制 [240, 宿主宽×0.6]）");
+        DEFAULTS.put("demo.formdrawer.hint", "「抽屉编辑」打开两字段表单（名称必填 + 数量默认 18）：提交 → 回显值并关抽屉；名称留空提交 → 校验失败保抽屉（首错聚焦 + 错误行）；Esc / × / 取消 → 关闭不回调（取消路回显）。与 AstFormDialog 完全同构（Spec / 同步/异步提交契约复用），仅承载从居中弹窗换右侧抽屉（宽度 setWidth 钳制 [240, 宿主宽×0.6]）");
         DEFAULTS.put("demo.formdrawer.open-btn", "抽屉编辑");
         DEFAULTS.put("demo.formdrawer.title", "编辑物料（抽屉）");
         DEFAULTS.put("demo.formdrawer.field-name", "名称");

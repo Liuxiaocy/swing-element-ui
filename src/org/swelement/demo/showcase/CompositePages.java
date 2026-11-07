@@ -430,8 +430,8 @@ public final class CompositePages {
      * 聚合组件页（AstFormDialog Spec 驱动弹窗表单，组合层 composite 包）：
      * 三个按钮——同步提交（名称空首提校验失败保窗 → 补值再提成功 toast）、
      * 编辑回填（setInitialValues 三字段 → 提交回显新旧名）、异步提交
-     * （setAsync + 2 秒真后台延迟 + 首提故意抛异常保窗；后台完成后重放提交关窗——
-     * SubmitListener 契约「先返回 false，完成后自行重新提交」的实景示范）。
+     * （A3 AsyncSubmitListener + 2 秒真后台延迟：组件托管 loading/关闭锁/防重复；首提 fail 保窗 +
+     * 按钮恢复 + 错误提示，次提 success 关窗——AstDialog.Completion 异步结算契约的实景示范）。
      */
     private static JComponent demoFormDialog() {
         final String colName = AstMessages.get("demo.crudpage.col-name");
@@ -481,44 +481,37 @@ public final class CompositePages {
             }
         });
 
-        // ---- 异步提交：setAsync + 2 秒真后台延迟；奇数次提交故意抛异常（保窗 + 按钮恢复），
-        //      偶数次立即返回 false 保窗（EDT 不阻塞、loading 可见），后台完成后重放提交关窗 ----
+        // ---- 异步提交（A3 AsyncSubmitListener）：组件托管 loading/关闭锁/防重复；
+        //      首提 fail("...") 演示恢复+错误提示，次提 success 关窗 ----
         final AstButton asyncBtn = new AstButton(AstMessages.get("demo.formdialog.async-btn"));
         final int[] submits = {0};
-        final boolean[] finishing = {false};
         asyncBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 new AstFormDialog(AstMessages.get("demo.formdialog.async-title"),
                         crudFieldSpecs(colName, colType, colQty, types, AstMessages.get("demo.crudpage.mat-1")))
-                        .setAsync(true)
-                        .show(ownerOf(asyncBtn), new AstFormDialog.SubmitListener() {
-                            public boolean onSubmit(Map<String, String> values) {
-                                if (finishing[0]) return true;         // 后台完成后的重放路：返回 true → loading 中淡出关窗
+                        .show(ownerOf(asyncBtn), new AstFormDialog.AsyncSubmitListener() {
+                            public void onSubmit(final Map<String, String> values, final org.swelement.ui.AstDialog.Completion done) {
                                 submits[0]++;
-                                if (submits[0] % 2 == 1) {             // 首提故意抛异常：保窗 + 恢复按钮
-                                    echo.setText(AstMessages.getFmt("demo.formdialog.async-boom", submits[0]));
-                                    throw new IllegalStateException(AstMessages.get("demo.formdialog.boom-title"));
-                                }
-                                echo.setText(AstMessages.getFmt("demo.formdialog.async-done",
-                                        submits[0], values.get(colName), values.get(colQty)));
-                                final Window owner = ownerOf(asyncBtn);
                                 AsyncTasks.run(new AsyncTasks.BackgroundTask<Boolean>() {
-                                    public Boolean run() {
+                                    public Boolean run() throws Exception {
                                         try { Thread.sleep(2000); }               // 2 秒模拟保存往返
                                         catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                                        if (submits[0] % 2 == 1) throw new IllegalStateException(
+                                                AstMessages.get("demo.formdialog.boom-title"));
                                         return Boolean.TRUE;
                                     }
                                 }, new AsyncTasks.SuccessCallback<Boolean>() {
-                                    public void onSuccess(Boolean done) {
-                                        finishing[0] = true;
-                                        AstButton ok = findDialogPrimaryButton(owner);
-                                        if (ok != null) ok.doClick();    // 完成后自行重新提交（重放路返回 true 关窗）
-                                        else finishing[0] = false;       // 卡片已不在（用户已取消）：复位待下次
+                                    public void onSuccess(Boolean r) {
+                                        echo.setText(AstMessages.getFmt("demo.formdialog.async-done",
+                                                submits[0], values.get(colName), values.get(colQty)));
+                                        done.success();                            // 关窗
                                     }
                                 }, new AsyncTasks.FailureCallback() {
-                                    public void onFailure(Exception ex) { finishing[0] = false; }
+                                    public void onFailure(Exception ex) {
+                                        echo.setText(AstMessages.getFmt("demo.formdialog.async-boom", submits[0]));
+                                        done.fail(ex.getMessage());               // 保窗 + 错误提示
+                                    }
                                 });
-                                return false;                            // 保窗：loading 持续 2 秒（EDT 不阻塞）
                             }
                         });
             }
@@ -595,7 +588,7 @@ public final class CompositePages {
     private static Window ownerOf(Component c) {
         return SwingUtilities.getWindowAncestor(c);
     }
-    /** 宿主 GlassPane 子树 BFS 定位 AstDialog 卡片内 PRIMARY 按钮（异步完成重放提交用；
+    /** 宿主 GlassPane 子树 BFS 定位卡片内 PRIMARY 按钮（抽屉演示校验失败回显挂 listener 用；
      *  AstFormDialog 自检同款定位法：卡内唯一 PRIMARY = 确定按钮）。 */
     private static AstButton findDialogPrimaryButton(Window owner) {
         if (!(owner instanceof javax.swing.RootPaneContainer)) return null;
