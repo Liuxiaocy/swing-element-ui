@@ -461,15 +461,20 @@ public class AstFormDrawer {
     /** A3：抽屉版 Completion——自实现（无 AstDialog 卡片托管）：处理中态自持、只结算一次/EDT 化/过期忽略。 */
     private AstDialog.Completion drawerCompletion() {
         return new AstDialog.Completion() {
-            private boolean settledOnce;
+            /** 一次性闸：CAS 判重（T3 CompletionHandle 同款）——任意线程并发结算只放行第一次；fail 后重试=新句柄，天然成立。 */
+            private final java.util.concurrent.atomic.AtomicBoolean settledOnce =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
             public void success() { settle(true, null); }
             public void fail() { settle(false, null); }
             public void fail(String message) { settle(false, message); }
             private void settle(final boolean ok, final String msg) {
-                if (settledOnce) return;       // T3 教训：一次性语义每句柄一次（fail 后重试天然成立）
-                settledOnce = true;
+                if (!settledOnce.compareAndSet(false, true)) return;   // 只第一次生效（T3 教训：一次性语义每句柄一次）
                 Runnable edt = new Runnable() { public void run() {
-                    if (card == null || settled) return;     // 已关/被顶替：过期忽略
+                    // 过期忽略（spec §5.3）：与 close()/isShowing() 同谓词——卡片已卸载（外部 close/被顶替
+                    // 后 parent==null）即静默返回，不把旧会话的锁恢复/关闭作用到 owner 上当前的新卡。
+                    // 滑出动画中 parent 仍非 null 的残余窗口由 AstDrawer.currentDrawer 的 closing 短路兜底
+                    //（setUserCloseEnabled 与 close 均按 currentDrawer 定位，closing 卡视为无抽屉 → no-op）。
+                    if (card == null || card.getParent() == null || settled) return;   // 已关/被顶替：过期忽略
                     processing = false;                      // 解除防重复闸（fail 后可重试）
                     submitButton.setLoading(false);
                     AstDrawer.setUserCloseEnabled(activeOwner, closableBeforeProcessing);  // 恢复开发者锁快照（保留开发者锁）
@@ -951,6 +956,34 @@ public class AstFormDrawer {
             AstDrawer.close(f);
             AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "代码 close 收尾");
 
+            // ---- A3 钉：外部 close 后迟到 success 不误关同宿主新抽屉（过期结算 spec §5.3） ----
+            final AstDialog.Completion[] drStale = {null};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                new AstFormDrawer("迟到结算用例",
+                        new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                        .show(f, new AstFormDialog.AsyncSubmitListener() {
+                            public void onSubmit(Map<String, String> values, AstDialog.Completion done) { drStale[0] = done; }
+                        });
+                findPrimaryButton(findDrawerCard(f)).doClick();   // 进入处理中（句柄不结算）
+            }});
+            AwaitUtil.edtAwait(() -> drStale[0] != null, 3000, "迟到结算用例已回调");
+            AstDrawer.close(f);                           // 外部程序关闭（程序路径越处理中锁直关）
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "外部 close 关闭处理中抽屉");
+            final AstFormDrawer fdNew = new AstFormDrawer("新抽屉",
+                    new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT));
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                fdNew.show(f, noopListener());
+            }});
+            AwaitUtil.edtAwait(() -> fdNew.isShowing(), 3000, "新抽屉显示");
+            final Thread drStaleBg = new Thread(new Runnable() { public void run() { drStale[0].success(); }});
+            drStaleBg.start(); drStaleBg.join(2000);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });   // 队列屏障：迟到结算必已派发
+            assert fdNew.isShowing() : "迟到 success 不得误关新抽屉（isShowing 判属）";
+            assert AstDrawer.isShowing(f) : "迟到 success 不得启动新抽屉滑出（closing 短路口径）";
+            AwaitUtil.edtAwait(() -> fdNew.isShowing(), 3000, "新抽屉仍在显示");
+            AstDrawer.close(f);                           // 本用例收尾
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "迟到结算用例收尾");
+
             // ---- A3：实例 close()/isShowing/onCancel ----
             final boolean[] drCancelled = {false};
             final AstFormDrawer fd2 = new AstFormDrawer("onCancel 用例",
@@ -965,6 +998,22 @@ public class AstFormDrawer {
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { fd2.close(); }});
             AwaitUtil.edtAwait(() -> !fd2.isShowing(), 3000, "fd2.close 关闭");
             assert drCancelled[0] : "close() 触发 onCancel";
+
+            // ---- A3 钉：提交成功关抽屉后 onCancel 不触发（submittedOk 守卫直测） ----
+            final boolean[] drSuccessCancelled = {false};
+            final AstFormDrawer fd3 = new AstFormDrawer("成功不触发取消用例",
+                    new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"));
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                fd3.setOnCancel(new Runnable() { public void run() { drSuccessCancelled[0] = true; }})
+                   .show(f, new AstFormDialog.SubmitListener() {
+                       public boolean onSubmit(Map<String, String> values) { return true; }
+                   });
+                findPrimaryButton(findDrawerCard(f)).doClick();   // 同步成功提交
+            }});
+            AwaitUtil.edtAwait(() -> findDrawerCard(f) == null, 3000, "成功提交关抽屉");
+            // 摘卡与 onClosed 同一 EDT 回调顺序执行——卡片已可判离场即屏障后断言不触发
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+            assert !drSuccessCancelled[0] : "提交成功关抽屉不应触发 onCancel";
 
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); }});
         } catch (Throwable t) {
