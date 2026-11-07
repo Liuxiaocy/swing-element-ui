@@ -93,7 +93,10 @@ public class AstBreadcrumb extends AstAbstractComponent {
             boolean isLast = (i == items.size() - 1);
             FontMetrics m = isLast ? getFontMetrics(lastSegmentFont()) : fm;
             String clipped = clip(m, items.get(i), 200);
-            itemW = m.stringWidth(clipped) + 2 * ITEM_PAD;
+            // 功能④修正（2026-11-07）：脏区矩形与绘制/命中同口径计入图标宽
+            itemW = m.stringWidth(clipped) + 2 * ITEM_PAD
+                    + (i < iconFlags.size() && iconFlags.get(i) != null
+                            ? itemIconSize() + theme().getSpaceXs() : 0);
             if (i < idx) x += itemW + m.stringWidth(separator) + 2 * SEP_PAD;
         }
         return new Rectangle(x, 0, itemW, ROW_H);
@@ -353,7 +356,11 @@ public class AstBreadcrumb extends AstAbstractComponent {
             boolean isLast = (i == items.size() - 1);
             FontMetrics m = isLast ? g2.getFontMetrics(lastSegmentFont()) : fm; // S-4：末段 BOLD 度量
             String clipped = clip(m, items.get(i), 200);
-            int itemW = m.stringWidth(clipped) + 2 * ITEM_PAD;
+            // 功能④修正（2026-11-07）：命中矩形与绘制同口径计入图标宽（原式漏计——
+            // 图标把文字右移后悬停区仍按纯文字宽算，与实际项位置错开）
+            int itemW = m.stringWidth(clipped) + 2 * ITEM_PAD
+                    + (i < iconFlags.size() && iconFlags.get(i) != null
+                            ? itemIconSize() + theme().getSpaceXs() : 0);
             int segEnd = x + itemW;
             if (p.x >= x && p.x < segEnd && p.y >= 0 && p.y < ROW_H) { idx = i; break; }
             x = segEnd;
