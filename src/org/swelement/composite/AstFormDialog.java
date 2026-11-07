@@ -227,7 +227,13 @@ public class AstFormDialog {
      *
      * @param async true 开启
      * @return this（链式）
+     * @deprecated A3（spec §4.3）：SubmitListener 在 EDT 上同步执行，listener 不返回 loading
+     *         就转不起来（阻塞 EDT，spec §5.5）——新代码请用
+     *         {@link #show(Window, AsyncSubmitListener)}（组件托管 loading/关闭锁/防重复，
+     *         后台 {@code done.success()}/{@code fail()} 结算）。行为兼容保留：存量同步契约
+     *         逐字不变，自检 ⑻ 三态用例仍全量回归。
      */
+    @Deprecated
     public AstFormDialog setAsync(boolean async) {
         this.async = async;
         return this;
@@ -366,6 +372,10 @@ public class AstFormDialog {
         // ResultCallback 只承载取消侧：RESULT_CANCEL（取消/Esc/×/遮罩/close()/被顶替——被顶替走
         // finalizeCancel 也回调 CANCEL，天然覆盖）→ onCancel；RESULT_OK（提交成功）不触发。
         // 确定侧由确认闸（confirmGateFor）经 Completion 结算接管。
+        // AstDialog.show 同步消费 handler 且卡片由其创建——闸体创建时卡片尚不存在，挂卡引用经
+        // 单写者槽 cardRef 传递（show 返回即回填、先于任何确认——EDT 单线程），闸内同步分支
+        // 与分步装配同源（同一 card 对象），不读实例字段、不依赖字段赋值顺序。
+        final JComponent[] cardRef = new JComponent[1];
         AstDialog.show(owner, title,
                 stepTitles != null ? stepOkText()
                         : (okText != null ? okText : AstMessages.get("formdialog.submit")),
@@ -381,11 +391,12 @@ public class AstFormDialog {
                                     + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
                         }
                     }
-                }, confirmGateFor(listener));
+                }, confirmGateFor(listener, cardRef));
         final JComponent card = findDialogCard(owner);
         if (card == null) {
             throw new IllegalStateException("AstFormDialog: 未找到 AstDialog 卡片（弹层结构异常）");
         }
+        cardRef[0] = card;                     // 闸体挂卡引用回填（与下方分步装配/会话态同源同对象）
         activeOwner = owner;                   // A3 会话态：close()/isShowing() 判属（每次 show 刷新）
         activeCard = card;
         if (stepTitles != null) {
@@ -411,8 +422,12 @@ public class AstFormDialog {
      * 未结算返回会被卡片当作处理中（loading/关闭锁/防重复），校验失败与步进不得进入该态；
      * 未进处理中时 fail() 对卡片零副作用（按钮态不变）。同步路径 setAsync 的旧 loading 外观
      * 仍由本闸自理（结算不代管退出手动 loading）。
+     *
+     * @param listener 提交监听（SubmitListener 同步 / AsyncSubmitListener 异步，经 instanceof 分派）
+     * @param cardRef  本次 show 挂卡引用的单写者槽（openOnEdt 在 show 返回后回填；闸内同步分支
+     *                 定位确定按钮用——与分步装配同源同对象，不依赖 activeCard 字段赋值顺序）
      */
-    private AstDialog.ConfirmHandler confirmGateFor(final Object listener) {
+    private AstDialog.ConfirmHandler confirmGateFor(final Object listener, final JComponent[] cardRef) {
         return new AstDialog.ConfirmHandler() {
             public void onConfirm(final AstDialog.Completion done) {
                 if (stepTitles != null) {
@@ -449,7 +464,7 @@ public class AstFormDialog {
                 }
                 SubmitListener sync = (SubmitListener) listener;
                 boolean close = false;
-                AstButton okBtn = activeCard != null ? findOkButton(activeCard) : null;
+                AstButton okBtn = cardRef[0] != null ? findOkButton(cardRef[0]) : null;
                 try {
                     if (async && okBtn != null) {
                         okBtn.setLoadingText(AstMessages.get("formdialog.saving"));
@@ -803,19 +818,22 @@ public class AstFormDialog {
             final boolean[] sawLoading = {false};
             final boolean[] sawDisabled = {false};
             final javax.swing.JFrame ff = f;
-            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                new AstFormDialog("异步异常用例", new AstDynamicForm.FieldSpec("名称",
-                        AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
-                        .setAsync(true)
-                        .show(ff, new SubmitListener() {
-                            public boolean onSubmit(Map<String, String> values) {
-                                AstButton ok = findOkButton(findDialogCard(ff));
-                                sawLoading[0] = ok != null && ok.isLoading();
-                                sawDisabled[0] = ok != null && !ok.isEnabled();
-                                throw new IllegalStateException("boom（异步异常恢复用例）");
-                            }
-                        });
-            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() {
+                @SuppressWarnings("deprecation")   // ⑻ setAsync 旧外观回归：spec §4.3 弃用不删，契约保留
+                public void run() {
+                    new AstFormDialog("异步异常用例", new AstDynamicForm.FieldSpec("名称",
+                            AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                            .setAsync(true)
+                            .show(ff, new SubmitListener() {
+                                public boolean onSubmit(Map<String, String> values) {
+                                    AstButton ok = findOkButton(findDialogCard(ff));
+                                    sawLoading[0] = ok != null && ok.isLoading();
+                                    sawDisabled[0] = ok != null && !ok.isEnabled();
+                                    throw new IllegalStateException("boom（异步异常恢复用例）");
+                                }
+                            });
+                }
+            });
             AwaitUtil.edtAwait(() -> findDialogCard(ff) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(ff);
@@ -836,14 +854,17 @@ public class AstFormDialog {
 
             // ⑻-2 返回 false 保窗（真实产品路径：新弹窗 + listener 返回 false）
             final boolean[] calledFalse = {false};
-            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                new AstFormDialog("异步 false 用例", new AstDynamicForm.FieldSpec("名称",
-                        AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
-                        .setAsync(true)
-                        .show(ff, new SubmitListener() {
-                            public boolean onSubmit(Map<String, String> values) { calledFalse[0] = true; return false; }
-                        });
-            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() {
+                @SuppressWarnings("deprecation")   // ⑻-2 setAsync 旧外观回归（同 ⑻）
+                public void run() {
+                    new AstFormDialog("异步 false 用例", new AstDynamicForm.FieldSpec("名称",
+                            AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                            .setAsync(true)
+                            .show(ff, new SubmitListener() {
+                                public boolean onSubmit(Map<String, String> values) { calledFalse[0] = true; return false; }
+                            });
+                }
+            });
             AwaitUtil.edtAwait(() -> findDialogCard(ff) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 JComponent card = findDialogCard(ff);
@@ -859,14 +880,17 @@ public class AstFormDialog {
             AwaitUtil.edtAwait(() -> findDialogCard(ff) == null, 3000, "form dialog card removed");
 
             // ⑻-3 返回 true 关窗（异步链路收官：loading 中直接淡出）
-            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                new AstFormDialog("异步 true 用例", new AstDynamicForm.FieldSpec("名称",
-                        AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
-                        .setAsync(true)
-                        .show(ff, new SubmitListener() {
-                            public boolean onSubmit(Map<String, String> values) { return true; }
-                        });
-            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() {
+                @SuppressWarnings("deprecation")   // ⑻-3 setAsync 旧外观回归（同 ⑻）
+                public void run() {
+                    new AstFormDialog("异步 true 用例", new AstDynamicForm.FieldSpec("名称",
+                            AstDynamicForm.InputType.TEXT).required(true).defaultValue("已填"))
+                            .setAsync(true)
+                            .show(ff, new SubmitListener() {
+                                public boolean onSubmit(Map<String, String> values) { return true; }
+                            });
+                }
+            });
             AwaitUtil.edtAwait(() -> findDialogCard(ff) != null, 3000, "form dialog card mounted");
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 findOkButton(findDialogCard(ff)).doClick();
