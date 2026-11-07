@@ -359,8 +359,6 @@ public class AstDialog {
         private boolean userClosable = true;
         /** A3 处理中：onConfirm 返回未结算 → true；锁用户关闭、忽略重复确认（enterProcessing/exitProcessing 驱动）。 */
         private boolean processing = false;
-        /** A3 一次结算闸：Completion 只生效第一次。 */
-        private boolean completionSettled;
         /** 确认按钮引用（buildLayout 装配）：焦点陷阱初始焦点目标。 */
         private AstButton okButton;
         /** A3：取消按钮与 × 引用（锁状态刷新用；可能为 null——无取消按钮形态）。 */
@@ -564,17 +562,17 @@ public class AstDialog {
             if (finished) return;
             if (processing) return;                    // 处理中：忽略重复确认
             if (confirmHandler != null) {
-                final AstDialog.Completion done = createCompletion();
+                final CompletionHandle done = createCompletion();
                 try {
                     confirmHandler.onConfirm(done);
                 } catch (RuntimeException ex) {
-                    // A6 同口径：单行标记附消息、不打栈
+                    // A6 同口径：单行标记附消息、不打栈；无消息用静态回退文案（不打异常类名）
                     System.err.println("AstDialog: ConfirmHandler threw (kept open): "
-                            + (ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName()));
-                    if (!completionSettled) settleCompletion(false, null);
+                            + (ex.getMessage() != null ? ex.getMessage() : "(无消息异常)"));
+                    done.fail();                       // 经句柄 CAS：已结算则静默，未结算按 fail 落地
                     return;
                 }
-                if (!completionSettled) enterProcessing();   // 返回时未结算 → 处理中（EDT 同步语义）
+                if (!done.isSettled()) enterProcessing();   // 返回时未结算 → 处理中（EDT 同步语义）
                 return;
             }
             finish(RESULT_OK);
@@ -597,16 +595,35 @@ public class AstDialog {
             updateCloseAffordances();
         }
 
-        /** A3：创建本次确认的结算句柄（同一句柄可重复调，只第一次生效）。 */
-        AstDialog.Completion createCompletion() {
-            return new AstDialog.Completion() {
-                public void success() { settleCompletion(true, null); }
-                public void fail() { settleCompletion(false, null); }
-                public void fail(String message) { settleCompletion(false, message); }
-            };
+        /** A3：创建本次确认的结算句柄——每次确认一个新句柄（一次性闸在句柄级，fail 后重试天然成立）。 */
+        CompletionHandle createCompletion() {
+            return new CompletionHandle();
         }
 
-        /** 结算（EDT 化 + 只一次 + 过期忽略）。 */
+        /**
+         * A3：单次确认的结算句柄。「只第一次生效」在句柄级（AtomicBoolean CAS——任意线程并发
+         * 结算只有第一个进 settleCompletion，get() 带 volatile 读语义保证后台结算对 EDT 可见）；
+         * 「过期忽略」在卡片级（settleOnEdt 的 finished——卡片已开始关闭即静默忽略）。
+         */
+        private final class CompletionHandle implements AstDialog.Completion {
+            /** 一次性闸：CAS 判重，多线程并发结算只放行第一次。 */
+            private final java.util.concurrent.atomic.AtomicBoolean settled =
+                    new java.util.concurrent.atomic.AtomicBoolean(false);
+
+            public void success() { settle(true, null); }
+            public void fail() { settle(false, null); }
+            public void fail(String message) { settle(false, message); }
+
+            private void settle(boolean ok, String message) {
+                if (!settled.compareAndSet(false, true)) return;   // 只第一次生效
+                settleCompletion(ok, message);
+            }
+
+            /** 本句柄是否已结算（confirmPressed 判「onConfirm 返回时未结算→进处理中」用）。 */
+            boolean isSettled() { return settled.get(); }
+        }
+
+        /** 结算（EDT 化；一次性在句柄级 CAS，过期在卡片级 finished）。 */
         void settleCompletion(final boolean ok, final String message) {
             if (SwingUtilities.isEventDispatchThread()) {
                 settleOnEdt(ok, message);
@@ -616,9 +633,7 @@ public class AstDialog {
         }
 
         private void settleOnEdt(boolean ok, String message) {
-            if (completionSettled) return;             // 只一次
-            completionSettled = true;
-            if (finished) return;                      // 卡片已关：过期结算静默忽略
+            if (finished) return;                      // 卡片已开始关闭：过期结算静默忽略（卡片级）
             if (processing) exitProcessing();
             if (ok) { finish(RESULT_OK); return; }
             if (message != null && !message.isEmpty()) AstMessage.error(getWindow(), message);
@@ -1192,7 +1207,8 @@ public class AstDialog {
             assert findChildByText(pcard, "确定") == null : "loading 期按钮文字应已切换";
             pcard.triggerConfirm();                      // 二次确认（Enter 通道）：应被忽略（不重复回调）
             assert a3Calls[0] == 1 : "处理中重复确认不应再回调, calls=" + a3Calls[0];
-            assert !pcard.isUserClosable() || !pcard.isCancelUsable() : "处理中用户关闭不可用";
+            assert !pcard.isCancelUsable() && pcard.isUserClosable()
+                    : "处理中：用户关闭不可用（处理锁）且开发者锁独立（仍 true）";
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         // 后台线程 fail：恢复按钮 + 解处理中锁
@@ -1218,6 +1234,91 @@ public class AstDialog {
         try { Thread.sleep(150); } catch (InterruptedException ignore) {}
         assert res[0] == RESULT_CANCEL : "过期 success 静默忽略";
         AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 async fade-out finished and card removed");
+
+        // ---- A3：确认通道 —— fail 后重试：新句柄新一轮 onConfirm，这次 success 能关窗 ----
+        // （一次性闸在句柄级：卡片级旗标会让第二次确认跳过处理中、且其结算被吞——弹窗永无法确认关闭）
+        final int[] retryCalls = {0};
+        final AstDialog.Completion[] retryDone = new AstDialog.Completion[1];
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "A3-retry", "确定", "取消", simpleBody(),
+                new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                new AstDialog.ConfirmHandler() {
+                    public void onConfirm(AstDialog.Completion done) {
+                        retryCalls[0]++;
+                        if (retryCalls[0] == 1) done.fail();      // 第一次：同步 fail（不关窗）
+                        else retryDone[0] = done;                 // 第二次：留待后台 success
+                    }
+                });
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 retry card mounted");
+        res[0] = 0;
+        // 第一次确认：同步 fail → 不结算回调、保窗、未进处理中
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            clickComponent(findChildByText(currentCard(jf), "确定"));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+        assert retryCalls[0] == 1 : "第一次确认应回调 onConfirm";
+        assert res[0] == 0 && currentCard(jf) != null : "fail 后保窗";
+        assert currentCard(jf).isCancelUsable() : "同步 fail 未进处理中";
+        // 第二次确认（重试）：新句柄未结算 → 应进处理中（loading 文案 + 处理锁，开发者锁独立）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            DialogCardPanel rcard = currentCard(jf);
+            assert rcard != null : "重试卡片仍在";
+            clickComponent(findChildByText(rcard, "确定"));
+            assert findChildByText(rcard, AstMessages.get("formdialog.saving")) != null : "重试应进入处理中（loading 文案）";
+            assert !rcard.isCancelUsable() && rcard.isUserClosable() : "重试处理中：用户关闭锁生效且开发者锁独立";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> retryCalls[0] == 2 && retryDone[0] != null, 3000, "A3 retry second onConfirm");
+        final Thread bg2 = new Thread(new Runnable() { public void run() { retryDone[0].success(); }});
+        bg2.start();
+        try { bg2.join(2000); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> res[0] == RESULT_OK, 3000, "A3 retry success settles OK and closes");
+        AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 retry fade-out finished and card removed");
+
+        // ---- A3：确认通道 —— fail(message) 弹 AstMessage.error Toast；fail("") 等同 fail() 不弹 ----
+        final int[] msgCalls = {0};
+        final int[] toastBefore = {0};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "A3-msgfail", "确定", "取消", simpleBody(),
+                new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                new AstDialog.ConfirmHandler() {
+                    public void onConfirm(AstDialog.Completion done) {
+                        msgCalls[0]++;
+                        if (msgCalls[0] == 1) done.fail("保存失败：网络超时");   // 带 message → error Toast
+                        else done.fail("");                                     // 空串 → 等同 fail()，不弹
+                    }
+                });
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 msgfail card mounted");
+        res[0] = 0;
+        // 第一次：fail(message) → error Toast 可见（Toast 挂 ScreenLayer，不占对话框卡片）且不关窗
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            toastBefore[0] = AstMessage.getVisibleCount(jf);
+            clickComponent(findChildByText(currentCard(jf), "确定"));
+            assert AstMessage.getVisibleCount(jf) == toastBefore[0] + 1 : "fail(message) 应弹 error Toast";
+            assert res[0] == 0 && currentCard(jf) != null : "fail(message) 不结算回调、保窗";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        // 第二次：fail("") 等同 fail() —— 不新增 Toast（Toast 同步挂载，立即+余量双查）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            toastBefore[0] = AstMessage.getVisibleCount(jf);
+            clickComponent(findChildByText(currentCard(jf), "确定"));
+            assert AstMessage.getVisibleCount(jf) == toastBefore[0] : "空串消息不应弹 Toast";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(400); } catch (InterruptedException ignore) {}
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            assert AstMessage.getVisibleCount(jf) == toastBefore[0] : "空串消息仍不应弹 Toast（余量复查）";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AstDialog.close(jf);
+        AwaitUtil.edtAwait(() -> res[0] == RESULT_CANCEL, 3000, "A3 msgfail case cleanup");
+        AwaitUtil.edtAwait(() -> AstMessage.getVisibleCount(jf) == 0, 6000, "A3 msgfail toast drained");
+        AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 msgfail fade-out finished and card removed");
 
         // ---- A3：无取消按钮 + 确认通道 → Esc 走取消而非触发确认 ----
         final boolean[] escConfirmCalled = {false};
