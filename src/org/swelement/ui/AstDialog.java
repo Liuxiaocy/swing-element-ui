@@ -286,7 +286,7 @@ public class AstDialog {
      * A3：owner 上是否有对话框正在显示。口径为 CARD_KEY 收口：卡片从 GlassPane 摘除、
      * CARD_KEY 清空后才返回 false——关闭结算发起（用户关闭或 {@link #close(Window, int)}）
      * 后仍有一段淡出窗口（{@code animBase}=220ms 量级）可能返回 true；二次 show 清算前卡
-     * 时同步换卡、无残余窗口。
+     * 时同步换卡、无残余窗口。须在 EDT 调用（读宿主 RootPane 客户端属性，非线程安全）。
      *
      * @param owner 宿主窗口（非 null）
      * @throws IllegalArgumentException owner 为 null
@@ -326,7 +326,7 @@ public class AstDialog {
     }
 
     /**
-     * A3：开发者锁当前值（不含处理中的临时锁）。无对话框时返回 true。
+     * A3：开发者锁当前值（不含处理中的临时锁）。无对话框时返回 true。须在 EDT 调用。
      *
      * @param owner 宿主窗口（非 null）
      * @throws IllegalArgumentException owner 为 null
@@ -557,7 +557,7 @@ public class AstDialog {
             });
         }
 
-        /** 键盘触发（Enter）：等价点击确认按钮（经 okAction 汇聚——组合层可替换该字段挂校验闸）。 */
+        /** 键盘触发（Enter）：等价点击确认按钮（经 okAction 汇聚——按钮/键盘同一动作源；组合层经 ConfirmHandler 承载（A3））。 */
         void triggerConfirm() { if (okAction != null) okAction.run(); }
 
         /** A3：确认入口（按钮/键盘共用）——无 ConfirmHandler 走现状直关；有则回调通道。 */

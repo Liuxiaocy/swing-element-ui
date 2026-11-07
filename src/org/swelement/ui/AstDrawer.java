@@ -80,7 +80,7 @@ public class AstDrawer {
     }
 
     /**
-     * A3：owner 上是否有抽屉正在显示（滑出动画开始即算不显示）。
+     * A3：owner 上是否有抽屉正在显示（滑出动画开始即算不显示）。须在 EDT 调用（读宿主 RootPane 客户端属性，非线程安全）。
      *
      * @param owner 宿主窗口（非 null）
      * @throws IllegalArgumentException owner 为 null
@@ -111,7 +111,7 @@ public class AstDrawer {
     }
 
     /**
-     * A3：开发者锁当前值。无抽屉时返回 true。
+     * A3：开发者锁当前值。无抽屉时返回 true。须在 EDT 调用。
      *
      * @param owner 宿主窗口（非 null）
      * @throws IllegalArgumentException owner 为 null

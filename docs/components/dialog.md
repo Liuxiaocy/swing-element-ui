@@ -108,8 +108,8 @@ show 参数族（AstDialog 无实例状态，全部经静态方法传入）：
 | onResult | 结果回调方法（ResultCallback 接口） | int resultCode | void |
 | close | 关闭当前对话框（默认按取消结算） | Window owner | void |
 | close | 以指定结果码关闭 | Window owner, int resultCode（RESULT_OK / RESULT_CANCEL） | void |
-| isShowing | 是否有对话框正在显示 | Window owner | boolean |
-| setUserCloseEnabled / isUserCloseEnabled | 禁止/允许用户关闭（取消/×/Esc/遮罩；程序 close 不受限；随卡片生命周期） | Window owner, boolean / Window owner | void / boolean |
+| isShowing | 是否有对话框正在显示（须在 EDT 调用） | Window owner | boolean |
+| setUserCloseEnabled / isUserCloseEnabled | 禁止/允许用户关闭（取消/×/Esc/遮罩；程序 close 不受限；随卡片生命周期；isUserCloseEnabled 须在 EDT 调用） | Window owner, boolean / Window owner | void / boolean |
 
 需要 alert / confirm 快捷形态（类型图标 + 固定按钮）时用 AstMessageBox；不需要用户
 响应的轻量反馈用 AstMessage。

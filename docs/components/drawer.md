@@ -73,8 +73,8 @@ show 参数族（AstDrawer 无实例状态，全部经静态方法传入）：
 | show | 显示抽屉（默认尺寸、无关闭回调） | Window owner, Direction dir, String title, JComponent body | void |
 | show | 显示抽屉（指定尺寸与关闭回调） | Window owner, Direction dir, String title, JComponent body, int size, Runnable onClosed | void |
 | close | 关闭当前抽屉（滑出关闭并触发 onClosed） | Window owner | void |
-| isShowing | 是否有抽屉正在显示 | Window owner | boolean |
-| setUserCloseEnabled / isUserCloseEnabled | 禁止/允许用户关闭（×/Esc/遮罩；程序 close 不受限；随卡片生命周期） | Window owner, boolean / Window owner | void / boolean |
+| isShowing | 是否有抽屉正在显示（须在 EDT 调用） | Window owner | boolean |
+| setUserCloseEnabled / isUserCloseEnabled | 禁止/允许用户关闭（×/Esc/遮罩；程序 close 不受限；随卡片生命周期；isUserCloseEnabled 须在 EDT 调用） | Window owner, boolean / Window owner | void / boolean |
 
 与 Dialog 的分工：居中的确认 / 表单弹层用 AstDialog，侧边滑出的长内容面板用 Drawer；
 两者共用 GlassPane 模态机制。
