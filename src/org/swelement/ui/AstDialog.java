@@ -200,6 +200,54 @@ public class AstDialog {
         return new DialogCardPanel(title, okText, cancelText, body, cb, onClosed);
     }
 
+    // ==================== A3：编程式关闭与状态查询 ====================
+
+    /** A3：关闭 owner 上当前对话框（按取消结算：ResultCallback 收到 RESULT_CANCEL，淡出）。幂等。 */
+    public static void close(Window owner) { close(owner, RESULT_CANCEL); }
+
+    /**
+     * A3：以指定结果码关闭 owner 上当前对话框（淡出路径与按钮关闭一致）。
+     *
+     * @param owner      宿主窗口（非 null；非 RootPaneContainer 时无操作）
+     * @param resultCode 只能是 {@link #RESULT_OK} 或 {@link #RESULT_CANCEL}
+     * @throws IllegalArgumentException owner 为 null 或 resultCode 非法
+     */
+    public static void close(final Window owner, final int resultCode) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (resultCode != RESULT_OK && resultCode != RESULT_CANCEL) {
+            throw new IllegalArgumentException("resultCode must be RESULT_OK or RESULT_CANCEL, got " + resultCode);
+        }
+        if (SwingUtilities.isEventDispatchThread()) {
+            closeOnEdt(owner, resultCode);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { closeOnEdt(owner, resultCode); }});
+        }
+    }
+
+    private static void closeOnEdt(Window owner, int resultCode) {
+        DialogCardPanel card = currentCard(owner);
+        if (card == null) return;                     // 无卡片 / 非 RPC：无操作
+        card.finishFromOutside(resultCode);
+    }
+
+    /**
+     * A3：owner 上是否有对话框正在显示（已开始关闭即算不显示）。
+     *
+     * @param owner 宿主窗口（非 null）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static boolean isShowing(Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        return currentCard(owner) != null;
+    }
+
+    /** 按 CARD_KEY 定位当前对话框卡片；owner 非 RootPaneContainer / 无卡片返回 null（EDT 调用）。 */
+    static DialogCardPanel currentCard(Window owner) {
+        if (!(owner instanceof RootPaneContainer)) return null;
+        Object card = ((RootPaneContainer) owner).getRootPane().getClientProperty(CARD_KEY);
+        return card instanceof DialogCardPanel ? (DialogCardPanel) card : null;
+    }
+
     // --- Inner classes -----------------------------------------------------
 
     /**
@@ -454,6 +502,9 @@ public class AstDialog {
             }});
         }
 
+        /** A3：程序化关闭入口（不走按钮/键盘通道；与用户路径共用 finish 的防重入与淡出收口）。 */
+        void finishFromOutside(int resultCode) { finish(resultCode); }
+
         /**
          * 返回卡片首选尺寸。宽度取内容与最小宽度的较大值（上限 720px），
          * 高度包含标题栏、按钮栏、内容区和内边距（上限 640px）。
@@ -618,6 +669,22 @@ public class AstDialog {
         try { AstDialog.show(new Window((Frame)null) { }, "T", new JPanel(), null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner"; threw = false;
 
+        // A3 守卫：close/isShowing/setUserCloseEnabled 的 null owner → IAE；非法 resultCode → IAE；
+        // 非 RPC owner：close 无操作、isShowing 返回 false
+        threw = false;
+        try { AstDialog.close(null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 close(null) IAE"; threw = false;
+        try { AstDialog.close(new JFrame(), 0); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 close(owner, 0) IAE"; threw = false;
+        try { AstDialog.isShowing(null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 isShowing(null) IAE"; threw = false;
+        // setUserCloseEnabled 属 Task 2——本任务先注释（编译期无此 API），Task 2 完成后启用：
+        // try { AstDialog.setUserCloseEnabled(null, false); } catch (IllegalArgumentException iae) { threw = true; }
+        // assert threw : "A3 setUserCloseEnabled(null) IAE"; threw = false;
+        Window nonRpc3 = new Window((Frame) null) { };
+        AstDialog.close(nonRpc3);                       // 无操作不抛
+        assert !AstDialog.isShowing(nonRpc3) : "非 RPC owner isShowing=false";
+
         final Throwable[] err = {null};
         final int[] res = {0};
         final JFrame[] jfHolder = {null};
@@ -685,6 +752,27 @@ public class AstDialog {
             clickComponent(ok3);
             AwaitUtil.edtAwait(() -> res[0] != 0, 3000, "ok result received");
             assert res[0] == RESULT_OK : "OK still works after × cancel, actual=" + res[0];
+
+            // ---- A3：编程式关闭与状态查询 ----
+            AstDialog.show(jf, "A3-close", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+            AwaitUtil.edtAwait(() -> AstDialog.isShowing(jf), 3000, "A3 dialog visible via isShowing");
+            assert AstDialog.isShowing(jf) : "isShowing 应为 true";
+            res[0] = 0;
+            AstDialog.close(jf);
+            AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 closed via close(owner)");
+            assert res[0] == RESULT_CANCEL : "close(owner) 默认按取消结算, got " + res[0];
+
+            AstDialog.show(jf, "A3-close-ok", simpleBody(), new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+            AwaitUtil.edtAwait(() -> AstDialog.isShowing(jf), 3000, "A3 dialog 2 visible");
+            AstDialog.close(jf, RESULT_OK);
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_OK, 3000, "close(owner, RESULT_OK) settles OK");
+            // 卡片关闭后 isShowing 恒 false；重复 close 幂等
+            AstDialog.close(jf); AstDialog.close(jf);
+            assert res[0] == RESULT_OK : "重复 close 不应二次结算（幂等）, got " + res[0];
+            // 等淡出收口（onClosed 摘卡置 CARD_KEY=null）再断言——结算回调是同步的，
+            // 而 isShowing 按卡注册计，淡出期间（~220ms）短暂仍为 true（brief Step 3 语义说明）
+            AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3-2 fade-out finished and card removed");
+            assert !AstDialog.isShowing(jf) : "关闭后 isShowing 应为 false";
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
