@@ -853,8 +853,13 @@ public class AstDialog {
             assert !AstDialog.isShowing(jf) : "关闭后 isShowing 应为 false";
 
             // ---- A3：用户关闭锁 —— 取消/×/Esc/遮罩四路全锁，代码 close 可关 ----
-            AstDialog.show(jf, "A3-lock", "保存", "取消", simpleBody(),
-                    new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+            // 遮罩关闭默认须在 show 之前置位：show 当下捕获 maskDismiss 才安装遮罩监听器，
+            // 事后切换静态默认不补装（下方点遮罩断言会空转）；捕获后即复位，监听器随卡生命周期
+            AstDialog.setDefaultDismissOnMaskClick(true);
+            try {
+                AstDialog.show(jf, "A3-lock", "保存", "取消", simpleBody(),
+                        new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+            } finally { AstDialog.setDefaultDismissOnMaskClick(false); }
             AwaitUtil.edtAwait(() -> AstDialog.isShowing(jf), 3000, "A3 lock dialog visible");
             AstDialog.setUserCloseEnabled(jf, false);
             assert !AstDialog.isUserCloseEnabled(jf) : "开发者锁已置位";
@@ -879,15 +884,12 @@ public class AstDialog {
             try { Thread.sleep(200); } catch (InterruptedException ignore) {}   // 存量范式允许（等待关闭传播）
             assert res[0] == 0 : "锁定期取消/× 不应结算, got " + res[0];
             assert AstDialog.isShowing(jf) : "锁定期弹窗仍在";
-            AstDialog.setDefaultDismissOnMaskClick(true);
-            try {
-                GlassPane gpLock = (GlassPane) jf.getGlassPane();
-                gpLock.dispatchEvent(new java.awt.event.MouseEvent(gpLock,
-                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
-                        0, 1, 1, 1, false, java.awt.event.MouseEvent.BUTTON1));
-                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
-                assert res[0] == 0 : "锁定期点遮罩不应结算";
-            } finally { AstDialog.setDefaultDismissOnMaskClick(false); }
+            GlassPane gpLock = (GlassPane) jf.getGlassPane();       // 遮罩监听器已随 show 安装（见上）
+            gpLock.dispatchEvent(new java.awt.event.MouseEvent(gpLock,
+                    java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    0, 1, 1, 1, false, java.awt.event.MouseEvent.BUTTON1));   // (1,1) 卡外 → maskClick → triggerCancel → 锁闸
+            try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+            assert res[0] == 0 : "锁定期点遮罩不应结算";
             pressKeyEscSafe(jf);                                     // Esc 亦锁
             try { Thread.sleep(200); } catch (InterruptedException ignore) {}
             assert res[0] == 0 && AstDialog.isShowing(jf) : "锁定期 Esc 不应关窗";
