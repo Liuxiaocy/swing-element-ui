@@ -72,6 +72,22 @@ public class AstDialog {
         void onResult(int resultCode);
     }
 
+    /** A3：确认通道——用户点确定/按 Enter 时由组件在 EDT 上回调；耗时操作自起线程，完成后调用 done 结算。 */
+    public interface ConfirmHandler {
+        /** @param done 结算句柄（success/fail 只第一次生效；任意线程可调） */
+        void onConfirm(Completion done);
+    }
+
+    /** A3：一次确认的结算句柄。只有第一次调用生效；卡片已关闭后到达的结算静默忽略。 */
+    public interface Completion {
+        /** 关闭弹窗（ResultCallback 收到 RESULT_OK）。 */
+        void success();
+        /** 不关闭，确定按钮恢复可点（不弹提示）。 */
+        void fail();
+        /** 同 fail()，并以 AstMessage.error(owner, message) 提示；message 为 null/空串时等同 fail()。 */
+        void fail(String message);
+    }
+
     /**
      * 显示模态对话框（使用默认"确定"/"取消"按钮文字）。
      *
@@ -100,13 +116,33 @@ public class AstDialog {
      */
     public static void show(final Window owner, final String title, final String okText, final String cancelText,
                             final JComponent body, final ResultCallback cb) {
+        show(owner, title, okText, cancelText, body, cb, null);
+    }
+
+    /**
+     * A3：显示模态对话框并接管确认通道——用户点确定/按 Enter 时不直接关窗，先在 EDT 上回调
+     * {@code onConfirm(done)}；onConfirm 返回时未结算则进入处理中（确定按钮 loading、用户关闭
+     * 锁定、忽略重复确认），由后台调用 done.success()/fail() 结算。onConfirm 传 null 时与六参
+     * 版完全一致。
+     *
+     * @param owner     对话框所属的父窗口
+     * @param title     对话框标题
+     * @param okText    确定按钮文字
+     * @param cancelText 取消按钮文字，传 null 或空字符串则不显示取消按钮
+     * @param body      对话框内容区组件
+     * @param cb        结果回调，用户点击按钮或关闭时触发
+     * @param onConfirm 确认通道回调（EDT 上调用），null = 直连关窗（六参版行为）
+     * @throws IllegalArgumentException 如果 owner、title、okText 为 null，或 owner 不是 RootPaneContainer
+     */
+    public static void show(final Window owner, final String title, final String okText, final String cancelText,
+                            final JComponent body, final ResultCallback cb, final ConfirmHandler onConfirm) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (title == null) throw new IllegalArgumentException("title must not be null");
         if (okText == null) throw new IllegalArgumentException("okText must not be null");
         if (!(owner instanceof RootPaneContainer)) throw new IllegalArgumentException("owner must be a RootPaneContainer (JFrame/JDialog/...)");
         if (!SwingUtilities.isEventDispatchThread()) {
             SwingUtilities.invokeLater(new Runnable() { public void run() {
-                show(owner, title, okText, cancelText, body, cb);
+                show(owner, title, okText, cancelText, body, cb, onConfirm);
             }});
             return;
         }
@@ -124,7 +160,7 @@ public class AstDialog {
         // II1 点遮罩关闭监听（默认关；挂在 gp 上、落点在卡外才触发，onClosed 成对摘除）
         final boolean maskDismiss = defaultDismissOnMaskClick;
         final java.awt.event.MouseListener[] maskListenerHolder = new java.awt.event.MouseListener[1];
-        final JComponent card = makeCard(title, okText, cancelText, body, cb, new Runnable() { public void run() {
+        final JComponent card = makeCard(title, okText, cancelText, body, cb, onConfirm, new Runnable() { public void run() {
             // Called once card fade exits; remove from glass pane + deactivate modal glass
             if (trapHolder[0] != null) { trapHolder[0].uninstall(); trapHolder[0] = null; }
             if (maskListenerHolder[0] != null) { gp.removeMouseListener(maskListenerHolder[0]); maskListenerHolder[0] = null; }
@@ -197,7 +233,23 @@ public class AstDialog {
      * @return 对话框卡片面板组件
      */
     public static JComponent makeCard(String title, String okText, String cancelText, JComponent body, final ResultCallback cb, final Runnable onClosed) {
-        return new DialogCardPanel(title, okText, cancelText, body, cb, onClosed);
+        return makeCard(title, okText, cancelText, body, cb, null, onClosed);
+    }
+
+    /**
+     * 创建对话框卡片面板（A3 确认通道形态）。供 AstDialog 七参 show 复用。
+     *
+     * @param title      标题文字
+     * @param okText     确定按钮文字
+     * @param cancelText 取消按钮文字，可为 null
+     * @param body       内容区组件
+     * @param cb         结果回调，可为 null
+     * @param onConfirm  确认通道回调，null = 直连关窗（六参版行为）
+     * @param onClosed   卡片关闭动画完成后的回调
+     * @return 对话框卡片面板组件
+     */
+    public static JComponent makeCard(String title, String okText, String cancelText, JComponent body, final ResultCallback cb, final ConfirmHandler onConfirm, final Runnable onClosed) {
+        return new DialogCardPanel(title, okText, cancelText, body, cb, onConfirm, onClosed);
     }
 
     // ==================== A3：编程式关闭与状态查询 ====================
@@ -301,10 +353,14 @@ public class AstDialog {
         private Runnable okAction, cancelAction;
         /** 防重入结算闸：Esc/Enter/按钮多通道并发触发只结算一次。 */
         private boolean finished;
+        /** A3 确认通道；null = 直连关窗（现状行为）。 */
+        final ConfirmHandler confirmHandler;
         /** A3 开发者锁：false = 用户不可关闭（取消/×/Esc/遮罩；代码 close 不受限）。随卡生命周期，新卡默认 true。 */
         private boolean userClosable = true;
-        /** A3 处理中锁（与开发者锁独立；Task 3 的 enterProcessing/exitProcessing 在此构建，本任务仅声明并参与判定）。 */
+        /** A3 处理中：onConfirm 返回未结算 → true；锁用户关闭、忽略重复确认（enterProcessing/exitProcessing 驱动）。 */
         private boolean processing = false;
+        /** A3 一次结算闸：Completion 只生效第一次。 */
+        private boolean completionSettled;
         /** 确认按钮引用（buildLayout 装配）：焦点陷阱初始焦点目标。 */
         private AstButton okButton;
         /** A3：取消按钮与 × 引用（锁状态刷新用；可能为 null——无取消按钮形态）。 */
@@ -337,19 +393,21 @@ public class AstDialog {
         /**
          * 构造对话框卡片面板。
          *
-         * @param title     标题文字
-         * @param okText    确定按钮文字
+         * @param title      标题文字
+         * @param okText     确定按钮文字
          * @param cancelText 取消按钮文字，可为 null
-         * @param body      内容区组件，传 null 则使用空面板
-         * @param cb        结果回调
-         * @param onClosed  卡片关闭动画完成后的回调
+         * @param body       内容区组件，传 null 则使用空面板
+         * @param cb         结果回调
+         * @param onConfirm  A3 确认通道回调，null = 直连关窗（现状行为）
+         * @param onClosed   卡片关闭动画完成后的回调
          */
-        DialogCardPanel(final String title, final String okText, final String cancelText, JComponent body, final ResultCallback cb, final Runnable onClosed) {
+        DialogCardPanel(final String title, final String okText, final String cancelText, JComponent body, final ResultCallback cb, final ConfirmHandler onConfirm, final Runnable onClosed) {
             this.title = title;
             this.okText = okText;
             this.cancelText = cancelText;
             this.body = body == null ? new JPanel() : body;
             this.resultCallback = cb;
+            this.confirmHandler = onConfirm;
             this.onClosed = onClosed;
             buildLayout();
         }
@@ -466,7 +524,7 @@ public class AstDialog {
             footer.setOpaque(false);
             AstButton okBtn = new AstButton(okText, AstButton.Type.PRIMARY, false);
             this.okButton = okBtn;
-            this.okAction = new Runnable() { public void run() { finish(RESULT_OK); }};
+            this.okAction = new Runnable() { public void run() { confirmPressed(); }};
             okBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { okAction.run(); }});
             boolean hasCancel = cancelText != null && cancelText.length() > 0;
             if (hasCancel) {
@@ -498,8 +556,80 @@ public class AstDialog {
             });
         }
 
-        /** 键盘触发（Enter）：等价点击确认按钮。 */
+        /** 键盘触发（Enter）：等价点击确认按钮（经 okAction 汇聚——组合层可替换该字段挂校验闸）。 */
         void triggerConfirm() { if (okAction != null) okAction.run(); }
+
+        /** A3：确认入口（按钮/键盘共用）——无 ConfirmHandler 走现状直关；有则回调通道。 */
+        void confirmPressed() {
+            if (finished) return;
+            if (processing) return;                    // 处理中：忽略重复确认
+            if (confirmHandler != null) {
+                final AstDialog.Completion done = createCompletion();
+                try {
+                    confirmHandler.onConfirm(done);
+                } catch (RuntimeException ex) {
+                    // A6 同口径：单行标记附消息、不打栈
+                    System.err.println("AstDialog: ConfirmHandler threw (kept open): "
+                            + (ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName()));
+                    if (!completionSettled) settleCompletion(false, null);
+                    return;
+                }
+                if (!completionSettled) enterProcessing();   // 返回时未结算 → 处理中（EDT 同步语义）
+                return;
+            }
+            finish(RESULT_OK);
+        }
+
+        /** A3：进入处理中——确定按钮 loading（禁用+文案切换）、锁用户关闭。 */
+        void enterProcessing() {
+            processing = true;
+            if (okButton != null) {
+                okButton.setLoadingText(AstMessages.get("formdialog.saving"));
+                okButton.setLoading(true);
+            }
+            updateCloseAffordances();
+        }
+
+        /** A3：退出处理中——恢复确定按钮、解用户关闭锁。 */
+        void exitProcessing() {
+            processing = false;
+            if (okButton != null) okButton.setLoading(false);
+            updateCloseAffordances();
+        }
+
+        /** A3：创建本次确认的结算句柄（同一句柄可重复调，只第一次生效）。 */
+        AstDialog.Completion createCompletion() {
+            return new AstDialog.Completion() {
+                public void success() { settleCompletion(true, null); }
+                public void fail() { settleCompletion(false, null); }
+                public void fail(String message) { settleCompletion(false, message); }
+            };
+        }
+
+        /** 结算（EDT 化 + 只一次 + 过期忽略）。 */
+        void settleCompletion(final boolean ok, final String message) {
+            if (SwingUtilities.isEventDispatchThread()) {
+                settleOnEdt(ok, message);
+            } else {
+                SwingUtilities.invokeLater(new Runnable() { public void run() { settleOnEdt(ok, message); }});
+            }
+        }
+
+        private void settleOnEdt(boolean ok, String message) {
+            if (completionSettled) return;             // 只一次
+            completionSettled = true;
+            if (finished) return;                      // 卡片已关：过期结算静默忽略
+            if (processing) exitProcessing();
+            if (ok) { finish(RESULT_OK); return; }
+            if (message != null && !message.isEmpty()) AstMessage.error(getWindow(), message);
+        }
+
+        /** 本卡片所属窗口（结算提示定位用）。 */
+        Window getWindow() {
+            Component c = this;
+            while (c != null && !(c instanceof Window)) c = c.getParent();
+            return (Window) c;
+        }
 
         /**
          * 焦点陷阱初始焦点目标：确认按钮（AntD Modal defaultButton 语义；无确认钮场景返回 null
@@ -509,8 +639,16 @@ public class AstDialog {
          */
         Component defaultFocusComponent() { return okButton; }
 
-        /** 键盘触发（Esc）：等价点击取消按钮；无取消按钮时退化为确认。锁定期（isCancelUsable=false）无操作。 */
-        void triggerCancel() { if (!isCancelUsable()) return; if (cancelAction != null) cancelAction.run(); else triggerConfirm(); }
+        /**
+         * 键盘触发（Esc）：等价点击取消按钮；无取消按钮时——确认通道下按取消结算（A3：Esc ≠
+         * 意外提交），无通道时退化为确认（现状语义，MessageBox.alert 等）。锁定期（isCancelUsable=false）无操作。
+         */
+        void triggerCancel() {
+            if (!isCancelUsable()) return;             // A3 锁闸（Task 2）
+            if (cancelAction != null) cancelAction.run();
+            else if (confirmHandler != null) finish(RESULT_CANCEL);   // A3：确认通道下 Esc ≠ 意外提交
+            else triggerConfirm();                     // 现状语义保留（MessageBox.alert 等）
+        }
 
         /**
          * 二次 show 的同步清算（审核 F03）：立即回调取消结果并执行 onClosed，
@@ -901,6 +1039,58 @@ public class AstDialog {
             // 等淡出收口再离开 EDT 块（与上文 A3-2 同因）：旧卡 pending 的 onClosed 会在
             // 淡出完成后清 CARD_KEY/setActive(false)，若下个用例（T4）已 show 会误拆其现场
             AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3-lock fade-out finished and card removed");
+
+            // ---- A3：确认通道 —— 同步结算不进处理中 ----
+            res[0] = 0;
+            final boolean[] syncHandled = {false};
+            AstDialog.show(jf, "A3-sync", "确定", "取消", simpleBody(),
+                    new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                    new AstDialog.ConfirmHandler() {
+                        public void onConfirm(final AstDialog.Completion done) {
+                            syncHandled[0] = true;
+                            done.success();          // 同步结算
+                        }
+                    });
+            AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 sync card mounted");
+            // 触发确认：onConfirm 只在用户确认（按钮/Enter）时回调，须点确定（brief 漏此步）
+            clickComponent(findChildByText(currentCard(jf), "确定"));
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_OK, 3000, "A3 sync success settles OK");
+            assert syncHandled[0] : "ConfirmHandler 被调用";
+
+            // 同步 fail：不关、不进处理中（brief 漏 res 重置——上例残留 RESULT_OK 会令断言假失败）
+            res[0] = 0;
+            AstDialog.show(jf, "A3-syncfail", "确定", "取消", simpleBody(),
+                    new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                    new AstDialog.ConfirmHandler() {
+                        public void onConfirm(AstDialog.Completion done) { done.fail(); }
+                    });
+            AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 syncfail card mounted");
+            Component okBtn4 = findChildByText(currentCard(jf), "确定");
+            clickComponent(okBtn4);
+            try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+            assert res[0] == 0 : "同步 fail 不结算回调";
+            assert currentCard(jf) != null : "同步 fail 保窗";
+            assert okBtn4.isEnabled() : "未进处理中：按钮仍可用";
+            AstDialog.close(jf);
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_CANCEL, 3000, "syncfail case cleanup");
+
+            // ---- A3：确认通道 —— onConfirm 抛异常 → 按 fail 处理（保窗、不结算、不进处理中）----
+            res[0] = 0;
+            AstDialog.show(jf, "A3-throw", "确定", "取消", simpleBody(),
+                    new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                    new AstDialog.ConfirmHandler() {
+                        public void onConfirm(AstDialog.Completion done) { throw new RuntimeException("确认处理炸了"); }
+                    });
+            AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 throw card mounted");
+            clickComponent(findChildByText(currentCard(jf), "确定"));
+            try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+            assert res[0] == 0 : "onConfirm 异常不应结算回调";
+            assert currentCard(jf) != null : "onConfirm 异常保窗";
+            assert currentCard(jf).isCancelUsable() : "onConfirm 异常后未进处理中（用户关闭可用）";
+            AstDialog.close(jf);
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_CANCEL, 3000, "A3 throw case cleanup");
+            // 等淡出收口再离开 EDT 块（A3-lock 同因）：旧卡 pending 的 onClosed 不得误拆下个用例现场
+            AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 confirm-block fade-out finished and card removed");
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
@@ -966,6 +1156,86 @@ public class AstDialog {
             AwaitUtil.edtAwait(() -> res[0] == RESULT_OK, 3000, "enter degraded-feed ok received");
         }
         assert res[0] == RESULT_OK : "Enter on OK should confirm, actual=" + res[0];
+
+        // ---- A3：确认通道 —— 异步处理中：锁关闭、防重复提交、只结算一次、过期忽略 ----
+        res[0] = 0;   // T5 残留 RESULT_OK 会让中途「不结算」断言假失败（brief 漏重置）
+        final java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
+        final int[] a3Calls = {0};
+        final AstDialog.Completion[] doneRef = new AstDialog.Completion[1];
+        final AstDialog.Completion[] staleDone = new AstDialog.Completion[1];
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "A3-async", "确定", "取消", simpleBody(),
+                new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                new AstDialog.ConfirmHandler() {
+                    public void onConfirm(AstDialog.Completion done) {
+                        a3Calls[0]++;
+                        doneRef[0] = done;
+                        busy.countDown();             // 通知主线程：已进入处理中
+                    }
+                });
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 async card mounted");
+        // 触发首次确认：onConfirm 只在用户确认时回调，须点确定（brief 漏此步）
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            clickComponent(findChildByText(currentCard(jf), "确定"));
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> doneRef[0] != null, 3000, "A3 async confirm entered");
+        try { busy.await(); } catch (InterruptedException ignore) {}
+        // 处理中：用户关闭全锁 + 二次确认不重复回调
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            DialogCardPanel pcard = currentCard(jf);
+            assert pcard != null : "处理中卡片仍在";
+            // loading 期确定按钮已禁用且文字切换为「保存中…」——findChildByText("确定") 必落空、
+            // 点击路径全被禁用闸拦截；唯一可达的重复确认路径是 Enter 键位（triggerConfirm），直调真触达
+            assert findChildByText(pcard, "确定") == null : "loading 期按钮文字应已切换";
+            pcard.triggerConfirm();                      // 二次确认（Enter 通道）：应被忽略（不重复回调）
+            assert a3Calls[0] == 1 : "处理中重复确认不应再回调, calls=" + a3Calls[0];
+            assert !pcard.isUserClosable() || !pcard.isCancelUsable() : "处理中用户关闭不可用";
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        // 后台线程 fail：恢复按钮 + 解处理中锁
+        final Thread bg = new Thread(new Runnable() { public void run() { doneRef[0].fail(); }});
+        bg.start();
+        try { bg.join(2000); } catch (InterruptedException ignore) {}
+        AwaitUtil.edtAwait(() -> {
+            DialogCardPanel c = currentCard(jf);
+            return c != null && c.isCancelUsable();
+        }, 3000, "A3 async fail restored closable");
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.Completion d = doneRef[0];
+            d.success(); d.fail();                    // 二次结算：静默忽略
+            staleDone[0] = d;
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+        assert res[0] == 0 : "二次结算不应再触发回调";
+        // 过期结算：关闭后再 success → 静默忽略
+        AstDialog.close(jf);
+        AwaitUtil.edtAwait(() -> res[0] == RESULT_CANCEL, 3000, "A3 async case closed");
+        staleDone[0].success();                       // 已关：不抛、不再回调
+        try { Thread.sleep(150); } catch (InterruptedException ignore) {}
+        assert res[0] == RESULT_CANCEL : "过期 success 静默忽略";
+        AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 async fade-out finished and card removed");
+
+        // ---- A3：无取消按钮 + 确认通道 → Esc 走取消而非触发确认 ----
+        final boolean[] escConfirmCalled = {false};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstDialog.show(jf, "A3-noCancel", "确定", "", simpleBody(),
+                new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }},
+                new AstDialog.ConfirmHandler() {
+                    public void onConfirm(AstDialog.Completion done) { escConfirmCalled[0] = true; done.success(); }
+                });
+        }}); } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> currentCard(jf) != null, 3000, "A3 noCancel card mounted");
+        res[0] = 0;
+        pressKeyEscSafe(jf);
+        try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+        assert res[0] == RESULT_CANCEL : "无取消按钮+确认通道：Esc 应按取消结算, got " + res[0];
+        assert !escConfirmCalled[0] : "Esc 不应触发确认通道";
+        AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3 noCancel fade-out finished and card removed");
 
         // ---- 二次 show 防吞卡（审核 F03）：前卡回调同步清算 + 新卡正常工作 ----
         final int[] resA = {Integer.MIN_VALUE};
