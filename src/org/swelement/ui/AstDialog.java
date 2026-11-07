@@ -248,6 +248,40 @@ public class AstDialog {
         return card instanceof DialogCardPanel ? (DialogCardPanel) card : null;
     }
 
+    /**
+     * A3：允许/禁止用户关闭当前对话框（取消按钮、×、Esc、点遮罩）。程序 close 不受影响。
+     * 只作用于当前卡片；卡片关闭后失效，下次 show 默认允许。
+     *
+     * @param owner 宿主窗口（非 null；非 RootPaneContainer / 无卡片时无操作）
+     * @param enabled true 允许用户关闭
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static void setUserCloseEnabled(final Window owner, final boolean enabled) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (SwingUtilities.isEventDispatchThread()) {
+            setUserCloseEnabledOnEdt(owner, enabled);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { setUserCloseEnabledOnEdt(owner, enabled); }});
+        }
+    }
+
+    private static void setUserCloseEnabledOnEdt(Window owner, boolean enabled) {
+        DialogCardPanel card = currentCard(owner);
+        if (card != null) card.setUserClosable(enabled);
+    }
+
+    /**
+     * A3：开发者锁当前值（不含处理中的临时锁）。无对话框时返回 true。
+     *
+     * @param owner 宿主窗口（非 null）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static boolean isUserCloseEnabled(Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        DialogCardPanel card = currentCard(owner);
+        return card == null || card.isUserClosable();
+    }
+
     // --- Inner classes -----------------------------------------------------
 
     /**
@@ -267,8 +301,15 @@ public class AstDialog {
         private Runnable okAction, cancelAction;
         /** 防重入结算闸：Esc/Enter/按钮多通道并发触发只结算一次。 */
         private boolean finished;
+        /** A3 开发者锁：false = 用户不可关闭（取消/×/Esc/遮罩；代码 close 不受限）。随卡生命周期，新卡默认 true。 */
+        private boolean userClosable = true;
+        /** A3 处理中锁（与开发者锁独立；Task 3 的 enterProcessing/exitProcessing 在此构建，本任务仅声明并参与判定）。 */
+        private boolean processing = false;
         /** 确认按钮引用（buildLayout 装配）：焦点陷阱初始焦点目标。 */
         private AstButton okButton;
+        /** A3：取消按钮与 × 引用（锁状态刷新用；可能为 null——无取消按钮形态）。 */
+        private AstButton cancelButton;
+        private AstCloseButton closeXRef;
 
         /**
          * 卡片初始化：注册 fade 关闭过渡通道。
@@ -342,7 +383,8 @@ public class AstDialog {
             setBorder(BorderFactory.createEmptyBorder()); // 归零内衬：非间距值，用标准空边框（spec §9.3 结构例外）
             // Title: NORTH, height 48, bold 16, separator 1px at bottom, left padding 24, right padding 24
             final AstCloseButton closeX = new AstCloseButton(20);
-            closeX.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { finish(RESULT_CANCEL); }});
+            this.closeXRef = closeX;
+            closeX.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { if (isCancelUsable()) finish(RESULT_CANCEL); }});
             final JPanel titleBar = new JPanel() {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
@@ -429,7 +471,8 @@ public class AstDialog {
             boolean hasCancel = cancelText != null && cancelText.length() > 0;
             if (hasCancel) {
                 AstButton cancelBtn = new AstButton(cancelText, AstButton.Type.DEFAULT, false);
-                this.cancelAction = new Runnable() { public void run() { finish(RESULT_CANCEL); }};
+                this.cancelButton = cancelBtn;
+                this.cancelAction = new Runnable() { public void run() { if (isCancelUsable()) finish(RESULT_CANCEL); }};
                 cancelBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cancelAction.run(); }});
                 footer.add(cancelBtn);
             }
@@ -466,8 +509,8 @@ public class AstDialog {
          */
         Component defaultFocusComponent() { return okButton; }
 
-        /** 键盘触发（Esc）：等价点击取消按钮；无取消按钮时退化为确认。 */
-        void triggerCancel() { if (cancelAction != null) cancelAction.run(); else triggerConfirm(); }
+        /** 键盘触发（Esc）：等价点击取消按钮；无取消按钮时退化为确认。锁定期（isCancelUsable=false）无操作。 */
+        void triggerCancel() { if (!isCancelUsable()) return; if (cancelAction != null) cancelAction.run(); else triggerConfirm(); }
 
         /**
          * 二次 show 的同步清算（审核 F03）：立即回调取消结果并执行 onClosed，
@@ -504,6 +547,25 @@ public class AstDialog {
 
         /** A3：程序化关闭入口（不走按钮/键盘通道；与用户路径共用 finish 的防重入与淡出收口）。 */
         void finishFromOutside(int resultCode) { finish(resultCode); }
+
+        /** A3：设置开发者锁（EDT）。 */
+        void setUserClosable(boolean v) {
+            userClosable = v;
+            updateCloseAffordances();
+        }
+
+        /** A3：当前用户关闭是否可用（开发者锁；处理中锁由确认通道叠加，见 isCancelUsable）。 */
+        boolean isUserClosable() { return userClosable; }
+
+        /** A3：用户关闭是否可用（开发者锁 && 非处理中；两把锁独立判定点）。 */
+        boolean isCancelUsable() { return userClosable && !processing; }
+
+        /** A3：按锁状态刷新取消按钮与 × 的可用性。 */
+        void updateCloseAffordances() {
+            boolean usable = isCancelUsable();
+            if (cancelButton != null) cancelButton.setEnabled(usable);
+            if (closeXRef != null) closeXRef.setEnabled(usable);
+        }
 
         /**
          * 返回卡片首选尺寸。宽度取内容与最小宽度的较大值（上限 720px），
@@ -645,6 +707,23 @@ public class AstDialog {
         }
     }
 
+    /**
+     * A3 自检辅助：Esc 直喂 GlassPane 键盘监听器（与 T4 降级路径同一动作链，避免平台差异）。
+     * 本用例在 EDT 块内调用——invokeAndWait 在 EDT 上抛 Error 且不执行 Runnable，
+     * 故 EDT 上直接执行喂入（同线程同步派发，动作链不变），非 EDT 走屏障。
+     */
+    private static void pressKeyEscSafe(final JFrame jf) {
+        final Runnable feed = new Runnable() { public void run() {
+            if (jf.getGlassPane() instanceof GlassPane) {
+                ((GlassPane) jf.getGlassPane()).escKeyListenerForTest().eventDispatched(
+                        new KeyEvent(jf, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
+                                KeyEvent.VK_ESCAPE, '\u001b'));
+            }
+        }};
+        if (SwingUtilities.isEventDispatchThread()) feed.run();
+        else { try { SwingUtilities.invokeAndWait(feed); } catch (Throwable ignore) { } }
+    }
+
     /** 自检辅助：构造简单内容区（键位相 T4/T5 用）。 */
     private static JComponent simpleBody() {
         JPanel b = new JPanel(new BorderLayout());
@@ -678,9 +757,8 @@ public class AstDialog {
         assert threw : "A3 close(owner, 0) IAE"; threw = false;
         try { AstDialog.isShowing(null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "A3 isShowing(null) IAE"; threw = false;
-        // setUserCloseEnabled 属 Task 2——本任务先注释（编译期无此 API），Task 2 完成后启用：
-        // try { AstDialog.setUserCloseEnabled(null, false); } catch (IllegalArgumentException iae) { threw = true; }
-        // assert threw : "A3 setUserCloseEnabled(null) IAE"; threw = false;
+        try { AstDialog.setUserCloseEnabled(null, false); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 setUserCloseEnabled(null) IAE"; threw = false;
         Window nonRpc3 = new Window((Frame) null) { };
         AstDialog.close(nonRpc3);                       // 无操作不抛
         assert !AstDialog.isShowing(nonRpc3) : "非 RPC owner isShowing=false";
@@ -773,6 +851,54 @@ public class AstDialog {
             // 而 isShowing 按卡注册计，淡出期间（~220ms）短暂仍为 true（brief Step 3 语义说明）
             AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3-2 fade-out finished and card removed");
             assert !AstDialog.isShowing(jf) : "关闭后 isShowing 应为 false";
+
+            // ---- A3：用户关闭锁 —— 取消/×/Esc/遮罩四路全锁，代码 close 可关 ----
+            AstDialog.show(jf, "A3-lock", "保存", "取消", simpleBody(),
+                    new ResultCallback() { public void onResult(int resultCode) { res[0] = resultCode; }});
+            AwaitUtil.edtAwait(() -> AstDialog.isShowing(jf), 3000, "A3 lock dialog visible");
+            AstDialog.setUserCloseEnabled(jf, false);
+            assert !AstDialog.isUserCloseEnabled(jf) : "开发者锁已置位";
+            res[0] = 0;
+            DialogCardPanel lockCard = currentCard(jf);
+            Container lockRoot = lockCard;
+            Component cancelBtn2 = findChildByText(lockRoot, "取消");
+            Component closeX3 = null;
+            Queue<Container> bfs3 = new LinkedList<Container>(); bfs3.add(lockRoot);
+            while (!bfs3.isEmpty() && closeX3 == null) {
+                Container cur = bfs3.poll();
+                for (int i = 0; i < cur.getComponentCount(); i++) {
+                    Component ch = cur.getComponent(i);
+                    if (ch instanceof AstCloseButton) { closeX3 = ch; break; }
+                    if (ch instanceof Container) bfs3.add((Container) ch);
+                }
+            }
+            assert closeX3 != null && !closeX3.isEnabled() : "锁定期 × 应禁用";
+            assert cancelBtn2 != null && !cancelBtn2.isEnabled() : "锁定期取消按钮应禁用";
+            clickComponent(cancelBtn2);                              // 锁住：点了也不关
+            clickComponent(closeX3);
+            try { Thread.sleep(200); } catch (InterruptedException ignore) {}   // 存量范式允许（等待关闭传播）
+            assert res[0] == 0 : "锁定期取消/× 不应结算, got " + res[0];
+            assert AstDialog.isShowing(jf) : "锁定期弹窗仍在";
+            AstDialog.setDefaultDismissOnMaskClick(true);
+            try {
+                GlassPane gpLock = (GlassPane) jf.getGlassPane();
+                gpLock.dispatchEvent(new java.awt.event.MouseEvent(gpLock,
+                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                        0, 1, 1, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                assert res[0] == 0 : "锁定期点遮罩不应结算";
+            } finally { AstDialog.setDefaultDismissOnMaskClick(false); }
+            pressKeyEscSafe(jf);                                     // Esc 亦锁
+            try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+            assert res[0] == 0 && AstDialog.isShowing(jf) : "锁定期 Esc 不应关窗";
+            AstDialog.setUserCloseEnabled(jf, true);                 // 解锁后恢复
+            assert AstDialog.isUserCloseEnabled(jf);
+            assert cancelBtn2.isEnabled() && closeX3.isEnabled() : "解锁后按钮恢复";
+            AstDialog.close(jf);                                     // 代码关闭不受锁
+            AwaitUtil.edtAwait(() -> res[0] == RESULT_CANCEL, 3000, "代码 close 越锁关闭");
+            // 等淡出收口再离开 EDT 块（与上文 A3-2 同因）：旧卡 pending 的 onClosed 会在
+            // 淡出完成后清 CARD_KEY/setActive(false)，若下个用例（T4）已 show 会误拆其现场
+            AwaitUtil.edtAwait(() -> !AstDialog.isShowing(jf), 3000, "A3-lock fade-out finished and card removed");
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
 
