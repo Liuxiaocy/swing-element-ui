@@ -62,6 +62,73 @@ public class AstDrawer {
     /** 「边缘拖宽」当前全局开关。 */
     public static boolean isResizeEnabled() { return resizeEnabled; }
 
+    // ==================== A3：编程式关闭与状态查询 ====================
+
+    /** A3：关闭 owner 上当前抽屉（滑出动画 + onClosed 回调）。幂等；无抽屉时无操作。 */
+    public static void close(final Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (SwingUtilities.isEventDispatchThread()) {
+            closeOnEdt(owner);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { closeOnEdt(owner); }});
+        }
+    }
+
+    private static void closeOnEdt(Window owner) {
+        DrawerPanel card = currentDrawer(owner);
+        if (card != null) card.close(false);
+    }
+
+    /**
+     * A3：owner 上是否有抽屉正在显示（滑出动画开始即算不显示）。
+     *
+     * @param owner 宿主窗口（非 null）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static boolean isShowing(Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        return currentDrawer(owner) != null;
+    }
+
+    /**
+     * A3：允许/禁止用户关闭当前抽屉（×、Esc、点遮罩）。程序 close 不受影响；随卡片生命周期。
+     *
+     * @param owner 宿主窗口（非 null；非 RootPaneContainer / 无抽屉时无操作）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static void setUserCloseEnabled(final Window owner, final boolean enabled) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (SwingUtilities.isEventDispatchThread()) {
+            setUserCloseEnabledOnEdt(owner, enabled);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { setUserCloseEnabledOnEdt(owner, enabled); }});
+        }
+    }
+
+    private static void setUserCloseEnabledOnEdt(Window owner, boolean enabled) {
+        DrawerPanel card = currentDrawer(owner);
+        if (card != null) card.setUserClosable(enabled);
+    }
+
+    /**
+     * A3：开发者锁当前值。无抽屉时返回 true。
+     *
+     * @param owner 宿主窗口（非 null）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static boolean isUserCloseEnabled(Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        DrawerPanel card = currentDrawer(owner);
+        return card == null || card.isUserClosable();
+    }
+
+    /** 按 CARD_KEY 定位当前抽屉卡片（EDT 调用；非 RPC / 无卡 / 卡已开始关闭返回 null）。 */
+    static DrawerPanel currentDrawer(Window owner) {
+        if (!(owner instanceof RootPaneContainer)) return null;
+        Object card = ((RootPaneContainer) owner).getRootPane().getClientProperty(CARD_KEY);
+        return card instanceof DrawerPanel && !((DrawerPanel) card).closing ? (DrawerPanel) card : null;
+    }
+
     /**
      * 以默认尺寸显示抽屉（无关闭回调）。
      *
@@ -112,6 +179,7 @@ public class AstDrawer {
         Object existing = rpc.getRootPane().getClientProperty(CARD_KEY);
         if (existing instanceof DrawerPanel) {
             final DrawerPanel prev = (DrawerPanel) existing;
+            prev.closing = true;   // A3：替换即视为开始关闭（isShowing 口径一致；此路径不走 close()）
             prev.stopSlide();
             if (prev.trap != null) { prev.trap.uninstall(); prev.trap = null; }   // 替换路径同步卸陷阱
             if (prev.maskCloser != null) { gp.removeMouseListener(prev.maskCloser); prev.maskCloser = null; }
@@ -226,6 +294,12 @@ public class AstDrawer {
          * 表现为重复触发 onClosed 回调。
          */
         MouseListener maskCloser;
+        /** A3 开发者锁：false = × / Esc / 遮罩不可关闭（close() 程序路径不受限）。新卡默认 true。 */
+        private boolean userClosable = true;
+        /** A3：已开始关闭（isShowing 即 false；二次 close 幂等闸）。 */
+        boolean closing;
+        /** buildLayout 创建的 × 引用（A3 锁状态刷新可用性用）。 */
+        private AstCloseButton closeBtnRef;
         /** I2 模态焦点陷阱（开卡装/关卡卸/替换路径同步卸，见 openNew 与 show）。 */
         ModalFocusTrap trap;
 
@@ -387,8 +461,33 @@ public class AstDrawer {
         /** 停止当前滑入/滑出动画。 */
         void stopSlide() { slide.stop(); }
 
-        /** 关闭抽屉，触发内部关闭回调（执行滑出动画）。 */
+        /** A3：设置开发者锁（EDT）。 */
+        void setUserClosable(boolean v) { userClosable = v; updateCloseAffordances(); }
+
+        /** A3：开发者锁当前值。 */
+        boolean isUserClosable() { return userClosable; }
+
+        /** A3：用户关闭是否可用（抽屉无处理中语义；签名与 DialogCardPanel 对齐，FormDrawer 复用）。 */
+        boolean isCancelUsable() { return userClosable; }
+
+        /** A3：按锁状态刷新 × 可用性。 */
+        void updateCloseAffordances() {
+            if (closeBtnRef != null) closeBtnRef.setEnabled(userClosable);
+        }
+
+        /** 关闭抽屉（用户路径经锁闸；openNew 的 closeHandler/Esc/遮罩均属用户路径）。 */
         void close() {
+            close(true);
+        }
+
+        /**
+         * @param userInitiated true = 用户路径（× /Esc/遮罩/取消按钮），受开发者锁约束；
+         *                      false = 程序路径（AstDrawer.close 静态门面），越锁直关
+         */
+        void close(boolean userInitiated) {
+            if (closing) return;                       // 幂等
+            if (userInitiated && !isCancelUsable()) return;
+            closing = true;
             if (onClose != null) onClose.run();
         }
 
@@ -427,6 +526,7 @@ public class AstDrawer {
             // 关闭件（评审批 D）：自绘 36×36 × → 统一 AstCloseButton 20px（Dialog 同款）
             AstCloseButton closeBtn = new AstCloseButton(20);
             closeBtn.setOnClose(new Runnable() { public void run() { close(); }});
+            closeBtnRef = closeBtn;
             titleBar.add(closeBtn, BorderLayout.EAST);
             JPanel leftFill = new JPanel(); leftFill.setOpaque(false); leftFill.setPreferredSize(new Dimension(6, 36));
             titleBar.add(leftFill, BorderLayout.WEST);
@@ -537,6 +637,20 @@ public class AstDrawer {
                 0, x, y, 1, false, MouseEvent.BUTTON1);
     }
 
+    /** A3 自检辅助：BFS 找抽屉卡片内的 ×。 */
+    private static AstCloseButton findCloseButton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstCloseButton) return (AstCloseButton) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
     // --- self-check ---
     static void selfCheck() {
         org.swelement.core.theme.ThemeManager.ensureDefaultTheme();
@@ -551,6 +665,16 @@ public class AstDrawer {
         assert threw : "null body"; threw = false;
         try { AstDrawer.show(new Window((Frame)null) {}, Direction.RIGHT, "x", new JPanel()); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner";
+        // A3：编程式关闭三件套的 IAE 守卫（与 AstDialog 同口径）
+        threw = false;
+        try { AstDrawer.close(null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 drawer close(null) IAE"; threw = false;
+        try { AstDrawer.isShowing(null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 drawer isShowing(null) IAE"; threw = false;
+        try { AstDrawer.setUserCloseEnabled(null, false); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "A3 drawer setUserCloseEnabled(null) IAE";
+        AstDrawer.close(new Window((Frame)null) {});                 // 非 RPC：无操作
+        assert !AstDrawer.isShowing(new Window((Frame)null) {});     // 非 RPC：false
 
         // 评审批 D：贴边侧两角直角（几何断言：RIGHT 卡片右上角 (w-2,2) 在轮廓内、左上角圆角切角）
         // 注：quad 圆角在对角线方向只切到 (1.5,1.5)（r=4），(2,2) 仍在轮廓内，
@@ -579,7 +703,8 @@ public class AstDrawer {
                 } catch (Throwable t) { err[0] = t; }
             }});
             if (err[0] == null) AwaitUtil.edtAwait(() -> { Component gp0 = jfHolder[0].getGlassPane(); if (gp0 == null || !(gp0 instanceof Container)) return false; for (int i = 0; i < ((Container) gp0).getComponentCount(); i++) { Component ch = ((Container) gp0).getComponent(i); if (ch instanceof DrawerPanel && ch.getWidth() > 0 && ch.getHeight() > 0) return true; } return false; }, 3000, "drawer card mounted and laid out");
-            // 2) EDT：断言 glass pane + 找到 card + 点击遮罩关闭
+            // 2) EDT：断言 glass pane + 找到 card + 点击卡片内部不关 + 焦点陷阱
+            //    （原「点击遮罩关闭」用例后移：中间插 A3 编程式关闭用例，其会关掉首卡，遮罩用例重开新卡验证）
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
                     Component gp = jfHolder[0].getGlassPane();
@@ -595,12 +720,9 @@ public class AstDrawer {
                     assert bodyLbl != null : "body 标签应已挂载到抽屉";
                     assert bodyLbl.getWidth() > 0 && bodyLbl.getHeight() > 0 : "首次打开 body 应已完成布局（宽高>0），实际="
                             + bodyLbl.getWidth() + "x" + bodyLbl.getHeight();
-                    // 点击遮罩关闭（模态抽屉的基本行为）
+                    // 2a) 负向：点击卡片内部不应关闭
                     java.awt.Rectangle cb = cardHolder[0].getBounds();
                     int inX = cb.x + cb.width / 2, inY = cb.y + cb.height / 2;
-                    int maskX = Math.max(1, cb.x / 2), maskY = Math.max(1, cb.y + cb.height / 2);
-                    assert !cb.contains(maskX, maskY) : "遮罩测试点必须落在卡片之外，实际 card=" + cb;
-                    // 2a) 负向：点击卡片内部不应关闭
                     gp.dispatchEvent(mousePress(gp, inX, inY));
                     boolean stillOpen = false;
                     for (int i = 0; i < c.getComponentCount(); i++) {
@@ -613,7 +735,80 @@ public class AstDrawer {
                     java.awt.Component firstFocus = pol.getFirstComponent(jfHolder[0]);
                     assert firstFocus != null && SwingUtilities.isDescendingFrom(firstFocus, cardHolder[0])
                             : "陷阱首焦点应落在抽屉卡内, got=" + firstFocus;
-                    // 2b) 正向：点击遮罩（半透明黑区）应关闭
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] != null) throw new RuntimeException(err[0]);
+
+            // ---- A3：编程式关闭 / isShowing / 用户关闭锁 ----
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert AstDrawer.isShowing(jfHolder[0]) : "抽屉打开后 isShowing=true";
+                    AstDrawer.setUserCloseEnabled(jfHolder[0], false);
+                    assert !AstDrawer.isUserCloseEnabled(jfHolder[0]) : "开发者锁已置位";
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] != null) throw new RuntimeException(err[0]);
+            // 锁定期：× 关不掉（找 × 并 doClick）；Esc 直喂同链路被锁
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstCloseButton x = findCloseButton(cardHolder[0]);
+                    assert x != null : "找到抽屉 ×";
+                    assert !x.isEnabled() : "锁定期抽屉 × 应禁用";
+                    x.doClick();
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] != null) throw new RuntimeException(err[0]);
+            AwaitUtil.edtAwait(() -> AstDrawer.isShowing(jfHolder[0]), 3000, "锁定期抽屉仍在（× 无效）");
+            // Esc（gp WHEN_IN_FOCUSED_WINDOW action）锁定路径：直接调 action 验证（平台差异免疫）
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    javax.swing.ActionMap am = ((javax.swing.JComponent) jfHolder[0].getGlassPane()).getActionMap();
+                    javax.swing.Action a = am != null ? am.get("ast-drawer-close") : null;
+                    if (a != null) a.actionPerformed(new ActionEvent(this, 0, "esc"));
+                    assert AstDrawer.isShowing(jfHolder[0]) : "锁定期 Esc 不应关抽屉";
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] != null) throw new RuntimeException(err[0]);
+            // 解锁恢复（对齐 Dialog 侧「解锁后按钮恢复」断言），再锁回供下方越锁关闭用例
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstDrawer.setUserCloseEnabled(jfHolder[0], true);
+                    assert AstDrawer.isUserCloseEnabled(jfHolder[0]) : "解锁后 isUserCloseEnabled=true";
+                    AstCloseButton xr = findCloseButton(cardHolder[0]);
+                    assert xr != null && xr.isEnabled() : "解锁后抽屉 × 恢复可用";
+                    AstDrawer.setUserCloseEnabled(jfHolder[0], false);
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] != null) throw new RuntimeException(err[0]);
+            // 程序路径越锁：锁未解，代码 close 直关 → onClosed 回调（closed[0] 在首个用例已注册）
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstDrawer.close(jfHolder[0]);
+            }});
+            AwaitUtil.edtAwait(() -> !AstDrawer.isShowing(jfHolder[0]), 3000, "代码 close 越锁关闭抽屉");
+            AwaitUtil.edtAwait(() -> closed[0], 3000, "代码 close 触发 onClosed");
+
+            // 2b) 正向：解锁状态点遮罩（半透明黑区）仍可关（A3 用例已代码关掉首卡，这里重开一张未锁新卡）
+            closed[0] = false;
+            cardHolder[0] = null;
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstDrawer.show(jfHolder[0], Direction.RIGHT, "详情标题", new JLabel("抽屉正文"), 360,
+                            new Runnable() { public void run() { closed[0] = true; }});
+                } catch (Throwable t) { err[0] = t; }
+            }});
+            if (err[0] == null) AwaitUtil.edtAwait(() -> { Component gp0 = jfHolder[0].getGlassPane(); if (gp0 == null || !(gp0 instanceof Container)) return false; for (int i = 0; i < ((Container) gp0).getComponentCount(); i++) { Component ch = ((Container) gp0).getComponent(i); if (ch instanceof DrawerPanel && ch.getWidth() > 0 && ch.getHeight() > 0) return true; } return false; }, 3000, "drawer card mounted and laid out");
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    Component gp = jfHolder[0].getGlassPane();
+                    Container c = (Container) gp;
+                    for (int i = 0; i < c.getComponentCount(); i++) {
+                        Component ch = c.getComponent(i);
+                        if (ch instanceof DrawerPanel) { cardHolder[0] = (DrawerPanel) ch; break; }
+                    }
+                    assert cardHolder[0] != null : "遮罩用例抽屉卡应挂载到 glass pane";
+                    java.awt.Rectangle cb = cardHolder[0].getBounds();
+                    int maskX = Math.max(1, cb.x / 2), maskY = Math.max(1, cb.y + cb.height / 2);
+                    assert !cb.contains(maskX, maskY) : "遮罩测试点必须落在卡片之外，实际 card=" + cb;
                     gp.dispatchEvent(mousePress(gp, maskX, maskY));
                 } catch (Throwable t) { err[0] = t; }
             }});
