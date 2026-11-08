@@ -4079,6 +4079,29 @@ System.out.println("AstTable self-check OK");
             assert Integer.valueOf(100).equals(tu.getValueAt(0, 1)) : "③ raw0 单元保留未误撤";
             assert tu.canUndo() : "③ raw0 单元仍在栈（可再撤）";
 
+            // ③b redo 栈手术（T3 评审遗留搭车）：undo 后单元入 redo 栈 → removeRows → redo 栈与撤销栈
+            //    同口径手术。布置：raw1/raw3 先后造史再两次 undo → redo 栈底→顶 [U3, U1]（栈顶 U1 键行
+            //    即将被删）；删 raw1 → U1 整组丢弃、U3 平移到新 raw2。判别：redo 栈未手术 → 首次 redo
+            //    弹 U1 把 101 错挂到新 raw1（r2）；只平移不摘 → 弹出越界 U1 空写、U3 未重放；只摘不平移
+            //    → U3 写到新 raw3（r4）——三种变异均在下方首个值断言处失败
+            AstTable tro = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tro.addRow("r0", 0); tro.addRow("r1", 1); tro.addRow("r2", 2);
+            tro.addRow("r3", 3); tro.addRow("r4", 4);
+            tro.setValueAt(1, 1, Integer.valueOf(101));
+            tro.setValueAt(3, 1, Integer.valueOf(103));
+            tro.undo(); tro.undo();   // redo 栈 [U3, U1]（栈顶 U1）；两格回模型原值
+            assert tro.canRedo() && !tro.canUndo() && Integer.valueOf(1).equals(tro.getValueAt(1, 1))
+                && Integer.valueOf(3).equals(tro.getValueAt(3, 1)) : "前置③b：两单元均已 undo 入 redo 栈";
+            tro.removeRows(1);   // 删 r1 → 存活序 [r0,r2,r3,r4]（旧 raw3 → 新 raw2）
+            assert tro.canRedo() : "③b 存活单元 U3 仍在 redo 栈";
+            tro.redo();          // 应重放平移后的 U3（U1 已随被删行整组丢弃，不得写回）
+            assert Integer.valueOf(103).equals(tro.getValueAt(2, 1))
+                && Integer.valueOf(2).equals(tro.getValueAt(1, 1)) && Integer.valueOf(4).equals(tro.getValueAt(3, 1))
+                : "③b redo 重放 U3 落新 raw2=r3（103）；被删键单元无写回（新 raw1=r2 仍模型原值 2）、无错挂"
+                + "（新 raw3=r4 仍 4）, got " + tro.getValueAt(1, 1) + "/" + tro.getValueAt(2, 1) + "/" + tro.getValueAt(3, 1);
+            assert !tro.canRedo() && tro.canUndo() : "③b redo 栈恰一存活单元（被删键单元已丢弃）；重放后转回撤销栈";
+
             // ⑤ 树级联 + treeExpanded/父链平移：前(raw0) + 父(raw1) + 子(raw2) + 根2(raw3)
             AstTable tt = new AstTable(new AstTableModel(java.util.Arrays.asList(
                 new AstTableColumn("名", 80), new AstTableColumn("值", 80))));
@@ -4189,7 +4212,7 @@ System.out.println("AstTable self-check OK");
             assert rfg.equals(tc.getRowForeground(1)) : "R10 rowFgOverlay 随行平移";
             assert tc.getCellBackground(0, 1) == null : "R10 被删行格色摘除";
 
-            tr.dispose(); tu.dispose(); tt.dispose(); texp.dispose();
+            tr.dispose(); tu.dispose(); tro.dispose(); tt.dispose(); texp.dispose();
             tp.dispose(); tselr.dispose(); ta.dispose(); tc.dispose();
         }
     }

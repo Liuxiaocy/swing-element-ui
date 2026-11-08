@@ -12,7 +12,8 @@
 | `addRow(Object... values)` / `addRows(List)` | 尾部追加；列数不符抛 IAE |
 | `clearRows()` | 清空（覆盖层/撤销同清） |
 | `getValueAt(int row, int col)` | **实效值**：编辑覆盖层优先，回落模型值。行号为视图行（含详情行语义） |
-| `setValueAt` 经编辑管线 | 无门面直设——写入走 `commitEdit`（覆盖层 + 标脏 + 监听 + 撤销单元）；程序化写值请经 `core.table.setValueAt` 或编辑器路径（测试口径） |
+| `setValueAt(int rawRow, int leafCol, Object value)`（A4） | 程序化写格，**raw 行**坐标（排序/筛选稳定）。走编辑覆盖层——与用户编辑同链：标脏、入撤销栈、`CellEditListener`/列值监听通知、重绘；不写回模型。同实效值 no-op（不入栈）；`null` = 清除该格编辑（回模型原值，行内无残余编辑时摘脏；可撤销）；不受 `setEditable` 门控；行/列越界 IOOBE（消息附界） |
+| `removeRows(int... rawRows)` / `removeRow(int rawRow)`（A4） | **手术式**删行（raw 行）：内核覆盖层/脏行/撤销重做栈/格行底墨色与模型展开集/合并/行状态/树登记按 old→new 映射平移，被删键条目摘除；撤销/重做单元任一键被删 → **整组丢弃**。树模式级联子孙。原子：全量校验（含级联）后才动刀——越界 IOOBE 整体不动；空数组 no-op、null IAE；去重、无序可。合计缓存失效（dataVersion）、分页重切（越界页钳末页）、选择清空（UI + 模型镜像） |
 
 ## 查询（2026-11 批一）
 
@@ -23,8 +24,8 @@
 
 **行号口径**：本组件有三套行号——`raw`（原始，跨排序/过滤/分页稳定）、
 视图行（排序/过滤后的数据序）、桥行（含展开详情行）。查询与状态 API
-（setRowStatus/setSpan/setRowBackground）统一用 **raw**；选择 API 用
-视图行。
+（setRowStatus/setSpan/setRowBackground）与程序化增删改（setValueAt/removeRows）
+统一用 **raw**；选择 API 用视图行。
 
 ## 着色（批一底色 + 批三墨色）
 
@@ -63,8 +64,9 @@
 
 | 方法 | 语义与边界 |
 |---|---|
-| `isRowDirty(raw)` / `getDirtyRows()` / `commitDirtyRows()` / `discardDirtyRows()` | 脏行 = 覆盖层存在；提交 = 逐格 CellEditListener 回调 + 清覆盖层 |
-| `undo()` / `redo()` / `canUndo()` / `canRedo()` | 撤销单元 = 单格；一次粘贴 = 一个单元 |
+| `isRowDirty(row)` / `getDirtyRows()` / `commitDirtyRows()` / `discardDirtyRows()` | 视图行口径；脏行 = 覆盖层存在；提交 = 逐格 CellEditListener 回调 + 清覆盖层（不清撤销栈）；**丢弃同清撤销/重做栈**（A4：撤销单元与覆盖层同生共死，残留单元经 undo 会复活已丢弃编辑） |
+| `undo()` / `redo()` / `canUndo()` / `canRedo()` | 撤销单元 = 单格；一次粘贴 = 一个单元；上限 100。`setRows`/`clearRows`/`discardDirtyRows` 清空；`removeRows` 手术（含被删键单元整组丢弃、其余平移） |
+| `setEditable(boolean)` / `isEditable()`（A4） | 只读开关（默认 true）：false 禁双击/F2 编辑与 Ctrl+V 粘贴写入，编辑会话中关闭 = 取消（不提交、不入栈、不标脏）；显示/选中/滚动不变；程序化 `setValueAt` 不受门控 |
 | `setSpan(raw, col, rowspan, colspan)` | 合并单元格；<1 抛 IAE；越界 IOOBE |
 | `setRowStatus(raw, Status)` | 语义底色（被自定义行色压制——见着色优先级） |
 

@@ -65,8 +65,8 @@ import java.util.function.IntConsumer;
  *   page.setDataLoader((p, ps, params) -&gt; dao.page(p, ps, params));      // 或 setData(allRows) 内存模式
  *   page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", FilterFieldSpec.Type.TEXT));
  *   page.onCreate(() -&gt; AstFormDialog.show(frame, "新增", specs, v -&gt; { save(v); page.reload(); return true; }));
- *   page.setRowEditor((table, rawRow) -&gt; editRow(table, rawRow));
- *   page.setDeleteConfirm(rawRows -&gt; { remove(rawRows); });              // 确认后自动 reload
+ *   page.setRowEditor((table, row) -&gt; editRow(table, row));              // row = 数据视图行号
+ *   page.setDeleteConfirm(rows -&gt; { remove(rows); });                    // 确认后自动 reload
  * </pre></p>
  *
  * <p><b>双模式与切换语义</b>：{@link #setDataLoader} 进入 loader 模式（翻页/查询/刷新均经
@@ -81,15 +81,19 @@ import java.util.function.IntConsumer;
  *
  * <p><b>CRUD 三通道</b>：{@link #onCreate} 工具栏出现 PRIMARY「新增」按钮（toolbar 槽空则自动建
  * {@code AstRow}；已设 AstRow 工具行则复用追加，非 AstRow 自定义工具栏抛 {@code IllegalStateException}
- * ——按钮落位需要行容器）；{@link #setRowEditor} 表行<b>双击</b>回调 {@code (table, rawRow)}
+ * ——按钮落位需要行容器）；{@link #setRowEditor} 表行<b>双击</b>回调 {@code (table, row)}
  * （数据视图行号，与 getValueAt/getSelectedRows/getDirtyRows 同一索引空间；单击不触发；经内层
  * JTable 鼠标事件接入——AstTable 门面唯一行监听 {@code setRowClickListener} 为单击语义，不适用）；
  * {@link #setDeleteConfirm} 自动启用 MULTI 选择 + 工具栏出现 DANGER「删除」按钮 →
- * {@code AstMessageBox.confirm(宿主, "确认删除选中的 N 行？")} → 确认回调收选中 rawRows、完成后自动
- * {@link #reload}，取消不动。<b>确认期间数据被刷新（在途异步装载回填/翻页/查询——GlassPane
+ * {@code AstMessageBox.confirm(宿主, "确认删除选中的 N 行？")} → 确认回调收选中行号（同为数据视图
+ * 行号）、完成后自动 {@link #reload}，取消不动。<b>确认期间数据被刷新（在途异步装载回填/翻页/查询——GlassPane
  * 模态不阻塞 EDT 队列）则确认作废</b>：提示重新选择、不执行回调（捕获期行号已不指向用户
  * 当初选中的记录，防错删）。未配置的通道不出现对应按钮。选择模式可经 {@link #setRowSelection}
- * 显式指定（NONE 经内层表 rowSelectionAllowed=false 实现——AstTableModel 无 NONE 枚举值）。</p>
+ * 显式指定（NONE 经内层表 rowSelectionAllowed=false 实现——AstTableModel 无 NONE 枚举值）。
+ * <b>行号口径</b>：两条行回调的行号均<b>非</b> AstTable 原始行号（raw）——需 raw 坐标
+ * （{@code setValueAt}/{@code removeRows}/{@code setRowStatus} 等）时经
+ * {@code getTable().getModel().rawRowOf(row)} 换算（表内排序下稳定；内层表列筛选
+ * {@code setFilter}/表头漏斗不在本页行号口径内——本页筛选走 FilterBar）。</p>
  *
  * <p><b>DirtyBar 可见性接线（读源裁定）</b>：AstTable 无脏行变化监听（{@code CellEditListener}
  * 包私有、门面未暴露），且编辑提交路径（CoreTable.setValueAt → commitEdit）只重绘不触发
@@ -701,8 +705,9 @@ public class AstCrudPage extends AstListPage {
     }
 
     /**
-     * 行编辑通道：表行<b>双击</b>回调 {@code ed(table, rawRow)}——rawRow 为数据视图行号
-     * （与 getValueAt/getSelectedRows 同索引空间），典型接 FormDialog 回填编辑、提交后 reload。
+     * 行编辑通道：表行<b>双击</b>回调 {@code ed(table, row)}——row 为数据视图行号
+     * （与 getValueAt/getSelectedRows 同索引空间；非 AstTable 原始行号，换算见类注释「行号口径」），
+     * 典型接 FormDialog 回填编辑、提交后 reload。
      *
      * @param ed 编辑入口（非 null）
      * @return this（链式）
@@ -716,17 +721,20 @@ public class AstCrudPage extends AstListPage {
 
     /**
      * 删除通道：自动启用 MULTI 行选择 + 工具栏出现 DANGER「删除」按钮 →
-     * {@code AstMessageBox.confirm}「确认删除选中的 N 行？」→ 确认后回调 cb 收选中 rawRows、
-     * 完成自动 {@link #reload}；取消不动。未选中点击删除仅提示不弹确认。
+     * {@code AstMessageBox.confirm}「确认删除选中的 N 行？」→ 确认后回调 cb 收选中行号、
+     * 完成自动 {@link #reload}；取消不动。未选中点击删除仅提示不弹确认。回调行号 =
+     * {@code getTable().getSelectedRows()} 原值——<b>数据视图行号</b>（与 getValueAt 同索引空间，
+     * 可直接 {@code getTable().getValueAt(row, col)} 取所删记录；<b>非</b> AstTable 原始行号，
+     * 需 raw 坐标时经 {@code getTable().getModel().rawRowOf(row)} 换算）。
      *
      * <p><b>数据源更新责任在回调方</b>：回调收行号后须自行更新数据，否则 reload 后被删行
      * 会回来——loader 模式由回调内重取数据 + 完成后的自动 {@link #reload} 覆盖（或回调内
      * 自行 {@link #reload}）；<b>内存模式 reload 只是重切原 memoryRows，被删行必然「复活」</b>
-     * ——回调内改调 {@link #removeMemoryRows}(rawRows)（便捷闭环）或 {@link #setData} 重灌全量。
-     * 确认期间数据被刷新（在途异步装载回填/翻页/查询）则确认作废：提示重新选择、不执行
-     * 回调（防错删，见类注释）。</p>
+     * ——回调内改调 {@link #removeMemoryRows}(rows)（便捷闭环，停留当前页）或 {@link #setData}
+     * 重灌全量。确认期间数据被刷新（在途异步装载回填/翻页/查询）则确认作废：提示重新选择、
+     * 不执行回调（防错删，见类注释）。</p>
      *
-     * @param cb 删除执行体（非 null）
+     * @param cb 删除执行体（非 null；入参为选中数据视图行号，升序）
      * @return this（链式）
      * @throws IllegalArgumentException cb 为 null
      */
@@ -740,37 +748,63 @@ public class AstCrudPage extends AstListPage {
     }
 
     /**
-     * 内存模式删除便捷通道：按<b>数据视图行号</b>（与 {@link #setDeleteConfirm} 回调收到的
-     * rawRows、{@code getSelectedRows/getValueAt} 同一索引空间）从内存全量中移除对应行并
-     * 重切片（页号回 1，与 {@link #setData} 同款语义）。行定位经「当前过滤视图 + 当前页
-     * 偏移」映射回底层行对象后<b>按对象身份</b>从 memoryRows 移除（Object[] 的 equals 即
-     * 身份）；越界/重复行号安全忽略（重复去重、越界跳过）。
+     * 内存模式删除便捷通道（A4 真删）：按<b>数据视图行号</b>（与 {@link #setDeleteConfirm} 回调
+     * 收到的行号、{@code getSelectedRows/getValueAt} 同一索引空间）删除当前页上的行——行号先经
+     * {@code getTable().getModel().rawRowOf} 换算为表内原始行号（表内排序下删除的仍是所见行），
+     * 内存全量按对象身份同步移除（Object[] 的 equals 即身份），表格经
+     * {@link AstTable#removeRows(int...)} <b>手术式</b>删行：存活行的未提交编辑、脏标记与撤销
+     * 历史随行保留，选中清空。<b>页号不回 1</b>（当前页重切）：后续行前移补位；本页整页删空且
+     * 非首页时退到新末页（与 AstTable 内建分页「保持页号、只钳越界」同口径）。越界/重复行号安全
+     * 忽略（重复去重、越界跳过）。
      *
-     * <p>删除闭环一行式：{@code page.setDeleteConfirm(rawRows -> page.removeMemoryRows(rawRows));}
-     * ——回调即删，其后的自动 reload 重切已更新的内存全量，被删行不再「复活」。</p>
+     * <p>删除闭环一行式：{@code page.setDeleteConfirm(rows -> page.removeMemoryRows(rows));}
+     * ——回调即删，其后的自动 {@link #reload} 在当前页重切已更新的内存全量，被删行不再「复活」
+     * （reload 按其既有语义整页重灌——当前页未提交编辑随之清空；需保留时在删除通道外直调本方法）。</p>
      *
-     * @param rawRows 数据视图行号（非 null；空数组为无害 no-op）
+     * @param rows 数据视图行号（非 null；空数组为无害 no-op）
      * @return this（链式）
-     * @throws IllegalArgumentException rawRows 为 null
+     * @throws IllegalArgumentException rows 为 null
      * @throws IllegalStateException 非 内存模式（loader 模式内存全量不在档——回调内请重取数据）
      */
-    public AstCrudPage removeMemoryRows(int[] rawRows) {
-        if (rawRows == null) throw new IllegalArgumentException("rows must not be null");
+    public AstCrudPage removeMemoryRows(int[] rows) {
+        if (rows == null) throw new IllegalArgumentException("rows must not be null");
         if (memoryRows == null) {
             throw new IllegalStateException(
                     "removeMemoryRows 仅内存模式可用（先 setData；loader 模式请在删除回调中重取数据）");
         }
-        if (rawRows.length == 0) return this;
+        if (rows.length == 0) return this;
         List<Object[]> source = filteredMemory();
         int pageSize = pager.getPageSize();
-        int from = (pager.getCurrentPage() - 1) * pageSize;
+        int page = pager.getCurrentPage();
+        int from = (page - 1) * pageSize;
+        int sliceEnd = Math.min(from + pageSize, source.size());
+        org.swelement.ui.AstTableModel m = table.getModel();
+        java.util.TreeSet<Integer> raws = new java.util.TreeSet<Integer>();
         List<Object[]> doomed = new ArrayList<Object[]>();
-        for (int r : rawRows) {
-            int idx = from + r;
-            if (r >= 0 && idx >= 0 && idx < source.size()) doomed.add(source.get(idx));
+        for (int r : rows) {
+            if (r < 0 || r >= m.viewRowCount()) continue;     // 越界跳过
+            int raw = m.rawRowOf(r);                          // 数据视图行 → 表内原始行（排序稳定）
+            int idx = from + raw;                             // 切片不变量：表内 raw k ≡ 过滤全量[from + k]
+            if (idx < sliceEnd && raws.add(Integer.valueOf(raw))) doomed.add(source.get(idx));
         }
+        if (raws.isEmpty()) return this;
         memoryRows.removeAll(doomed);          // Object[] equals 即身份：精确移除映射到的底层行
-        restartAtFirstPage();
+        int[] rawArr = new int[raws.size()];
+        int k = 0;
+        for (Integer raw : raws) rawArr[k++] = raw.intValue();
+        table.removeRows(rawArr);              // 手术式：存活行编辑/脏标记/撤销随行，选中清空
+        // 当前页重切：后续行前移补位（追加不动存活行键）；整页删空且非首页 → 退到新末页
+        List<Object[]> after = filteredMemory();
+        pager.setTotal(after.size());
+        dataEpoch++;
+        if (page > pager.getTotalPages()) {
+            pager.setCurrentPage(pager.getTotalPages());      // 页监听 → sliceMemory 装载新末页
+        } else {
+            int have = from + m.rawRowCount();
+            int want = Math.min(from + pageSize, after.size());
+            if (have < want) table.addRows(new ArrayList<Object[]>(after.subList(have, want)));
+        }
+        refreshDirtyBar();
         return this;
     }
 
@@ -1306,53 +1340,119 @@ public class AstCrudPage extends AstListPage {
         sleep(400);
         assert deleted.size() == 1 : "取消不应回调, got " + deleted.size();
 
-        // ---- ⒓-2 P2：内存模式删除闭环——removeMemoryRows 按视图行号移除且不「复活」 ----
+        // ---- ⒓-2 P2 + A4 真删：removeMemoryRows 按视图行号移除且不「复活」——经 AstTable.removeRows
+        //      手术（页号不回 1·当前页重切补位·存活行编辑/脏标记/撤销随行·选中清空·脏条刷新） ----
         try { page.removeMemoryRows(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "removeMemoryRows(null) 应 IAE"; threw = false;
-        page.getPagination().setCurrentPage(2);          // 第 2 页：行11..行20
-        awaitCell(page, "行11", "P2 前置：第 2 页 行11");
-        page.removeMemoryRows(new int[]{ 0, 2 });        // 视图行 0、2 = 行11、行13
-        assert page.getPagination().getCurrentPage() == 1 : "删除后页号回 1（setData 同款语义）";
-        assert page.getPagination().getTotalCount() == 23
-                : "内存全量应 25-2=23, got " + page.getPagination().getTotalCount();
-        awaitCell(page, "行1", "回第 1 页首行 行1");
-        // 被删行确已从内存全量消失（过滤单行计数）、未选行保留
-        kw.setText("行11"); queryBtn.doClick();
-        assert page.getPagination().getTotalCount() == 0 : "行11 应已删除";
-        kw.setText("行13"); queryBtn.doClick();
-        assert page.getPagination().getTotalCount() == 0 : "行13 应已删除";
-        kw.setText("行12"); queryBtn.doClick();
-        assert page.getPagination().getTotalCount() == 1 : "未选行 行12 应保留";
-        resetBtn.doClick();
-        assert page.getPagination().getTotalCount() == 23 : "重置后全量 23";
-        // B6 立项项：分页计数先于表格行回填落地（并发实证 setSelectedRows 撞少行态
-        // 抛 IOOBE row 4）——setSelectedRows 前等门面行数到位（视图=当前页 10 行，
-        // 总量 23 由上断言把守；此处等 ≥6 即所选最大行号 5+1）
-        awaitRowsMin(page, 6, "闭环删除前重置回填");
-        // 闭环链路：setDeleteConfirm 回调内 removeMemoryRows → 自动 reload 重切新全量，不复活
+        // A4 本段（含其前置翻页、过滤复核与闭环确认点击）整段收进 EDT（edt()）。根因（实证）：自检主线程
+        // 直改/直读活表违反「公开方法仅 EDT」契约——桥行映射缓存的惰性重建（AstTableBridgeModel.syncBridgeMap）
+        // 先读 viewRowCount、末尾再读 viewGen 落戳，主线程改表与 EDT 绘制交错时会把半更新态的行数连同
+        // 最新代数一起缓存，陈旧行数一直留存到下一次结构变更（症状：EDT 绘制 IOOBE row 8/9、首格持续
+        // <empty>、getValueAt(0,0) 抛 row 0）。确认框回调在点击线程同步执行（AstDialog.finish），故确认
+        // 按钮亦在 EDT 点击；edt() 内 AssertionError 经 RuntimeException 包装上抛，自检照红
+        edt(new Runnable() { public void run() {
+            AstTable t = page.getTable();
+            page.getPagination().setCurrentPage(2);      // 第 2 页：行11..行20
+            assert "行11".equals(t.getValueAt(0, 0)) : "P2 前置：第 2 页 行11, got " + t.getValueAt(0, 0);
+            t.setValueAt(1, 1, Integer.valueOf(1200));   // 存活行 行12（raw1）的未提交编辑
+            t.setSelectedRows(new int[]{ 0, 2 });
+            page.removeMemoryRows(new int[]{ 0, 2 });    // 视图行 0、2 = 行11、行13
+            assert page.getPagination().getCurrentPage() == 2
+                    : "A4：删除后页号不回 1（当前页重切）, got " + page.getPagination().getCurrentPage();
+            assert page.getPagination().getTotalCount() == 23
+                    : "内存全量应 25-2=23, got " + page.getPagination().getTotalCount();
+            assert t.getRowCount() == 10 && "行12".equals(t.getValueAt(0, 0))
+                    && "行14".equals(t.getValueAt(1, 0)) && "行22".equals(t.getValueAt(9, 0))
+                    : "A4：当前页重切补位（后续行前移满 10 行：行12,行14..行22）, got rows="
+                    + t.getRowCount() + " 首格=" + t.getValueAt(0, 0);
+            assert Integer.valueOf(1200).equals(t.getValueAt(0, 1)) && t.isRowDirty(0) && t.canUndo()
+                    : "A4 手术式：存活行 行12 的未提交编辑/脏标记/撤销历史随行保留（整页 setRows 重切会清场）, got "
+                    + t.getValueAt(0, 1);
+            assert page.dirtyBar.isVisible()
+                    && AstMessages.getFmt("crudpage.dirty-count", 1).equals(page.dirtyBar.label.getText())
+                    : "A4：删行后脏条按存活脏行刷新（1 行）, got " + page.dirtyBar.label.getText();
+            assert t.getSelectedRows().length == 0 : "A4：删除后选中清空";
+            // 被删行确已从内存全量消失（过滤单行计数）、未选行保留
+            kw.setText("行11"); queryBtn.doClick();
+            assert page.getPagination().getTotalCount() == 0 : "行11 应已删除";
+            kw.setText("行13"); queryBtn.doClick();
+            assert page.getPagination().getTotalCount() == 0 : "行13 应已删除";
+            kw.setText("行12"); queryBtn.doClick();
+            assert page.getPagination().getTotalCount() == 1 : "未选行 行12 应保留";
+            resetBtn.doClick();
+            assert page.getPagination().getTotalCount() == 23 : "重置后全量 23";
+            // 原 B6 竞态门 awaitRowsMin（主线程轮询行数）在 EDT 同步段内不再需要：重置即同步重切
+            assert t.getRowCount() == 10 : "重置后第 1 页 10 行（闭环删除前置）, got " + t.getRowCount();
+        }});
+        // 闭环链路（A4：停留当前页）：第 2 页 setDeleteConfirm 回调内 removeMemoryRows → 自动 reload
+        // 重切新全量——页号不回 1、被删行不复活
         final List<int[]> memDeleted = new ArrayList<int[]>();
-        page.setDeleteConfirm(new Consumer<int[]>() {
-            public void accept(int[] rawRows) {
-                memDeleted.add(rawRows.clone());
-                page.removeMemoryRows(rawRows);          // 回调方负责更新数据源（内存模式便捷通道）
-            }
-        });
-        page.getTable().setSelectedRows(new int[]{ 4, 5 });
-        deleteBtn.doClick();
+        edt(new Runnable() { public void run() {
+            page.getPagination().setCurrentPage(2);      // 23 行全量第 2 页：行12,行14..行22
+            assert "行12".equals(page.getTable().getValueAt(0, 0))
+                    : "闭环前置：第 2 页首行 行12, got " + page.getTable().getValueAt(0, 0);
+            page.setDeleteConfirm(new Consumer<int[]>() {
+                public void accept(int[] rows) {
+                    memDeleted.add(rows.clone());
+                    page.removeMemoryRows(rows);         // 回调方负责更新数据源（内存模式便捷通道）
+                }
+            });
+            page.getTable().setSelectedRows(new int[]{ 4, 5 });   // 视图行 4、5 = 行17、行18
+            deleteBtn.doClick();                         // confirm 弹层（点击期捕获选中行号）
+        }});
         AstButton memOk = null;
         for (int i = 0; i < 40 && memOk == null; i++) { sleep(100); memOk = findDialogPrimaryButton(); }
         assert memOk != null : "闭环删除 confirm 应弹出";
-        memOk.doClick();
-        sleep(400);
-        assert memDeleted.size() == 1 && memDeleted.get(0).length == 2
-                && memDeleted.get(0)[0] == 4 && memDeleted.get(0)[1] == 5
-                : "闭环回调应收视图行 {4,5}, got " + Arrays.deepToString(memDeleted.toArray());
-        assert page.getPagination().getTotalCount() == 21
-                : "回调内 removeMemoryRows + 自动 reload 后不复活：全量应 21, got "
-                + page.getPagination().getTotalCount();
-        kw.setText("行5"); queryBtn.doClick();
-        assert page.getPagination().getTotalCount() == 0 : "被删行 行5 不应复活";
-        resetBtn.doClick();
+        final AstButton memOkBtn = memOk;
+        edt(new Runnable() { public void run() {
+            memOkBtn.doClick();                          // 确认 → 回调（removeMemoryRows）+ 自动 reload，同步于 EDT
+            assert memDeleted.size() == 1 && memDeleted.get(0).length == 2
+                    && memDeleted.get(0)[0] == 4 && memDeleted.get(0)[1] == 5
+                    : "闭环回调应收视图行 {4,5}, got " + Arrays.deepToString(memDeleted.toArray());
+            assert page.getPagination().getTotalCount() == 21
+                    : "回调内 removeMemoryRows + 自动 reload 后不复活：全量应 21, got "
+                    + page.getPagination().getTotalCount();
+            assert page.getPagination().getCurrentPage() == 2
+                    : "A4：闭环删除后停留第 2 页（不回 1）, got " + page.getPagination().getCurrentPage();
+            assert "行12".equals(page.getTable().getValueAt(0, 0)) && "行19".equals(page.getTable().getValueAt(4, 0))
+                    : "A4：闭环删除后第 2 页重切（首行仍 行12、视图行 4 前移为 行19）, got "
+                    + page.getTable().getValueAt(0, 0) + "/" + page.getTable().getValueAt(4, 0);
+            kw.setText("行17"); queryBtn.doClick();
+            assert page.getPagination().getTotalCount() == 0 : "被删行 行17 不应复活";
+            kw.setText("行18"); queryBtn.doClick();
+            assert page.getPagination().getTotalCount() == 0 : "被删行 行18 不应复活";
+            resetBtn.doClick();
+        }});
+        sleep(400);                                      // 确认框淡出收尾（后续 confirm 定位不撞残卡）
+        // A4：表内排序下按所见行删除——数据视图行经 getModel().rawRowOf 换算表内原始行
+        // （旧实现按「当前页偏移 + 视图行号」映射切片，排序后误删切片首行 行1）
+        edt(new Runnable() { public void run() {
+            AstTable t = page.getTable();
+            assert "行1".equals(t.getValueAt(0, 0)) : "排序删前置：第 1 页首行 行1, got " + t.getValueAt(0, 0);
+            t.setSort(1, org.swelement.ui.AstTableModel.SortDir.DESC);
+            assert "行10".equals(t.getValueAt(0, 0))
+                    : "排序删前置：第 1 页按数量降序首行 行10, got " + t.getValueAt(0, 0);
+            page.removeMemoryRows(new int[]{ 0 });       // 删所见首行 行10
+            assert page.getPagination().getTotalCount() == 20
+                    : "排序删：全量 21-1=20, got " + page.getPagination().getTotalCount();
+            assert "行12".equals(t.getValueAt(0, 0))
+                    : "排序删：补位行 行12 入页并按降序居首, got " + t.getValueAt(0, 0);
+            t.setSort(1, org.swelement.ui.AstTableModel.SortDir.NONE);
+            kw.setText("行10"); queryBtn.doClick();
+            assert page.getPagination().getTotalCount() == 0 : "A4：排序下删的是所见行 行10（非切片首行）";
+            resetBtn.doClick();
+            assert "行1".equals(t.getValueAt(0, 0)) : "A4：排序删后 行1 仍在（未被误删）, got " + t.getValueAt(0, 0);
+        }});
+        // A4：本页整页删空且非首页 → 退到新末页（AstTable 内建分页「保持页号、只钳越界」同口径）
+        final AstCrudPage lastPage = new AstCrudPage();
+        lastPage.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        lastPage.setData(genRows(12));
+        lastPage.getPagination().setCurrentPage(2);      // 末页 2 行：行11、行12
+        lastPage.removeMemoryRows(new int[]{ 0, 1 });
+        assert lastPage.getPagination().getCurrentPage() == 1 && lastPage.getPagination().getTotalCount() == 10
+                && lastPage.getTable().getRowCount() == 10 && "行1".equals(lastPage.getTable().getValueAt(0, 0))
+                : "A4：末页整页删空退到新末页（页 1·10 行·行1 起）, got page="
+                + lastPage.getPagination().getCurrentPage() + " rows=" + lastPage.getTable().getRowCount();
         // loader 模式（内存全量不在档）调用 → ISE
         final AstCrudPage loaderOnly = new AstCrudPage();
         loaderOnly.setColumns(new AstTableColumn("名称", 120));

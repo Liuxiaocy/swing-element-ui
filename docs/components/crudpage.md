@@ -114,8 +114,9 @@ static final class MaterialDaoLoader implements DataLoader {
 | `setFilterFields(AstFilterBar.FilterFieldSpec... specs)` | 声明式筛选（见下节）。IAE：null |
 | `currentFilterParams()` | 最近一次查询的参数快照（无 FilterBar 或未查询过为空 Map，永不为 null） |
 | `onCreate(Runnable r)` | 工具栏出现 PRIMARY「新增」按钮。IAE：null |
-| `setRowEditor(BiConsumer<AstTable, Integer> ed)` | 表行**双击**回调 `(table, rawRow)`；rawRow 为数据视图行号（与 getValueAt / getSelectedRows 同索引空间）；单击不触发。IAE：null |
-| `setDeleteConfirm(Consumer<int[]> cb)` | 自动启用 MULTI 选择 + 工具栏 DANGER「删除」按钮 → `AstMessageBox.confirm`「确认删除选中的 N 行？」→ 确认后回调收选中 rawRows、完成后自动 `reload`，取消不动。IAE：null |
+| `setRowEditor(BiConsumer<AstTable, Integer> ed)` | 表行**双击**回调 `(table, row)`；row 为数据视图行号（与 getValueAt / getSelectedRows 同索引空间；非 AstTable raw 行号，需 raw 时 `getTable().getModel().rawRowOf(row)`）；单击不触发。IAE：null |
+| `setDeleteConfirm(Consumer<int[]> cb)` | 自动启用 MULTI 选择 + 工具栏 DANGER「删除」按钮 → `AstMessageBox.confirm`「确认删除选中的 N 行？」→ 确认后回调收选中行号（= `getSelectedRows()`，数据视图行号，升序）、完成后自动 `reload`，取消不动。**数据源更新责任在回调方**（内存模式不更新则 reload 后被删行「复活」）。IAE：null |
+| `removeMemoryRows(int[] rows)` | 内存模式删除便捷通道（A4 真删）：按数据视图行号删当前页行——内存全量同步移除 + 表格经 `AstTable.removeRows` 手术式删行（存活行未提交编辑 / 脏标记 / 撤销历史保留，选中清空）；**页号不回 1**（当前页重切补位，整页删空且非首页退到新末页）；表内排序下删的仍是所见行；越界/重复忽略。闭环一行式 `setDeleteConfirm(rows -> page.removeMemoryRows(rows))`。IAE：null；ISE：loader 模式 |
 | `setRowSelection(int mode)` | `SELECTION_NONE` / `SELECTION_SINGLE` / `SELECTION_MULTIPLE`（常量 0/1/2；NONE 经内层表 rowSelectionAllowed 实现）。IAE：未知模式 |
 | `setDirtyBarEnabled(boolean b)` | 脏条开关（默认 true），见下节 |
 
@@ -136,13 +137,14 @@ page.onCreate(() -> AstFormDialog.show(frame, "新增物料",       // ① 新�
         new AstDynamicForm.FieldSpec[]{
                 new AstDynamicForm.FieldSpec("名称", AstDynamicForm.InputType.TEXT).required(true)},
         values -> { /* save(values); */ page.reload(); return true; }));
-page.setRowEditor((table, rawRow) -> {                          // ② 双击行：回填编辑（rawRow 数据视图行号）
-    Object code = table.getValueAt(rawRow, 0);
+page.setRowEditor((table, row) -> {                             // ② 双击行：回填编辑（row 数据视图行号）
+    Object code = table.getValueAt(row, 0);
     // 典型接法：new AstFormDialog("编辑", specs).setInitialValues(rowValues).show(frame, ...)
 });
-page.setDeleteConfirm(rawRows -> {                              // ③ 勾选删除：确认后收选中行号，完成自动 reload
-    for (int rawRow : rawRows) { /* remove(page.getTable().getValueAt(rawRow, 0)); */ }
+page.setDeleteConfirm(rows -> {                                 // ③ 勾选删除：确认后收选中行号，完成自动 reload
+    for (int row : rows) { /* remove(page.getTable().getValueAt(row, 0)); */ }
 });
+// 内存模式（setData）闭环：page.setDeleteConfirm(rows -> page.removeMemoryRows(rows)); —— 停留当前页
 ```
 
 未配置的通道不出现对应按钮。选择模式可经 `setRowSelection` 显式指定

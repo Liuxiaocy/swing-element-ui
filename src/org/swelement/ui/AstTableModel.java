@@ -171,13 +171,17 @@ public class AstTableModel {
     // --- 树形层级（V2 树表格，spec §2）---
     /**
      * 树形父链平行数组：与 {@link #raw} 一一对应，-1 = 根/平表登记（spec §2.1）。
-     * raw 行 append-only（无 removeRow，setRows/clearRows 整体替换）——平行数组仅在
-     * 各写入口同步扩缩，不会错位。
+     * raw 行三类写入口：尾部追加（addRow/addRows）、整体替换（setRows/clearRows）、
+     * 手术式删除（A4 {@link #removeRowsInternal}：级联闭合的删除集 + {@link #rawRemoveMap}
+     * 平移——存活行按「其前方删除数」整体前移、相对序不变）——平行数组在各写入口同点
+     * 扩缩/重建，不会错位。不变式：父先于子登记（{@code parentRaw[i] < i}）；删行平移保序，
+     * 不变式随之保持（平表拖拽 {@link #moveRow} 树模式禁用，不触及本数组语义）。
      */
     private int[] parentRaw = new int[0];
     /** 树模式激活口径（spec §2.1）：存在 parentRaw ≥ 0 的登记即树模式；纯平表走既有路径。 */
     private boolean treeMode = false;
-    /** 树形子表：父 raw 行 → 子 raw 行列表（登记序）。append-only 增量维护，hasChildren/DFS 共用。 */
+    /** 树形子表：父 raw 行 → 子 raw 行列表（登记序）。追加时增量维护、删行时按存活行重建
+     *  （A4，保子登记序），hasChildren/DFS 共用。 */
     private final Map<Integer, List<Integer>> treeChildren = new HashMap<Integer, List<Integer>>();
     /** 已展开的树形父行集合——独立于 C7 {@link #expanded}（两个语义绝不共享状态，spec §2.2）。 */
     private final Set<Integer> treeExpanded = new HashSet<Integer>();
@@ -194,6 +198,7 @@ public class AstTableModel {
      * 自增点即聚合输入的全部改写点，缺一即缓存失真：
      * {@link #rebuildView()}（addRow/addRows/sort/filter/clearFilter/分页/树展开的唯一落点）、
      * {@link #setRows} 与 {@link #clearRows}（{@code view}/{@code raw} 原地改写）、
+     * {@link #removeRowsInternal}（A4 删行：{@code raw} 拼接，末段再经 rebuildView）、
      * {@link #setSummary} / {@link #clearSummary}（聚合器身份变更）。
      * 注：编辑覆盖层（AstTableCore.editOverlay）不写回本模型——提交后合计仍按模型原值
      * （既有语义），故无需在编辑路径失效。
@@ -302,7 +307,7 @@ public class AstTableModel {
         Object[] copy = Arrays.copyOf(values, values.length);
         int index = raw.size();
         raw.add(copy);
-        this.parentRaw = Arrays.copyOf(this.parentRaw, index + 1);   // append-only：逐行同步扩容
+        this.parentRaw = Arrays.copyOf(this.parentRaw, index + 1);   // 追加路径：逐行同步扩容
         this.parentRaw[index] = parentRaw;
         if (parentRaw >= 0) {
             treeMode = true;
@@ -491,8 +496,8 @@ public class AstTableModel {
     }
 
     /**
-     * 收集 raw 行的全部树形子孙（A4 级联删；只读不改）。append-only 登记下父子链无环，
-     * 已收录节点跳过再下钻（防御口径）。
+     * 收集 raw 行的全部树形子孙（A4 级联删；只读不改）。父先于子登记（parentRaw[i] &lt; i）
+     * 下父子链无环，已收录节点跳过再下钻（防御口径）。
      *
      * @param rawRow 起始父行
      * @param out    收集输出集（增量并入）
