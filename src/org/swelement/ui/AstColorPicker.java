@@ -68,6 +68,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
     private final HueStrip hueStrip = new HueStrip();
     /** hex 输入。 */
     private final JTextField hexField = new JTextField();
+    /** 触发框（A2：由构造器匿名实例提升为字段——setEnabled 级联与探针需要稳定引用）。 */
+    private final TriggerBox triggerBox;
 
     /**
      * 创建颜色选择器（初始未选色）。
@@ -88,7 +90,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             public void run() { open = false; }
         });
         setLayout(new BorderLayout());
-        add(new TriggerBox(), BorderLayout.CENTER);
+        this.triggerBox = new TriggerBox();
+        add(triggerBox, BorderLayout.CENTER);
     }
 
     // ==================== 属性 API ====================
@@ -178,6 +181,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
      * 显示颜色面板（EDT）。
      */
     public void showColorPicker() {
+        if (!isEnabled()) return;   // A2：禁用门——禁用下弹层不可开
         if (open) return;
         if (!popupRegistered) {
             AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
@@ -204,6 +208,15 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
      * @return true 表示打开
      */
     public boolean isOpen() { return open; }
+
+    // ==================== A2：禁用生效 ====================
+
+    /** A2：禁用级联触发框；禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。 */
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        triggerBox.setEnabled(enabled);
+        if (!enabled && open) hideColorPicker();
+    }
 
     /** 组装面板（SV + hue + hex + 预设）。 */
     private JComponent buildPickerPanel() {
@@ -352,7 +365,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
         {
             addMouseListener(new MouseAdapter() {
                 /** 点开。 */
-                @Override public void mousePressed(MouseEvent e) { if (isEnabled()) showColorPicker(); }
+                // A2：门查外层（原查内层自身 enabled——外层禁用未级联时此门放行，弹层照样可开）
+                @Override public void mousePressed(MouseEvent e) { if (AstColorPicker.this.isEnabled()) showColorPicker(); }
             });
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         }
@@ -514,6 +528,47 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ===== A2：禁用四路（setEnabled 真正生效）=====
+        // ①程序开合被拦（ColorPicker 无 toggle，show 单入口）②值设置照常（表单只读回填场景）
+        AstColorPicker cpA2 = new AstColorPicker();
+        cpA2.setEnabled(false);
+        cpA2.showColorPicker();
+        assert !cpA2.isOpen() : "禁用下 showColorPicker 不应打开";
+        cpA2.setColor(null);
+        assert cpA2.getColor() == null : "禁用下 setColor 应照常";
+        cpA2.setEnabled(true);
+
+        // ③开着弹层时禁用→自动收起 ④触发框点击被拦（EDT 可见窗，复用本文件弹层用例范式；
+        // 触发框 = 内层 TriggerBox，mousePressed→门→showColorPicker 路径）
+        final AstColorPicker cpA2e = new AstColorPicker(new Color(0x1E, 0x6F, 0xFF));
+        final Throwable[] a2Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("ColorPicker A2 SC"); jf.setSize(600, 500); jf.setVisible(true);
+                    try {
+                        JPanel p = (JPanel) jf.getContentPane(); p.setLayout(new FlowLayout()); p.add(cpA2e); jf.validate();
+                        cpA2e.showColorPicker();
+                        assert cpA2e.isOpen() : "前提：弹层开着";
+                        cpA2e.setEnabled(false);
+                        assert !cpA2e.isOpen() : "禁用应立即收起开着的弹层";
+                        assert !cpA2e.triggerBox.isEnabled() : "禁用应级联触发框（Swing setEnabled 不传染子组件）";
+                        cpA2e.triggerBox.dispatchEvent(new MouseEvent(cpA2e.triggerBox, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 10, 10, 1, false, MouseEvent.BUTTON1));
+                        assert !cpA2e.isOpen() : "禁用下触发框 MOUSE_PRESSED 不应打开弹层";
+                        // 对照：恢复启用后同路径点击应可正常打开（防过度拦截）
+                        cpA2e.setEnabled(true);
+                        cpA2e.triggerBox.dispatchEvent(new MouseEvent(cpA2e.triggerBox, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 10, 10, 1, false, MouseEvent.BUTTON1));
+                        assert cpA2e.isOpen() : "恢复启用后 MOUSE_PRESSED 应可正常打开";
+                        cpA2e.hideColorPicker();
+                        assert !cpA2e.isOpen();
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { a2Err[0] = t; }
+            }});
+        } catch (Throwable t) { a2Err[0] = t; }
+        if (a2Err[0] != null) throw new RuntimeException(a2Err[0]);
 
         System.out.println("AstColorPicker self-check OK");
     }

@@ -501,6 +501,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** showCascader 原体。 */
     public void showCascader() {
+        if (!isEnabled()) return;   // A2：禁用门——禁用下弹层不可开
         if (open) return;
         open = true;
         rebuildColumns();
@@ -524,7 +525,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /**
      * 切换弹出面板的显示/隐藏状态。
      */
-    public void toggle() { if (open) hideCascader(); else showCascader(); }
+    public void toggle() { if (!isEnabled()) return; if (open) hideCascader(); else showCascader(); }   // A2：禁用门
 
     /**
      * 判断弹出面板是否打开。
@@ -1127,11 +1128,13 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * <p>执行一系列断言测试，包括参数验证、级联选择、表单值获取、尺寸档位等。</p>
      */
     /** 二审修复注在 javadoc 内（去重复 @Override）。 */
-    /** 二审修复：禁用级联触发框（同 AstDropdown F13 模式——Swing setEnabled 不传染子组件）。 */
+    /** A2：禁用级联触发框（二审修复保留，同 AstDropdown F13 模式——Swing setEnabled 不传染子组件）；
+     *  禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。 */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         if (invoker != null) invoker.setEnabled(enabled);
+        if (!enabled && open) hideCascader();
     }
 
     protected void selfCheck() {
@@ -1601,6 +1604,49 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }});
         } catch (Throwable t) { kbErr[0] = t; }
         if (kbErr[0] != null) throw new RuntimeException(kbErr[0]);
+
+        // ===== A2：禁用四路（setEnabled 真正生效）=====
+        // ①程序开合被拦 ②值设置照常（表单只读回填场景；程序 setSelectedPath 待 T3，此处用 clear）
+        AstCascader cA2 = new AstCascader(Arrays.asList(new Option("x")), 1);
+        cA2.setEnabled(false);
+        cA2.showCascader();
+        assert !cA2.isOpen() : "禁用下 showCascader 不应打开";
+        cA2.toggle();
+        assert !cA2.isOpen() : "禁用下 toggle 不应打开";
+        cA2.clear();
+        assert cA2.getFormValue().isEmpty() : "禁用下 clear 应照常（值设置不受禁用影响）";
+        cA2.setEnabled(true);
+
+        // ③开着弹层时禁用→自动收起 ④触发框点击被拦（EDT 可见窗，复用本文件弹层用例范式；
+        // 触发框 = 内层 TriggerField，mousePressed→toggle 路径）
+        final AstCascader cA2e = new AstCascader(Arrays.asList(new Option("x")), 1);
+        final Throwable[] a2Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("Cascader A2 SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(cA2e); jf.validate();
+                        cA2e.showCascader();
+                        assert cA2e.isOpen() : "前提：弹层开着";
+                        cA2e.setEnabled(false);
+                        assert !cA2e.isOpen() : "禁用应立即收起开着的弹层";
+                        assert !cA2e.invoker.isEnabled() : "禁用应级联触发框（Swing setEnabled 不传染子组件）";
+                        cA2e.invoker.dispatchEvent(new MouseEvent(cA2e.invoker, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 10, 10, 1, false, MouseEvent.BUTTON1));
+                        assert !cA2e.isOpen() : "禁用下触发框 MOUSE_PRESSED 不应打开弹层";
+                        // 对照：恢复启用后同路径点击应可正常打开（防过度拦截）
+                        cA2e.setEnabled(true);
+                        cA2e.invoker.dispatchEvent(new MouseEvent(cA2e.invoker, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 10, 10, 1, false, MouseEvent.BUTTON1));
+                        assert cA2e.isOpen() : "恢复启用后 MOUSE_PRESSED 应可正常打开";
+                        cA2e.hideCascader();
+                        assert !cA2e.isOpen();
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { a2Err[0] = t; }
+            }});
+        } catch (Throwable t) { a2Err[0] = t; }
+        if (a2Err[0] != null) throw new RuntimeException(a2Err[0]);
 
         System.out.println("AstCascader self-check OK");
     }

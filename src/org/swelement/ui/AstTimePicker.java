@@ -246,6 +246,7 @@ public class AstTimePicker extends AstInteractiveComponent {
 
     /** 显示弹出选择面板。 */
     public void showPicker() {
+        if (!isEnabled()) return;   // A2：禁用门——禁用下弹层不可开
         if (!popupRegistered) {
             AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
             popupRegistered = true;
@@ -264,13 +265,22 @@ public class AstTimePicker extends AstInteractiveComponent {
     }
 
     /** 切换弹出面板的显示/隐藏。 */
-    public void toggle() { if (open) hidePicker(); else showPicker(); }
+    public void toggle() { if (!isEnabled()) return; if (open) hidePicker(); else showPicker(); }   // A2：禁用门
     /**
      * 判断弹出面板是否可见。
      *
      * @return 弹出面板可见返回 true，否则返回 false
      */
     public boolean isOpen() { return open; }
+
+    // ==================== A2：禁用生效 ====================
+
+    /** A2：外层自身即触发框（无级联子件）；禁用瞬间开着的弹层立即收起。
+     *  值设置不受禁用影响（表单只读回填场景）。 */
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (!enabled && open) hidePicker();
+    }
 
     /**
      * 设置尺寸档位（AstDatePicker/AstInput 同款档位契约）。
@@ -1338,6 +1348,48 @@ public class AstTimePicker extends AstInteractiveComponent {
         }}); } catch (Throwable ignore) { }
         if (tpDarkErr[0] != null) throw new RuntimeException(tpDarkErr[0]);
         assert savedTpDarkTheme.equals(theme().getName()) : "TimePicker dark 分支后主题现场应恢复";
+
+        // ===== A2：禁用四路（setEnabled 真正生效）=====
+        // ①程序开合被拦 ②值设置照常（表单只读回填场景）
+        AstTimePicker tpA2 = new AstTimePicker();
+        tpA2.setEnabled(false);
+        tpA2.showPicker();
+        assert !tpA2.isOpen() : "禁用下 showPicker 不应打开";
+        tpA2.toggle();
+        assert !tpA2.isOpen() : "禁用下 toggle 不应打开";
+        tpA2.setTime(8, 30, 0);
+        assert tpA2.getTime()[0] == 8 && tpA2.getTime()[1] == 30 : "禁用下 setTime 应照常";
+        tpA2.setEnabled(true);
+
+        // ③开着弹层时禁用→自动收起 ④触发框点击被拦（EDT 可见窗；TimePicker 无 invoker，
+        // 外层自身即触发框——对外层投递 MOUSE_PRESSED 走 mousePressed→toggle 路径）
+        final AstTimePicker tpA2e = new AstTimePicker();
+        final Throwable[] tpA2Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("TimePicker A2 SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(tpA2e); jf.validate();
+                        tpA2e.showPicker();
+                        assert tpA2e.isOpen() : "前提：弹层开着";
+                        tpA2e.setEnabled(false);
+                        assert !tpA2e.isOpen() : "禁用应立即收起开着的弹层";
+                        tpA2e.dispatchEvent(new MouseEvent(tpA2e, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                        assert !tpA2e.isOpen() : "禁用下触发框 MOUSE_PRESSED 不应打开弹层";
+                        // 对照：恢复启用后同路径点击应可正常打开（防过度拦截）
+                        tpA2e.setEnabled(true);
+                        tpA2e.dispatchEvent(new MouseEvent(tpA2e, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+                        assert tpA2e.isOpen() : "恢复启用后 MOUSE_PRESSED 应可正常打开";
+                        tpA2e.hidePicker();
+                        assert !tpA2e.isOpen();
+                    } finally { jf.dispose(); }
+                } catch (Throwable a2t) { tpA2Err[0] = a2t; }
+            }});
+        } catch (Throwable a2t) { tpA2Err[0] = a2t; }
+        if (tpA2Err[0] != null) throw new RuntimeException(tpA2Err[0]);
 
         System.out.println("AstTimePicker self-check OK");
     }

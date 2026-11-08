@@ -628,6 +628,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      * 显示日期选择器弹层。如果已打开则不执行任何操作。
      */
     public void showDatePicker() {
+        if (!isEnabled()) return;   // A2：禁用门——禁用下弹层不可开（后续任务「日期禁用」依赖此语义）
         if (open) return;
         open = true;
         Container cc = popup.getContent();
@@ -701,7 +702,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     /**
      * 切换日期选择器弹层的显示/隐藏状态。
      */
-    public void toggle() { if (open) hideDatePicker(); else showDatePicker(); }
+    public void toggle() { if (!isEnabled()) return; if (open) hideDatePicker(); else showDatePicker(); }   // A2：禁用门
 
     /**
      * 查询日期选择器弹层是否处于打开状态。
@@ -709,6 +710,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      * @return true 表示已打开
      */
     public boolean isOpen() { return open; }
+
+    // ==================== A2：禁用生效 ====================
+
+    /** A2：禁用级联触发框；禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。 */
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        invoker.setEnabled(enabled);
+        if (!enabled && open) hideDatePicker();
+    }
 
     /**
      * 更新触发框显示文案。区间模式显示 "start  至  end"，单值模式显示日期或占位文字。
@@ -2100,6 +2110,46 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }});
         } catch (Throwable t) { kbErr[0] = t; }
         if (kbErr[0] != null) throw new RuntimeException(kbErr[0]);
+
+        // ===== A2：禁用四路（setEnabled 真正生效）=====
+        // ①程序开合被拦 ②值设置照常（表单只读回填场景）
+        AstDatePicker dpA2 = new AstDatePicker();
+        dpA2.setEnabled(false);
+        dpA2.showDatePicker();
+        assert !dpA2.isOpen() : "禁用下 showDatePicker 不应打开";
+        dpA2.toggle();
+        assert !dpA2.isOpen() : "禁用下 toggle 不应打开";
+        dpA2.setDate(LocalDate.of(2026, 11, 8));
+        assert dpA2.getDate() != null : "禁用下 setDate 应照常";
+        dpA2.setEnabled(true);
+
+        // ③开着弹层时禁用→自动收起 ④触发框点击被拦（EDT 可见窗，复用本文件弹层用例范式）
+        final AstDatePicker dpA2e = new AstDatePicker();
+        final Throwable[] a2Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker A2 SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(dpA2e); jf.validate();
+                        dpA2e.showDatePicker();
+                        assert dpA2e.isOpen() : "前提：弹层开着";
+                        dpA2e.setEnabled(false);
+                        assert !dpA2e.isOpen() : "禁用应立即收起开着的弹层";
+                        assert !dpA2e.invoker.isEnabled() : "禁用应级联触发框（Swing setEnabled 不传染子组件）";
+                        dpA2e.invoker.doClick();
+                        assert !dpA2e.isOpen() : "禁用下触发框 doClick 不应打开弹层";
+                        // 对照：恢复启用后点击应可正常打开（防过度拦截）
+                        dpA2e.setEnabled(true);
+                        dpA2e.invoker.doClick();
+                        assert dpA2e.isOpen() : "恢复启用后 doClick 应可正常打开";
+                        dpA2e.hideDatePicker();
+                        assert !dpA2e.isOpen();
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { a2Err[0] = t; }
+            }});
+        } catch (Throwable t) { a2Err[0] = t; }
+        if (a2Err[0] != null) throw new RuntimeException(a2Err[0]);
 
         System.out.println("AstDatePicker self-check OK");
     }
