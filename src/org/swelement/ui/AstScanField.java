@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  *       但仍清空 + 重聚焦（操作员视角扫码已"接受"）。<b>非 Debouncer</b>：延迟至安静期
  *       的语义不适合即时提交（spec §2 修正：只复用其时间窗思想）；</li>
  *   <li><b>自动重聚焦</b>：addNotify 时（autoRefocus）即请求内层 field 焦点——页面装配
- *       即待扫，连续作业零额外点击。</li>
+ *       即待扫，连续作业零额外点击；弹窗/按钮操作后可编程 {@link #refocus()} 拉回。</li>
  * </ul>
  *
  * <p>用法示例：
@@ -94,7 +94,7 @@ public class AstScanField extends AstInput {
         });
         // a11y 最小语义（B4）：扫码框 key state = 占位语义——内层文本域 AccessibleName
         // = 占位提示（屏幕阅读器聚焦时播报"扫码输入"语义；值本身经 accessible text 读取）
-        javax.accessibility.AccessibleContext ac = focusTarget().getAccessibleContext();
+        javax.accessibility.AccessibleContext ac = getFocusTarget().getAccessibleContext();
         if (ac != null) ac.setAccessibleName(AstMessages.getFmt("scanfield.accessible.name", placeholder)); // i18n 批 2 key 化（全角冒号在包值内）
     }
 
@@ -131,6 +131,16 @@ public class AstScanField extends AstInput {
     /** 清空输入文本（提交路径与测试共用）。 */
     public void clear() { setText(""); }
 
+    /** A1 裁定：不支持——扫码枪 Enter 会同时走 {@link #setScanListener}（含去重窗口）与本通道，
+     * 双回调是坑；扫码场景一律用 setScanListener。 */
+    @Override public void addActionListener(java.awt.event.ActionListener l) {
+        throw new UnsupportedOperationException("AstScanField: 扫码提交走 setScanListener（Enter 双通道会重复回调）");
+    }
+
+    @Override public void removeActionListener(java.awt.event.ActionListener l) {
+        throw new UnsupportedOperationException("AstScanField: 扫码提交走 setScanListener");
+    }
+
     // ==================== 提交与脉冲 ====================
 
     /** ENTER 提交（EDT）：trim → 空码脉冲 / 去重判定 → 回调 → 清空 → 重聚焦。 */
@@ -147,7 +157,7 @@ public class AstScanField extends AstInput {
         }
         // 接受语义（被去重的重复码同样成立——操作员视角扫码已"接受"，仅业务回调去重）
         clear();
-        if (autoRefocus) focusTarget().requestFocusInWindow();
+        if (autoRefocus) getFocusTarget().requestFocusInWindow();
     }
 
     /** 空码脉冲：Animator 单实例 150ms×3 线性推进，边框 alpha 按 |sin| 三峰取值，完成后复位。 */
@@ -169,17 +179,20 @@ public class AstScanField extends AstInput {
         return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBase(), 3.0f);
     }
 
-    /** 焦点目标：内层文本域（AstInput 包装容器的实际输入宿主，扫码枪字符必须落进它）。 */
-    private JComponent focusTarget() {
+    /** A1：焦点目标（内层文本域——AstInput 包装容器的实际输入宿主，扫码枪字符落进它）。 */
+    public JComponent getFocusTarget() {
         for (Component c : getComponents()) if (c instanceof JTextComponent) return (JComponent) c;
         return this;
     }
+
+    /** A1：把焦点拉回扫码框（弹窗/按钮操作后编程恢复；离屏无窗口时无操作）。 */
+    public void refocus() { getFocusTarget().requestFocusInWindow(); }
 
     /** 页面装配即待扫：autoRefocus 时 addNotify 即请求内层 field 焦点。 */
     @Override
     public void addNotify() {
         super.addNotify();
-        if (autoRefocus) focusTarget().requestFocusInWindow();
+        if (autoRefocus) getFocusTarget().requestFocusInWindow();
     }
 
     /** 空码脉冲绘制：super 先行，脉冲进行中叠加 2px danger 派生墨边框（|sin| 三峰 alpha）。 */
@@ -228,8 +241,8 @@ public class AstScanField extends AstInput {
         Action commitAction = sf.getActionMap().get(binding);
         assert commitAction != null : "astscan-commit Action 应存在";
         // 重聚焦目标代码在位：内层文本域（Ruling-2 离屏焦点不可断言，以此锚定真实焦点宿主）
-        assert sf.focusTarget() instanceof JTextComponent
-                : "重聚焦目标应为内层文本域, got " + sf.focusTarget();
+        assert sf.getFocusTarget() instanceof JTextComponent
+                : "重聚焦目标应为内层文本域, got " + sf.getFocusTarget();
 
         final java.util.List<String> codes = new java.util.ArrayList<String>();
         sf.setScanListener(new Consumer<String>() {
@@ -299,6 +312,18 @@ public class AstScanField extends AstInput {
             org.swelement.core.theme.ThemeManager.setCurrent(saved);
         }
         assert saved.equals(sf.theme().getName()) : "脉冲对比度矩阵后主题现场应恢复";
+
+        // ---- A1：getFocusTarget 公开 + refocus + addActionListener 拒绝 ----
+        AstScanField sfA1 = new AstScanField("A1 扫码");
+        assert sfA1.getFocusTarget() instanceof JTextComponent : "getFocusTarget 应返回内层文本域";
+        sfA1.refocus();   // 离屏无窗口：无操作即可，不抛即过（Ruling-2 口径）
+        boolean uoe1 = false, uoe2 = false;
+        try { sfA1.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) { } }); }
+        catch (UnsupportedOperationException ex) { uoe1 = true; }
+        try { sfA1.removeActionListener(null); }
+        catch (UnsupportedOperationException ex) { uoe2 = true; }
+        assert uoe1 : "ScanField.addActionListener 应抛 UOE（扫码场景用 setScanListener）";
+        assert uoe2 : "ScanField.removeActionListener 应抛 UOE";
 
         System.out.println("AstScanField self-check OK");
     }
