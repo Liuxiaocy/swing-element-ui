@@ -72,6 +72,9 @@ public class AstSearchInput extends AstAbstractComponent {
         button.addActionListener(e -> fireSearch());
         add(input, BorderLayout.CENTER);
         add(button, BorderLayout.EAST);
+        // A1（2026-11-08）：外层退出 Tab 停靠——焦点委托内嵌 AstInput（级联直达内层 field）。
+        // 须在 input 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内嵌）。
+        setFocusable(false);
         // 回车提交：绑定挂本组件 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——内层文本域聚焦时
         // 按键沿祖先链解析到本绑定（AstScanField 同式先例）；内层 field 未注册
         // ActionListener，与本绑定无冲突
@@ -179,6 +182,15 @@ public class AstSearchInput extends AstAbstractComponent {
         if (searchListener != null) searchListener.accept(input.getText());
     }
 
+    // ==================== A1（2026-11-08）：焦点委托（级联至内嵌 AstInput 的内层 field） ====================
+
+    /** A1：焦点委托内嵌 AstInput（级联直达内层 field）。 */
+    @Override public boolean requestFocusInWindow() { return input.requestFocusInWindow(); }
+    @Override public void requestFocus() { input.requestFocus(); }
+    @Override public boolean requestFocus(boolean temporary) { return input.requestFocus(temporary); }
+    @Override public boolean isFocusOwner() { return input.isFocusOwner(); }
+    @Override public boolean hasFocus() { return input.hasFocus(); }
+
     // ==================== 自检 ====================
 
     /**
@@ -259,7 +271,49 @@ public class AstSearchInput extends AstAbstractComponent {
         assert lvGot.size() == 1 && "abc".equals(lvGot.get(0))
                 : "去抖应只触发末次文本, got " + lvGot;
 
+        // ---- A1（2026-11-08）：焦点委托——外层 requestFocusInWindow 级联直达内嵌 AstInput 的内层 field ----
+        final AstSearchInput siA1 = new AstSearchInput("A1");
+        final Throwable[] siA1Err = {null};
+        final javax.swing.JFrame[] siA1f = {null};
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("A1 si");
+                f.setSize(400, 120); f.setLayout(new java.awt.FlowLayout());
+                f.add(siA1); f.setVisible(true); siA1f[0] = f;
+                siA1.requestFocusInWindow();
+            }}); } catch (Throwable t) { siA1Err[0] = t; }
+            if (siA1Err[0] != null) throw new RuntimeException(siA1Err[0]);
+            // 焦点授予是异步的（原生窗口获焦事件排队），非 EDT 条件等待至内层 field 获焦
+            AwaitUtil.edtAwait(() -> {
+                javax.swing.text.JTextComponent t = innerTextOf(siA1);
+                return t != null && t.isFocusOwner();
+            }, 3000, "A1 SearchInput 委托焦点直达内层 field");
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.text.JTextComponent t = innerTextOf(siA1);
+                assert t.isFocusOwner() : "A1 委托后内层 field 应持焦";
+                assert java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != siA1
+                        : "外层不应成为焦点宿主";
+                assert siA1.hasFocus() : "hasFocus() 应镜像内层";
+            }}); } catch (Throwable t) { siA1Err[0] = t; }
+            if (siA1Err[0] != null) throw new RuntimeException(siA1Err[0]);
+        } finally {
+            // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { siA1f[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
+
         System.out.println("AstSearchInput self-check OK");
+    }
+
+    /** A1 自检辅助：包装容器 → AstInput → 内层文本组件（两级）。 */
+    private static javax.swing.text.JTextComponent innerTextOf(java.awt.Container c) {
+        for (java.awt.Component ch : c.getComponents()) {
+            if (ch instanceof AstInput) {
+                for (java.awt.Component g : ((java.awt.Container) ch).getComponents())
+                    if (g instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) g;
+            }
+        }
+        return null;
     }
 
     /** 测试辅助：统计组件子树中的 AstIcon 数量。 */

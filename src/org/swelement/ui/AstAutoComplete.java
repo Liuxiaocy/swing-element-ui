@@ -6,6 +6,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.PopupPositioner;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.ScrollPaneConstants;
@@ -103,6 +104,9 @@ public class AstAutoComplete extends AstAbstractComponent {
         this.input = input;
         setLayout(new BorderLayout());
         add(input, BorderLayout.CENTER);
+        // A1（2026-11-08）：外层退出 Tab 停靠——焦点委托内嵌 AstInput（级联直达内层 field）。
+        // 须在 input 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内嵌）。
+        setFocusable(false);
         this.editor = findEditor(input);
         // 行 hover 过渡（评审批 D）：fast 档 150ms（与 Select 行 hover 同节奏）
         anim.register("rowHover", theme().getAnimFast(), Easing::easeInOut);
@@ -358,6 +362,15 @@ public class AstAutoComplete extends AstAbstractComponent {
             popup.hideWithAnimation(null);
         }
     }
+
+    // ==================== A1（2026-11-08）：焦点委托（级联至内嵌 AstInput 的内层 field） ====================
+
+    /** A1：焦点委托内嵌 AstInput（级联直达内层 field）。 */
+    @Override public boolean requestFocusInWindow() { return input.requestFocusInWindow(); }
+    @Override public void requestFocus() { input.requestFocus(); }
+    @Override public boolean requestFocus(boolean temporary) { return input.requestFocus(temporary); }
+    @Override public boolean isFocusOwner() { return input.isFocusOwner(); }
+    @Override public boolean hasFocus() { return input.hasFocus(); }
 
     // ==================== 候选行 ====================
 
@@ -645,6 +658,37 @@ public class AstAutoComplete extends AstAbstractComponent {
         }
         assert savedAcDarkTheme.equals(theme().getName()) : "AutoComplete dark 分支后主题现场应恢复";
 
+        // ---- A1（2026-11-08）：焦点委托——外层 requestFocusInWindow 级联直达内嵌 AstInput 的内层 field ----
+        final AstAutoComplete acA1 = new AstAutoComplete(new AstInput("A1"));
+        final Throwable[] acA1Err = {null};
+        final javax.swing.JFrame[] acA1f = {null};
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("A1 ac");
+                f.setSize(400, 120); f.setLayout(new java.awt.FlowLayout());
+                f.add(acA1); f.setVisible(true); acA1f[0] = f;
+                acA1.requestFocusInWindow();
+            }}); } catch (Throwable t) { acA1Err[0] = t; }
+            if (acA1Err[0] != null) throw new RuntimeException(acA1Err[0]);
+            // 焦点授予是异步的（原生窗口获焦事件排队），非 EDT 条件等待至内层 field 获焦
+            AwaitUtil.edtAwait(() -> {
+                javax.swing.text.JTextComponent t = innerTextOf(acA1);
+                return t != null && t.isFocusOwner();
+            }, 3000, "A1 AutoComplete 委托焦点直达内层 field");
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.text.JTextComponent t = innerTextOf(acA1);
+                assert t.isFocusOwner() : "A1 委托后内层 field 应持焦";
+                assert java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != acA1
+                        : "外层不应成为焦点宿主";
+                assert acA1.hasFocus() : "hasFocus() 应镜像内层";
+            }}); } catch (Throwable t) { acA1Err[0] = t; }
+            if (acA1Err[0] != null) throw new RuntimeException(acA1Err[0]);
+        } finally {
+            // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { acA1f[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
+
         System.out.println("AstAutoComplete self-check OK");
     }
 
@@ -655,6 +699,17 @@ public class AstAutoComplete extends AstAbstractComponent {
      */
     public static void main(String[] args) {
         new AstAutoComplete(new AstInput("test")).selfCheck();
+    }
+
+    /** A1 自检辅助：包装容器 → AstInput → 内层文本组件（两级）。 */
+    private static javax.swing.text.JTextComponent innerTextOf(java.awt.Container c) {
+        for (java.awt.Component ch : c.getComponents()) {
+            if (ch instanceof AstInput) {
+                for (java.awt.Component g : ((java.awt.Container) ch).getComponents())
+                    if (g instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) g;
+            }
+        }
+        return null;
     }
 
     /** 遍历定位容器内第一个 JTextComponent（AstInput 内嵌输入行）。 */
