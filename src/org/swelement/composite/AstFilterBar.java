@@ -54,9 +54,11 @@ import java.util.Map;
  *
  * <p><b>事件接线</b>：</p>
  * <ul>
- *   <li>{@link #setOnQuery}：查询按钮点击、TEXT/NUMBER 控件回车（内嵌 JTextField
- *       ActionEvent）、{@link #reset()} 复位完成后触发；</li>
- *   <li>{@link #setOnParamsChanged}：TEXT/NUMBER 文本变化（DocumentListener）、DATE 用户
+ *   <li>{@link #setOnQuery}：查询按钮点击、TEXT/NUMBER 控件回车（A1 公开通道
+ *       {@code AstInput.addActionListener}，FilterBar 输入未启用建议弹层）、
+ *       {@link #reset()} 复位完成后触发；</li>
+ *   <li>{@link #setOnParamsChanged}：TEXT/NUMBER 文本变化（A1 公开通道
+ *       {@code AstInput.addChangeListener}，程序写值经 mutating 守卫抑制）、DATE 用户
  *       选值（{@code setDateChangeListener}，程序写值不触发）、<b>SELECT 选中变化</b>
  *       （批六 B2 通道 {@code AstSelect.addSelectionListener}——选择集实际变化时按值回调，
  *       同值重选不触发；程序写值同样通知，故 reset 的批量复位经内部 mutating 守卫抑制
@@ -158,6 +160,10 @@ public class AstFilterBar extends AstContainerComponent {
     private boolean mutating;
     /** 查询按钮（PRIMARY；自检/测试定位用字段，树内 DatePicker 另有内嵌按钮不可按类型 BFS）。 */
     private final AstButton queryButton;
+    /** TEXT/NUMBER 接线监听强持（A1：AstInput 两通道弱引用持有，无名 lambda 随 GC 出表——
+     *  FilterBar 常驻组件经两公开 setter 纯动态接线，回调链不落任何强引用字段，须钉死
+     *  生命周期；SELECT/DATE 通道本就是强引用持有，无此问题）。 */
+    private final List<Object> textWiredListeners = new ArrayList<Object>();
     /** 重置按钮（DEFAULT）。 */
     private final AstButton resetButton;
 
@@ -287,20 +293,15 @@ public class AstFilterBar extends AstContainerComponent {
         }
     }
 
-    /** TEXT/NUMBER 控件接线：内嵌文本框 DocumentListener→onParamsChanged、回车 Action→onQuery。 */
+    /** TEXT/NUMBER 控件接线（A1：经 AstInput 公开通道——BFS 摸内层已废弃；
+     *  两通道弱引用持有，lambda 经 textWiredListeners 强持防 GC 出表）。 */
     private void wireTextField(AstInput in) {
-        JTextComponent inner = findTextComponent(in);
-        if (inner == null) return;
-        inner.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { onTextTouched(); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { onTextTouched(); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) { onTextTouched(); }
-        });
-        if (inner instanceof javax.swing.JTextField) {
-            ((javax.swing.JTextField) inner).addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) { fireQuery(); }
-            });
-        }
+        java.util.function.Consumer<String> onChange = t -> onTextTouched();
+        ActionListener onSubmit = e -> fireQuery();
+        textWiredListeners.add(onChange);
+        textWiredListeners.add(onSubmit);
+        in.addChangeListener(onChange);
+        in.addActionListener(onSubmit);
     }
 
     /** 文本变化统一入口：程序写值守卫（构造默认值/reset 不触发 onParamsChanged）。 */
@@ -482,7 +483,8 @@ public class AstFilterBar extends AstContainerComponent {
     /** 自检入口：规格守卫、控件装配数与类型、collectParams 值类型与空值排除、
      *  reset 回默认并触发 onQuery（mutating 守卫下不逐字段触发 onParamsChanged——
      *  含 SELECT 程序写值抑制）、查询/重置按钮路径、回车触发、onParamsChanged 文本变化
-     *  与 SELECT 选中变化触发（B2 接入 + 同值重选不触发）、i18n 双语、离屏绘制烟雾。 */
+     *  与 SELECT 选中变化触发（B2 接入 + 同值重选不触发）、A1 接线强持（GC 后文本变化/
+     *  回车仍触发）、i18n 双语、离屏绘制烟雾。 */
     public static void main(String[] args) {
         new AstFilterBar(new FilterFieldSpec("自检", FilterFieldSpec.Type.TEXT)).selfCheck();
     }
@@ -616,6 +618,24 @@ public class AstFilterBar extends AstContainerComponent {
         assert "停用".equals(bar.collectParams().get("状态"))
                 : "重置按钮应回 SELECT 默认（B2 程序写值经 mutating 抑制仍落值）";
 
+        // ---- ⑸b A1 接线强持：AstInput 两通道弱引用持有，无名 lambda 无外部引用即随 GC 出表
+        // （ThemeManager 测试17 同款 GC 循环；哨兵出表 = 确有清弱引用的 GC 发生），
+        // GC 后 TEXT 文本变化/回车仍须触发 ----
+        java.lang.ref.WeakReference<Object> canary = newGcCanary();
+        for (int i = 0; i < 50 && canary.get() != null; i++) {
+            System.gc();
+            try { Thread.sleep(10); } catch (InterruptedException ignore) { }
+        }
+        assert canary.get() == null : "哨兵应随 GC 出表（System.gc 未生效则本用例失去意义）";
+        int beforeGcChange = changeCount[0];
+        ((FormValueProvider) controlOf(bar, "关键字")).setFormValue("GC");
+        assert changeCount[0] - beforeGcChange >= 1
+                : "GC 后文本变化仍应触发 onParamsChanged（接线 lambda 须强持）";
+        int beforeGcQuery = queryCount[0];
+        ((javax.swing.JTextField) findTextComponent((Container) controlOf(bar, "关键字"))).postActionEvent();
+        assert queryCount[0] == beforeGcQuery + 1
+                : "GC 后回车仍应触发 onQuery 恰一次（接线 lambda 须强持）, got +" + (queryCount[0] - beforeGcQuery);
+
         // ---- ⑹ i18n 英文（新构造现场解析） ----
         AstMessages.setLocale(java.util.Locale.ENGLISH);
         try {
@@ -701,5 +721,10 @@ public class AstFilterBar extends AstContainerComponent {
     /** 自检辅助：按标签取控件。 */
     private static Component controlOf(AstFilterBar bar, String label) {
         return bar.controls.get(label);
+    }
+
+    /** 自检辅助：GC 哨兵（独立方法内创建——帧弹出即无强引用；内联 new 有栈槽驻留风险）。 */
+    private static java.lang.ref.WeakReference<Object> newGcCanary() {
+        return new java.lang.ref.WeakReference<Object>(new Object());
     }
 }

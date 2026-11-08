@@ -564,12 +564,11 @@ public class AstFormDialog {
         focusLabel(firstLabel);
     }
 
-    /** 按标签聚焦字段（AstInput 等容器组件的焦点目标在内层文本组件）。 */
+    /** 按标签聚焦字段（A1：输入族容器已转发焦点到内层文本组件，直调即可）。 */
     private void focusLabel(String label) {
         JComponent field = form.getField(label);
         if (field == null) return;
-        JTextComponent text = findTextComponent(field);
-        (text != null ? text : field).requestFocusInWindow();
+        field.requestFocusInWindow();
     }
 
     /** 规格序内首个错误标签（scope 非空时限定该集合；无匹配 null）。 */
@@ -625,20 +624,6 @@ public class AstFormDialog {
         while (!q.isEmpty()) {
             Component c = q.poll();
             if (c instanceof AstButton && ((AstButton) c).getType() == AstButton.Type.PRIMARY.ordinal()) return (AstButton) c;
-            if (c instanceof Container) {
-                for (Component ch : ((Container) c).getComponents()) q.add(ch);
-            }
-        }
-        return null;
-    }
-
-    /** BFS 定位容器子树中首个文本组件（AstInput 内嵌 JTextField 才是可聚焦/文档事件源）。 */
-    private static JTextComponent findTextComponent(Container root) {
-        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
-        q.add(root);
-        while (!q.isEmpty()) {
-            Component c = q.poll();
-            if (c instanceof JTextComponent) return (JTextComponent) c;
             if (c instanceof Container) {
                 for (Component ch : ((Container) c).getComponents()) q.add(ch);
             }
