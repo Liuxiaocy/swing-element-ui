@@ -630,7 +630,10 @@ public class AstTableModel {
     public int viewRowCount() { return viewCount; }
 
     /**
-     * 将视图行号转换为原始行号。
+     * 将<b>模型</b>视图行号转换为原始行号（模型视图 = 模型侧排序/筛选/分页后的行序）。
+     * <p>注意：门面 {@code AstTable} 的数据视图行号（{@code getSelectedRows}/{@code getValueAt}
+     * 口径）另计内核表头漏斗筛选与展开详情行——门面行号请用 {@code AstTable.rawRowOf(int)}，
+     * 漏斗筛选下本方法错位（A4 终审 I2）。</p>
      *
      * @param v 视图行索引
      * @return 对应的原始行号

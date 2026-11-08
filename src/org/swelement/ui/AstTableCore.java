@@ -1804,8 +1804,12 @@ class AstTableCore extends JComponent {
      * 拖拽旧签名零改动）。与重排的区别：映射后 raw &lt; 0 的条目<b>摘除</b>（被删行的
      * 业务状态随行消失）；覆盖面同时纳入拖拽路径未覆盖的格/行底色与墨色四层
      * （{@link #cellBgOverlay}/{@link #rowBgOverlay}/{@link #cellFgOverlay}/{@link #rowFgOverlay}
-     * ——拖拽不动它们是既有行为，本批不同步改）。越界键（理论不可达——写入口均界内校验、
-     * setRows/clearRows 整清）按拖拽同款防御口径原样保留。
+     * ——拖拽不动它们是既有行为，本批不同步改）。越界键（raw ≥ n）原样保留、不平移不摘除（与拖拽同款
+     * 防御口径），可达性分层如实：编辑覆盖层/脏行/撤销重做栈——写入口均界内校验、setRows/clearRows
+     * 整清，正常路径不可达；格/行底色与墨色四层——门面 setter 只校验叶子列、<b>不校验行界</b>，且
+     * setRows/clearRows（{@link #clearEditOverlay}）<b>不清色层</b>，越界写入与行数缩减后的残留键均
+     * <b>可达</b>（保留即与整换数据后的既有残留口径一致；行数回涨后重新落到同号行——色层生命周期归
+     * 调用方，删行手术不代清）。
      *
      * <p>时序契约：在模型 raw 拼接<b>之前</b>调用（{@code n} = 删除前行数，键空间与 map
      * 一致）；撤销/重做单元任一键命中被删行 → <b>整组丢弃</b>（A4 裁定：残留单元会经
@@ -1999,19 +2003,26 @@ class AstTableCore extends JComponent {
     }
 
     /**
-     * A4：程序化写格（门面 {@code AstTable.setValueAt} 落点）——与用户编辑同链（覆盖层/
+     * A4：程序化写格（门面 {@code AstTable.setValueAt} 落点）——写路径与用户编辑同链（覆盖层/
      * 脏行/撤销/通知/重绘，{@link #commitEdit} 的 raw 行版），坐标为 raw 行（排序/过滤下
      * 稳定；被筛选隐藏的行同样可写——old 实效值经 {@code src.getValueAtRaw} 直取，
      * 不依赖 {@link #bridgeRowOfRaw} 反查）。{@code value == null} 为显式「清除该格编辑」
-     * （实效值回模型原值，行内无残余编辑格时同步摘脏）——与 {@link #commitEdit} 的
-     * COMBO 幻影 null 守卫不同：程序调用是明确意图，null 不按取消编辑吞掉。
-     * 界内由门面保证（IOOBE 前置），本方法不复查。同实效值写入不入撤销栈（no-op）。
+     * （删除该格覆盖条目、实效值回模型原值，行内无残余编辑格时同步摘脏）——与 {@link #commitEdit}
+     * 的 COMBO 幻影 null 守卫不同：程序调用是明确意图，null 不按取消编辑吞掉。
+     * <p><b>真 no-op 边界（A4 终审裁定，有意偏离 commitEdit 的边界行为）</b>：同实效值写入
+     * （value 非 null 且等于当前实效值），或 null 施于未编辑格（无覆盖条目）时早退——不写覆盖层、
+     * 不标脏、不通知、不入撤销栈（后台同步循环反复写同值不把整表标脏、不虚增脏条/空提交）。
+     * null 清除一个「编辑值恰等模型原值」的冗余条目时照常删条目并摘脏，但实效值未变——不入栈、
+     * 不通知。界内由门面保证（IOOBE 前置），本方法不复查。</p>
      */
     void applyProgrammaticEdit(int raw, int leafCol, Object value) {
         long key = ((long) raw << 16) | leafCol;
+        Object model = src.getValueAtRaw(raw, leafCol);
         Object cur = editOverlay.get(key);
-        Object old = cur != null ? cur : src.getValueAtRaw(raw, leafCol);   // 实效值（与 cellValueAt 同合成口径）
-        Object newEffective = value != null ? value : src.getValueAtRaw(raw, leafCol);
+        Object old = cur != null ? cur : model;   // 实效值（与 cellValueAt 同合成口径）
+        Object newEffective = value != null ? value : model;
+        // 真 no-op 早退（A4 终审裁定）：同实效值写入 / null 施于未编辑格——任何状态都不动
+        if (value != null ? java.util.Objects.equals(old, value) : cur == null) return;
         if (value == null) {
             editOverlay.remove(key);
             boolean anyOverlay = false;   // 行内残余编辑格？（摘脏口径同 applyUndoUnit）
@@ -2023,9 +2034,10 @@ class AstTableCore extends JComponent {
             editOverlay.put(key, value);
             dirtyRawRows.add(raw);   // P3：写覆盖层即脏
         }
-        if (!java.util.Objects.equals(old, newEffective))   // 仅记录实际发生变化的格（单元格式同 commitEdit：old/new 为实效值）
+        if (!java.util.Objects.equals(old, newEffective)) {   // 实效值变化才入栈与通知（单元格式同 commitEdit：old/new 为实效值）
             recordUndo(new long[]{key}, new Object[]{old}, new Object[]{newEffective});
-        if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, newEffective);
+            if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, newEffective);
+        }
         int br = bridgeRowOfRaw(raw);   // 重绘（对齐 commitEdit 尾段；行被筛选隐藏/列被隐藏时全量重绘）
         int vr = br >= 0 ? table.convertRowIndexToView(br) : -1;
         int vc = table.convertColumnIndexToView(leafCol);

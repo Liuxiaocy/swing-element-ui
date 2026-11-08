@@ -560,7 +560,8 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public boolean isRowFlashOnUpdate() { return core.isRowFlashEnabled(); }
 
     /**
-     * 设置所有行数据。整体替换后清空编辑覆盖层与撤销/重做栈（均按 raw 行键控，残留值会错挂到同号新行）。
+     * 设置所有行数据。整体替换后清空编辑覆盖层与撤销/重做栈（均按 raw 行键控，残留值会错挂到同号新行）；
+     * 进行中的单元格编辑先<b>取消</b>（不提交——否则编辑器仍绑旧行号，事后提交串到新数据同号行）。
      *
      * @param data 行数据列表
      */
@@ -576,6 +577,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
                 }
             }
         }
+        closeEditSession(false);       // A4 终审 I1：整换数据——进行中的编辑取消不提交（编辑器不再绑旧行号）
         model.setRows(data);
         core.clearEditOverlay();       // T2 审查强制项：整体替换数据后必须清覆盖层
         core.clearUndoHistory();       // 撤销栈同口径清空（raw 键控语义失效）
@@ -585,9 +587,10 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         syncEmptyState();
     }
     /**
-     * 清空所有行数据（同样清空编辑覆盖层与撤销/重做栈）。
+     * 清空所有行数据（同样清空编辑覆盖层与撤销/重做栈；进行中的单元格编辑取消不提交）。
      */
     public void clearRows() {
+        closeEditSession(false);       // A4 终审 I1：同 setRows——取消不提交
         model.clearRows();
         core.clearEditOverlay();
         core.clearUndoHistory();       // 撤销栈同口径清空
@@ -865,6 +868,39 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     }
 
     /**
+     * A4 终审：门面数据视图行号 → 原始行号（raw）。与 {@link #getValueAt(int, int)} /
+     * {@link #getSelectedRows()} 同一索引空间（排序 + 筛选后的可见数据行序；表头漏斗筛选隐藏的行与
+     * 展开详情行不占号）——把选中/行点击/双击等视图口径行号转成 {@link #setValueAt(int, int, Object)} /
+     * {@link #removeRows(int...)} / {@code setRowStatus} 等 raw 口径 API 的坐标。
+     * <b>勿用 {@code getModel().rawRowOf(int)} 换算门面行号</b>：后者按模型视图取值（未计表头漏斗筛选
+     * 与展开详情行），漏斗筛选下错位。
+     *
+     * @param dataRow 数据视图行号（0..可见数据行数-1）
+     * @return 原始行号（排序/筛选下稳定）
+     * @throws IndexOutOfBoundsException 如果 dataRow 越出可见数据行范围
+     */
+    public int rawRowOf(int dataRow) {
+        return core.bridge.rawRowOf(bridgeRowOfDataRow(dataRow));   // 越界抛 IndexOutOfBoundsException（getValueAt 同口径）
+    }
+
+    /**
+     * A4 终审：选中行的原始行号，与 {@link #getSelectedRows()} <b>逐位对应</b>（同长、同序：按数据视图行
+     * 升序排列，raw 值本身不保证升序）——可直接交给 {@link #removeRows(int...)} 等 raw 口径 API。
+     *
+     * @return 选中行原始行号数组；无选中返回空数组
+     */
+    public int[] getSelectedRawRows() {
+        int[] brs = core.getSelectedRows();             // 桥行号，已升序（数据视图行随之单调）
+        int[] out = new int[brs.length];
+        int n = 0;
+        for (int br : brs) {
+            if (core.bridge.isExpandedRow(br) || !bridgeRowVisible(br)) continue;   // 与 getSelectedRows 同一跳过口径
+            out[n++] = core.bridge.rawRowOf(br);
+        }
+        return n == out.length ? out : Arrays.copyOf(out, n);
+    }
+
+    /**
      * 批量设置选中的数据视图行（多选批量设置口，2.0 特性补齐 T1）。
      * 替换式：先清空再选中给定全部行；模型侧镜像经选择监听同步更新。
      * 单选模式下仅保留最后一行（Swing 单选语义）。
@@ -1081,10 +1117,12 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * A4：程序化更新单元格——走编辑覆盖层（与用户编辑同一提交链：标脏、可撤销
      * {@link #undo()}、cellEdited/列值监听通知、重绘）。行坐标为<b>原始行号 rawRow</b>
      * （排序/筛选下稳定，与 {@link #findRow(int, Object)} / {@code setRowStatus} 同口径；
-     * 与 {@link #getValueAt(int, int)} 的数据视图行坐标不同）；被筛选隐藏的行同样可写。
-     * <p>同实效值写入<b>不入撤销栈</b>（仍写覆盖层、标脏并发通知——与用户编辑提交同口径；
-     * 回原值请用 {@code null}）；{@code value == null} 为显式「清除该格编辑」
-     * ——实效值回模型原值，行内无残余编辑格时同步摘脏（该清除本身可撤销）。
+     * 与 {@link #getValueAt(int, int)} 的数据视图行坐标不同——视图行/选中行请经 {@link #rawRowOf(int)} /
+     * {@link #getSelectedRawRows()} 换算）；被筛选隐藏的行同样可写。
+     * <p><b>同实效值写入、或 {@code null} 施于未编辑格（无覆盖条目）：完全 no-op</b>——不写覆盖层、不标脏、
+     * 不通知、不入撤销栈（A4 终审裁定：后台同步循环反复写同值不把整表标脏、不虚增脏条；有意偏离用户
+     * 编辑提交的边界行为）。{@code value == null} 施于已编辑格为显式「清除该格编辑」——删覆盖条目、
+     * 实效值回模型原值，行内无残余编辑格时同步摘脏（实效值有变时该清除本身可撤销）。
      * 不受 {@link #setEditable(boolean)} 门控（那是对用户编辑入口的限制，程序调用是明确意图）。</p>
      *
      * @param rawRow  原始行号（0..{@code getModel().rawRowCount()-1}）
@@ -1109,6 +1147,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 撤销单元<b>整组丢弃</b>）、格/行自定义底色与墨色、C7 与树形展开标记、合并单元格、
      * 行状态、树登记（parentRaw/子表重建）；合计缓存随 dataVersion 失效重算；分页重切；
      * 选择清空（UI 与模型镜像）。
+     *
+     * <p>进行中的单元格编辑先收口（A4 终审）：stop 提交——按正确 raw 落格，随后随行平移（被编辑行
+     * 被删时随行摘除，不落邻行）；提交被拒（NUMBER 非法输入等）则取消。</p>
      *
      * <p>原子性：全量校验（含级联展开后的最终删除集）通过后才动第一刀——任一行号越界
      * 抛 {@link IndexOutOfBoundsException}（消息附违规值与上界）且整体不动。空数组
@@ -1135,6 +1176,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         int[] removedAsc = new int[cascade.size()];
         int i = 0;
         for (Integer r : cascade) removedAsc[i++] = r.intValue();
+        // 2.5 收口编辑会话（A4 终审 I1）：stop 优先——按正确 raw 提交，随后由手术平移/摘除该格；
+        //     stop 被拒（非法输入）→ cancel。须在校验之后（越界整体不动）、旧键空间手术之前
+        closeEditSession(true);
         // 3+4 内核键控层手术（旧键空间：n = 删除前行数）
         core.remapKernelStateForRemoval(AstTableModel.rawRemoveMap(removedAsc, n), n);
         // 5 模型拼接 + raw 键控重建 + dataVersion++ + rebuildView（viewGen++/分页重切/清选）
@@ -1152,6 +1196,25 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @throws IndexOutOfBoundsException 如果 rawRow 越出 [0, rawRowCount-1]
      */
     public void removeRow(int rawRow) { removeRows(rawRow); }
+
+    /**
+     * A4 终审 I1：结构变更前收口进行中的单元格编辑会话。排序在模型侧、内核 RowSorter 恒无排序键，
+     * 无列筛选时 JDK8 {@code DefaultRowSorter.sort()} 早退不发 SORTED 事件——JTable 不重定位也不取消
+     * 编辑器，编辑器仍绑旧视图行号，事后提交串到同号新行（有列筛选时 JTable 按桥行号重定位，删行后
+     * 同号桥行亦已换人）。{@code commit=true}：stop 优先（按当前正确 raw 提交），被拒（NUMBER 非法
+     * 输入等）则 cancel；{@code commit=false}：直接 cancel。编辑器不让出控制权时强制 removeEditor
+     * （JDK {@code JTable.restoreSortingEditingRow} 同款兜底）。
+     *
+     * @param commit true 先尝试提交（removeRows）；false 只取消（setRows/clearRows 整换数据）
+     */
+    private void closeEditSession(boolean commit) {
+        JTable jt = core.table;
+        if (!jt.isEditing()) return;
+        javax.swing.table.TableCellEditor ed = jt.getCellEditor();
+        if (commit && ed.stopCellEditing()) return;
+        ed.cancelCellEditing();
+        if (jt.isEditing()) jt.removeEditor();
+    }
 
     /**
      * 设置展开行文本渲染函数。
@@ -3812,7 +3875,26 @@ System.out.println("AstTable self-check OK");
             assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "程序写实效值生效";
             assert heard[0] == 1 : "列值监听触发一次, got " + heard[0];   // ②
             assert tset.canUndo() : "程序写可撤销";   // ③
-            tset.setValueAt(0, 1, Integer.valueOf(99));   // ④ 同实效值：不入撤销栈（仍标脏/通知，与用户编辑提交同口径）
+            tset.setValueAt(0, 1, Integer.valueOf(99));   // ④ 同实效值：真 no-op（A4 终审裁定——不写覆盖层/不标脏/不通知/不入栈）
+            assert heard[0] == 1 : "同实效值写入不通知（真 no-op）, got " + heard[0];
+            assert tset.core.undoUnitCount() == 1 : "同实效值写入不入撤销栈, got " + tset.core.undoUnitCount();
+            // 未编辑格（无覆盖条目）：写模型原值 / 写 null 均真 no-op——后台同步循环反复写同值不把整表标脏
+            tset.setValueAt(1, 1, Integer.valueOf(2));   // raw1 模型原值 2：未编辑格写同值
+            assert !tset.isRowDirty(1) && heard[0] == 1 && tset.core.undoUnitCount() == 1
+                : "未编辑格写同值：真 no-op（不写覆盖层/不标脏/不通知/不入栈）, dirty=" + tset.isRowDirty(1)
+                + " heard=" + heard[0] + " units=" + tset.core.undoUnitCount();
+            tset.setValueAt(1, 1, null);                 // null 施于未编辑格
+            assert !tset.isRowDirty(1) && heard[0] == 1 && tset.core.undoUnitCount() == 1
+                : "null 施于未编辑格：真 no-op, dirty=" + tset.isRowDirty(1)
+                + " heard=" + heard[0] + " units=" + tset.core.undoUnitCount();
+            // null 施于「编辑值恰等模型原值」的冗余条目（用户提交原值即可产生：commitEdit 照写覆盖层并标脏）：
+            // 照常删条目并摘脏（null 后该格必无编辑），实效值未变——不入栈、不通知
+            tset.core.commitEdit(1, 1, Integer.valueOf(2));   // 视图行 1 = raw1，提交原值 2
+            assert tset.isRowDirty(1) : "前置：提交原值产生冗余覆盖条目（行脏）";
+            int heardRedundant = heard[0], unitsRedundant = tset.core.undoUnitCount();
+            tset.setValueAt(1, 1, null);
+            assert !tset.isRowDirty(1) && heard[0] == heardRedundant && tset.core.undoUnitCount() == unitsRedundant
+                : "null 清冗余条目：摘脏、不通知、不入栈, dirty=" + tset.isRowDirty(1) + " heard=" + heard[0];
             tset.undo();   // 栈内仅一个单元：一次 undo 直回模型原值（同值若误入栈会先撤 99→99）
             assert Integer.valueOf(1).equals(tset.getValueAt(0, 1))
                 : "undo 恢复原值（同值未入栈）, got " + tset.getValueAt(0, 1);
@@ -3824,7 +3906,11 @@ System.out.println("AstTable self-check OK");
             assert !tset.isRowDirty(0) && tset.getDirtyRows().length == 0 : "清编辑后行同步摘脏";
             tset.undo();   // 清编辑本身可撤销（单元 old = 清编辑前实效值 99）
             assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "清编辑可撤销回编辑值";
-            tset.redo();
+            tset.redo();   // 重放「清编辑」单元：new = 模型原值 → 覆盖层摘除 + 摘脏（回到原值即摘除）
+            assert Integer.valueOf(1).equals(tset.getValueAt(0, 1)) && !tset.isRowDirty(0)
+                && tset.getDirtyRows().length == 0 && tset.canUndo() && !tset.canRedo()
+                : "清编辑单元 redo：覆盖层摘除且摘脏、单元回撤销栈, got " + tset.getValueAt(0, 1)
+                + " dirty=" + tset.isRowDirty(0);
             // 越界 IOOBE ×2（rawRow / leafCol）
             boolean svThrew = false;
             try { tset.setValueAt(2, 1, Integer.valueOf(9)); } catch (IndexOutOfBoundsException e) { svThrew = true; }
@@ -4215,6 +4301,118 @@ System.out.println("AstTable self-check OK");
 
             tr.dispose(); tu.dispose(); tro.dispose(); tt.dispose(); texp.dispose();
             tp.dispose(); tselr.dispose(); ta.dispose(); tc.dispose();
+        }
+
+        // ---- A4 终审 I1：结构变更收口编辑会话。无排序（排序在模型侧）且无列筛选时 JDK8
+        // DefaultRowSorter.sort() 早退不发 SORTED 事件，JTable 编辑器仍绑旧视图行号——事后提交串到
+        // 同号新行。removeRows：stop 优先（先按正确 raw 提交，再由手术平移/摘除），stop 被拒（非法
+        // 输入）→ cancel 兜底；setRows/clearRows：cancel（整换数据，提交无意义）。各场景的兜底
+        // stopCellEditing 模拟用户事后按 Enter（评审探针）----
+        {
+            // ① 编辑存活行 b → removeRows(0)（删其前一行）：提交落 b（随手术平移到新 raw0），c 不受串写
+            AstTable e1 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            e1.addRow("a", 0); e1.addRow("b", 1); e1.addRow("c", 2);
+            JTable j1 = e1.core.getTable();
+            assert j1.editCellAt(1, 0) : "前置①：b 行进入编辑";
+            ((JTextField) j1.getEditorComponent()).setText("b改");
+            e1.removeRows(0);
+            boolean open1 = j1.isEditing();
+            if (open1) j1.getCellEditor().stopCellEditing();   // 用户事后 Enter（未收口时此提交串行）
+            assert "b改".equals(e1.getValueAt(0, 0)) && "c".equals(e1.getValueAt(1, 0))
+                : "I1① 提交落 b（平移后 raw0）、c 不受串写, got " + e1.getValueAt(0, 0) + "/" + e1.getValueAt(1, 0);
+            assert !open1 : "I1① removeRows 后编辑会话已收口（stop 提交）";
+            assert e1.isRowDirty(0) && !e1.isRowDirty(1) && e1.canUndo() : "I1① b 的提交随行（脏/可撤销）";
+
+            // ② 编辑被删行 a → removeRows(0)：提交按正确 raw 落 a 后随行摘除，不落邻行 b
+            AstTable e2 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            e2.addRow("a", 0); e2.addRow("b", 1); e2.addRow("c", 2);
+            JTable j2 = e2.core.getTable();
+            assert j2.editCellAt(0, 0) : "前置②：a 行进入编辑";
+            ((JTextField) j2.getEditorComponent()).setText("a改");
+            e2.removeRows(0);
+            boolean open2 = j2.isEditing();
+            if (open2) j2.getCellEditor().stopCellEditing();
+            assert "b".equals(e2.getValueAt(0, 0)) && !e2.isRowDirty(0) && e2.getDirtyRows().length == 0
+                : "I1② 被删行的编辑不落邻行 b, got " + e2.getValueAt(0, 0);
+            assert !open2 : "I1② removeRows 后编辑会话已收口";
+            assert !e2.canUndo() : "I1② 被删行提交的撤销单元随行整组丢弃";
+
+            // ③ stop 被拒（NUMBER 非法输入）→ cancel 兜底：收口且不提交
+            AstTable e3 = new AstTable(new AstTableColumn[]{ new AstTableColumn("名", 80),
+                new AstTableColumn("值", 80).editor(AstTableColumn.EditorType.NUMBER)});
+            e3.addRow("a", 0); e3.addRow("b", 1);
+            JTable j3 = e3.core.getTable();
+            assert j3.editCellAt(1, 1) : "前置③：b 行 NUMBER 列进入编辑";
+            ((JTextField) j3.getEditorComponent()).setText("abc");   // JFormattedTextField：提交闸门拒绝
+            e3.removeRows(0);
+            assert !j3.isEditing() : "I1③ stop 被拒（非法输入）→ cancel 兜底收口";
+            assert Integer.valueOf(1).equals(e3.getValueAt(0, 1)) && !e3.isRowDirty(0) && !e3.canUndo()
+                : "I1③ 取消不提交（b 值仍 1）, got " + e3.getValueAt(0, 1);
+
+            // ④ setRows（同量换数据）：cancel——旧会话提交不串到新数据同号行
+            AstTable e4 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            e4.addRow("a", 0); e4.addRow("b", 1);
+            JTable j4 = e4.core.getTable();
+            assert j4.editCellAt(1, 0) : "前置④：b 行进入编辑";
+            ((JTextField) j4.getEditorComponent()).setText("x");
+            e4.setRows(java.util.Arrays.asList(new Object[]{"p", 0}, new Object[]{"q", 1}));
+            boolean open4 = j4.isEditing();
+            if (open4) j4.getCellEditor().stopCellEditing();
+            assert "q".equals(e4.getValueAt(1, 0)) && e4.getDirtyRows().length == 0 && !e4.canUndo()
+                : "I1④ setRows 后旧会话提交不串到新行 q, got " + e4.getValueAt(1, 0);
+            assert !open4 : "I1④ setRows 后编辑会话已收口（cancel）";
+
+            // ⑤ clearRows：cancel——旧会话提交不落后续新增的同号行
+            AstTable e5 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            e5.addRow("a", 0); e5.addRow("b", 1);
+            JTable j5 = e5.core.getTable();
+            assert j5.editCellAt(1, 0) : "前置⑤：b 行进入编辑";
+            ((JTextField) j5.getEditorComponent()).setText("x");
+            e5.clearRows();
+            boolean open5 = j5.isEditing();
+            e5.addRow("p", 0); e5.addRow("q", 1);
+            if (j5.isEditing()) j5.getCellEditor().stopCellEditing();
+            assert "q".equals(e5.getValueAt(1, 0)) && e5.getDirtyRows().length == 0
+                : "I1⑤ clearRows 后旧会话提交不落新行 q, got " + e5.getValueAt(1, 0);
+            assert !open5 : "I1⑤ clearRows 后编辑会话已收口（cancel）";
+
+            e1.dispose(); e2.dispose(); e3.dispose(); e4.dispose(); e5.dispose();
+        }
+
+        // ---- A4 终审 I2：门面数据视图行 → raw 换算（rawRowOf / getSelectedRawRows）——与
+        // getValueAt/getSelectedRows 同一索引空间：排序 + 表头漏斗筛选 + 展开详情行下均正确
+        //（getModel().rawRowOf 按未计漏斗的模型视图取值——漏斗下错位，曾致组合层删错记录）----
+        {
+            AstTable tv = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tv.addRow("k0", 0); tv.addRow("x1", 1); tv.addRow("k2", 2); tv.addRow("k3", 3); tv.addRow("x4", 4);
+            tv.setSort(1, AstTableModel.SortDir.DESC);   // 模型视图序 raw 4,3,2,1,0
+            tv.setFilter(0, "k");                         // 漏斗：可见 k3(raw3) / k2(raw2) / k0(raw0)
+            tv.getModel().toggleExpanded(3);              // k3 展开详情行：桥行占位、数据视图行不占号
+            tv.core.refresh();
+            assert tv.getRowCount() == 4 && "k3".equals(tv.getValueAt(0, 0)) && "k2".equals(tv.getValueAt(1, 0))
+                && "k0".equals(tv.getValueAt(2, 0)) : "I2 前置：3 数据行 + 1 详情行，视图序 k3/k2/k0";
+            assert tv.rawRowOf(0) == 3 && tv.rawRowOf(1) == 2 && tv.rawRowOf(2) == 0
+                : "I2 rawRowOf 跨排序/漏斗/展开行正确, got " + tv.rawRowOf(0) + "/" + tv.rawRowOf(1) + "/" + tv.rawRowOf(2);
+            boolean tvOob = false;
+            try { tv.rawRowOf(3); } catch (IndexOutOfBoundsException e) { tvOob = true; }
+            assert tvOob : "I2 rawRowOf 越界（≥ 可见数据行数）抛 IndexOutOfBoundsException"; tvOob = false;
+            try { tv.rawRowOf(-1); } catch (IndexOutOfBoundsException e) { tvOob = true; }
+            assert tvOob : "I2 rawRowOf 负数抛 IndexOutOfBoundsException";
+            tv.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+            tv.setSelectedRows(new int[]{0, 2});
+            int[] tvSel = tv.getSelectedRawRows();
+            assert tvSel.length == 2 && tvSel[0] == 3 && tvSel[1] == 0
+                : "I2 getSelectedRawRows 与 getSelectedRows 逐位对应, got " + java.util.Arrays.toString(tvSel);
+            tv.removeRows(tv.getSelectedRawRows());       // 按所见删：k3 / k0
+            assert tv.getModel().rawRowCount() == 3 && tv.findRow(0, "k3") < 0 && tv.findRow(0, "k0") < 0
+                && tv.findRow(0, "k2") >= 0 && tv.findRow(0, "x1") >= 0 : "I2 按所见选中行删除（漏斗下不删错）";
+            assert tv.getSelectedRawRows().length == 0 : "I2 删后选中清空";
+            tv.dispose();
         }
     }
 

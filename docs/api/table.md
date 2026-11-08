@@ -8,12 +8,12 @@
 
 | 方法 | 语义与边界 |
 |---|---|
-| `setRows(List<Object[]>)` | 整表替换（防御拷贝）。**副作用**：清编辑覆盖层与撤销栈（raw 键控语义失效）、清选择；diff 后触发行闪示 |
+| `setRows(List<Object[]>)` | 整表替换（防御拷贝）。**副作用**：进行中的单元格编辑先取消（不提交——A4 终审：原编辑器仍绑旧视图行号，事后提交串到新数据同号行）、清编辑覆盖层与撤销栈（raw 键控语义失效）、清选择；diff 后触发行闪示 |
 | `addRow(Object... values)` / `addRows(List)` | 尾部追加；列数不符抛 IAE |
-| `clearRows()` | 清空（覆盖层/撤销同清） |
+| `clearRows()` | 清空（覆盖层/撤销同清；进行中的编辑取消不提交） |
 | `getValueAt(int row, int col)` | **实效值**：编辑覆盖层优先，回落模型值。行号为视图行（含详情行语义） |
-| `setValueAt(int rawRow, int leafCol, Object value)`（A4） | 程序化写格，**raw 行**坐标（排序/筛选稳定）。走编辑覆盖层——与用户编辑同链：标脏、入撤销栈、`CellEditListener`/列值监听通知、重绘；不写回模型。同实效值不入撤销栈（仍标脏并通知，与用户编辑提交同口径；回原值用 `null`）；`null` = 清除该格编辑（回模型原值，行内无残余编辑时摘脏；可撤销）；不受 `setEditable` 门控；行/列越界 IOOBE（消息附界） |
-| `removeRows(int... rawRows)` / `removeRow(int rawRow)`（A4） | **手术式**删行（raw 行）：内核覆盖层/脏行/撤销重做栈/格行底墨色与模型展开集/合并/行状态/树登记按 old→new 映射平移，被删键条目摘除；撤销/重做单元任一键被删 → **整组丢弃**。树模式级联子孙。原子：全量校验（含级联）后才动刀——越界 IOOBE 整体不动；空数组 no-op、null IAE；去重、无序可。合计缓存失效（dataVersion）、分页重切（越界页钳末页）、选择清空（UI + 模型镜像） |
+| `setValueAt(int rawRow, int leafCol, Object value)`（A4） | 程序化写格，**raw 行**坐标（排序/筛选稳定）。走编辑覆盖层——与用户编辑同链：标脏、入撤销栈、`CellEditListener`/列值监听通知、重绘；不写回模型。**同实效值写入、或 `null` 施于未编辑格（无覆盖条目）：完全 no-op**（不写覆盖层/不标脏/不通知/不入栈——A4 终审裁定，有意偏离用户编辑提交的边界行为：后台同步循环反复写同值不标脏）；`null` = 清除该格编辑（删覆盖条目、回模型原值，行内无残余编辑时摘脏；实效值有变时可撤销）；不受 `setEditable` 门控；行/列越界 IOOBE（消息附界） |
+| `removeRows(int... rawRows)` / `removeRow(int rawRow)`（A4） | **手术式**删行（raw 行）：内核覆盖层/脏行/撤销重做栈/格行底墨色与模型展开集/合并/行状态/树登记按 old→new 映射平移，被删键条目摘除；撤销/重做单元任一键被删 → **整组丢弃**。树模式级联子孙。进行中的单元格编辑在校验后、手术前收口：`stopCellEditing` 按正确 raw 提交（随后随行平移/摘除），被拒（非法输入）则 cancel。原子：全量校验（含级联）后才动刀——越界 IOOBE 整体不动（编辑会话亦不动）；空数组 no-op、null IAE；去重、无序可。合计缓存失效（dataVersion）、分页重切（越界页钳末页）、选择清空（UI + 模型镜像） |
 
 ## 查询（2026-11 批一）
 
@@ -26,7 +26,9 @@
 视图行（排序/过滤后的数据序）、桥行（含展开详情行）。查询与状态 API
 （setRowStatus/setSpan、底色族 setCellBackground/setRowBackground、墨色族
 setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增删改
-（setValueAt/removeRows）统一用 **raw**；选择 API 用视图行。
+（setValueAt/removeRows）统一用 **raw**；选择 API 用视图行。视图行 → raw 用门面
+`rawRowOf(dataRow)` / `getSelectedRawRows()`（计入表头漏斗筛选与展开行）；`getModel().rawRowOf`
+是**模型**视图换算（未计漏斗筛选），不可用于门面行号。
 
 ## 着色（批一底色 + 批三墨色）
 
@@ -57,6 +59,7 @@ setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增�
 | 方法 | 语义与边界 |
 |---|---|
 | `setSelectedRow(int)` / `setSelectedRows(int[])` / `getSelectedRow(s)` / `clearRowSelection` / `setSelectionMode` | 视图行口径；SINGLE/MULTIPLE |
+| `rawRowOf(int dataRow)` / `getSelectedRawRows()`（A4 终审） | 视图行 → raw：前者单行（越界 IOOBE），后者与 `getSelectedRows()` 逐位对应（同长同序）；排序 + 表头漏斗筛选 + 展开详情行下均与 `getValueAt` 同一索引空间 |
 | `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源） |
 | `setColumnVisible(title, b)` / `isColumnVisible` / `setColumnRenderer(title, renderer)` / **`setColumnWidth(title, px)`**（批三） | 按标题定位叶子列；宽度走 Swing 列模型（<40 钳 COL_MIN_W） |
 | `setSummary(leafCol, Aggregator)` / `clearSummary` | 表尾合计行 |
