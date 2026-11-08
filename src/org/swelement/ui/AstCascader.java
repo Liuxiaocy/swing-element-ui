@@ -540,6 +540,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     public void clear() {
         selectedPath.clear();
         checkedLeaves.clear();
+        refreshAfterBackfill();
+    }
+
+    /** 选中态变化后的统一刷新链（clear/setSelectedPath(s)/setFormValue 共用）：
+     *  触发框文本+AccessibleName 联动；弹层开着则重建列/重算尺寸/relayout（列随新选中态增减）；重绘。 */
+    private void refreshAfterBackfill() {
         updateInvokerText();
         if (open) { rebuildColumns(); updatePopupSize(); popup.relayout(); }
         repaint();
@@ -564,11 +570,105 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         return (p == null || p.isEmpty()) ? "" : String.join(" / ", p);
     }
     /**
-     * 设置表单值（清除当前选中状态）。
+     * 设置表单值（A2：真回填——{@link #getFormValue()} 的逆函数，替换语义对齐 AstSelect：
+     * 先清空再置命中项；空串/null 清空；未命中的路径忽略不抛，全未命中→空）。
      *
-     * @param v 表单值（忽略，仅执行清除操作）
+     * <p>单选按 {@code " / "}（三字符）拆分；多选按 {@code ","} 拆路径、路径内按 {@code "/"} 拆标签。
+     * <b>标签本身含 {@code "/"} 或 {@code ","} 的场景不支持字符串回填</b>——请改用
+     * {@link #setSelectedPath(List)} / {@link #setSelectedPaths(List)} 显式 API。
+     * 程序写值不广播 selectionListener（与 setDate/clear 家族口径一致，监听器仅由用户交互触发）；
+     * 禁用状态下照常可用（表单只读回填场景）。</p>
+     *
+     * @param v 表单值（null 或空串 → 清空）
      */
-    @Override public void setFormValue(String v) { clear(); }
+    @Override public void setFormValue(String v) {
+        if (v == null || v.isEmpty()) { clear(); return; }
+        if (multiple) {
+            List<List<String>> paths = new ArrayList<List<String>>();
+            for (String tok : v.split(",")) {
+                List<String> labels = new ArrayList<String>();
+                for (String seg : tok.split("/")) if (!seg.trim().isEmpty()) labels.add(seg.trim());
+                if (!labels.isEmpty()) paths.add(labels);
+            }
+            setSelectedPaths(paths);   // 替换语义：内部先清空
+        } else {
+            List<String> labels = new ArrayList<String>();
+            for (String seg : v.split(" / ")) if (!seg.trim().isEmpty()) labels.add(seg.trim());
+            if (!setSelectedPath(labels)) {   // 全未命中→空（替换语义）
+                selectedPath.clear();
+                refreshAfterBackfill();
+            }
+        }
+    }
+
+    // ==================== A2：编辑回填（setSelectedPath(s) 标签路径匹配） ====================
+
+    /**
+     * 单选回填（A2）：按标签路径从根逐级整条匹配——命中→置为当前选中并返回 true；
+     * 未命中→状态不变返回 false。仅单选模式（多选模式抛 IllegalArgumentException）。
+     *
+     * <p>程序写值不广播 selectionListener（与 setDate/clear 家族口径一致）；
+     * 禁用状态下照常可用（表单只读回填场景）。</p>
+     *
+     * @param labels 标签路径（根级在前，如 {@code ["广东", "广州", "天河区"]}）
+     * @return 整条命中返回 true；任一级未命中或路径为空返回 false（状态不变）
+     * @throws IllegalArgumentException labels 为 null，或多选模式下调用（多选用 {@link #setSelectedPaths(List)}）
+     */
+    public boolean setSelectedPath(List<String> labels) {
+        if (labels == null) throw new IllegalArgumentException("labels must not be null");
+        if (multiple) throw new IllegalArgumentException("单选回填仅单选模式——多选用 setSelectedPaths");
+        List<Option> chain = matchPath(labels);
+        if (chain == null || chain.isEmpty()) return false;
+        selectedPath.clear();
+        selectedPath.addAll(chain);
+        refreshAfterBackfill();
+        return true;
+    }
+
+    /**
+     * 多选回填（A2）：逐条路径匹配到叶级，命中至少一条返回 true（未命中的路径忽略）。
+     * 替换语义：先清空现勾选再置命中项（全部未命中→勾选清空、返回 false）。
+     * 仅多选模式（单选模式抛 IllegalArgumentException）。
+     *
+     * <p>叶级口径与交互勾选/collectCheckedPaths 一致：末级 Option 有子项的父级路径
+     * 视为未命中忽略（getSelectedPaths 仅收叶，父级不参与往返恒等）。
+     * 程序写值不广播 selectionListener；禁用状态下照常可用。</p>
+     *
+     * @param paths 标签路径列表（每条根级在前）
+     * @return 至少命中一条返回 true；全部未命中返回 false
+     * @throws IllegalArgumentException paths 为 null，或单选模式下调用（单选用 {@link #setSelectedPath(List)}）
+     */
+    public boolean setSelectedPaths(List<List<String>> paths) {
+        if (paths == null) throw new IllegalArgumentException("paths must not be null");
+        if (!multiple) throw new IllegalArgumentException("多选回填仅多选模式——单选用 setSelectedPath");
+        checkedLeaves.clear();
+        boolean any = false;
+        for (List<String> labels : paths) {
+            List<Option> chain = matchPath(labels);
+            if (chain == null || chain.isEmpty()) continue;   // 未命中：忽略
+            Option last = chain.get(chain.size() - 1);
+            if (last.hasChildren()) continue;                 // 父级：按叶级口径忽略
+            checkedLeaves.add(last);
+            any = true;
+        }
+        refreshAfterBackfill();
+        return any;
+    }
+
+    /** 按标签路径从根逐级 equals 匹配定位 Option 链（null 元素视为该级未命中）；未命中返回 null。 */
+    private List<Option> matchPath(List<String> labels) {
+        List<Option> chain = new ArrayList<Option>();
+        List<Option> level = rootOptions;
+        for (String label : labels) {
+            Option hit = null;
+            for (Option o : level) if (o.label.equals(label)) { hit = o; break; }   // o.label 构造期非 null，null 安全
+            if (hit == null) return null;
+            chain.add(hit);
+            level = hit.getChildren();
+        }
+        return chain;
+    }
+
     /**
      * 设置无效状态。
      *
@@ -1330,11 +1430,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             if (f != null) try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); } }); } catch (Throwable ignored) { }
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
-        // FormValueProvider 取值契约
+        // FormValueProvider 取值契约（A2 T3：setFormValue 真回填——旧「只清空」断言按替换语义改写，spec §5.1-3）
         AstCascader cc2 = new AstCascader(java.util.Arrays.asList(new AstCascader.Option("x")), 1);
         assert cc2.getFormValue().isEmpty() : "Cascader empty getFormValue";
         cc2.setFormValue("x");
-        assert cc2.getFormValue().isEmpty() : "Cascader setFormValue clears";
+        assert "x".equals(cc2.getFormValue()) : "Cascader setFormValue 回填命中, got " + cc2.getFormValue();
 
         // 尺寸档位（R1）：触发框高度随档位单调变化（由 TriggerField 档位驱动）
         AstCascader cz = new AstCascader(java.util.Arrays.asList(new AstCascader.Option("x")), 1);
@@ -1606,7 +1706,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         if (kbErr[0] != null) throw new RuntimeException(kbErr[0]);
 
         // ===== A2：禁用四路（setEnabled 真正生效）=====
-        // ①程序开合被拦 ②值设置照常（表单只读回填场景；程序 setSelectedPath 待 T3，此处用 clear）
+        // ①程序开合被拦 ②值设置照常（表单只读回填场景；此处用 clear，setFormValue/setSelectedPath
+        // 禁用照常断言由尾部 A2 T3 回填块覆盖）
         AstCascader cA2 = new AstCascader(Arrays.asList(new Option("x")), 1);
         cA2.setEnabled(false);
         cA2.showCascader();
@@ -1647,6 +1748,78 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }});
         } catch (Throwable t) { a2Err[0] = t; }
         if (a2Err[0] != null) throw new RuntimeException(a2Err[0]);
+
+        // ===== A2 T3：回填九断言（选项树复用上方三级树 roots：广东/广州/天河区…）=====
+        AstCascader rc = new AstCascader(roots, 3);
+        java.util.List<String> p1 = java.util.Arrays.asList("广东", "广州", "天河区");
+        assert rc.setSelectedPath(p1) : "单选命中";
+        assert "广东 / 广州 / 天河区".equals(rc.getFormValue()) : "命中后 getFormValue";
+        assert !rc.setSelectedPath(java.util.Arrays.asList("广东", "不存在")) : "未命中返回 false";
+        assert "广东 / 广州 / 天河区".equals(rc.getFormValue()) : "未命中状态不变";
+        // 模式 IAE ×2
+        AstCascader mc3 = new AstCascader(roots, 3);
+        mc3.setMultiple(true);
+        boolean t3Iae1 = false;
+        try { mc3.setSelectedPath(p1); } catch (IllegalArgumentException e) { t3Iae1 = true; }
+        assert t3Iae1 : "多选模式下 setSelectedPath 应 IAE";
+        boolean t3Iae2 = false;
+        try { rc.setSelectedPaths(java.util.Arrays.asList(p1)); } catch (IllegalArgumentException e) { t3Iae2 = true; }
+        assert t3Iae2 : "单选模式下 setSelectedPaths 应 IAE";
+        // setFormValue 替换语义（单选）：命中回填 / 全未命中→空 / 空串与 null 清空
+        rc.setFormValue("广东 / 广州 / 越秀区");
+        assert "广东 / 广州 / 越秀区".equals(rc.getFormValue()) : "setFormValue 回填替换, got " + rc.getFormValue();
+        rc.setFormValue("无效 / 路径");
+        assert rc.getFormValue().isEmpty() : "全未命中→空（替换语义）";
+        rc.setFormValue("广东 / 广州 / 天河区");
+        rc.setFormValue("");
+        assert rc.getFormValue().isEmpty() : "空串清空";
+        rc.setFormValue(null);
+        assert rc.getFormValue().isEmpty() : "null 清空";
+        // 往返恒等 ×2：单选
+        rc.setFormValue("广东 / 广州 / 天河区");
+        rc.setFormValue(rc.getFormValue());
+        assert "广东 / 广州 / 天河区".equals(rc.getFormValue()) : "单选往返恒等";
+        // 多选全中 + 往返恒等
+        java.util.List<java.util.List<String>> twoPaths = java.util.Arrays.asList(
+                java.util.Arrays.asList("广东", "广州", "天河区"),
+                java.util.Arrays.asList("广东", "深圳", "南山区"));
+        assert mc3.setSelectedPaths(twoPaths) : "多选全中";
+        assert "广东/广州/天河区,广东/深圳/南山区".equals(mc3.getFormValue())
+                : "多选 getFormValue, got " + mc3.getFormValue();
+        mc3.setFormValue(mc3.getFormValue());
+        assert "广东/广州/天河区,广东/深圳/南山区".equals(mc3.getFormValue()) : "多选往返恒等";
+        // 多选部分命中：两条中一条有效→true 且仅命中那条在选
+        assert mc3.setSelectedPaths(java.util.Arrays.asList(
+                java.util.Arrays.asList("广东", "广州", "越秀区"),
+                java.util.Arrays.asList("无效", "路径"))) : "多选部分命中→true";
+        assert mc3.getSelectedPaths().size() == 1
+                && "广东".equals(mc3.getSelectedPaths().get(0).get(0))
+                && "越秀区".equals(mc3.getSelectedPaths().get(0).get(2))
+                : "部分命中仅命中那条在选, got " + mc3.getSelectedPaths();
+        // 多选全不中：替换语义→空
+        assert !mc3.setSelectedPaths(java.util.Arrays.asList(
+                java.util.Arrays.asList("无效", "路径"),
+                java.util.Arrays.asList("广东", "不存在"))) : "多选全不中→false";
+        assert mc3.getFormValue().isEmpty() && mc3.getSelectedPaths().isEmpty() : "全不中替换语义→空";
+        // 程序写值不广播 selectionListener（与 setDate/clear 家族口径一致）
+        final List<String> rcHeard = new ArrayList<String>();
+        rc.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+            /** 收听。 */
+            public void accept(List<String> p) { rcHeard.addAll(p); }
+        });
+        rc.setSelectedPath(p1);
+        rc.setFormValue("广东 / 广州 / 越秀区");
+        mc3.setSelectedPaths(twoPaths);
+        assert rcHeard.isEmpty() : "程序写值不应广播 selectionListener, heard=" + rcHeard;
+        // AstForm 联动：禁用字段下回填照常 + 弹层打不开（T1 门）
+        AstForm a2Form = new AstForm();
+        AstCascader fc = new AstCascader(roots, 3);
+        a2Form.addField("地区", fc);
+        a2Form.setFieldEnabled("地区", false);
+        fc.setFormValue("广东 / 广州 / 天河区");
+        assert "广东 / 广州 / 天河区".equals(fc.getFormValue()) : "禁用字段 setFormValue 回填照常";
+        fc.showCascader();
+        assert !fc.isOpen() : "禁用字段 showCascader 不开（T1 门）";
 
         System.out.println("AstCascader self-check OK");
     }
