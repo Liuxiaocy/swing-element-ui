@@ -77,7 +77,7 @@ boolean isRange = rp.isRangeMode();
 - **禁用即收起**：禁用瞬间弹层开着 → 立即收起；
 - **值设置照常**：`setTime` / `setTimeRange` 不受禁用约束（只读展示场景照常写值）。
 
-触发框暂无专门的禁用态外观（A2 只落交互语义、零新增配色）。与上文「禁用项说明」区分：那里是区间模式结束面板里 ≤ 起始的**备选项**置灰，这里是整个组件禁用。
+禁用态外观：触发框底改 `fillBase`、边框改 `borderLight`（不再响应 hover）、时间文字改 `textRegular`（与 Cascader 触发框同口径，零新增配色；禁用文字对 `fillBase` 满足 AA）。与上文「禁用项说明」区分：那里是区间模式结束面板里 ≤ 起始的**备选项**置灰，这里是整个组件禁用。
 
 ```java
 import org.swelement.ui.AstTimePicker;

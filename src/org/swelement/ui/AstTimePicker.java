@@ -276,9 +276,10 @@ public class AstTimePicker extends AstInteractiveComponent {
     // ==================== A2：禁用生效 ====================
 
     /** A2：外层自身即触发框（无级联子件）；禁用瞬间开着的弹层立即收起。
-     *  值设置不受禁用影响（表单只读回填场景）。 */
+     *  值设置不受禁用影响（表单只读回填场景）。禁用视觉由 paintComponent 的禁用分支承担。 */
     @Override public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
+        repaint();   // 外层即触发件：禁用切换需重绘触发框（显式声明，不依赖 JComponent 变更重绘的实现细节）
         if (!enabled && open) hidePicker();
     }
 
@@ -405,22 +406,31 @@ public class AstTimePicker extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         float hover = anim.getProgress("hover");
         int w = getWidth(), h = getHeight();
+        // A2 禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径、零新增配色）：
+        // fillBase 底 + borderLight 边框（无 hover）+ textRegular 文字；启用态逐位不变
+        boolean en = isEnabled();
         // 触发框：fillBlank 底 + BORDER_BASE 边框（hover 时 PRIMARY；light 与旧白底一致）
-        Color borderC = hover > 0.01f
+        Color borderC = !en ? theme().getBorderLight()
+            : hover > 0.01f
             ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
             : theme().getBorderBase();
         // S-6 圆角语义统一：控件档 arc=直径语义——radiusBase*2（半径 4px，与输入家族一致）
         int arc = theme().getRadiusBase() * 2;
         RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, w-1.5f, h-1.5f, arc, arc);
-        g2.setColor(theme().getFillBlank());
+        g2.setColor(en ? theme().getFillBlank() : theme().getFillBase());
         g2.fill(rect);
         g2.setColor(borderC);
         g2.setStroke(new BasicStroke(1f));
         g2.draw(rect);
         // 时间文字（displayText：与首选宽测量同源——修 2① 后两处不再各算一套）
         String text = displayText();
-        g2.setColor(theme().getTextPrimary());
-        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
+        if (en) {
+            g2.setColor(theme().getTextPrimary());
+            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
+        } else {
+            g2.setColor(theme().getTextRegular());
+            assertContrast(theme().getTextRegular(), theme().getFillBase(), "AstTimePicker 禁用态文字");
+        }
         g2.setFont(theme().getFontBase());
         // metrics 与首选宽测量（rangeTriggerWidth）同源取组件口径，且绘制关闭
         // fractional metrics：glyph advance 由 Graphics 的 FRC 决定，createGraphics
@@ -434,7 +444,7 @@ public class AstTimePicker extends AstInteractiveComponent {
         g2.drawString(text, theme().getSpaceMd(), baseY); // S1：触发框文字左缘 12→16（md token）
         // 时钟图标（右侧）
         int ix = w - ICON_SIZE - theme().getSpaceMd(), iy = (h - ICON_SIZE) / 2; // S1：右缘 10→16（md token）
-        drawClockIcon(g2, ix, iy, ICON_SIZE, theme().getTextRegular());
+        drawClockIcon(g2, ix, iy, ICON_SIZE, theme().getTextRegular());   // A2：启用/禁用同为 textRegular
         g2.dispose();
     }
 
@@ -1391,7 +1401,118 @@ public class AstTimePicker extends AstInteractiveComponent {
         } catch (Throwable a2t) { tpA2Err[0] = a2t; }
         if (tpA2Err[0] != null) throw new RuntimeException(tpA2Err[0]);
 
+        // ===== A2 修复轮：触发框禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径）=====
+        // ⑤ 离屏差分采样（DatePicker A2 ⑥ 范式）：禁用后底 fillBase、时间文字 textRegular；重新启用逐像素复原
+        final Throwable[] visErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstTimePicker tv = new AstTimePicker();
+                    tv.setTime(14, 30, 0);
+                    int tvH = tv.getPreferredSize().height;
+                    tv.setSize(180, tvH);
+                    java.awt.image.BufferedImage en0 = paintTo(tv);
+                    tv.setEnabled(false);
+                    java.awt.image.BufferedImage dis = paintTo(tv);
+                    tv.setEnabled(true);
+                    java.awt.image.BufferedImage en1 = paintTo(tv);
+                    // 文字区 x∈[spaceMd, 90)（"14:30:00" 约 70px，远离右侧时钟图标 148 起），纵向内缩 4px 避开边框
+                    int tx0 = theme().getSpaceMd(), tx1 = 90, ty0 = 4, ty1 = tvH - 4;
+                    Color inkP = theme().getTextPrimary(), inkR = theme().getTextRegular();
+                    assert inkNear(en0, tx0, ty0, tx1, ty1, inkP, 30) : "启用态时间文字应为 textPrimary(" + inkP + ")";
+                    int textDiff = countDiff(en0, dis, tx0, ty0, tx1, ty1);
+                    assert textDiff > 20 : "禁用前后触发框文字区应有变化（禁用视觉）, diff=" + textDiff;
+                    assert inkNear(dis, tx0, ty0, tx1, ty1, inkR, 30) : "禁用态时间文字应为 textRegular(" + inkR + ")";
+                    assert !inkNear(dis, tx0, ty0, tx1, ty1, inkP, 30) : "禁用态时间文字不应仍为 textPrimary(" + inkP + ")";
+                    // 底色：(90, 3) 位于边框内侧、文字与图标上方（纯底像素）
+                    assert en0.getRGB(90, 3) == theme().getFillBlank().getRGB()
+                            : "启用态底应为 fillBlank, got #" + Integer.toHexString(en0.getRGB(90, 3));
+                    assert dis.getRGB(90, 3) == theme().getFillBase().getRGB()
+                            : "禁用态底应为 fillBase, got #" + Integer.toHexString(dis.getRGB(90, 3));
+                    // 复原：重新启用后逐像素回到启用态（无状态残留）
+                    assert countDiff(en0, en1, 0, 0, 180, tvH) == 0 : "重新启用后应逐像素复原启用态";
+                } catch (Throwable vt) { visErr[0] = vt; }
+            }});
+        } catch (Throwable vt2) { visErr[0] = vt2; }
+        if (visErr[0] != null) throw new RuntimeException(visErr[0]);
+
+        // ⑥ AA：禁用态文字（textRegular）对禁用底（fillBase）双主题达标（DatePicker A2 ⑦⑧ 范式；绘制点另有同名断言兜底）
+        final String savedVisTheme = theme().getName();
+        final Throwable[] aaErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    for (String tn : new String[]{"element-light", "element-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        assertContrast(theme().getTextRegular(), theme().getFillBase(), tn + " AstTimePicker 禁用态文字");
+                    }
+                } catch (Throwable at) { aaErr[0] = at; }
+                finally { org.swelement.core.theme.ThemeManager.setCurrent(savedVisTheme); }
+            }});
+        } catch (Throwable at2) { aaErr[0] = at2; }
+        if (aaErr[0] != null) throw new RuntimeException(aaErr[0]);
+        assert savedVisTheme.equals(theme().getName()) : "禁用视觉 AA 矩阵后主题现场应恢复";
+
         System.out.println("AstTimePicker self-check OK");
+    }
+
+    /**
+     * 离屏绘制组件（含子组件），返回图像供像素断言使用（自检用）。
+     *
+     * @param c 要绘制的组件
+     * @return 渲染结果图像
+     */
+    private static java.awt.image.BufferedImage paintTo(JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /**
+     * 统计矩形区域（左上含、右下不含）内两张图像的差异像素数（自检用）。
+     *
+     * @param a  第一张图像
+     * @param b  第二张图像
+     * @param x0 左上 x
+     * @param y0 左上 y
+     * @param x1 右下 x（不含）
+     * @param y1 右下 y（不含）
+     * @return 差异像素数
+     */
+    private static int countDiff(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
+                                 int x0, int y0, int x1, int y1) {
+        int n = 0;
+        for (int y = Math.max(0, y0); y < Math.min(a.getHeight(), y1); y++)
+            for (int x = Math.max(0, x0); x < Math.min(a.getWidth(), x1); x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) n++;
+        return n;
+    }
+
+    /**
+     * 矩形区域（左上含、右下不含）内是否存在与目标色足够接近的像素（自检采样文字墨色用；
+     * 笔画核心像素与字色一致，容差 30 足以区分 textPrimary/textRegular）。
+     *
+     * @param img    图像
+     * @param x0     左上 x
+     * @param y0     左上 y
+     * @param x1     右下 x（不含）
+     * @param y1     右下 y（不含）
+     * @param target 目标色
+     * @param tol    三通道绝对差之和容差
+     * @return 存在接近像素返回 true
+     */
+    private static boolean inkNear(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1,
+                                   Color target, int tol) {
+        for (int y = Math.max(0, y0); y < Math.min(img.getHeight(), y1); y++)
+            for (int x = Math.max(0, x0); x < Math.min(img.getWidth(), x1); x++) {
+                Color p = new Color(img.getRGB(x, y));
+                if (Math.abs(p.getRed() - target.getRed()) + Math.abs(p.getGreen() - target.getGreen())
+                        + Math.abs(p.getBlue() - target.getBlue()) <= tol) return true;
+            }
+        return false;
     }
     /**
      * 主入口：运行自检。

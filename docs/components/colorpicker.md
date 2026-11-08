@@ -33,7 +33,7 @@ new javax.swing.JPanel().add(cp);
 - **禁用即收起**：禁用瞬间面板开着 → 立即收起；
 - **值设置照常**：`setColor` / `setFormValue` 不受禁用约束——表单只读回填场景。
 
-触发框暂无专门的禁用态外观（A2 只落交互语义、零新增配色）。
+禁用态外观：触发框底改 `fillBase`、边框改 `borderLight`、hex 文字改 `textRegular`，光标不再显示手型；色块保留所选颜色（色块是内容而非控件外框，不随禁用变色）。零新增配色，禁用文字对 `fillBase` 满足 AA。
 
 ```java
 import org.swelement.ui.AstColorPicker;

@@ -211,10 +211,13 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
 
     // ==================== A2：禁用生效 ====================
 
-    /** A2：禁用级联触发框；禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。 */
+    /** A2：禁用级联触发框；禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。
+     *  禁用视觉：触发框 fillBase 底 / borderLight 边框 / textRegular 文字（色块保留内容色），光标去手型。 */
     @Override public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         triggerBox.setEnabled(enabled);
+        // 禁用态去手型（无交互可期，手型误导）；启用恢复手型
+        triggerBox.setCursor(Cursor.getPredefinedCursor(enabled ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
         if (!enabled && open) hideColorPicker();
     }
 
@@ -332,13 +335,17 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int h = getHeight(), w = getWidth();
+            // A2 禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径、零新增配色）：fillBase 底 +
+            // borderLight 边框 + textRegular 文字；色块保留内容色（色块是内容不是控件 chrome——controller 裁定）。
+            // 键外层 isEnabled：与点击门同一真源（setEnabled 级联保证内外一致）。启用态逐位不变。
+            boolean en = AstColorPicker.this.isEnabled();
             // 框底 + 边框（AstInput 同语言）
-            g2.setColor(theme().getFillBlank());
+            g2.setColor(en ? theme().getFillBlank() : theme().getFillBase());
             g2.fill(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, theme().getRadiusBase(), theme().getRadiusBase()));
-            g2.setColor(theme().getBorderBase());
+            g2.setColor(en ? theme().getBorderBase() : theme().getBorderLight());
             g2.setStroke(new BasicStroke(1f));
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, theme().getRadiusBase(), theme().getRadiusBase()));
-            // 色块（未选画斜杠占位）
+            // 色块（未选画斜杠占位）——内容，启用/禁用一致
             int sw = 16, sh = Math.min(h - 12, 16);
             int sx = 8, sy = (h - sh) / 2;
             if (color != null) {
@@ -351,7 +358,13 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             g2.setColor(theme().getBorderBase());
             g2.drawRect(sx, sy, sw, sh);
             // 文字
-            g2.setColor(theme().getTextPrimary());
+            if (en) {
+                g2.setColor(theme().getTextPrimary());
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstColorPicker 触发框文字");
+            } else {
+                g2.setColor(theme().getTextRegular());
+                assertContrast(theme().getTextRegular(), theme().getFillBase(), "AstColorPicker 禁用态文字");
+            }
             g2.setFont(theme().getFontBase());
             FontMetrics fm = g2.getFontMetrics();
             String text = color == null ? AstMessages.get("colorpicker.placeholder") : hex(color);
@@ -570,7 +583,136 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
         } catch (Throwable t) { a2Err[0] = t; }
         if (a2Err[0] != null) throw new RuntimeException(a2Err[0]);
 
+        // ===== A2 修复轮：触发框禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径）=====
+        // ⑤ 离屏差分采样（DatePicker A2 ⑥ 范式）：禁用后底 fillBase、hex 文字 textRegular、去手型；
+        //    色块保留内容色（controller 裁定：色块是内容不是控件 chrome）；重新启用逐像素复原
+        final Throwable[] visErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    Color content = new Color(0x1E, 0x6F, 0xFF);
+                    AstColorPicker cv = new AstColorPicker(content);
+                    JComponent tb = cv.triggerBox;
+                    tb.setSize(tb.getPreferredSize());
+                    int w = tb.getWidth(), h = tb.getHeight();
+                    int curEn0 = tb.getCursor().getType();
+                    java.awt.image.BufferedImage en0 = paintTo(tb);
+                    cv.setEnabled(false);
+                    int curDis = tb.getCursor().getType();
+                    java.awt.image.BufferedImage dis = paintTo(tb);
+                    cv.setEnabled(true);
+                    int curEn1 = tb.getCursor().getType();
+                    java.awt.image.BufferedImage en1 = paintTo(tb);
+                    // 文字区 x∈[32, w-4)（色块右缘 24 + 8 起笔），纵向内缩 4px 避开边框
+                    int tx0 = 32, tx1 = w - 4, ty0 = 4, ty1 = h - 4;
+                    Color inkP = theme().getTextPrimary(), inkR = theme().getTextRegular();
+                    assert inkNear(en0, tx0, ty0, tx1, ty1, inkP, 30) : "启用态 hex 文字应为 textPrimary(" + inkP + ")";
+                    int textDiff = countDiff(en0, dis, tx0, ty0, tx1, ty1);
+                    assert textDiff > 20 : "禁用前后触发框文字区应有变化（禁用视觉）, diff=" + textDiff;
+                    assert inkNear(dis, tx0, ty0, tx1, ty1, inkR, 30) : "禁用态 hex 文字应为 textRegular(" + inkR + ")";
+                    assert !inkNear(dis, tx0, ty0, tx1, ty1, inkP, 30) : "禁用态 hex 文字不应仍为 textPrimary(" + inkP + ")";
+                    // 底色：(w/2, 3) 位于边框内侧、文字上方（纯底像素）
+                    assert en0.getRGB(w / 2, 3) == theme().getFillBlank().getRGB()
+                            : "启用态底应为 fillBlank, got #" + Integer.toHexString(en0.getRGB(w / 2, 3));
+                    assert dis.getRGB(w / 2, 3) == theme().getFillBase().getRGB()
+                            : "禁用态底应为 fillBase, got #" + Integer.toHexString(dis.getRGB(w / 2, 3));
+                    // 色块内部（与 paintComponent 同式定位；内缩 2px 避开描边 AA 与框底的混合带）：
+                    // 禁用前后逐像素不变 + 中心即内容色——锁「内容不禁用变色」裁定
+                    int sw = 16, sh = Math.min(h - 12, 16), sx = 8, sy = (h - sh) / 2;
+                    int swDiff = countDiff(en0, dis, sx + 2, sy + 2, sx + sw - 2, sy + sh - 2);
+                    assert swDiff == 0 : "色块像素禁用前后应不变（内容不禁用变色）, diff=" + swDiff;
+                    assert dis.getRGB(sx + sw / 2, sy + sh / 2) == content.getRGB()
+                            : "禁用态色块应保留内容色, got #" + Integer.toHexString(dis.getRGB(sx + sw / 2, sy + sh / 2));
+                    // 光标：禁用态无手型误导；重新启用恢复手型
+                    assert curEn0 == Cursor.HAND_CURSOR : "启用态触发框应为手型光标";
+                    assert curDis != Cursor.HAND_CURSOR : "禁用态触发框不应为手型光标（无交互可期）";
+                    assert curEn1 == Cursor.HAND_CURSOR : "重新启用应恢复手型光标";
+                    // 复原：重新启用后逐像素回到启用态（无状态残留）
+                    assert countDiff(en0, en1, 0, 0, w, h) == 0 : "重新启用后应逐像素复原启用态";
+                } catch (Throwable vt) { visErr[0] = vt; }
+            }});
+        } catch (Throwable vt2) { visErr[0] = vt2; }
+        if (visErr[0] != null) throw new RuntimeException(visErr[0]);
+
+        // ⑥ AA：触发框文字双主题达标——禁用态 textRegular/fillBase（本轮新增）+ 启用态 textPrimary/fillBlank
+        //    （补既有态断言缺口）（DatePicker A2 ⑦⑧ 范式；绘制点另有同名断言兜底）
+        final String savedVisTheme = theme().getName();
+        final Throwable[] aaErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    for (String tn : new String[]{"element-light", "element-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        assertContrast(theme().getTextRegular(), theme().getFillBase(), tn + " AstColorPicker 禁用态文字");
+                        assertContrast(theme().getTextPrimary(), theme().getFillBlank(), tn + " AstColorPicker 触发框文字");
+                    }
+                } catch (Throwable at) { aaErr[0] = at; }
+                finally { org.swelement.core.theme.ThemeManager.setCurrent(savedVisTheme); }
+            }});
+        } catch (Throwable at2) { aaErr[0] = at2; }
+        if (aaErr[0] != null) throw new RuntimeException(aaErr[0]);
+        assert savedVisTheme.equals(theme().getName()) : "禁用视觉 AA 矩阵后主题现场应恢复";
+
         System.out.println("AstColorPicker self-check OK");
+    }
+
+    /**
+     * 离屏绘制组件（含子组件），返回图像供像素断言使用（自检用）。
+     *
+     * @param c 要绘制的组件
+     * @return 渲染结果图像
+     */
+    private static java.awt.image.BufferedImage paintTo(JComponent c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                Math.max(1, c.getWidth()), Math.max(1, c.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.paint(g); } finally { g.dispose(); }
+        return img;
+    }
+
+    /**
+     * 统计矩形区域（左上含、右下不含）内两张图像的差异像素数（自检用）。
+     *
+     * @param a  第一张图像
+     * @param b  第二张图像
+     * @param x0 左上 x
+     * @param y0 左上 y
+     * @param x1 右下 x（不含）
+     * @param y1 右下 y（不含）
+     * @return 差异像素数
+     */
+    private static int countDiff(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b,
+                                 int x0, int y0, int x1, int y1) {
+        int n = 0;
+        for (int y = Math.max(0, y0); y < Math.min(a.getHeight(), y1); y++)
+            for (int x = Math.max(0, x0); x < Math.min(a.getWidth(), x1); x++)
+                if (a.getRGB(x, y) != b.getRGB(x, y)) n++;
+        return n;
+    }
+
+    /**
+     * 矩形区域（左上含、右下不含）内是否存在与目标色足够接近的像素（自检采样文字墨色用；
+     * 笔画核心像素与字色一致，容差 30 足以区分 textPrimary/textRegular）。
+     *
+     * @param img    图像
+     * @param x0     左上 x
+     * @param y0     左上 y
+     * @param x1     右下 x（不含）
+     * @param y1     右下 y（不含）
+     * @param target 目标色
+     * @param tol    三通道绝对差之和容差
+     * @return 存在接近像素返回 true
+     */
+    private static boolean inkNear(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1,
+                                   Color target, int tol) {
+        for (int y = Math.max(0, y0); y < Math.min(img.getHeight(), y1); y++)
+            for (int x = Math.max(0, x0); x < Math.min(img.getWidth(), x1); x++) {
+                Color p = new Color(img.getRGB(x, y));
+                if (Math.abs(p.getRed() - target.getRed()) + Math.abs(p.getGreen() - target.getGreen())
+                        + Math.abs(p.getBlue() - target.getBlue()) <= tol) return true;
+            }
+        return false;
     }
 
     /**
