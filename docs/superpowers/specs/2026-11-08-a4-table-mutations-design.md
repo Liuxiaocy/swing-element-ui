@@ -19,7 +19,7 @@ AstTable 补齐程序化增删改：`setValueAt`（写格，走编辑覆盖层�
 | 视图三段重建：筛选→排序→切片（分页） | :43-44/:1051 | `view`（页切片）/`fullView`（全量序） |
 | 编辑覆盖层与撤销栈在**内核**，键空间 `(raw << 16) \| leafCol` | AstTableCore:242-265 | **删行 = 该行之后所有行键全变**——覆盖层/脏行集合/撤销单元三处都要手术 |
 | 单格编辑提交入口（recordUndo :1890）/ 粘贴事务（:2073） | 同上 | setValueAt 可复用同链 |
-| `clearUndoHistory()` **从未被调用（死代码）** | :1043-1045 | **现存 bug**：setRows 同量换数据后 undo 把旧值写进新数据行（越界防御 :112 只救缩行场景）；javadoc :1039 本就写明「同点调用」——设计在、接线缺 |
+| `clearUndoHistory()` 已在 setRows/clearRows 接线（eeee43e 起）；**discardDirtyRows 未接**（旧 javadoc 明写「不清」） | :1043-1045/AstTable:581/:593 | [2026-11-08 更正] 初判「死代码」系调查 grep 不全（漏 AstTable 侧）；实际缺口仅 discardDirtyRows——A4 按同一口径补接（undo 写回=复活已丢弃编辑） |
 | `setEditingEnabled`（内核）包私有 | :888 | 门面未暴露 |
 | 坐标系统混用：getValueAt 用视图行；findRow/scrollToRow 用 raw 行 | AstTable:821/:1000/:1309 | 增删改必须用 **raw 行**（排序/过滤下视图行号漂移） |
 | 选中集合按视图行号存 | AstTableModel:213 | 结构性变更后视图行号失效 |
@@ -99,11 +99,11 @@ public boolean isEditable()
 
 ② **CrudPage.removeMemoryRows 改真删**：`removeRows(rawRows)` 替代全量 setData——当前页重切（**不回跳第 1 页**）、选中按 §4.2 清空；自检若有「删后回第 1 页」断言按新行为改写；`setDeleteConfirm` 回调参数口径核实（javadoc 现写「数据视图行号」形参名 rawRows——统一 raw 口径，文档有误则修）。
 
-③ **撤销栈接线（现存 bug 修复）**：`clearUndoHistory()` 与 `clearEditOverlay()` 同点接线（AstTable :580 setRows / :592 clearRows / :648——**:648 语境先核实**：若属「丢弃编辑」类，覆盖层既清、残留撤销单元会经 undo 把被丢弃的编辑写回，同样该清；倾向三处全接）。断言钉死：「setRows 同量换数据 → canUndo()==false」。
+③ **撤销栈接线（[2026-11-08 更正] 范围收窄）**：setRows/clearRows 自 eeee43e 已接线（初判「死代码」系调查 grep 不全）；实际缺口为 `discardDirtyRows`（:651）——旧 javadoc 明写「不清」，按同一口径补接（残留单元会经 undo 把已丢弃的编辑写回）。断言钉：「discardDirtyRows 后 canUndo()==false」。
 
 ## 5. 行为变化（三处，CHANGELOG 声明）
 
-1. setRows/clearRows（及核实后的 :648 路径）后撤销/重做历史清空——现状为同量换数据后 undo 错格回写旧值（bug），修后无历史可撤；
+1. discardDirtyRows 后撤销/重做历史清空（原保留——undo 会复活已丢弃的编辑）；
 2. CrudPage 内存删行不再回跳第 1 页（当前页重切）；
 3. removeRows 后选中清空（结构性变更后视图行号失效，宁清勿错）。
 
