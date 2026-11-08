@@ -468,6 +468,134 @@ public class AstTableModel {
         set.addAll(out);
     }
 
+    // --- A4：手术式删行（removeRows 的模型落点；门面编排级联收集与内核平移）---
+
+    /**
+     * 删除行的 raw 索引映射（A4；{@link #rawMoveMap} 的删行姊妹）：old raw → new raw，
+     * 被删除行映射为 -1 哨兵，存活行按「其前方的删除数」整体前移。
+     *
+     * @param removedSortedAsc 被删行号（升序去重；界内——门面已校验）
+     * @param n                删除前行数
+     * @return old raw → new raw 映射数组（长度 n；删除位为 -1）
+     */
+    static int[] rawRemoveMap(int[] removedSortedAsc, int n) {
+        boolean[] removed = new boolean[n];
+        for (int r : removedSortedAsc) removed[r] = true;
+        int[] map = new int[n];
+        int drop = 0;
+        for (int i = 0; i < n; i++) {
+            if (removed[i]) { map[i] = -1; drop++; }
+            else map[i] = i - drop;
+        }
+        return map;
+    }
+
+    /**
+     * 收集 raw 行的全部树形子孙（A4 级联删；只读不改）。append-only 登记下父子链无环，
+     * 已收录节点跳过再下钻（防御口径）。
+     *
+     * @param rawRow 起始父行
+     * @param out    收集输出集（增量并入）
+     */
+    void collectDescendants(int rawRow, Set<Integer> out) {
+        List<Integer> kids = treeChildren.get(Integer.valueOf(rawRow));
+        if (kids == null) return;
+        for (Integer kid : kids) {
+            if (!out.add(kid)) continue;
+            collectDescendants(kid.intValue(), out);
+        }
+    }
+
+    /**
+     * 手术式删除数据行（A4；门面 {@code AstTable.removeRows} 落点，包私有）。
+     * 契约：removedSortedAsc 升序、去重、界内，且<b>级联闭合</b>（含每个成员的全部子孙
+     * ——门面经 {@link #collectDescendants} 并集后传入）；否则存活行的父可能已被删，
+     * parentRaw 重建会将其降级为根（不崩溃，语义未定义）。
+     *
+     * <p>随行手术（业务状态属于行记录，不随位置错挂、不残留悬挂）的模型侧 raw 键控状态：
+     * {@link #parentRaw}（平行数组重建）、{@link #treeChildren}（重建，保子登记序）、
+     * C7 {@link #expanded} 与树形 {@link #treeExpanded}（摘除+平移）、{@link #spans}
+     * （spanKey 平移+摘除）、{@link #rowStatus}（平移+摘除）；{@code treeMode} 按
+     * 「存在 parentRaw ≥ 0 登记」激活口径重估（树登记清空即回平表）。raw 行拼接 +
+     * {@code dataVersion++}（合计缓存失效；rebuildView 末段会再自增，双跳只多失效一次
+     * 无害）+ {@link #rebuildView()}（viewGen++ 使桥行映射缓存失效、分页重切、模型侧
+     * 选择清空并通知）。内核侧键控层（编辑覆盖层/脏行/撤销栈/格行底墨色）由门面先行经
+     * {@code AstTableCore.remapKernelStateForRemoval} 在旧键空间平移。</p>
+     *
+     * @param removedSortedAsc 最终删除集（升序；含级联子孙）
+     */
+    void removeRowsInternal(int[] removedSortedAsc) {
+        if (removedSortedAsc.length == 0) return;   // 防御：门面已拦空集
+        int n = raw.size();
+        int[] map = rawRemoveMap(removedSortedAsc, n);
+        boolean[] removed = new boolean[n];
+        for (int r : removedSortedAsc) removed[r] = true;
+        // raw 拼接（保序单遍）
+        List<Object[]> kept = new ArrayList<Object[]>(n - removedSortedAsc.length);
+        for (int i = 0; i < n; i++) if (!removed[i]) kept.add(raw.get(i));
+        raw.clear();
+        raw.addAll(kept);
+        // parentRaw 重建：级联闭合 ⇒ 存活行的父必存活（map[父] ≥ 0）
+        int[] oldParent = parentRaw;
+        int[] newParent = new int[raw.size()];
+        for (int i = 0; i < n; i++) {
+            if (removed[i]) continue;
+            newParent[map[i]] = oldParent[i] < 0 ? -1 : map[oldParent[i]];
+        }
+        parentRaw = newParent;
+        // treeChildren 重建（升序扫存活行 = 子登记序保持）
+        treeChildren.clear();
+        for (int i = 0; i < n; i++) {
+            if (removed[i]) continue;
+            int p = oldParent[i];
+            if (p < 0) continue;
+            List<Integer> kids = treeChildren.get(Integer.valueOf(map[p]));
+            if (kids == null) { kids = new ArrayList<Integer>(); treeChildren.put(Integer.valueOf(map[p]), kids); }
+            kids.add(Integer.valueOf(map[i]));
+        }
+        // treeMode 重估（激活口径：存在 parentRaw ≥ 0 的登记）
+        treeMode = false;
+        for (int p : parentRaw) if (p >= 0) { treeMode = true; break; }
+        // C7/树形展开集：摘除+平移
+        remapRemoveSet(map, expanded);
+        remapRemoveSet(map, treeExpanded);
+        // spans / rowStatus：摘除+平移（与 moveRow 同口径，删行多一层「被删键摘除」）
+        if (!spans.isEmpty()) {
+            Map<Long, int[]> sp = new HashMap<Long, int[]>(spans.size());
+            for (Map.Entry<Long, int[]> e : spans.entrySet()) {
+                int r = (int) (e.getKey() >> 16);
+                if (r < 0 || r >= n || map[r] < 0) continue;
+                sp.put(spanKey(map[r], (int) (e.getKey() & 0xFFFFL)), e.getValue());
+            }
+            spans.clear();
+            spans.putAll(sp);
+        }
+        if (!rowStatus.isEmpty()) {
+            Map<Integer, Status> st = new HashMap<Integer, Status>(rowStatus.size());
+            for (Map.Entry<Integer, Status> e : rowStatus.entrySet()) {
+                int r = e.getKey().intValue();
+                if (r < 0 || r >= n || map[r] < 0) continue;
+                st.put(Integer.valueOf(map[r]), e.getValue());
+            }
+            rowStatus.clear();
+            rowStatus.putAll(st);
+        }
+        dataVersion++;   // raw 改写 = 聚合输入变更（F08 缓存失效点）
+        rebuildView();
+    }
+
+    /** raw 键控集合按删行映射重排（被删键摘除；空集合零开销）。 */
+    private static void remapRemoveSet(int[] map, Set<Integer> set) {
+        if (set.isEmpty()) return;
+        Set<Integer> out = new HashSet<Integer>(set.size());
+        for (Integer k : set) {
+            int v = map[k.intValue()];
+            if (v >= 0) out.add(Integer.valueOf(v));
+        }
+        set.clear();
+        set.addAll(out);
+    }
+
     /** 复位树形状态（setRows/clearRows 整体替换共用）：登记/模式/子表/展开集全部归零。
      *  C7 {@link #expanded} 详情展开集一并清空——展开按 raw 行键控，整体替换后残留旧
      *  索引会把详情行错挂到新数据行（桥模型自检曾为它打「先收起残余展开」变通补丁，

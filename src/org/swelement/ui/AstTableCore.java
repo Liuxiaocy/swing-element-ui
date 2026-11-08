@@ -1799,6 +1799,95 @@ class AstTableCore extends JComponent {
         stack.addAll(out);
     }
 
+    /**
+     * 内核 raw 键控状态随删行手术（A4；{@link #remapKernelRawState} 的删行推广——
+     * 拖拽旧签名零改动）。与重排的区别：映射后 raw &lt; 0 的条目<b>摘除</b>（被删行的
+     * 业务状态随行消失）；覆盖面同时纳入拖拽路径未覆盖的格/行底色与墨色四层
+     * （{@link #cellBgOverlay}/{@link #rowBgOverlay}/{@link #cellFgOverlay}/{@link #rowFgOverlay}
+     * ——拖拽不动它们是既有行为，本批不同步改）。越界键（理论不可达——写入口均界内校验、
+     * setRows/clearRows 整清）按拖拽同款防御口径原样保留。
+     *
+     * <p>时序契约：在模型 raw 拼接<b>之前</b>调用（{@code n} = 删除前行数，键空间与 map
+     * 一致）；撤销/重做单元任一键命中被删行 → <b>整组丢弃</b>（A4 裁定：残留单元会经
+     * undo 把已删行的编辑写回到错挂的同号新行）。</p>
+     *
+     * @param map old raw → new raw（删除位 -1；{@link AstTableModel#rawRemoveMap}）
+     * @param n   删除前行数
+     */
+    void remapKernelStateForRemoval(int[] map, int n) {
+        if (!editOverlay.isEmpty()) {
+            Map<Long, Object> out = new HashMap<Long, Object>(editOverlay.size());
+            for (Map.Entry<Long, Object> en : editOverlay.entrySet()) {
+                int raw = (int) (en.getKey() >> 16);
+                if (raw >= 0 && raw < n && map[raw] < 0) continue;   // 被删行条目摘除
+                out.put(((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (en.getKey() & 0xFFFFL),
+                    en.getValue());
+            }
+            editOverlay.clear();
+            editOverlay.putAll(out);
+        }
+        if (!dirtyRawRows.isEmpty()) {
+            java.util.TreeSet<Integer> out = new java.util.TreeSet<Integer>();
+            for (Integer raw : dirtyRawRows) {
+                if (raw >= 0 && raw < n && map[raw] < 0) continue;   // 被删行脏标记摘除
+                out.add(Integer.valueOf(raw >= 0 && raw < n ? map[raw] : raw));
+            }
+            dirtyRawRows.clear();
+            dirtyRawRows.addAll(out);
+        }
+        remapUndoStackForRemoval(undoStack, map, n);
+        remapUndoStackForRemoval(redoStack, map, n);
+        remapLongColorMapForRemoval(cellBgOverlay, map, n);
+        remapLongColorMapForRemoval(cellFgOverlay, map, n);
+        remapIntColorMapForRemoval(rowBgOverlay, map, n);
+        remapIntColorMapForRemoval(rowFgOverlay, map, n);
+    }
+
+    /** 撤销/重做栈单元的删行手术：单元任一键命中被删行 → 整组丢弃；否则平移（越界键原样保留）。 */
+    private static void remapUndoStackForRemoval(java.util.ArrayDeque<UndoUnit> stack, int[] map, int n) {
+        if (stack.isEmpty()) return;
+        java.util.ArrayDeque<UndoUnit> out = new java.util.ArrayDeque<UndoUnit>(stack.size());
+        for (UndoUnit u : stack) {
+            long[] keys = new long[u.keys.length];
+            boolean dropped = false;
+            for (int i = 0; i < u.keys.length; i++) {
+                int raw = (int) (u.keys[i] >> 16);
+                if (raw >= 0 && raw < n && map[raw] < 0) { dropped = true; break; }   // 任一键被删 → 整组丢
+                keys[i] = ((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (u.keys[i] & 0xFFFFL);
+            }
+            if (!dropped) out.addLast(new UndoUnit(keys, u.oldValues, u.newValues));
+        }
+        stack.clear();
+        stack.addAll(out);
+    }
+
+    /** 格级颜色覆盖层（Long 键 raw&lt;&lt;16|leafCol）的删行手术：被删行条目摘除、存活平移。 */
+    private static void remapLongColorMapForRemoval(java.util.HashMap<Long, Color> m, int[] map, int n) {
+        if (m.isEmpty()) return;
+        java.util.HashMap<Long, Color> out = new java.util.HashMap<Long, Color>(m.size());
+        for (Map.Entry<Long, Color> en : m.entrySet()) {
+            int raw = (int) (en.getKey() >> 16);
+            if (raw >= 0 && raw < n && map[raw] < 0) continue;
+            out.put(((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (en.getKey() & 0xFFFFL),
+                en.getValue());
+        }
+        m.clear();
+        m.putAll(out);
+    }
+
+    /** 行级颜色覆盖层（Integer 键 raw）的删行手术：被删行条目摘除、存活平移。 */
+    private static void remapIntColorMapForRemoval(java.util.HashMap<Integer, Color> m, int[] map, int n) {
+        if (m.isEmpty()) return;
+        java.util.HashMap<Integer, Color> out = new java.util.HashMap<Integer, Color>(m.size());
+        for (Map.Entry<Integer, Color> en : m.entrySet()) {
+            int raw = en.getKey().intValue();
+            if (raw >= 0 && raw < n && map[raw] < 0) continue;
+            out.put(Integer.valueOf(raw >= 0 && raw < n ? map[raw] : raw), en.getValue());
+        }
+        m.clear();
+        m.putAll(out);
+    }
+
     /** Esc 取消 / 开关关闭：取消拖拽还原（不写模型、不回调）。 */
     void cancelDragSort() {
         if (!dragActive) return;

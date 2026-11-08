@@ -1102,6 +1102,57 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     }
 
     /**
+     * A4：删除数据行（raw 行号口径；与 {@link #setValueAt(int, int, Object)} 同坐标系，
+     * 排序/筛选下稳定）。树模式下删除父行<b>级联删除其全部子孙</b>。随行手术（业务状态
+     * 属于行记录，不随位置错挂、不残留悬挂）：编辑覆盖层/脏行/撤销重做栈（含被删键的
+     * 撤销单元<b>整组丢弃</b>）、格/行自定义底色与墨色、C7 与树形展开标记、合并单元格、
+     * 行状态、树登记（parentRaw/子表重建）；合计缓存随 dataVersion 失效重算；分页重切；
+     * 选择清空（UI 与模型镜像）。
+     *
+     * <p>原子性：全量校验（含级联展开后的最终删除集）通过后才动第一刀——任一行号越界
+     * 抛 {@link IndexOutOfBoundsException}（消息附违规值与上界）且整体不动。空数组
+     * no-op；{@code null} 抛 {@link IllegalArgumentException}。行号无须升序，重复自动去重。</p>
+     *
+     * @param rawRows 要删除的原始行号
+     * @throws IllegalArgumentException 如果 rawRows 为 null
+     * @throws IndexOutOfBoundsException 如果任一行号越出 [0, rawRowCount-1]
+     */
+    public void removeRows(int... rawRows) {
+        if (rawRows == null) throw new IllegalArgumentException("rawRows must not be null");
+        if (rawRows.length == 0) return;   // 空集 no-op（不动视图/历史）
+        int n = model.rawRowCount();
+        // 1 全量校验（界）→ IOOBE 先于一切改动；TreeSet 顺带去重升序
+        java.util.TreeSet<Integer> removed = new java.util.TreeSet<Integer>();
+        for (int r : rawRows) {
+            if (r < 0 || r >= n)
+                throw new IndexOutOfBoundsException("rawRow out of range [0," + (n - 1) + "]: " + r);
+            removed.add(Integer.valueOf(r));
+        }
+        // 2 级联：子孙并入（最终删除集；只读收集）
+        java.util.TreeSet<Integer> cascade = new java.util.TreeSet<Integer>(removed);
+        for (Integer r : removed) model.collectDescendants(r.intValue(), cascade);
+        int[] removedAsc = new int[cascade.size()];
+        int i = 0;
+        for (Integer r : cascade) removedAsc[i++] = r.intValue();
+        // 3+4 内核键控层手术（旧键空间：n = 删除前行数）
+        core.remapKernelStateForRemoval(AstTableModel.rawRemoveMap(removedAsc, n), n);
+        // 5 模型拼接 + raw 键控重建 + dataVersion++ + rebuildView（viewGen++/分页重切/清选）
+        model.removeRowsInternal(removedAsc);
+        // 6+7 选中清空（setRows 先例）+ 空态同步 + 内核刷新
+        core.refresh();
+        core.clearSelection();
+        syncEmptyState();
+    }
+
+    /**
+     * A4：删除单行（{@link #removeRows(int...)} 便捷；树模式级联删子孙）。
+     *
+     * @param rawRow 要删除的原始行号
+     * @throws IndexOutOfBoundsException 如果 rawRow 越出 [0, rawRowCount-1]
+     */
+    public void removeRow(int rawRow) { removeRows(rawRow); }
+
+    /**
      * 设置展开行文本渲染函数。
      * 点击第一列行首 chevron 切换展开，按 raw 行索引返回显示文本。
      * 详情文本横跨滚动区全宽绘制（P1 §1.2：起点 = 左冻结带右缘（有冻结时；无冻结 =
@@ -2086,7 +2137,10 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 选中不受影响、复开后编辑路径复跑）、
      * 行拖拽排序（setDragSortable/isDragSortable 闭环、null 监听 IAE、合成手势重排 +
      * RowDragListener 回调（raw 口径）+ 被拖行保持选中、阈值防误触、原位 no-op、ESC 取消还原、
-     * 排序激活时忽略、筛选模式手势不可用、展开详情行跳过与展开标记随行、移除监听）。
+     * 排序激活时忽略、筛选模式手势不可用、展开详情行跳过与展开标记随行、移除监听）、
+     * 行删除 removeRows/removeRow（A4 手术式删行：树级联子孙、编辑覆盖层/脏行/撤销栈/
+     * 格行底色墨色/展开标记/span/行状态随行平移与摘除、被删键撤销单元整组丢弃、
+     * 合计重算（dataVersion 失效）、分页重切、选择清空、越界原子、空集 no-op/null IAE）。
      */
     @Override
     protected void selfCheck() {
@@ -3956,6 +4010,187 @@ System.out.println("AstTable self-check OK");
             dragGesture(jt, modsD, 30, rhD / 2, 30, 2 * rhD + rhD / 2 + AstTableCore.EXPAND_H);
             assert dragged[0] == 3 && "c".equals(td.getValueAt(0, 0)) && "a".equals(td.getValueAt(1, 0))
                 && "b".equals(td.getValueAt(2, 0)) : "门面：移除监听后重排照常、不再回调";
+        }
+
+        // ---- A4：removeRows 组合自愈（手术式删行——复用并推广拖拽排序 remap 机器；
+        // 布置：5 行平表 + 3 格编辑（raw0/2/4 值列）+ 撤销栈 3 单元 + 树表独立一组）----
+        {
+            // ①基本删 + ②存活行实效值不串行 + ④脏行平移（同表递进）
+            AstTable tr = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tr.addRow("r0", 0); tr.addRow("r1", 1); tr.addRow("r2", 2);
+            tr.addRow("r3", 3); tr.addRow("r4", 4);
+            tr.setValueAt(0, 1, Integer.valueOf(100));
+            tr.setValueAt(2, 1, Integer.valueOf(102));
+            tr.setValueAt(4, 1, Integer.valueOf(104));
+            assert tr.canUndo() && tr.core.undoUnitCount() == 3 : "前置：撤销栈 3 单元";
+            assert tr.getDirtyRows().length == 3 : "前置：脏行 3（raw0/2/4）";
+            tr.getModel().setSummary(1, AstTableModel.SUM);
+            assert Integer.valueOf(10).equals(tr.getModel().getSummary(1))
+                : "前置：合计=10（模型原值口径，先填缓存）";
+            // ① removeRows(1,3) → rawRowCount 5→3、视图重切；getSummary 重算（dataVersion 失效——
+            //    不失效则缓存仍报 10）
+            tr.removeRows(1, 3);
+            assert tr.getModel().rawRowCount() == 3 : "① rawRowCount 5→3";
+            assert tr.getRowCount() == 3 : "① 视图重切为 3 行";
+            assert Integer.valueOf(6).equals(tr.getModel().getSummary(1))
+                : "① 合计重算=6（0+2+4）, got " + tr.getModel().getSummary(1);
+            // ② 存活行实效值不串行：旧 raw0/2/4 → 新 raw0/1/2，逐格比对（编辑覆盖层随行平移）
+            assert "r0".equals(tr.getValueAt(0, 0)) && Integer.valueOf(100).equals(tr.getValueAt(0, 1))
+                && "r2".equals(tr.getValueAt(1, 0)) && Integer.valueOf(102).equals(tr.getValueAt(1, 1))
+                && "r4".equals(tr.getValueAt(2, 0)) && Integer.valueOf(104).equals(tr.getValueAt(2, 1))
+                : "② 存活行实效值不串行（名/值逐格比对）";
+            // ④ 脏行平移：commitDirtyRows 提交行号恰为存活三行（未平移会通知错行/越界）
+            final java.util.List<Integer> committed = new java.util.ArrayList<Integer>();
+            tr.core.setCellEditListener(new AstTableCore.CellEditListener() {
+                /**
+                 * 自检探针：记录提交通知的 raw 行号。
+                 *
+                 * @param rawRow 数据行 raw 下标
+                 * @param leafCol 叶列下标
+                 * @param oldVal 编辑前值
+                 * @param newVal 编辑后值
+                 */
+                public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) {
+                    committed.add(Integer.valueOf(rawRow));
+                }
+            });
+            tr.commitDirtyRows();
+            assert committed.size() == 3 && committed.get(0).intValue() == 0
+                && committed.get(1).intValue() == 1 && committed.get(2).intValue() == 2
+                : "④ 脏行平移：提交恰为存活三行 0/1/2, got " + committed;
+            assert tr.getDirtyRows().length == 0 : "④ 提交后无脏行";
+
+            // ③ 撤销栈手术：raw0/1/4 各一单元 → 删 raw1（含其编辑单元）→ 该单元整组丢弃、
+            //    raw0/4 单元保留并平移；undo 一次写回的是 raw4（新 raw2）的旧值（非串行）
+            AstTable tu = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tu.addRow("r0", 0); tu.addRow("r1", 1); tu.addRow("r2", 2);
+            tu.addRow("r3", 3); tu.addRow("r4", 4);
+            tu.setValueAt(0, 1, Integer.valueOf(100));
+            tu.setValueAt(1, 1, Integer.valueOf(101));
+            tu.setValueAt(4, 1, Integer.valueOf(104));
+            assert tu.core.undoUnitCount() == 3 : "前置③：撤销栈 3 单元";
+            tu.removeRows(1);   // 删 raw1（含其编辑单元）→ 存活序 [r0,r2,r3,r4]（旧 raw4 → 新 raw3）
+            assert tu.core.undoUnitCount() == 2 : "③ 被删键单元整组丢弃（3→2）";
+            tu.undo();   // 栈顶 = 平移后的 raw4 单元（新 raw3）：104 → 4
+            assert Integer.valueOf(4).equals(tu.getValueAt(3, 1))
+                : "③ undo 写回的是 raw4（新 raw3）的旧值（非串行）, got " + tu.getValueAt(3, 1);
+            assert Integer.valueOf(100).equals(tu.getValueAt(0, 1)) : "③ raw0 单元保留未误撤";
+            assert tu.canUndo() : "③ raw0 单元仍在栈（可再撤）";
+
+            // ⑤ 树级联 + treeExpanded/父链平移：前(raw0) + 父(raw1) + 子(raw2) + 根2(raw3)
+            AstTable tt = new AstTable(new AstTableModel(java.util.Arrays.asList(
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80))));
+            AstTableModel tmr = tt.getModel();
+            tmr.addRow(-1, new Object[]{"前", 0});
+            int tpar = tmr.addRow(-1, new Object[]{"父", 1});
+            tmr.addRow(tpar, new Object[]{"子", 2});
+            tmr.addRow(-1, new Object[]{"根2", 3});
+            tmr.setRowExpanded(tpar, true);
+            tt.core.refresh();
+            assert tt.getRowCount() == 4 : "前置⑤：父展开 4 行";
+            tt.removeRow(0);   // 删「前」→ 父 1→0、子 2→1、根2 3→2
+            assert tmr.rawRowCount() == 3 && tt.getRowCount() == 3 : "⑤ 行数 4→3";
+            assert tmr.isTreeExpanded(0) && !tmr.isTreeExpanded(1)
+                : "⑤ treeExpanded 随行平移（旧 raw1 → 新 raw0）";
+            assert tmr.parentOf(1) == 0 && tmr.hasChildren(0) && !tmr.hasChildren(1)
+                : "⑤ parentRaw/childRows 重建（子挂新父位）";
+            tt.removeRow(0);   // 再删「父」→ 级联删「子」
+            assert tmr.rawRowCount() == 1 && tt.getRowCount() == 1 : "⑤ 级联：父+子同删";
+            assert !tmr.hasChildren(0) && tmr.parentOf(0) == -1 && !tmr.isTreeExpanded(0)
+                : "⑤ childRows/parentRaw/展开集无悬挂";
+            assert !tmr.isTreeMode() : "⑤ 树登记清空后退出树模式（激活口径重估）";
+            assert "根2".equals(tt.getValueAt(0, 0)) : "⑤ 存活行数据";
+
+            // ⑥ C7 展开态平移 + R10 新发现层（spans/rowStatus）
+            AstTable texp = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            texp.addRow("a0", 0); texp.addRow("a1", 1); texp.addRow("a2", 2);
+            texp.addRow("a3", 3); texp.addRow("a4", 4);
+            texp.getModel().toggleExpanded(3);
+            texp.setSpan(4, 0, 2, 1);
+            texp.setRowStatus(2, AstTableModel.Status.WARNING);
+            texp.core.refresh();
+            texp.removeRows(1);
+            assert texp.getModel().isExpanded(2) && !texp.getModel().isExpanded(3)
+                : "⑥ C7 展开态随行平移（旧 raw3 → 新 raw2）";
+            assert texp.getModel().getSpan(3, 0)[0] == 2 && texp.getModel().getSpan(4, 0)[0] == 1
+                : "⑥ span 键随行平移（旧 raw4 → 新 raw3）";
+            assert texp.getModel().getRowStatus(1) == AstTableModel.Status.WARNING
+                && texp.getModel().getRowStatus(2) == AstTableModel.Status.DEFAULT
+                : "⑥ rowStatus 随行平移（旧 raw2 → 新 raw1）";
+
+            // ⑦ 分页重切（平表断言——树+分页 V1 不支持）：pageSize=2 页 2 → 删 1 行 → 当前页重切
+            AstTable tp = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tp.addRow("p0", 0); tp.addRow("p1", 1); tp.addRow("p2", 2);
+            tp.addRow("p3", 3); tp.addRow("p4", 4);
+            tp.setPageSize(2);
+            tp.setPage(2);
+            assert tp.getRowCount() == 2 && tp.getPageCount() == 3 : "前置⑦：页 2 两行共 3 页";
+            tp.removeRows(0);
+            assert tp.getModel().rawRowCount() == 4 : "⑦ 删后 4 行";
+            assert tp.getPageCount() == 2 : "⑦ 总页数 3→2";
+            assert tp.getRowCount() == 2 && "p3".equals(tp.getValueAt(0, 0))
+                && "p4".equals(tp.getValueAt(1, 0)) : "⑦ 当前页（页 2）重切为新序 [p3,p4]";
+
+            // ⑧ 选中清空：选 2 行 → 删 1 行 → 选择空（UI 与模型镜像同步）
+            AstTable tselr = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tselr.addRow("s0", 0); tselr.addRow("s1", 1); tselr.addRow("s2", 2);
+            tselr.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+            tselr.setSelectedRows(new int[]{0, 1});
+            assert tselr.getSelectedRows().length == 2 : "前置⑧：两行选中";
+            tselr.removeRows(1);
+            assert tselr.getSelectedRows().length == 0 : "⑧ 删行后选择清空";
+            assert tselr.getModel().getSelectedViewRows().isEmpty() : "⑧ 模型侧镜像同步清空";
+
+            // ⑨ 越界原子性：removeRows(0, 99) → IOOBE（消息附界）且整体未动
+            AstTable ta = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            ta.addRow("q0", 0); ta.addRow("q1", 1); ta.addRow("q2", 2);
+            ta.setValueAt(0, 1, Integer.valueOf(9));
+            boolean taThrew = false;
+            String taMsg = null;
+            try { ta.removeRows(0, 99); }
+            catch (IndexOutOfBoundsException e) { taThrew = true; taMsg = String.valueOf(e.getMessage()); }
+            assert taThrew : "⑨ 越界应抛 IndexOutOfBoundsException";
+            assert taMsg != null && taMsg.contains("99") && taMsg.contains("2")
+                : "⑨ IOOBE 消息附界（违规值与上界）, got " + taMsg;
+            assert ta.getModel().rawRowCount() == 3 && "q0".equals(ta.getValueAt(0, 0))
+                && Integer.valueOf(9).equals(ta.getValueAt(0, 1))
+                && ta.core.undoUnitCount() == 1 && ta.getDirtyRows().length == 1
+                : "⑨ 整体未动（数据/覆盖层/撤销栈/脏行原样）";
+            // ⑩ 空数组 no-op；null IAE
+            int genBefore = ta.model.viewGen;
+            ta.removeRows();
+            assert ta.model.viewGen == genBefore && ta.getModel().rawRowCount() == 3
+                && ta.core.undoUnitCount() == 1 : "⑩ 空数组 no-op（视图代数/数据/历史不动）";
+            boolean taNull = false;
+            try { ta.removeRows(null); } catch (IllegalArgumentException e) { taNull = true; }
+            assert taNull : "⑩ null 应抛 IllegalArgumentException";
+
+            // R10 新发现层（Step 0 grep 超出 brief 九项）：格/行底色与墨色四层平移+摘除
+            AstTable tc = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tc.addRow("c0", 0); tc.addRow("c1", 1); tc.addRow("c2", 2);
+            Color cbg = new Color(0x102030), rbg = new Color(0x304050);
+            Color cfg = new Color(0x506070), rfg = new Color(0x708090);
+            tc.setCellBackground(2, 0, cbg);
+            tc.setRowBackground(2, rbg);
+            tc.setCellForeground(2, 1, cfg);
+            tc.setRowForeground(2, rfg);
+            tc.setCellBackground(0, 1, cbg);   // 被删行上的格色（删后应摘除）
+            tc.removeRows(0);
+            assert cbg.equals(tc.getCellBackground(1, 0)) : "R10 cellBgOverlay 随行平移（旧 raw2 → 新 raw1）";
+            assert rbg.equals(tc.getRowBackground(1)) : "R10 rowBgOverlay 随行平移";
+            assert cfg.equals(tc.getCellForeground(1, 1)) : "R10 cellFgOverlay 随行平移";
+            assert rfg.equals(tc.getRowForeground(1)) : "R10 rowFgOverlay 随行平移";
+            assert tc.getCellBackground(0, 1) == null : "R10 被删行格色摘除";
+
+            tr.dispose(); tu.dispose(); tt.dispose(); texp.dispose();
+            tp.dispose(); tselr.dispose(); ta.dispose(); tc.dispose();
         }
     }
 
