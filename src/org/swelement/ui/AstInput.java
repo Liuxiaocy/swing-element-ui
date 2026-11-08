@@ -1617,18 +1617,58 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 try { Thread.sleep(250); } catch (InterruptedException ignore) {}
                 assert fired[0] == before : "remove 后不应再回调";
             }
-            // ④ 点击外层装饰区（非 field 区域）→ 聚焦 field：投点到外层左上角 padding
+            // ④ 点击外层装饰区（非 field 区域）→ 聚焦 field。判别力前提：先让焦点不在 field 上
+            //    （否则断言恒真）——加锚点按钮夺走焦点，确认失焦后再投点外层左上角 padding，
+            //    mousePressed 转发不存在时焦点应仍停在锚点（edtAwait 超时即失败）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-                AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
-                if (!a1Inner(a1in).isFocusOwner()) a1in.requestFocusInWindow();
+                javax.swing.JButton btn = new javax.swing.JButton("锚");
+                ((java.awt.Container) a1f[0].getContentPane()).add(btn);
+                ((java.awt.Container) a1f[0].getContentPane()).revalidate();
+                btn.requestFocusInWindow();
             }}); } catch (Throwable t) { a1err[0] = t; }
             if (a1err[0] != null) throw new RuntimeException(a1err[0]);
             {
                 AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
-                java.awt.Point loc = a1in.getLocationOnScreen();
-                a1in.dispatchEvent(new MouseEvent(a1in, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, 2, 2, 1, false, MouseEvent.BUTTON1));
-                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                AwaitUtil.edtAwait(() -> !a1Inner(a1in).isFocusOwner(), 3000,
+                        "④ 前置失败：锚点按钮未能取走焦点（field 仍持有）");
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    a1in.dispatchEvent(new MouseEvent(a1in, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 2, 2, 1, false, MouseEvent.BUTTON1));
+                }}); } catch (Throwable t) { a1err[0] = t; }
+                AwaitUtil.edtAwait(() -> a1Inner(a1in).isFocusOwner(), 3000, "点击外层装饰区应聚焦内层 field");
                 assert a1Inner(a1in).isFocusOwner() : "点击外层装饰区应聚焦内层 field";
+            }
+            // ⑤ 建议弹层高亮期 ENTER=选建议，action 通道不触发（A1 负断言：既有 keyListener 已 consume）
+            {
+                final AstInput sg2 = new AstInput("建议");
+                sg2.setSuggestions("one", "two", "three");
+                sg2.setShowSuggestionsOnFocus(true);
+                final int[] fired5 = {0};
+                final ActionListener l5 = e -> fired5[0]++;   // 弱引用持有：局部变量保活
+                sg2.addActionListener(l5);
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    ((java.awt.Container) a1f[0].getContentPane()).add(sg2);
+                    ((java.awt.Container) a1f[0].getContentPane()).revalidate();
+                    sg2.requestFocusInWindow();   // 五件套直达内层 → focusGained → invokeLater(refreshSuggestions)
+                }}); } catch (Throwable t) { a1err[0] = t; }
+                if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+                final javax.swing.text.JTextComponent tc5 = a1Inner(sg2);
+                AwaitUtil.edtAwait(() -> tc5.isFocusOwner()
+                        && sg2.suggestionPopup != null && sg2.suggestionPopup.getParent() != null,
+                        3000, "⑤ 聚焦后建议浮层应展开");
+                // DOWN 高亮首项 → ENTER 应选建议（文本回填），且 action 不触发（fired5==0）
+                java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                        new KeyEvent(tc5, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0,
+                                KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                a1PressEnter(tc5);
+                assert "one".equals(sg2.getText())
+                        : "⑤ ENTER 应选中高亮建议 one, got=" + sg2.getText();
+                assert fired5[0] == 0
+                        : "弹层高亮期选建议不应触发 actionListeners, fired=" + fired5[0];
+                // 同步隐藏浮层（停 openAnim Timer，避免 185ms Timer 挂住 JVM——同上方浮层用例既有处理）
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (sg2.suggestionPopup != null) sg2.suggestionPopup.setVisible(false);
+                }}); } catch (Throwable ignore) {}
             }
         } finally {
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { a1f[0].dispose(); }}); }
