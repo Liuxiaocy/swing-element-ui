@@ -1384,7 +1384,8 @@ class AstTableCore extends JComponent {
         }});
         // ③ ENTER = 确定：绑定挂在 AstInput 容器的 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——
         // 焦点宿主是内层 field，JComponent 按键绑定沿祖先链解析到本绑定（真实按键路径）；
-        // 内层 field 无 ActionListener 时不装 notify-field-accept，不与本绑定冲突
+        // A1 后口径：内层 notify-field-accept 仅在真有人听时启用（AstInput 外层回车提交监听或直挂
+        // 字段监听），本处两者皆不注册 → 恒禁用 → 不截停本绑定
         input.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
             .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "filterCommit");
         input.getActionMap().put("filterCommit", new javax.swing.AbstractAction() {

@@ -29,6 +29,7 @@ String v = field.getText();
   按 Document 事件逐次回调——与 AstInput / AstTextArea 同款 TextFieldSupport、同口径；回调线程跟随
   setText 调用线程。
 - **回车提交** `addActionListener(ActionListener)`：Enter 触发（字段激活语义），事件源为 AstFloatField 自身。
+  **有人听才吞**：未注册监听时 Enter 不被拦截，窗口默认按钮、外层 Enter 绑定照常生效；注册后由监听器消费。
 - **焦点直达**：`requestFocusInWindow()` 等焦点五件套转发内层输入框（`requestFocus()` 为 void，其余返回
   boolean）；外层容器不再是 Tab 停靠点，Tab 直达输入框；点击任意区域聚焦（上文既有行为）与之合并为一套。
 - 两个监听通道均**弱引用持有**：监听器须保持强引用（实际工程存为字段），匿名 lambda 直接传入且无外部
@@ -75,7 +76,7 @@ f.setSize(AstFloatField.SIZE_SMALL);    // 总高 40
 | `setSize(int)` / `setSize(SizeTier)` | 尺寸档位（非法档抛 IAE；SizeTier 为类型安全入口） |
 | `getSizeTier()` | 查询当前尺寸档位 |
 | `addChangeListener(Consumer<String>)` / `removeChangeListener(Consumer<String>)` | 文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；弱引用持有（须保持强引用），add(null) 抛 IAE |
-| `addActionListener(ActionListener)` / `removeActionListener(ActionListener)` | 回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；弱引用持有（须保持强引用），add(null) 抛 IAE |
+| `addActionListener(ActionListener)` / `removeActionListener(ActionListener)` | 回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE |
 | `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套转发内层文本组件（A1）：`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
 
 自检：`java -ea -cp out org.swelement.ui.AstFloatField`

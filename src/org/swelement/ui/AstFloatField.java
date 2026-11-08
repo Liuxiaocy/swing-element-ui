@@ -134,13 +134,26 @@ public class AstFloatField extends AstAbstractComponent {
         field.setCaretColor(theme().getTextPrimary());
         add(field);
 
-        // A1 构造期桥接：内层 JTextField 原生 Enter→ActionEvent 通道，转发到外层多播。
-        // 不用实例初始化块——field 在构造器体内赋值，此处时序确定（已赋值且已挂树）。
-        field.addActionListener(new ActionListener() {
+        // A1 回车提交（修复轮 v2，AstInput 同款两件分工）：① 出口——enterBridge 挂为内层字段监听，
+        // 原生 ActionEvent（postActionEvent 出口）转发外层多播（源 = AstFloatField，command = 当前文本），
+        // 保持 Swing「Enter 与 postActionEvent 同一出口」契约；② 门——ActionMap 覆盖 notify-field-accept，
+        // isEnabled 仅在真有人听时为真（外层存活监听，或非 enterBridge 的直挂字段监听），否则 Enter 不被
+        // 内层消费、落回祖先/窗口级绑定与 JRootPane 默认按钮（原生 isEnabled == hasActionListener()，
+        // 常驻 enterBridge 会令其恒真而恒吞 Enter）。
+        final ActionListener enterBridge = new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 ActionEvent out = new ActionEvent(AstFloatField.this, ActionEvent.ACTION_PERFORMED, e.getActionCommand());
                 for (ActionListener l : actionListeners.snapshot()) l.actionPerformed(out);
             }
+        };
+        field.addActionListener(enterBridge);
+        field.getActionMap().put(JTextField.notifyAction, new AbstractAction() {
+            @Override public boolean isEnabled() {
+                if (actionListeners.liveCount() > 0) return true;
+                for (ActionListener l : field.getActionListeners()) if (l != enterBridge) return true;
+                return false;
+            }
+            @Override public void actionPerformed(ActionEvent e) { field.postActionEvent(); }   // 原生出口（NotifyAction 同款）
         });
 
         // A1：Document 钩与 updateFloat 并列多播新文本（R7：挂接与 AstInput/AstTextArea 批二同款——
@@ -360,9 +373,11 @@ public class AstFloatField extends AstAbstractComponent {
     private final WeakListenerList<ActionListener> actionListeners = new WeakListenerList<ActionListener>();
 
     /**
-     * 注册回车提交监听（A1）：Enter 触发（字段激活语义，内层 JTextField 原生
-     * Enter→ActionEvent 通道桥接，事件源重定向为 AstFloatField）。弱引用持有
-     * （匿名 lambda 请保持外部引用）。
+     * 注册回车提交监听（A1）：Enter 触发（字段激活语义；内层 field 的 notify-field-accept 绑定
+     * 在有存活监听时启用并多播，事件源重定向为 AstFloatField，actionCommand = 当前文本）。
+     * <b>有人听才吞</b>：无存活监听时 Enter 不被内层消费，照常落到祖先/窗口级 Enter 绑定与
+     * JRootPane 默认按钮；注册后 Enter 由本通道消费（Swing JTextField 原语义）。
+     * 弱引用持有（匿名 lambda 请保持外部引用）。
      *
      * @param l 监听器（null 抛 IllegalArgumentException）
      */
@@ -877,18 +892,65 @@ public class AstFloatField extends AstAbstractComponent {
         assert alNull : "addActionListener(null) 应 IAE";
         // 焦点直达（可见窗）+ ENTER（可见窗内投递；复用 Task 1 的 JFrame 流程，本文件就地展开）
         final javax.swing.JFrame[] fff = {null};
-        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            javax.swing.JFrame f = new javax.swing.JFrame("A1 ff");
-            f.setSize(360, 120); f.setLayout(new java.awt.FlowLayout());
-            f.add(ffA1); f.setVisible(true); fff[0] = f;
-            ffA1.requestFocusInWindow();
-        }}); } catch (Throwable ignore) { }
-        AwaitUtil.edtAwait(() -> ffInner(ffA1) != null && ffInner(ffA1).isFocusOwner(), 3000, "A1 FloatField 焦点直达");
-        // 投 ENTER（R8：Enter→ActionEvent 是内层 field 的 WHEN_FOCUSED 绑定，事件须投递到焦点宿主）
-        java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.KeyEvent(
-                ffInner(ffA1), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
-        AwaitUtil.edtAwait(() -> fired[0] == 1, 3000, "A1 FloatField ENTER 回调");
-        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { fff[0].dispose(); }}); } catch (Throwable ignore) {}
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("A1 ff");
+                f.setSize(360, 120); f.setLayout(new java.awt.FlowLayout());
+                f.add(ffA1); f.setVisible(true); fff[0] = f;
+                ffA1.requestFocusInWindow();
+            }}); } catch (Throwable ignore) { }
+            AwaitUtil.edtAwait(() -> ffInner(ffA1) != null && ffInner(ffA1).isFocusOwner(), 3000, "A1 FloatField 焦点直达");
+            // 投 ENTER（R8：Enter→ActionEvent 是内层 field 的 WHEN_FOCUSED 绑定，事件须投递到焦点宿主）
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.KeyEvent(
+                    ffInner(ffA1), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
+            AwaitUtil.edtAwait(() -> fired[0] == 1, 3000, "A1 FloatField ENTER 回调");
+            // 真实按键回归钉（A1 修复轮，AstInput ⑥ 同款）：注销提交监听后内层不得吞 Enter——落回默认按钮
+            ffA1.removeActionListener(al);
+            final int[] ffDef = {0};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JButton ok = new javax.swing.JButton("默认");
+                ok.addActionListener(new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) { ffDef[0]++; }
+                });
+                fff[0].add(ok);
+                fff[0].getContentPane().revalidate();
+                fff[0].getRootPane().setDefaultButton(ok);
+                ffA1.requestFocusInWindow();
+            }}); } catch (Throwable t) { throw new RuntimeException(t); }
+            AwaitUtil.edtAwait(() -> ffInner(ffA1).isFocusOwner(), 3000, "A1 FloatField 前置：内层 field 获焦");
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.KeyEvent(
+                    ffInner(ffA1), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
+            AwaitUtil.edtAwait(() -> ffDef[0] == 1, 3000,
+                    "A1 FloatField 无提交监听时 ENTER 应落回 JRootPane 默认按钮（内层不得吞 Enter）");
+            assert fired[0] == 1 : "注销后提交监听不应再回调, got " + fired[0];
+            // Swing 契约「Enter 与 postActionEvent 同一出口」：程序 postActionEvent 应达外层监听
+            ffA1.addActionListener(al);
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((JTextField) ffInner(ffA1)).postActionEvent();
+            }}); } catch (Throwable t) { throw new RuntimeException(t); }
+            assert fired[0] == 2 : "内层 postActionEvent 应恰达外层提交监听一次, got " + fired[0];
+            ffA1.removeActionListener(al);
+            // 下游 A1 前 workaround 形态（监听直挂内层 field）：真实 Enter 照常回调并消费，默认按钮计数不变
+            final int[] ffDirect = {0};
+            final java.awt.event.ActionListener direct = new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) { ffDirect[0]++; }
+            };
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((JTextField) ffInner(ffA1)).addActionListener(direct);
+            }}); } catch (Throwable t) { throw new RuntimeException(t); }
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.KeyEvent(
+                    ffInner(ffA1), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
+            AwaitUtil.edtAwait(() -> ffDirect[0] == 1, 3000, "A1 FloatField 直挂内层 field 的监听应收到真实 ENTER（下游兼容）");
+            sleep(250);
+            assert ffDef[0] == 1 : "直挂监听存在时 ENTER 应被内层消费，默认按钮不应触发, got " + ffDef[0];
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ((JTextField) ffInner(ffA1)).removeActionListener(direct);
+            }}); } catch (Throwable t) { throw new RuntimeException(t); }
+        } finally {
+            // 任一断言失败也要 dispose（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { if (fff[0] != null) fff[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
 
         System.out.println("AstFloatField self-check OK");
     }

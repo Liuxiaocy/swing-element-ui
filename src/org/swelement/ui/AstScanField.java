@@ -85,8 +85,10 @@ public class AstScanField extends AstInput {
     public AstScanField(String placeholder) {
         super(placeholder);
         // ENTER 提交：绑定挂包装层 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——内层 field 聚焦时
-        // 按键沿祖先链解析到本绑定（真实扫码枪路径）；内层 field 未注册 ActionListener、
-        // 不装 notify-field-accept，与本绑定无冲突（AstTableCore ③ 同式先例）
+        // 按键沿祖先链解析到本绑定（真实扫码枪路径）。前提（A1 后口径）：内层 notify-field-accept
+        // 仅在真有人听时启用并消费 Enter（AstInput 外层存活回车提交监听，或直挂内层字段的监听）；
+        // 本类 addActionListener 恒抛 UOE、库内不直挂 → 默认恒禁用 → 不截停本绑定（经 getFocusTarget
+        // 外部直挂字段监听属调用方显式接管，Swing 原语义；AstTableCore ③ 同式；selfCheck ⑨ 钉）
         getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "astscan-commit");
         getActionMap().put("astscan-commit", new AbstractAction() {
@@ -131,10 +133,11 @@ public class AstScanField extends AstInput {
     /** 清空输入文本（提交路径与测试共用）。 */
     public void clear() { setText(""); }
 
-    /** A1 裁定：不支持——扫码枪 Enter 会同时走 {@link #setScanListener}（含去重窗口）与本通道，
-     * 双回调是坑；扫码场景一律用 setScanListener。 */
+    /** A1 裁定：不支持——本通道与扫码提交争用同一个 Enter：注册即启用内层 notify-field-accept 并由其
+     * 消费 Enter，包装层 WHEN_ANCESTOR 扫码提交被截停（{@link #setScanListener}、去重窗口、清空与
+     * 重聚焦全部失效）；扫码场景一律用 setScanListener。 */
     @Override public void addActionListener(java.awt.event.ActionListener l) {
-        throw new UnsupportedOperationException("AstScanField: 扫码提交走 setScanListener（Enter 双通道会重复回调）");
+        throw new UnsupportedOperationException("AstScanField: 扫码提交走 setScanListener（注册回车监听会截停扫码提交）");
     }
 
     @Override public void removeActionListener(java.awt.event.ActionListener l) {
@@ -324,6 +327,45 @@ public class AstScanField extends AstInput {
         catch (UnsupportedOperationException ex) { uoe2 = true; }
         assert uoe1 : "ScanField.addActionListener 应抛 UOE（扫码场景用 setScanListener）";
         assert uoe2 : "ScanField.removeActionListener 应抛 UOE";
+
+        // ---- ⑨ 真实按键回归钉（A1 修复轮）：可见窗 ENTER 投递内层文本域 → 扫码提交恰一次 + 清空 ----
+        //   ⑴-⑺ 走 Action 直驱，锚不住「内层 field 吞 Enter」类缺陷（WHEN_ANCESTOR 绑定被截停时
+        //   直驱照绿）——本钉走真实按键路径：焦点在内层文本域，KEY_PRESSED ENTER 投递焦点宿主。
+        final AstScanField sfKey = new AstScanField("真实按键");
+        final java.util.List<String> keyCodes = new java.util.ArrayList<String>();
+        sfKey.setScanListener(new Consumer<String>() {
+            @Override public void accept(String c) { keyCodes.add(c); }
+        });
+        final javax.swing.JFrame[] keyF = {null};
+        try {
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    javax.swing.JFrame f = new javax.swing.JFrame("A1 scan key");
+                    f.setSize(360, 120); f.setLayout(new java.awt.FlowLayout());
+                    f.add(sfKey); f.setVisible(true); keyF[0] = f;
+                    sfKey.refocus();
+                }});
+            } catch (Throwable t) { throw new RuntimeException(t); }
+            org.swelement.framework.util.AwaitUtil.edtAwait(() -> sfKey.getFocusTarget().isFocusOwner(), 3000,
+                    "⑨ 前置：内层文本域获焦");
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() { sfKey.setText("  LOT-KEY-01 "); }});
+            } catch (Throwable t) { throw new RuntimeException(t); }
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new KeyEvent(
+                    sfKey.getFocusTarget(), KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+            org.swelement.framework.util.AwaitUtil.edtAwait(() -> keyCodes.size() == 1, 3000,
+                    "⑨ 真实 ENTER 应经 WHEN_ANCESTOR 绑定提交（内层 field 不得吞 Enter）");
+            sleep(250);
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { }}); }   // 可见性屏障
+            catch (Throwable t) { throw new RuntimeException(t); }
+            assert keyCodes.size() == 1 && "LOT-KEY-01".equals(keyCodes.get(0))
+                    : "⑨ 真实 ENTER 应恰提交一次 trim 后码, got " + keyCodes;
+            assert sfKey.getText().isEmpty() : "⑨ 真实 ENTER 提交后应清空, got '" + sfKey.getText() + "'";
+        } finally {
+            // 任一断言失败也要 dispose（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { if (keyF[0] != null) keyF[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
 
         System.out.println("AstScanField self-check OK");
     }

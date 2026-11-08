@@ -243,13 +243,30 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }
         });
         add(field, BorderLayout.CENTER);
-        // A1 构造期桥接：内层 JTextField 原生 Enter→ActionEvent 通道，转发到外层多播。
-        // 不用实例初始化块——field 在构造器体内赋值，此处时序确定（已赋值且已挂树）。
-        field.addActionListener(new ActionListener() {
+        // A1 回车提交（修复轮 v2）：两件分工——
+        // ① 出口：enterBridge 挂为内层字段监听，把 JTextField 原生 ActionEvent（postActionEvent 出口）
+        //    转发外层多播（事件源重定向为 AstInput，actionCommand 沿用字段口径 = 当前文本）。Swing 契约
+        //    「Enter 与 postActionEvent 同一出口」由此保持（AstFilterBar 自检、下游代码以 postActionEvent 等价 Enter）。
+        // ② 门：内层 ActionMap 覆盖 notify-field-accept（本地条目遮蔽 LAF 的 JTextField.NotifyAction；
+        //    updateUI/换肤只替换 parent，本条目不丢）。原生 NotifyAction.isEnabled == hasActionListener()，
+        //    常驻 enterBridge 会令其恒真 → 内层恒吞 Enter（AstScanField/AstSearchInput 提交绑定、对话框
+        //    Enter=确认、默认按钮全失效）。故 isEnabled 改为「真有人听」：外层存活监听，或非 enterBridge 的
+        //    直挂字段监听（下游 A1 前 workaround / setAction——原生语义保留）。无人听 → notifyAction 返回
+        //    false → 绑定不消费 → Enter 落回祖先/窗口级绑定（selfCheck ⑥ a-e 钉）。
+        final ActionListener enterBridge = new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 ActionEvent out = new ActionEvent(AstInput.this, ActionEvent.ACTION_PERFORMED, e.getActionCommand());
                 for (ActionListener l : actionListeners.snapshot()) l.actionPerformed(out);
             }
+        };
+        field.addActionListener(enterBridge);
+        field.getActionMap().put(JTextField.notifyAction, new AbstractAction() {
+            @Override public boolean isEnabled() {
+                if (actionListeners.liveCount() > 0) return true;
+                for (ActionListener l : field.getActionListeners()) if (l != enterBridge) return true;
+                return false;
+            }
+            @Override public void actionPerformed(ActionEvent e) { field.postActionEvent(); }   // 原生出口（NotifyAction 同款）
         });
         clearBtn.addActionListener(e -> { setText(""); field.requestFocus(); });
         clearBtn.setAlpha(0f);
@@ -644,9 +661,11 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private final WeakListenerList<ActionListener> actionListeners = new WeakListenerList<ActionListener>();
 
     /**
-     * 注册回车提交监听（A1）：Enter 触发（字段激活语义，内层 JTextField 原生
-     * Enter→ActionEvent 通道桥接，事件源重定向为 AstInput）。弱引用持有
-     * （匿名 lambda 请保持外部引用）。
+     * 注册回车提交监听（A1）：Enter 触发（字段激活语义；内层 field 的 notify-field-accept 绑定
+     * 在有存活监听时启用并多播，事件源重定向为 AstInput，actionCommand = 当前文本）。
+     * <b>有人听才吞</b>：无存活监听时 Enter 不被内层消费，照常落到祖先/窗口级 Enter 绑定与
+     * JRootPane 默认按钮；注册后 Enter 由本通道消费（Swing JTextField 原语义）。
+     * 弱引用持有（匿名 lambda 请保持外部引用）。
      *
      * @param l 监听器（null 抛 IllegalArgumentException）
      */
@@ -1670,6 +1689,68 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     if (sg2.suggestionPopup != null) sg2.suggestionPopup.setVisible(false);
                 }}); } catch (Throwable ignore) {}
+            }
+            // ⑥ 真实按键回归钉（A1 修复轮）：内层 notify-field-accept 仅在有存活提交监听时启用——
+            //    无监听：Enter 不被内层吞，落回 JRootPane 默认按钮（Swing 原语义「有人听才吞」）；
+            //    有监听：同一 Enter 仅回调监听器、默认按钮不再触发。双向都钉（③ 只覆盖有监听半边）。
+            {
+                final int[] defPress = {0};
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    javax.swing.JButton ok = new javax.swing.JButton("默认");
+                    ok.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { defPress[0]++; }});
+                    ((java.awt.Container) a1f[0].getContentPane()).add(ok);
+                    ((java.awt.Container) a1f[0].getContentPane()).revalidate();
+                    a1f[0].getRootPane().setDefaultButton(ok);
+                    ((AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0)).requestFocusInWindow();
+                }}); } catch (Throwable t) { a1err[0] = t; }
+                if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+                final AstInput a6 = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
+                AwaitUtil.edtAwait(() -> a1Inner(a6).isFocusOwner(), 3000, "⑥ 前置：内层 field 获焦");
+                // (a) 无存活监听 → Enter 落回默认按钮恰一次
+                a1PressEnter(a1Inner(a6));
+                AwaitUtil.edtAwait(() -> defPress[0] == 1, 3000,
+                        "⑥a 无提交监听时 ENTER 应落回 JRootPane 默认按钮（内层不得吞 Enter）");
+                // (b) 注册监听 → 同一 Enter 仅回调监听器，默认按钮计数不变
+                final int[] fired6 = {0};
+                final ActionListener l6 = e -> fired6[0]++;   // 弱引用持有：局部变量保活
+                a6.addActionListener(l6);
+                a1PressEnter(a1Inner(a6));
+                AwaitUtil.edtAwait(() -> fired6[0] == 1, 3000, "⑥b 有提交监听时 ENTER 应回调监听器");
+                try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+                assert fired6[0] == 1 : "⑥b ENTER 应恰回调一次, got " + fired6[0];
+                assert defPress[0] == 1 : "⑥b 有监听期 ENTER 由监听器消费，默认按钮不应再触发, got " + defPress[0];
+                a6.removeActionListener(l6);
+                // (c) 注销后恢复不吞：Enter 再次落回默认按钮
+                a1PressEnter(a1Inner(a6));
+                AwaitUtil.edtAwait(() -> defPress[0] == 2, 3000, "⑥c 注销监听后 ENTER 应重新落回默认按钮");
+                assert fired6[0] == 1 : "⑥c 注销后监听器不应再回调, got " + fired6[0];
+                // (d) Swing 契约「Enter 与 postActionEvent 同一出口」：程序 postActionEvent 应达外层监听
+                //     （库内 AstFilterBar 自检与下游代码以 postActionEvent 等价 Enter——出口不得与绑定解耦）
+                final int[] fired6d = {0};
+                final ActionListener l6d = e -> fired6d[0]++;   // 弱引用持有：局部变量保活
+                a6.addActionListener(l6d);
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    ((javax.swing.JTextField) a1Inner(a6)).postActionEvent();
+                }}); } catch (Throwable t) { a1err[0] = t; }
+                if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+                assert fired6d[0] == 1 : "⑥d 内层 postActionEvent 应恰达外层提交监听一次, got " + fired6d[0];
+                a6.removeActionListener(l6d);
+                // (e) 下游 A1 前 workaround 形态（ActionListener 直挂内层 field）：真实 Enter 照常回调并消费
+                //     （原生「有人听才吞」——直挂监听同样算「有人听」），默认按钮计数不变
+                final int[] direct6 = {0};
+                final ActionListener l6e = new ActionListener() { public void actionPerformed(ActionEvent e) { direct6[0]++; }};
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    ((javax.swing.JTextField) a1Inner(a6)).addActionListener(l6e);
+                }}); } catch (Throwable t) { a1err[0] = t; }
+                if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+                a1PressEnter(a1Inner(a6));
+                AwaitUtil.edtAwait(() -> direct6[0] == 1, 3000, "⑥e 直挂内层 field 的监听应收到真实 ENTER（下游兼容）");
+                try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+                assert defPress[0] == 2 : "⑥e 直挂监听存在时 ENTER 应被内层消费，默认按钮不应触发, got " + defPress[0];
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    ((javax.swing.JTextField) a1Inner(a6)).removeActionListener(l6e);
+                }}); } catch (Throwable t) { a1err[0] = t; }
+                if (a1err[0] != null) throw new RuntimeException(a1err[0]);
             }
         } finally {
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { a1f[0].dispose(); }}); }

@@ -20,8 +20,8 @@ scan.setAutoRefocus(true);                              // 提交后清空并重
 ## 提交机制
 
 ENTER 提交绑定挂**包装层** `WHEN_ANCESTOR_OF_FOCUSED_COMPONENT`——焦点宿主是
-内层文本域，按键沿祖先链解析到本绑定（内层 field 未注册 ActionListener、不装
-notify-field-accept，无冲突）。扫码枪回车即触发：
+内层文本域，按键沿祖先链解析到本绑定（内层文本域的 Enter 绑定只在注册了回车提交监听时
+才接管 Enter；ScanField 不开放该通道，故按键必达本绑定）。扫码枪回车即触发：
 
 - **trim 后非空** → 触发监听器（EDT 上回调，收 trim 后码）→ 清空 →
   （autoRefocus）重聚焦内层文本域——下一枪即扫即用；
@@ -66,9 +66,10 @@ station.refocus();                              // 弹窗/按钮操作后拉回�
 ### addActionListener 不支持（UOE）——扫码走 setScanListener
 
 AstScanField 覆写 `addActionListener` / `removeActionListener` 为**恒抛 UnsupportedOperationException**
-（A1 裁定）：扫码枪的 Enter 若同时开放 action 通道，会与 `setScanListener`（含去重窗口）双回调——
-同一枪触发两次业务、去重对 action 通道无效，是隐蔽的坑。扫码提交一律用 `setScanListener`；
-需要「回车提交」语义的普通输入用 [Input](input.md) 的 `addActionListener`。
+（A1 裁定）：action 通道与扫码提交争用同一个 Enter——注册回车监听即由内层文本域接管 Enter，
+扫码提交绑定被截停，`setScanListener`、去重窗口、提交后清空与重聚焦全部失效，是隐蔽的坑。
+经 `getFocusTarget()` 给内层文本域直挂 ActionListener 同样会接管 Enter，亦勿如此。
+扫码提交一律用 `setScanListener`；需要「回车提交」语义的普通输入用 [Input](input.md) 的 `addActionListener`。
 
 ## ScanField 方法
 

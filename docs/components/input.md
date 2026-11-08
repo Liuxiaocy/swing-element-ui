@@ -116,6 +116,8 @@ tag.setSuggestions(Arrays.asList("java", "javascript", "python", "rust"));
 - **点击装饰区即输入**：点击边框 / 内边距 / 前后缀图标区，内层文本框直接获焦。
 - **回车提交** `addActionListener(ActionListener)`：Enter 触发（字段激活语义），事件源为
   AstInput 自身；建议浮层打开且有高亮项时 Enter 先选中建议、**不触发**提交；密码框同样触发。
+  **有人听才吞**（Swing JTextField 原语义）：未注册监听时 Enter 不被输入框拦截，窗口默认按钮、
+  外层 Enter 绑定（如对话框 Enter=确认）照常生效；注册后 Enter 由监听器消费。
   **弱引用持有**——监听器须保持强引用（实际工程存为页面/控制器字段），匿名 lambda 直接传入
   且无外部引用会被 GC 后静默失效；`addActionListener(null)` 抛 IllegalArgumentException。
 
@@ -163,5 +165,5 @@ disabledInput.setEnabled(false);
 | setShowSuggestionsOnFocus | 聚焦是否立即展开全部候选 | boolean | void |
 | setSize | 切换尺寸档位 | int tier | void |
 | setEnabled | 启用/禁用 | boolean | void |
-| addActionListener / removeActionListener | 回车提交监听（A1）：Enter 触发，事件源为 AstInput；建议浮层高亮期 Enter 选建议、不触发；弱引用持有（须保持强引用），add(null) 抛 IAE | ActionListener l | void |
+| addActionListener / removeActionListener | 回车提交监听（A1）：Enter 触发，事件源为 AstInput；建议浮层高亮期 Enter 选建议、不触发；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE | ActionListener l | void |
 | requestFocusInWindow / requestFocus / isFocusOwner / hasFocus | 焦点五件套转发内层文本组件（A1）；外层非 Tab 停靠点；点击装饰区即进入输入 | — / boolean temporary（requestFocus 重载） | boolean（`requestFocus()` 为 void） |

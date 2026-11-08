@@ -77,8 +77,9 @@ public class AstSearchInput extends AstAbstractComponent {
         // isFocusOwner()，本类已覆写为委托内嵌 input，input 未赋值即 NPE。
         setFocusable(false);
         // 回车提交：绑定挂本组件 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——内层文本域聚焦时
-        // 按键沿祖先链解析到本绑定（AstScanField 同式先例）；内层 field 未注册
-        // ActionListener，与本绑定无冲突
+        // 按键沿祖先链解析到本绑定（AstScanField 同式先例）。前提（A1 后口径）：内嵌 AstInput 的
+        // notify-field-accept 仅在真有人听时启用（其外层回车提交监听或直挂字段监听）；本类两者皆不注册
+        // （input 不对外暴露）→ 恒禁用 → 不截停本绑定（selfCheck 真实按键钉守护）
         getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "astsearch-submit");
         getActionMap().put("astsearch-submit", new AbstractAction() {
@@ -297,6 +298,23 @@ public class AstSearchInput extends AstAbstractComponent {
                 assert siA1.hasFocus() : "hasFocus() 应镜像内层";
             }}); } catch (Throwable t) { siA1Err[0] = t; }
             if (siA1Err[0] != null) throw new RuntimeException(siA1Err[0]);
+            // ---- 真实按键回归钉（A1 修复轮）：可见窗 ENTER 投递内层 field → searchListener 恰一次 ----
+            //   上方回车断言走 Action 直驱，锚不住「内层 field 吞 Enter」类缺陷（WHEN_ANCESTOR 绑定
+            //   被截停时直驱照绿）——本钉走真实按键路径（焦点宿主 = 内嵌 AstInput 的内层 field）。
+            final List<String> keyGot = new ArrayList<String>();
+            siA1.setSearchListener(new Consumer<String>() { public void accept(String k) { keyGot.add(k); }});
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { siA1.setText("kw"); }}); }
+            catch (Throwable t) { siA1Err[0] = t; }
+            if (siA1Err[0] != null) throw new RuntimeException(siA1Err[0]);
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new KeyEvent(
+                    innerTextOf(siA1), KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+            AwaitUtil.edtAwait(() -> keyGot.size() == 1, 3000,
+                    "A1 真实 ENTER 应经 WHEN_ANCESTOR 绑定触发搜索（内层 field 不得吞 Enter）");
+            try { Thread.sleep(250); SwingUtilities.invokeAndWait(new Runnable() { public void run() { }}); }   // 可见性屏障
+            catch (Throwable t) { siA1Err[0] = t; }
+            if (siA1Err[0] != null) throw new RuntimeException(siA1Err[0]);
+            assert keyGot.size() == 1 && "kw".equals(keyGot.get(0))
+                    : "真实 ENTER 应恰触发一次搜索且收当前文本, got " + keyGot;
         } finally {
             // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { siA1f[0].dispose(); }}); }
