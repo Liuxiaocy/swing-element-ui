@@ -41,7 +41,8 @@ import java.util.function.Supplier;
  *    S-13 月历视觉语言统一——与 AstCalendar 的 hover 同语）。
  *  - 区间选取：点击-点击——第一次点设 start，第二次点设 end（end&lt;start 自动交换），两者都选后再点开启新一轮。
  *    联动高亮：start/end 实心 PRIMARY 底白字；两者之间的日期浅 PRIMARY 底纹（TEXT_PRIMARY 文字，做 AA 断言）；
- *    未选 end 时悬浮某天预览 [start, hover] 区间。禁用项/其他月份用静音灰（豁免对比度）。
+ *    未选 end 时悬浮某天预览 [start, hover] 区间。其他月份用静音灰（豁免对比度）；
+ *    A2 起禁用日（setDisabledDate）用 textRegular（AA 断言覆盖）。
  *  - 单值选中（S-2 修复）：选中日与区间端点同一视觉语言——实心 endpointBg 圆角块（arc 4，内缩 2px）+ 白字。
  *  - 表单值契约：{@link #getFormValue()} 始终用机器格式 "start~end"（ASCII 波浪号），
  *    仅**显示**用 locale 键分隔符（zh「至」/ en "to"，批 2 key 化）；{@link #setFormValue(String)}
@@ -2219,6 +2220,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         assert LocalDate.of(2026, 11, 8).equals(dd.getDate()) : "禁用日点击不应改值";
         dd.onDayClick(LocalDate.of(2026, 11, 9), null);
         assert LocalDate.of(2026, 11, 9).equals(dd.getDate()) : "正常日应可选";
+        // 已设禁用值不回退（setDisabledDate javadoc + datepicker.md 两处承诺；终审 5b）：上文谓词（>11-10）仍生效时程序
+        // setDate 写入禁用日 11-12（值确有变化 11-09→11-12，非同值空写），再换谓词命中该值——两路均不回退
+        dd.setDate(LocalDate.of(2026, 11, 12)); dd.setDisabledDate(d -> d.equals(LocalDate.of(2026, 11, 12))); assert LocalDate.of(2026, 11, 12).equals(dd.getDate()) : "已设禁用值不应回退";
 
         // ② min/max 便捷边界（当天可选）+ 便捷重载覆盖既有谓词 + null 清除
         //（isDateDisabled 包私有——selfCheck 同类可直访，勿造 Public 别名）

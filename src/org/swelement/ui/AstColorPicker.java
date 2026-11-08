@@ -329,7 +329,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
 
     // ==================== 内部件 ====================
 
-    /** 触发框：色块 + hex 文字 + 箭头。 */
+    /** 触发框：色块 + hex 文字。 */
     private final class TriggerBox extends JComponent {
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
