@@ -1078,6 +1078,30 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public boolean isEditable() { return core.isEditingEnabled(); }
 
     /**
+     * A4：程序化更新单元格——走编辑覆盖层（与用户编辑同一提交链：标脏、可撤销
+     * {@link #undo()}、cellEdited/列值监听通知、重绘）。行坐标为<b>原始行号 rawRow</b>
+     * （排序/筛选下稳定，与 {@link #findRow(int, Object)} / {@code setRowStatus} 同口径；
+     * 与 {@link #getValueAt(int, int)} 的数据视图行坐标不同）；被筛选隐藏的行同样可写。
+     * <p>同实效值写入为 no-op（不入撤销栈）；{@code value == null} 为显式「清除该格编辑」
+     * ——实效值回模型原值，行内无残余编辑格时同步摘脏（该清除本身可撤销）。
+     * 不受 {@link #setEditable(boolean)} 门控（那是对用户编辑入口的限制，程序调用是明确意图）。</p>
+     *
+     * @param rawRow  原始行号（0..{@code getModel().rawRowCount()-1}）
+     * @param leafCol 叶子列索引（0..{@link #getColumnCount()}-1）
+     * @param value   新值；null = 清除该格编辑
+     * @throws IndexOutOfBoundsException 如果 rawRow 或 leafCol 越界
+     */
+    public void setValueAt(int rawRow, int leafCol, Object value) {
+        if (rawRow < 0 || rawRow >= model.rawRowCount())
+            throw new IndexOutOfBoundsException(
+                "rawRow out of range [0," + (model.rawRowCount() - 1) + "]: " + rawRow);
+        if (leafCol < 0 || leafCol >= getColumnCount())
+            throw new IndexOutOfBoundsException(
+                "leafCol out of range [0," + (getColumnCount() - 1) + "]: " + leafCol);
+        core.applyProgrammaticEdit(rawRow, leafCol, value);
+    }
+
+    /**
      * 设置展开行文本渲染函数。
      * 点击第一列行首 chevron 切换展开，按 raw 行索引返回显示文本。
      * 详情文本横跨滚动区全宽绘制（P1 §1.2：起点 = 左冻结带右缘（有冻结时；无冻结 =
@@ -3719,6 +3743,51 @@ System.out.println("AstTable self-check OK");
             ted.undo();
             assert "x".equals(ted.getValueAt(0, 0)) : "复开后撤销还原";
             ted.dispose();
+        }
+
+        // ---- A4：setValueAt 六断言（程序化写格走覆盖层——与用户编辑同链：实效值/列值监听/
+        // 可撤销/undo 恢复/redo 重放/null 清编辑；另界校验 IOOBE ×2 与排序下 raw 行稳定）----
+        {
+            AstTable tset = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tset.addRow("甲", 1); tset.addRow("乙", 2);
+            final int[] heard = {0};
+            tset.addColumnValueListener(1, (ov, nv) -> heard[0]++);
+            tset.setValueAt(0, 1, Integer.valueOf(99));   // ① 实效值生效（raw=0 数据视图行 0）
+            assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "程序写实效值生效";
+            assert heard[0] == 1 : "列值监听触发一次, got " + heard[0];   // ②
+            assert tset.canUndo() : "程序写可撤销";   // ③
+            tset.setValueAt(0, 1, Integer.valueOf(99));   // ④ 同值 no-op：不入撤销栈
+            tset.undo();   // 栈内仅一个单元：一次 undo 直回模型原值（同值若误入栈会先撤 99→99）
+            assert Integer.valueOf(1).equals(tset.getValueAt(0, 1))
+                : "undo 恢复原值（同值未入栈）, got " + tset.getValueAt(0, 1);
+            assert !tset.canUndo() : "撤销栈仅一个单元（同值 no-op）";
+            tset.redo();   // ⑤ redo 重放
+            assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "redo 重放程序写";
+            tset.setValueAt(0, 1, null);   // ⑥ null = 清除该格编辑 → 实效值回模型原值
+            assert Integer.valueOf(1).equals(tset.getValueAt(0, 1)) : "null 清编辑回模型原值";
+            assert !tset.isRowDirty(0) && tset.getDirtyRows().length == 0 : "清编辑后行同步摘脏";
+            tset.undo();   // 清编辑本身可撤销（单元 old = 清编辑前实效值 99）
+            assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "清编辑可撤销回编辑值";
+            tset.redo();
+            // 越界 IOOBE ×2（rawRow / leafCol）
+            boolean svThrew = false;
+            try { tset.setValueAt(2, 1, Integer.valueOf(9)); } catch (IndexOutOfBoundsException e) { svThrew = true; }
+            assert svThrew : "rawRow 越界应抛 IndexOutOfBoundsException"; svThrew = false;
+            try { tset.setValueAt(0, 2, Integer.valueOf(9)); } catch (IndexOutOfBoundsException e) { svThrew = true; }
+            assert svThrew : "leafCol 越界应抛 IndexOutOfBoundsException";
+            // 排序稳定：setSort 后 setValueAt 按 raw 行写（非视图行）
+            AstTable tso = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tso.addRow("b", 2); tso.addRow("a", 1);
+            tso.setSort(0, AstTableModel.SortDir.ASC);   // 视图序：a(raw1)@0, b(raw0)@1 —— raw 与视图行错位
+            tso.setValueAt(1, 1, Integer.valueOf(55));   // 写 raw=1（a 行），非视图行 1（b 行）
+            assert tso.findRow(1, Integer.valueOf(55)) == 1
+                : "排序下 findRow 命中原数据行 raw=1（非视图行）, got " + tso.findRow(1, Integer.valueOf(55));
+            assert Integer.valueOf(55).equals(tso.getValueAt(0, 1)) : "raw=1 的编辑值显示于其视图行 0";
+            assert Integer.valueOf(2).equals(tso.getValueAt(1, 1)) : "视图行 1（raw=0）不受串写";
+            tset.dispose();
+            tso.dispose();
         }
 
         // --- V2-1 列可见性通道（门面转发内核 TableColumn 移出/回插；数据不丢；所见即所导）---

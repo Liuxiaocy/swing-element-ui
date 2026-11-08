@@ -985,7 +985,10 @@ class AstTableCore extends JComponent {
             int raw = (int) (key >> 16), leaf = (int) (key & 0xFFFF);
             if (raw < 0 || raw >= rawRows || leaf < 0 || leaf >= leaves) continue;   // 越界项跳过
             Object applied = undo ? u.oldValues[i] : u.newValues[i];
-            if (applied.equals(src.getValueAtRaw(raw, leaf))) {
+            // A4 null 加固：单元值可为 null（程序化清编辑的 new = 模型原值可能为 null；编辑器
+            // 提交路径 old 也可能为 null——模型原值 null 的格被编辑后 undo）。Objects.equals
+            // 与「回到原值即摘除」语义一致（null == 模型 null → 无编辑）。
+            if (java.util.Objects.equals(applied, src.getValueAtRaw(raw, leaf))) {
                 editOverlay.remove(key);   // 回到模型原值 = 未编辑
             } else {
                 editOverlay.put(key, applied);
@@ -1903,6 +1906,41 @@ class AstTableCore extends JComponent {
         if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, value);
         int vc = table.convertColumnIndexToView(leafCol);
         if (vc >= 0) table.repaint(visualRect(viewRow, vc));   // T3：冻结列按视觉口径重绘（底层矩形已滚出视口）
+        else table.repaint();
+    }
+
+    /**
+     * A4：程序化写格（门面 {@code AstTable.setValueAt} 落点）——与用户编辑同链（覆盖层/
+     * 脏行/撤销/通知/重绘，{@link #commitEdit} 的 raw 行版），坐标为 raw 行（排序/过滤下
+     * 稳定；被筛选隐藏的行同样可写——old 实效值经 {@code src.getValueAtRaw} 直取，
+     * 不依赖 {@link #bridgeRowOfRaw} 反查）。{@code value == null} 为显式「清除该格编辑」
+     * （实效值回模型原值，行内无残余编辑格时同步摘脏）——与 {@link #commitEdit} 的
+     * COMBO 幻影 null 守卫不同：程序调用是明确意图，null 不按取消编辑吞掉。
+     * 界内由门面保证（IOOBE 前置），本方法不复查。同实效值写入不入撤销栈（no-op）。
+     */
+    void applyProgrammaticEdit(int raw, int leafCol, Object value) {
+        long key = ((long) raw << 16) | leafCol;
+        Object cur = editOverlay.get(key);
+        Object old = cur != null ? cur : src.getValueAtRaw(raw, leafCol);   // 实效值（与 cellValueAt 同合成口径）
+        Object newEffective = value != null ? value : src.getValueAtRaw(raw, leafCol);
+        if (value == null) {
+            editOverlay.remove(key);
+            boolean anyOverlay = false;   // 行内残余编辑格？（摘脏口径同 applyUndoUnit）
+            for (long k : editOverlay.keySet()) {
+                if ((int) (k >> 16) == raw) { anyOverlay = true; break; }
+            }
+            if (!anyOverlay) dirtyRawRows.remove(raw);
+        } else {
+            editOverlay.put(key, value);
+            dirtyRawRows.add(raw);   // P3：写覆盖层即脏
+        }
+        if (!java.util.Objects.equals(old, newEffective))   // 仅记录实际发生变化的格（单元格式同 commitEdit：old/new 为实效值）
+            recordUndo(new long[]{key}, new Object[]{old}, new Object[]{newEffective});
+        if (cellEditListener != null) cellEditListener.cellEdited(raw, leafCol, old, newEffective);
+        int br = bridgeRowOfRaw(raw);   // 重绘（对齐 commitEdit 尾段；行被筛选隐藏/列被隐藏时全量重绘）
+        int vr = br >= 0 ? table.convertRowIndexToView(br) : -1;
+        int vc = table.convertColumnIndexToView(leafCol);
+        if (vr >= 0 && vc >= 0) table.repaint(visualRect(vr, vc));
         else table.repaint();
     }
 
