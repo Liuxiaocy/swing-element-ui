@@ -108,8 +108,9 @@ import java.util.function.Function;
  * {@code getValueAt}）覆盖层优先；另经 {@link CellEditListener} 通知门面做持久化。</p>
  * <p>编辑提交与粘贴事务同时记录<b>撤销/重做单元</b>（一次粘贴 = 一个单元；仅记录实际
  * 发生变化的格；上限 100 单元超限丢最旧；门面 undo/redo/canUndo/canRedo 落点见
- * {@link #undoEdit()} / {@link #redoEdit()}）。setRows/clearRows 整体替换时随编辑覆盖层
- * 同口径清空（{@link #clearUndoHistory()}）；越界项（目标行已删除）撤销时跳过（幂等防御）。</p>
+ * {@link #undoEdit()} / {@link #redoEdit()}）。setRows/clearRows 整体替换与
+ * discardDirtyRows 丢弃编辑时随编辑覆盖层同口径清空（{@link #clearUndoHistory()}，
+ * 撤销单元与覆盖层同生共死）；越界项（目标行已删除）撤销时跳过（幂等防御）。</p>
  *
  * <h3>列冻结（2.0 特性补齐 T3：冻结覆盖层 + 事件平移命中重定向）</h3>
  * <p>{@code Fixed.LEFT/RIGHT} 列在水平滚动时固定在视口左/右缘。冻结集合 = 按叶子列序
@@ -881,11 +882,19 @@ class AstTableCore extends JComponent {
     }
 
     /**
-     * 设置编辑开关（2.0 默认开启；关闭后双击/F2 不再进入编辑）。
+     * 设置编辑开关（2.0 默认开启；关闭后双击/F2 不再进入编辑、粘贴不写入）。
+     * 编辑会话进行中关闭时取消当前编辑（{@code cancelCellEditing}——取消不提交，
+     * 半成品值不落覆盖层、不入撤销栈；与 Esc 取消同路径）。
      *
      * @param on true 允许编辑
      */
-    void setEditingEnabled(boolean on) { this.editingEnabled = on; }
+    void setEditingEnabled(boolean on) {
+        this.editingEnabled = on;
+        if (!on && table.isEditing()) table.getCellEditor().cancelCellEditing();
+    }
+
+    /** 编辑开关当前值（门面 {@code isEditable} 读侧；默认 true）。 */
+    boolean isEditingEnabled() { return editingEnabled; }
 
     /**
      * 斑马纹开关（门面 {@code AstTable.setStripe} 落点）。默认 true = 既有常开口径：
@@ -1035,10 +1044,11 @@ class AstTableCore extends JComponent {
     int undoUnitCount() { return undoStack.size(); }
 
     /**
-     * 清空撤销/重做栈（无重绘）。门面在数据整体替换（setRows/clearRows）时与
-     * {@link #clearEditOverlay()} 同点调用——单元按 raw 行键控，整体替换后残留单元会
-     * 错挂到同号新行（与 editOverlay 同口径）。批量提交（commitDirtyRows）与丢弃
-     * （discardDirtyRows）<b>不清</b>：撤销仍可恢复/重做刚提交或丢弃的编辑值。
+     * 清空撤销/重做栈（无重绘）。门面与 {@link #clearEditOverlay()} 同点接线
+     * （setRows/clearRows/discardDirtyRows 三路径）——单元按 raw 行键控，数据整体替换后
+     * 残留单元会错挂到同号新行；discardDirtyRows 下撤销单元与覆盖层同生共死（编辑停表
+     * 即提交+入栈，无「未提交」中间态——丢弃后残留单元会经 undo 写回已丢弃的编辑）。
+     * 批量提交（commitDirtyRows）<b>不清</b>：撤销仍可恢复/重做刚提交的编辑值。
      */
     void clearUndoHistory() {
         undoStack.clear();

@@ -642,10 +642,13 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     }
 
     /**
-     * 丢弃全部未提交编辑（清编辑覆盖层与脏标记，值回模型原值）。
+     * 丢弃全部未提交编辑（清编辑覆盖层与脏标记，值回模型原值）。撤销单元与编辑覆盖层
+     * 同生共死（编辑停表即提交+入撤销栈，无「未提交」中间态）——残留单元会经 undo 把
+     * 已丢弃的编辑写回，撤销/重做栈同清（A4 R7）。
      */
     public void discardDirtyRows() {
         core.clearEditOverlay();
+        core.clearUndoHistory();   // A4 R7：与覆盖层同点接线（undo 写回 = 复活已丢弃编辑）
     }
 
     // --- 粘贴聚合通知（编辑 V2）---
@@ -1029,10 +1032,10 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      *
      * <p>栈语义：上限 100 单元（超出丢最旧）；撤销后可经 {@link #redo()} 重做；新编辑提交
      * 后既有重做分支失效（标准分叉）。<b>边界</b>：{@link #setRows} / {@link #clearRows}
-     * 整体替换数据时清空撤销/重做栈（单元按 raw 行键控，与编辑覆盖层同口径）；撤销目标
-     * 行已被删除时该单元中的越界项跳过（尽力恢复，不抛异常）。空栈时本调用无操作。
-     * {@link #commitDirtyRows()} / {@link #discardDirtyRows()} 不清栈——撤销仍可恢复
-     * 刚提交/丢弃的编辑值。</p>
+     * 整体替换数据、{@link #discardDirtyRows()} 丢弃编辑时清空撤销/重做栈（单元按 raw 行
+     * 键控，与编辑覆盖层同口径——撤销单元与覆盖层同生共死）；撤销目标行已被删除时该单元
+     * 中的越界项跳过（尽力恢复，不抛异常）。空栈时本调用无操作。
+     * {@link #commitDirtyRows()} 不清栈——撤销仍可恢复刚提交的编辑值。</p>
      */
     public void undo() {
         if (core.undoEdit()) core.refresh();
@@ -1057,6 +1060,23 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @return true 如果重做栈非空
      */
     public boolean canRedo() { return core.canRedoEdit(); }
+
+    /**
+     * 设置单元格编辑开关（默认 true 可编辑）。关闭后双击 / F2 不再进入编辑、Ctrl+V
+     * 粘贴不写入；编辑会话进行中关闭时<b>取消</b>当前编辑（取消不提交——编辑器中的
+     * 半成品值不落覆盖层、不入撤销栈、不标脏）。行选中、滚动等浏览行为不受影响。
+     *
+     * @param editable true 允许编辑
+     */
+    public void setEditable(boolean editable) { core.setEditingEnabled(editable); }
+
+    /**
+     * 单元格编辑开关当前值（默认 true，见 {@link #setEditable(boolean)}）。
+     *
+     * @return true 表示可编辑
+     */
+    public boolean isEditable() { return core.isEditingEnabled(); }
+
     /**
      * 设置展开行文本渲染函数。
      * 点击第一列行首 chevron 切换展开，按 raw 行索引返回显示文本。
@@ -2036,7 +2056,10 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 双关退素底/无叠加像素断言；MOUSE_MOVED/MOUSE_EXITED 经内核监听器追踪；
      * 开关 round-trip 后默认渲染逐位一致）、
      * 编辑撤销/重做（单格 undo/redo 值往返、同值提交不入栈、新编辑分叉清重做栈、
-     * 粘贴事务一单元一次 undo 整批还原、setRows/clearRows 清栈、空栈 no-op、栈上限 100）、
+     * 粘贴事务一单元一次 undo 整批还原、setRows/clearRows/discardDirtyRows 清栈
+     * （撤销单元与覆盖层同生共死）、空栈 no-op、栈上限 100）、
+     * 编辑开关 setEditable（默认可编辑；关后双击/F2/粘贴禁、编辑中关闭取消不提交、
+     * 选中不受影响、复开后编辑路径复跑）、
      * 行拖拽排序（setDragSortable/isDragSortable 闭环、null 监听 IAE、合成手势重排 +
      * RowDragListener 回调（raw 口径）+ 被拖行保持选中、阈值防误触、原位 no-op、ESC 取消还原、
      * 排序激活时忽略、筛选模式手势不可用、展开详情行跳过与展开标记随行、移除监听）。
@@ -3621,6 +3644,81 @@ System.out.println("AstTable self-check OK");
             assert tx.isRowDirty(0) : "同行另一格仍脏时行保持脏";
             assert "X".equals(tx.getValueAt(0, 0)) && Integer.valueOf(1).equals(tx.getValueAt(0, 1))
                 : "交叉场景值正确（A=X, B 回 1）";
+
+            // ---- A4：discardDirtyRows 同清撤销历史（R7：撤销单元与覆盖层同生共死——
+            // 编辑停表即提交+入栈，无「未提交」中间态；丢弃后残留单元会经 undo 写回已丢弃编辑）----
+            AstTable tdd = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("A", 80), new AstTableColumn("B", 80)});
+            tdd.addRow("a", 1);
+            tdd.core.commitEdit(0, 0, "Z");   // 内核既有写格路径（T2 前门面无 setValueAt）：覆盖层+标脏+入撤销栈
+            assert "Z".equals(tdd.getValueAt(0, 0)) && tdd.isRowDirty(0) && tdd.canUndo()
+                : "前置：编辑写入后行脏且可撤销";
+            tdd.undo();                       // 撤销一单元 → 转入重做栈（值回模型原值、摘脏）
+            assert !tdd.canUndo() && tdd.canRedo() && !tdd.isRowDirty(0)
+                : "前置：undo 后单元在重做栈、行摘脏";
+            tdd.core.commitEdit(0, 1, Integer.valueOf(9));   // 新编辑分叉清重做栈
+            assert tdd.canUndo() && !tdd.canRedo() : "前置：分叉后仅撤销栈有单元";
+            tdd.discardDirtyRows();
+            assert !tdd.canUndo() && !tdd.canRedo()
+                : "discardDirtyRows 清撤销/重做历史（残留单元会经 undo 写回已丢弃编辑, R7）";
+            assert "a".equals(tdd.getValueAt(0, 0)) && Integer.valueOf(1).equals(tdd.getValueAt(0, 1))
+                && !tdd.isRowDirty(0) : "丢弃后值回模型原值且摘脏";
+            tdd.undo();   // 空栈 no-op（不清不写）
+            assert "a".equals(tdd.getValueAt(0, 0)) : "丢弃后 undo 无写回（空栈 no-op）";
+            tdd.dispose();
+        }
+
+        // ---- A4：setEditable（默认可编辑；关后双击/F2/粘贴禁；编辑中关闭取消不提交；
+        // 选中不受影响；复开后既有编辑路径复跑）----
+        {
+            AstTable ted = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("A", 80), new AstTableColumn("B", 80)});
+            ted.addRow("x", 1);
+            ted.addRow("y", 2);
+            JTable jtE = ted.core.getTable();
+            jtE.setSize(160, 2 * ted.getRowHeight()); jtE.doLayout();
+            assert ted.isEditable() : "默认可编辑";
+            ted.setEditable(false);
+            assert !ted.isEditable() : "关闭后 isEditable 为 false";
+            press(jtE, 40, ted.getRowHeight() / 2, 2, 0);   // 双击
+            assert !jtE.isEditing() : "关闭后双击不进入编辑";
+            key(jtE, "F2", "startEditing");                 // InputMap→Action 真实按键路径
+            assert !jtE.isEditing() : "关闭后 F2 不进入编辑";
+            boolean cbok = false;
+            try { cbok = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (cbok) {
+                ted.setSelectedRows(new int[]{0});           // 粘贴锚点 = 当前格（行 0 列 0）
+                setClipboardText("P\tQ\r\n");
+                key(jtE, "control V", "astPaste");
+                assert "x".equals(ted.getValueAt(0, 0)) && ted.getDirtyRows().length == 0
+                    : "关闭后粘贴不写入（不标脏、不入撤销栈）";
+            } else {
+                System.out.println("[SKIP] A4 setEditable 粘贴 selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
+            press(jtE, 40, ted.getRowHeight() + ted.getRowHeight() / 2, 1, 0);   // 单击行 1
+            assert ted.getSelectedRows().length == 1 && ted.getSelectedRows()[0] == 1
+                : "关闭编辑后行选中不受影响";
+            // 编辑中关闭：取消不提交（半成品不落覆盖层、不入撤销栈、不标脏）
+            ted.setEditable(true);
+            press(jtE, 40, ted.getRowHeight() / 2, 2, 0);
+            assert jtE.isEditing() : "前置：复开后双击进入编辑";
+            ((JTextField) jtE.getEditorComponent()).setText("半");
+            ted.setEditable(false);
+            assert !jtE.isEditing() : "编辑中关闭取消当前编辑（cancelCellEditing）";
+            assert "x".equals(ted.getValueAt(0, 0)) : "取消不提交（值不落覆盖层）";
+            assert !ted.canUndo() && ted.getDirtyRows().length == 0 : "取消不产生撤销单元/脏行";
+            // 复开后既有编辑用例路径复跑（提交/撤销往返）
+            ted.setEditable(true);
+            assert ted.isEditable() : "复开回 true";
+            press(jtE, 40, ted.getRowHeight() / 2, 2, 0);
+            assert jtE.isEditing() : "复开后双击进入编辑";
+            ((JTextField) jtE.getEditorComponent()).setText("z");
+            jtE.getCellEditor().stopCellEditing();
+            assert "z".equals(ted.getValueAt(0, 0)) && ted.canUndo() : "复开后提交生效且可撤销";
+            ted.undo();
+            assert "x".equals(ted.getValueAt(0, 0)) : "复开后撤销还原";
+            ted.dispose();
         }
 
         // --- V2-1 列可见性通道（门面转发内核 TableColumn 移出/回插；数据不丢；所见即所导）---
