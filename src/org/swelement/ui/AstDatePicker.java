@@ -15,6 +15,7 @@ import java.awt.event.*;
 import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDate;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -720,6 +721,54 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         if (!enabled && open) hideDatePicker();
     }
 
+    // ==================== A2：日期禁用（setDisabledDate + min/max） ====================
+
+    /** 日期禁用谓词（单一状态源；null = 无禁用）。绘制与点击时同步求值——勿做耗时操作。 */
+    private Predicate<LocalDate> disabledDatePredicate;
+    /** min/max 便捷重载的记忆边界（{@link #applyRange} 组合出谓词写入 {@link #disabledDatePredicate}）。 */
+    private LocalDate minBound, maxBound;
+
+    /**
+     * 设置日期禁用谓词：返回 true 的日期不可选——渲染禁用文字（textRegular）+ 日格点击/
+     * footer 今天/快捷/键盘 Enter 全拦截；键盘导航可路过不可选定。传 null 清除。
+     * <p>注：{@link #setMinDate(LocalDate)}/{@link #setMaxDate(LocalDate)} 便捷重载会<b>覆盖</b>
+     * 既有谓词（min/max 组合式重写，spec §4.2 单一状态源）。已 setDate 的禁用值不回退。</p>
+     *
+     * @param p 禁用谓词，null 表示清除全部禁用
+     */
+    public void setDisabledDate(Predicate<LocalDate> p) { this.disabledDatePredicate = p; repaintPanels(); }
+
+    /**
+     * 便捷重载：等价 {@code setDisabledDate(d -> d.isBefore(min) || d.isAfter(max))}——
+     * min/max 当天可选。null 边界不限该侧；覆盖既有谓词（与另一侧便捷边界组合）。
+     *
+     * @param min 可选下界（含当天），null = 不限
+     */
+    public void setMinDate(LocalDate min) { applyRange(min, maxBound); }
+
+    /**
+     * 便捷重载（上界侧），语义同 {@link #setMinDate(LocalDate)}。
+     *
+     * @param max 可选上界（含当天），null = 不限
+     */
+    public void setMaxDate(LocalDate max) { applyRange(minBound, max); }
+
+    /** min/max 组合出谓词写入 disabledDatePredicate（单一状态源）；双 null = 清除禁用。 */
+    private void applyRange(final LocalDate min, final LocalDate max) {
+        this.minBound = min; this.maxBound = max;
+        if (min == null && max == null) this.disabledDatePredicate = null;
+        else this.disabledDatePredicate = d -> (min != null && d.isBefore(min)) || (max != null && d.isAfter(max));
+        repaintPanels();
+    }
+
+    /**
+     * 判断日期当前是否被禁用（包私有：日格绘制/点击门/自检共用同一判定，避免两套口径漂移）。
+     *
+     * @param d 日期（不能为 null）
+     * @return true 表示禁用（不可选）
+     */
+    boolean isDateDisabled(LocalDate d) { return disabledDatePredicate != null && disabledDatePredicate.test(d); }
+
     /**
      * 更新触发框显示文案。区间模式显示 "start  至  end"，单值模式显示日期或占位文字。
      */
@@ -780,6 +829,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      * @param src     来源日历面板
      */
     void onDayClick(LocalDate clicked, CalendarPanel src) {
+        if (isDateDisabled(clicked)) return;   // A2：禁用日三路（日格/footer 今天/键盘 Enter）汇聚门
         if (!rangeMode) {
             selectedDate = clicked;
             calendarPanel.viewMonth = clicked.withDayOfMonth(1);
@@ -1044,8 +1094,16 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     boolean isSelectedSingle = !AstDatePicker.this.rangeMode
                             && AstDatePicker.this.selectedDate != null
                             && cellDate.equals(AstDatePicker.this.selectedDate);
+                    // A2 禁用日：先于选中/今日分支判定（禁用优先于一切高亮语言）
+                    boolean isDisabledDay = AstDatePicker.this.isDateDisabled(cellDate);
 
-                    if (isStart || isEnd || isSelectedSingle) {
+                    if (isDisabledDay) {
+                        // 面板底 + textRegular 文字（AstButton 禁用口径；无特殊底色）
+                        g2.setColor(bg);
+                        g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
+                        g2.setColor(AstDatePicker.this.theme().getTextRegular());
+                        AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker 禁用日");
+                    } else if (isStart || isEnd || isSelectedSingle) {
                         // 端点/单值选中：实心主色加深变体底 + 白字（列表选中格，非按钮实心例外范畴）
                         Color endpointBg = AstDatePicker.this.endpointBg();
                         g2.setColor(endpointBg);
@@ -1179,6 +1237,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      */
     void applyShortcut(DateShortcut sc) {
         LocalDate[] r = sc.range();
+        if (isDateDisabled(r[0]) || isDateDisabled(r[1])) return;   // A2：落点（起止两端）含禁用日 → 不应用（不关弹层）
         setDateRange(r[0], r[1]);
         if (dateChangeListener != null) dateChangeListener.accept(startDate);
         hideDatePicker();
@@ -2151,6 +2210,134 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         } catch (Throwable t) { a2Err[0] = t; }
         if (a2Err[0] != null) throw new RuntimeException(a2Err[0]);
 
+        // ===== A2：日期禁用八断言（spec §8）=====
+        // ① 谓词设置 + 禁用日点击 no-op + 正常日可选（onDayClick 直调：日格/footer/键盘三路汇聚门范式）
+        AstDatePicker dd = new AstDatePicker();
+        dd.setDate(LocalDate.of(2026, 11, 8));
+        dd.setDisabledDate(d -> d.isAfter(LocalDate.of(2026, 11, 10)));
+        dd.onDayClick(LocalDate.of(2026, 11, 12), null);
+        assert LocalDate.of(2026, 11, 8).equals(dd.getDate()) : "禁用日点击不应改值";
+        dd.onDayClick(LocalDate.of(2026, 11, 9), null);
+        assert LocalDate.of(2026, 11, 9).equals(dd.getDate()) : "正常日应可选";
+
+        // ② min/max 便捷边界（当天可选）+ 便捷重载覆盖既有谓词 + null 清除
+        //（isDateDisabled 包私有——selfCheck 同类可直访，勿造 Public 别名）
+        AstDatePicker dm = new AstDatePicker();
+        dm.setMinDate(LocalDate.of(2026, 11, 5));
+        assert !dm.isDateDisabled(LocalDate.of(2026, 11, 5)) : "min 当天应可选";
+        assert dm.isDateDisabled(LocalDate.of(2026, 11, 4)) : "min 前一天应禁用";
+        dm.setDisabledDate(d -> d.equals(LocalDate.of(2026, 11, 6)));
+        assert dm.isDateDisabled(LocalDate.of(2026, 11, 6)) : "自定义谓词生效";
+        dm.setMaxDate(LocalDate.of(2026, 11, 20)); // 与既有 minBound=11-05 组合并覆盖上一谓词
+        assert !dm.isDateDisabled(LocalDate.of(2026, 11, 6)) : "便捷重载应覆盖既有谓词";
+        assert dm.isDateDisabled(LocalDate.of(2026, 11, 4)) : "组合保留 min 边界";
+        assert !dm.isDateDisabled(LocalDate.of(2026, 11, 20)) : "max 当天应可选";
+        assert dm.isDateDisabled(LocalDate.of(2026, 11, 21)) : "max 后一天应禁用";
+        dm.setDisabledDate(null);
+        assert !dm.isDateDisabled(LocalDate.of(2026, 11, 1)) : "清除后恢复";
+
+        // ③ 快捷拦截：落点（起止两端）含禁用日 → 不应用（值不变/监听不 fire）
+        AstDatePicker dsc = new AstDatePicker();
+        dsc.setRangeMode(true);
+        dsc.setDateRange(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 2));
+        dsc.setDisabledDate(d -> d.isAfter(LocalDate.of(2026, 11, 10)));
+        final int[] dscFired = {0};
+        dsc.setDateChangeListener(d -> dscFired[0]++);
+        dsc.applyShortcut(DateShortcut.of("落禁用日", () -> new LocalDate[]{LocalDate.of(2026, 11, 11), LocalDate.of(2026, 11, 20)}));
+        LocalDate[] dscR = dsc.getDateRange();
+        assert LocalDate.of(2026, 11, 1).equals(dscR[0]) && LocalDate.of(2026, 11, 2).equals(dscR[1])
+                : "快捷落禁用日不应应用, got " + dscR[0] + "~" + dscR[1];
+        assert dscFired[0] == 0 : "被拦快捷不应 fire 监听";
+        dsc.applyShortcut(DateShortcut.of("合法区间", () -> new LocalDate[]{LocalDate.of(2026, 11, 3), LocalDate.of(2026, 11, 4)}));
+        dscR = dsc.getDateRange();
+        assert LocalDate.of(2026, 11, 3).equals(dscR[0]) && LocalDate.of(2026, 11, 4).equals(dscR[1]) : "合法快捷照常应用";
+        assert dscFired[0] == 1 : "合法快捷 fire 恰一次, fired=" + dscFired[0];
+
+        // ④ 今天被禁 → footer「点击今天」no-op（:1131 链路：handleClick 底栏条带 → onDayClick(今天)）
+        AstDatePicker dToday = new AstDatePicker(LocalDate.now().minusDays(1));
+        dToday.setDisabledDate(d -> d.equals(LocalDate.now()));
+        dToday.calendarPanel.handleClick(CAL_W / 2, footerTopY() + FOOTER_H / 2);
+        assert LocalDate.now().minusDays(1).equals(dToday.getDate()) : "今天被禁时 footer 应 no-op";
+
+        // ⑤ 键盘：导航可路过禁用日（可路过不可选定）+ Enter 落禁用日 no-op（:617 链路：dpk-enter → commitKbdDay → onDayClick 门）
+        final AstDatePicker kdA2 = new AstDatePicker(LocalDate.of(2026, 11, 8));
+        final Throwable[] kbA2Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker A2 date-disabled kbd SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(kdA2); jf.validate();
+                        kdA2.setDisabledDate(d -> d.isAfter(LocalDate.of(2026, 11, 10)));
+                        kdA2.showDatePicker();
+                        assert kdA2.isOpen() : "前提：弹层开着";
+                        javax.swing.Action right = kdA2.getActionMap().get("dpk-right");
+                        assert right != null : "dpk-right 动作应注册";
+                        for (int i = 0; i < 3; i++) right.actionPerformed(new java.awt.event.ActionEvent(kdA2, 0, "dpk-right"));
+                        assert LocalDate.of(2026, 11, 11).equals(kdA2.getKeyboardActiveDay())
+                                : "键盘导航应可路过禁用日（11-11 > 11-10）";
+                        javax.swing.Action enter = kdA2.getActionMap().get("dpk-enter");
+                        assert enter != null : "dpk-enter 动作应注册";
+                        enter.actionPerformed(new java.awt.event.ActionEvent(kdA2, 0, "dpk-enter"));
+                        assert LocalDate.of(2026, 11, 8).equals(kdA2.getDate()) : "Enter 落禁用日应 no-op";
+                        assert kdA2.isOpen() : "Enter 落禁用日弹层不应收起";
+                        kdA2.hideDatePicker();
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { kbA2Err[0] = t; }
+            }});
+        } catch (Throwable t2) { kbA2Err[0] = t2; }
+        if (kbA2Err[0] != null) throw new RuntimeException(kbA2Err[0]);
+
+        // ⑥ 渲染采样（离屏 paint，hover 用例同范式）：禁用日文字 = textRegular（AstButton 禁用口径）、
+        //    正常日 = textPrimary；谓词只改变禁用日格（对照组零变化）——R10：谓词变更后重绘即反映禁用态。
+        //    2026-11-01 恰为周日（网格起点=月初）：11-04=正常格、11-15=禁用格（> 11-10）。
+        final AstDatePicker dr = new AstDatePicker();
+        final Throwable[] drErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    CalendarPanel cpR = dr.calendarPanel;
+                    cpR.viewMonth = LocalDate.of(2026, 11, 1);
+                    cpR.setSize(CAL_W, footerTopY() + FOOTER_H);
+                    cpR.setHoverDay(null);
+                    cpR.forceHoverProgress(0f);
+                    LocalDate gsR = LocalDate.of(2026, 11, 1).minusDays(LocalDate.of(2026, 11, 1).getDayOfWeek().getValue() % 7);
+                    LocalDate disD = LocalDate.of(2026, 11, 15), norD = LocalDate.of(2026, 11, 4);
+                    int dIdxR = (int) java.time.temporal.ChronoUnit.DAYS.between(gsR, disD);
+                    int nIdxR = (int) java.time.temporal.ChronoUnit.DAYS.between(gsR, norD);
+                    int dX0 = theme().getSpaceSm() + (dIdxR % 7) * CELL_W, dY0 = HEADER_H + WEEKDAY_H + (dIdxR / 7) * CELL_H;
+                    int nX0 = theme().getSpaceSm() + (nIdxR % 7) * CELL_W, nY0 = HEADER_H + WEEKDAY_H + (nIdxR / 7) * CELL_H;
+                    java.awt.image.BufferedImage img0R = paintTo(cpR);              // 基线：无谓词
+                    dr.setDisabledDate(d -> d.isAfter(LocalDate.of(2026, 11, 10)));
+                    java.awt.image.BufferedImage img1R = paintTo(cpR);
+                    int disDiff = countDiff(img0R, img1R, dX0 + 3, dY0 + 3, dX0 + CELL_W - 3, dY0 + CELL_H - 3);
+                    int norDiff = countDiff(img0R, img1R, nX0 + 3, nY0 + 3, nX0 + CELL_W - 3, nY0 + CELL_H - 3);
+                    assert disDiff > 20 : "禁用日格应立即反映禁用态（文字变灰）, diff=" + disDiff;
+                    assert norDiff == 0 : "正常日格不应受谓词影响, diff=" + norDiff;
+                    Color trR = theme().getTextRegular(), tpR = theme().getTextPrimary();
+                    assert inkNear(img1R, dX0 + 4, dY0 + 4, dX0 + CELL_W - 4, dY0 + CELL_H - 4, trR, 30)
+                            : "禁用日文字应为 textRegular(" + trR + ")";
+                    assert !inkNear(img1R, dX0 + 4, dY0 + 4, dX0 + CELL_W - 4, dY0 + CELL_H - 4, tpR, 30)
+                            : "禁用日文字不应为 textPrimary(" + tpR + ")";
+                    assert inkNear(img1R, nX0 + 4, nY0 + 4, nX0 + CELL_W - 4, nY0 + CELL_H - 4, tpR, 30)
+                            : "正常日文字应为 textPrimary(" + tpR + ")";
+                } catch (Throwable t) { drErr[0] = t; }
+            }});
+        } catch (Throwable t2) { drErr[0] = t2; }
+        if (drErr[0] != null) throw new RuntimeException(drErr[0]);
+
+        // ⑦⑧ AA：禁用日文字（textRegular）对日历面板底（fillBlank）双主题达标（绘制点另有同名断言兜底）
+        String savedA2Theme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(theme().getTextRegular(), theme().getFillBlank(), tn + " AstDatePicker 禁用日");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedA2Theme);
+        }
+        assert savedA2Theme.equals(theme().getName()) : "A2 日期禁用矩阵后主题现场应恢复";
+
         System.out.println("AstDatePicker self-check OK");
     }
 
@@ -2203,6 +2390,31 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             }
         }
         return n;
+    }
+
+    /**
+     * 判断图像指定矩形内是否存在与目标色足够接近的像素（自检采样文字墨色用；
+     * 全覆盖率笔画核心像素与字色一致，容差 30 足以区分 textPrimary/textRegular）。
+     *
+     * @param img    图像
+     * @param x0     矩形左上角 x（含）
+     * @param y0     矩形左上角 y（含）
+     * @param x1     矩形右下角 x（不含）
+     * @param y1     矩形右下角 y（不含）
+     * @param target 目标色
+     * @param tol    三通道绝对差之和容差
+     * @return 存在接近像素返回 true
+     */
+    private static boolean inkNear(java.awt.image.BufferedImage img, int x0, int y0, int x1, int y1,
+                                   Color target, int tol) {
+        for (int y = Math.max(0, y0); y < Math.min(img.getHeight(), y1); y++) {
+            for (int x = Math.max(0, x0); x < Math.min(img.getWidth(), x1); x++) {
+                Color p = new Color(img.getRGB(x, y));
+                if (Math.abs(p.getRed() - target.getRed()) + Math.abs(p.getGreen() - target.getGreen())
+                        + Math.abs(p.getBlue() - target.getBlue()) <= tol) return true;
+            }
+        }
+        return false;
     }
 
     /**
