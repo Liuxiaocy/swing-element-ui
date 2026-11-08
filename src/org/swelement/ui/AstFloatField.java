@@ -1,13 +1,17 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
@@ -114,6 +118,9 @@ public class AstFloatField extends AstAbstractComponent {
         this.placeholder = placeholder == null ? "" : placeholder;
         setLayout(null);
         field = new JTextField();
+        // A1（2026-11-08）：外层退出 Tab 停靠——焦点直达内层 field。
+        // 须在 field 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内层）。
+        setFocusable(false);
         field.setOpaque(false);
         field.setBorder(BorderFactory.createEmptyBorder());
         field.setFont(theme().getFontSmall());
@@ -121,9 +128,21 @@ public class AstFloatField extends AstAbstractComponent {
         field.setCaretColor(theme().getTextPrimary());
         add(field);
 
+        // A1 构造期桥接：内层 JTextField 原生 Enter→ActionEvent 通道，转发到外层多播。
+        // 不用实例初始化块——field 在构造器体内赋值，此处时序确定（已赋值且已挂树）。
+        field.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                ActionEvent out = new ActionEvent(AstFloatField.this, ActionEvent.ACTION_PERFORMED, e.getActionCommand());
+                for (ActionListener l : actionListeners.snapshot()) l.actionPerformed(out);
+            }
+        });
+
+        // A1：Document 钩与 updateFloat 并列多播新文本（R7：挂接与 AstInput/AstTextArea 批二同款——
+        // insert/remove 两钩 fire、changedUpdate 不 fire（纯文本 PlainDocument 无属性变化路径）；
+        // fireChange 无去抖，按 Document 事件逐次回调，程序 setText 整文替换语义同 Input 族）。
         field.getDocument().addDocumentListener(new DocumentListener() {
-            public void insertUpdate(DocumentEvent e) { updateFloat(); }
-            public void removeUpdate(DocumentEvent e) { updateFloat(); }
+            public void insertUpdate(DocumentEvent e) { updateFloat(); textSupport.fireChange(field.getText(), b -> {}); }
+            public void removeUpdate(DocumentEvent e) { updateFloat(); textSupport.fireChange(field.getText(), b -> {}); }
             public void changedUpdate(DocumentEvent e) { updateFloat(); }
         });
         field.addFocusListener(new FocusAdapter() {
@@ -302,6 +321,56 @@ public class AstFloatField extends AstAbstractComponent {
     public Dimension getMinimumSize() {
         return new Dimension(super.getMinimumSize().width, tierHeight() + (error != null ? tierErrorRow() : 0));
     }
+
+    // ==================== A1（2026-11-08）：变更监听 + 焦点转发 + 回车提交 ====================
+
+    /** A1：文本变化多播（与 AstInput/AstTextArea 同款 TextFieldSupport；弱引用，null IAE）。 */
+    private final org.swelement.framework.util.TextFieldSupport textSupport =
+            new org.swelement.framework.util.TextFieldSupport();
+
+    /**
+     * 注册变更监听（A1）：任何文本变化（键入或程序 setText）回调新文本——按 Document 事件
+     * 逐次回调（与 AstInput/AstTextArea 同口径）。弱引用持有（匿名 lambda 请保持外部引用）。
+     *
+     * @param l 监听器 Consumer&lt;新文本&gt;（null 抛 IllegalArgumentException）
+     */
+    public void addChangeListener(java.util.function.Consumer<String> l) { textSupport.addChangeListener(l); }
+
+    /**
+     * 注销变更监听（A1）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeChangeListener(java.util.function.Consumer<String> l) { textSupport.removeChangeListener(l); }
+
+    /** A1：焦点直达内层文本框（外层容器非停靠点）。 */
+    @Override public boolean requestFocusInWindow() { return field.requestFocusInWindow(); }
+    @Override public void requestFocus() { field.requestFocus(); }
+    @Override public boolean requestFocus(boolean temporary) { return field.requestFocus(temporary); }
+    @Override public boolean isFocusOwner() { return field.isFocusOwner(); }
+    @Override public boolean hasFocus() { return field.hasFocus(); }
+
+    /** A1：回车提交监听（字段激活语义）。弱引用持有。 */
+    private final WeakListenerList<ActionListener> actionListeners = new WeakListenerList<ActionListener>();
+
+    /**
+     * 注册回车提交监听（A1）：Enter 触发（字段激活语义，内层 JTextField 原生
+     * Enter→ActionEvent 通道桥接，事件源重定向为 AstFloatField）。弱引用持有
+     * （匿名 lambda 请保持外部引用）。
+     *
+     * @param l 监听器（null 抛 IllegalArgumentException）
+     */
+    public void addActionListener(ActionListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        actionListeners.add(l);
+    }
+
+    /**
+     * 注销回车提交监听（A1）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeActionListener(ActionListener l) { actionListeners.remove(l); }
 
     // ==================== 布局与浮动状态 ====================
 
@@ -767,6 +836,54 @@ public class AstFloatField extends AstAbstractComponent {
         }
         assert savedFfBorderTheme.equals(theme().getName()) : "AstFloatField 非文字矩阵后主题现场应恢复";
 
+        // ---- A1：变化监听 + 回车提交 + 焦点直达 ----
+        AstFloatField ffA1 = new AstFloatField("A1 浮动");
+        final java.util.List<String> got = new java.util.ArrayList<String>();
+        java.util.function.Consumer<String> cl = new java.util.function.Consumer<String>() {
+            public void accept(String t) { got.add(t); }
+        };
+        ffA1.addChangeListener(cl);
+        boolean clNull = false;
+        try { ffA1.addChangeListener(null); } catch (IllegalArgumentException e) { clNull = true; }
+        assert clNull : "addChangeListener(null) 应 IAE";
+        ffA1.setText("abc");
+        AwaitUtil.edtAwait(() -> got.size() == 1 && "abc".equals(got.get(0)), 3000, "A1 FloatField 变化回调");
+        // R7：fire 语义与 Input 族同款——按 Document 事件逐次多播（TextFieldSupport.fireChange 无去抖；
+        // 一次 setText 的整文替换在非空→非空时发 removeUpdate+insertUpdate 两次）。第二次取单事件
+        // 转换（非空→空），与 AstInput 批二自检口径一致（其精确计数断言均在单事件转换上）。
+        ffA1.setText("");
+        AwaitUtil.edtAwait(() -> got.size() == 2, 3000, "A1 第二次变化回调");
+        ffA1.removeChangeListener(cl);
+        ffA1.setText("abcde");
+        try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+        assert got.size() == 2 : "remove 后不再回调, got=" + got.size();
+        // 回车提交 + null IAE（同 Task 1 形态；源断言仿 AstInput A1：事件源应为外层组件）
+        final int[] fired = {0};
+        java.awt.event.ActionListener al = new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                fired[0]++;
+                assert e.getSource() == ffA1 : "ActionEvent 源应为 AstFloatField";
+            }
+        };
+        ffA1.addActionListener(al);
+        boolean alNull = false;
+        try { ffA1.addActionListener(null); } catch (IllegalArgumentException e) { alNull = true; }
+        assert alNull : "addActionListener(null) 应 IAE";
+        // 焦点直达（可见窗）+ ENTER（可见窗内投递；复用 Task 1 的 JFrame 流程，本文件就地展开）
+        final javax.swing.JFrame[] fff = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            javax.swing.JFrame f = new javax.swing.JFrame("A1 ff");
+            f.setSize(360, 120); f.setLayout(new java.awt.FlowLayout());
+            f.add(ffA1); f.setVisible(true); fff[0] = f;
+            ffA1.requestFocusInWindow();
+        }}); } catch (Throwable ignore) { }
+        AwaitUtil.edtAwait(() -> ffInner(ffA1) != null && ffInner(ffA1).isFocusOwner(), 3000, "A1 FloatField 焦点直达");
+        // 投 ENTER（R8：Enter→ActionEvent 是内层 field 的 WHEN_FOCUSED 绑定，事件须投递到焦点宿主）
+        java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.KeyEvent(
+                ffInner(ffA1), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));
+        AwaitUtil.edtAwait(() -> fired[0] == 1, 3000, "A1 FloatField ENTER 回调");
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { fff[0].dispose(); }}); } catch (Throwable ignore) {}
+
         System.out.println("AstFloatField self-check OK");
     }
 
@@ -805,6 +922,12 @@ public class AstFloatField extends AstAbstractComponent {
 
     private static void sleep(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
+    }
+
+    /** A1 自检辅助：内层文本组件。 */
+    private static javax.swing.text.JTextComponent ffInner(AstFloatField f) {
+        for (java.awt.Component c : f.getComponents()) if (c instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) c;
+        return null;
     }
 
     /**
