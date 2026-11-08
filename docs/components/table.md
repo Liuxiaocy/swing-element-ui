@@ -4,8 +4,8 @@ MES 最高频组件：批次表、参数录入表、报表共用的数据网格�
 （JTable 内核 mac 渲染层 + 表尾合计行），配套 `AstTableColumn` 列定义与
 `AstTableModel` 数据模型。**行号口径**：公开 API 的行参数一般为**数据视图行号**
 （排序 + 筛选后的可见数据行序，展开详情行不占号）；例外为 **raw 原始行号**（排序/筛选下
-稳定）：`setSpan`/`setRowStatus` 行锚点、`findRow` 查询与格/行着色族、程序化增删改
-`setValueAt`/`removeRows`（见[程序化增删改](#程序化增删改a4)）；`getRowCount()` 含展开详情行
+稳定）：`setSpan`/`setRowStatus` 行锚点、`findRow` 查询与格/行着色族、`scrollToRow` 定位、
+程序化增删改 `setValueAt`/`removeRows`（见[程序化增删改](#程序化增删改a4)）；`getRowCount()` 含展开详情行
 （1.x 既有口径，有展开行时可大于最大有效数据行号）。线程口径：所有公开方法仅 EDT。
 
 ## 快速开始
@@ -147,7 +147,8 @@ table.discardDirtyRows();                        // 或：丢弃全部未提交�
 
 - **写格** `setValueAt(rawRow, leafCol, value)`：走编辑覆盖层，与用户编辑**同一提交链**——标脏、
   入撤销栈（可 `undo`/`redo`）、发出编辑通知（`CellEditListener` / 列值监听）、重绘；**不写回
-  模型**（合计按模型原值的既有口径不变）。同实效值写入为 no-op（不入撤销栈）；`value == null`
+  模型**（合计按模型原值的既有口径不变）。同实效值写入**不入撤销栈**（仍写覆盖层、标脏并发通知——
+  与用户编辑提交同口径；要回原值请用 null）；`value == null`
   = **清除该格编辑**（回模型原值，行内无残余编辑格时同步摘脏；该清除本身可撤销）。被筛选隐藏
   的行同样可写；不受 `setEditable(false)` 门控（只读限制的是用户编辑入口）。行/列越界抛
   `IndexOutOfBoundsException`（消息附界）。
@@ -189,7 +190,8 @@ boolean editable = table.isEditable();           // false
    `undo` 把已丢弃的编辑写回）；
 2. `removeRows` 后选中清空（结构性变更后数据视图行号失效，宁清勿错——不做选中平移）；
 3. [AstCrudPage](crudpage.md) 内存模式删行（`removeMemoryRows`）改经 `removeRows` 真删：不再回跳
-   第 1 页（当前页重切补位）。
+   第 1 页（当前页重切补位）。（经 `setDeleteConfirm` 确认闭环时，回调后的自动 `reload()` 会整页
+   重灌——当前页未提交编辑/撤销历史随之清空；手术式保留只在直调 `removeMemoryRows` 时可见。）
 
 ## 导出
 
@@ -357,7 +359,7 @@ AstTable 门面公开成员按功能分组列出（不含自检入口 `main`；�
 | `addRow(Object...)` | 追加一行（长度 = 叶子列数、不能含 null，否则 IAE） |
 | `setRows(List<Object[]>)` | 整体替换（清编辑覆盖层、撤销/重做栈与选择） |
 | `clearRows()` | 清空（同上） |
-| `setValueAt(int rawRow, int leafCol, Object)` | 程序化写格（A4）：走编辑覆盖层——标脏、可撤销、发编辑通知；同值 no-op；null = 清除该格编辑；越界 IOOBE |
+| `setValueAt(int rawRow, int leafCol, Object)` | 程序化写格（A4）：走编辑覆盖层——标脏、可撤销、发编辑通知；同实效值不入撤销栈（仍标脏并通知，与用户编辑提交同口径；null = 清编辑回原值）；越界 IOOBE |
 | `removeRows(int... rawRows)` | 手术式删行（A4）：存活行编辑/撤销历史随行保留、含被删键的撤销单元整组丢弃；树模式级联子孙；越界 IOOBE 且整体不动；空数组 no-op、null IAE；选中清空 |
 | `removeRow(int rawRow)` | 单行便捷（同上） |
 | `getRowCount()` | 行数（视图口径，含展开详情行） |

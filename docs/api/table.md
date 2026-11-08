@@ -12,7 +12,7 @@
 | `addRow(Object... values)` / `addRows(List)` | 尾部追加；列数不符抛 IAE |
 | `clearRows()` | 清空（覆盖层/撤销同清） |
 | `getValueAt(int row, int col)` | **实效值**：编辑覆盖层优先，回落模型值。行号为视图行（含详情行语义） |
-| `setValueAt(int rawRow, int leafCol, Object value)`（A4） | 程序化写格，**raw 行**坐标（排序/筛选稳定）。走编辑覆盖层——与用户编辑同链：标脏、入撤销栈、`CellEditListener`/列值监听通知、重绘；不写回模型。同实效值 no-op（不入栈）；`null` = 清除该格编辑（回模型原值，行内无残余编辑时摘脏；可撤销）；不受 `setEditable` 门控；行/列越界 IOOBE（消息附界） |
+| `setValueAt(int rawRow, int leafCol, Object value)`（A4） | 程序化写格，**raw 行**坐标（排序/筛选稳定）。走编辑覆盖层——与用户编辑同链：标脏、入撤销栈、`CellEditListener`/列值监听通知、重绘；不写回模型。同实效值不入撤销栈（仍标脏并通知，与用户编辑提交同口径；回原值用 `null`）；`null` = 清除该格编辑（回模型原值，行内无残余编辑时摘脏；可撤销）；不受 `setEditable` 门控；行/列越界 IOOBE（消息附界） |
 | `removeRows(int... rawRows)` / `removeRow(int rawRow)`（A4） | **手术式**删行（raw 行）：内核覆盖层/脏行/撤销重做栈/格行底墨色与模型展开集/合并/行状态/树登记按 old→new 映射平移，被删键条目摘除；撤销/重做单元任一键被删 → **整组丢弃**。树模式级联子孙。原子：全量校验（含级联）后才动刀——越界 IOOBE 整体不动；空数组 no-op、null IAE；去重、无序可。合计缓存失效（dataVersion）、分页重切（越界页钳末页）、选择清空（UI + 模型镜像） |
 
 ## 查询（2026-11 批一）
@@ -24,8 +24,9 @@
 
 **行号口径**：本组件有三套行号——`raw`（原始，跨排序/过滤/分页稳定）、
 视图行（排序/过滤后的数据序）、桥行（含展开详情行）。查询与状态 API
-（setRowStatus/setSpan/setRowBackground）与程序化增删改（setValueAt/removeRows）
-统一用 **raw**；选择 API 用视图行。
+（setRowStatus/setSpan、底色族 setCellBackground/setRowBackground、墨色族
+setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增删改
+（setValueAt/removeRows）统一用 **raw**；选择 API 用视图行。
 
 ## 着色（批一底色 + 批三墨色）
 

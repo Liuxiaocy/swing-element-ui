@@ -753,13 +753,14 @@ public class AstCrudPage extends AstListPage {
      * {@code getTable().getModel().rawRowOf} 换算为表内原始行号（表内排序下删除的仍是所见行），
      * 内存全量按对象身份同步移除（Object[] 的 equals 即身份），表格经
      * {@link AstTable#removeRows(int...)} <b>手术式</b>删行：存活行的未提交编辑、脏标记与撤销
-     * 历史随行保留，选中清空。<b>页号不回 1</b>（当前页重切）：后续行前移补位；本页整页删空且
-     * 非首页时退到新末页（与 AstTable 内建分页「保持页号、只钳越界」同口径）。越界/重复行号安全
+     * 历史随行保留，选中清空。<b>页号不回 1</b>（当前页重切）：后续行前移补位；末页整页删空退到
+     * 新末页（中间页删空由后续行补满；与 AstTable 内建分页「保持页号、只钳越界」同口径）。越界/重复行号安全
      * 忽略（重复去重、越界跳过）。
      *
      * <p>删除闭环一行式：{@code page.setDeleteConfirm(rows -> page.removeMemoryRows(rows));}
      * ——回调即删，其后的自动 {@link #reload} 在当前页重切已更新的内存全量，被删行不再「复活」
-     * （reload 按其既有语义整页重灌——当前页未提交编辑随之清空；需保留时在删除通道外直调本方法）。</p>
+     * （reload 按其既有语义整页重灌——当前页未提交编辑与撤销历史随之清空，手术式保留只在直调本方法
+     * 时可见；页不回 1、选中清空、排序下删所见行在闭环下照常成立）。</p>
      *
      * @param rows 数据视图行号（非 null；空数组为无害 no-op）
      * @return this（链式）
@@ -793,7 +794,7 @@ public class AstCrudPage extends AstListPage {
         int k = 0;
         for (Integer raw : raws) rawArr[k++] = raw.intValue();
         table.removeRows(rawArr);              // 手术式：存活行编辑/脏标记/撤销随行，选中清空
-        // 当前页重切：后续行前移补位（追加不动存活行键）；整页删空且非首页 → 退到新末页
+        // 当前页重切：后续行前移补位（追加不动存活行键）；末页整页删空 → 退到新末页（中间页删空由后续行补满）
         List<Object[]> after = filteredMemory();
         pager.setTotal(after.size());
         dataEpoch++;
@@ -1443,16 +1444,24 @@ public class AstCrudPage extends AstListPage {
             resetBtn.doClick();
             assert "行1".equals(t.getValueAt(0, 0)) : "A4：排序删后 行1 仍在（未被误删）, got " + t.getValueAt(0, 0);
         }});
-        // A4：本页整页删空且非首页 → 退到新末页（AstTable 内建分页「保持页号、只钳越界」同口径）
-        final AstCrudPage lastPage = new AstCrudPage();
-        lastPage.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
-        lastPage.setData(genRows(12));
-        lastPage.getPagination().setCurrentPage(2);      // 末页 2 行：行11、行12
-        lastPage.removeMemoryRows(new int[]{ 0, 1 });
-        assert lastPage.getPagination().getCurrentPage() == 1 && lastPage.getPagination().getTotalCount() == 10
-                && lastPage.getTable().getRowCount() == 10 && "行1".equals(lastPage.getTable().getValueAt(0, 0))
-                : "A4：末页整页删空退到新末页（页 1·10 行·行1 起）, got page="
-                + lastPage.getPagination().getCurrentPage() + " rows=" + lastPage.getTable().getRowCount();
+        // A4：整页删空两分支（EDT 收口理由同 ⒓-2）——中间页删空由后续行补满（页号不动）；末页整页删空
+        // 退到新末页（AstTable 内建分页「保持页号、只钳越界」同口径）
+        edt(new Runnable() { public void run() {
+            AstCrudPage pg = new AstCrudPage();
+            pg.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+            pg.setData(genRows(25));
+            pg.getPagination().setCurrentPage(2);        // 中间页：行11..行20
+            pg.removeMemoryRows(new int[]{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+            assert pg.getPagination().getCurrentPage() == 2 && pg.getPagination().getTotalCount() == 15
+                    && pg.getTable().getRowCount() == 5 && "行21".equals(pg.getTable().getValueAt(0, 0))
+                    : "A4：中间页整页删空由后续行补满（页 2·5 行·行21 起）, got page="
+                    + pg.getPagination().getCurrentPage() + " rows=" + pg.getTable().getRowCount();
+            pg.removeMemoryRows(new int[]{ 0, 1, 2, 3, 4 });   // 此刻页 2 即末页（行21..行25）：整页删空
+            assert pg.getPagination().getCurrentPage() == 1 && pg.getPagination().getTotalCount() == 10
+                    && pg.getTable().getRowCount() == 10 && "行1".equals(pg.getTable().getValueAt(0, 0))
+                    : "A4：末页整页删空退到新末页（页 1·10 行·行1 起）, got page="
+                    + pg.getPagination().getCurrentPage() + " rows=" + pg.getTable().getRowCount();
+        }});
         // loader 模式（内存全量不在档）调用 → ISE
         final AstCrudPage loaderOnly = new AstCrudPage();
         loaderOnly.setColumns(new AstTableColumn("名称", 120));
@@ -1467,42 +1476,62 @@ public class AstCrudPage extends AstListPage {
         assert threw : "loader 模式 removeMemoryRows 应 ISE（内存全量不在档）";
 
         // ---- ⒀ DirtyBar 全流程：真实编辑会话→出现计数→提交消失/放弃消失 → disabled 回退 ----
-        assert page.getTable().getDirtyRows().length == 0 : "前置无脏行";
-        editCell(inner, 0, 0, "行1改");
-        assert page.getTable().getDirtyRows().length == 1 : "编辑 1 行后脏行=1";
-        assert page.dirtyBar.isVisible() : "编辑后 DirtyBar 应出现";
-        assert AstMessages.getFmt("crudpage.dirty-count", 1).equals(page.dirtyBar.label.getText())
-                : "脏条计数文案, got " + page.dirtyBar.label.getText();
-        editCell(inner, 1, 0, "行2改");
-        assert page.dirtyBar.isVisible() && AstMessages.getFmt("crudpage.dirty-count", 2).equals(page.dirtyBar.label.getText())
-                : "脏条计数 2, got " + page.dirtyBar.label.getText();
-        page.dirtyBar.commitButton.doClick();
+        // 编辑会话、确认点击与即时读回收进 EDT（edt()，⒓-2 同一根因）：确认回调在点击线程同步执行
+        // （AstDialog.finish）——主线程点确认 = 主线程 commitDirtyRows/discardDirtyRows + reload（setRows），
+        // 与 EDT 绘制交错会把桥行映射缓存钉成半更新态（实证：「提交后 reload 回数据源值」首格持续
+        // <empty>、其后 editCellAt 失败；约 1/12 概率红门禁）。内存模式 reload 同步重切——原轮询门
+        // awaitCell 改 EDT 内直断。弹层淡入异步：确认按钮仍由主线程轮询定位；确认后 sleep(400) 让旧卡
+        // 淡出收尾（后续 confirm 定位不撞残卡）
+        edt(new Runnable() { public void run() {
+            assert page.getTable().getDirtyRows().length == 0 : "前置无脏行";
+            editCell(inner, 0, 0, "行1改");
+            assert page.getTable().getDirtyRows().length == 1 : "编辑 1 行后脏行=1";
+            assert page.dirtyBar.isVisible() : "编辑后 DirtyBar 应出现";
+            assert AstMessages.getFmt("crudpage.dirty-count", 1).equals(page.dirtyBar.label.getText())
+                    : "脏条计数文案, got " + page.dirtyBar.label.getText();
+            editCell(inner, 1, 0, "行2改");
+            assert page.dirtyBar.isVisible() && AstMessages.getFmt("crudpage.dirty-count", 2).equals(page.dirtyBar.label.getText())
+                    : "脏条计数 2, got " + page.dirtyBar.label.getText();
+            page.dirtyBar.commitButton.doClick();        // confirm 弹层
+        }});
         AstButton commitOk = null;
         for (int i = 0; i < 40 && commitOk == null; i++) { sleep(100); commitOk = findDialogPrimaryButton(); }
         assert commitOk != null : "提交应弹 confirm";
-        commitOk.doClick();
-        sleep(400);
-        assert page.getTable().getDirtyRows().length == 0 : "提交后脏行清零";
-        assert !page.dirtyBar.isVisible() : "提交后 DirtyBar 消失";
-        awaitCell(page, "行1", "提交后 reload 回数据源值");
-        editCell(inner, 2, 0, "行3改");
-        assert page.dirtyBar.isVisible() : "放弃用例前置条出现";
-        page.dirtyBar.discardButton.doClick();
+        final AstButton commitOkBtn = commitOk;
+        edt(new Runnable() { public void run() {
+            commitOkBtn.doClick();                       // 确认 → commitDirtyRows + reload（内存模式同步重切）
+            assert page.getTable().getDirtyRows().length == 0 : "提交后脏行清零";
+            assert !page.dirtyBar.isVisible() : "提交后 DirtyBar 消失";
+            assert "行1".equals(page.getTable().getValueAt(0, 0))
+                    : "提交后 reload 回数据源值, got " + page.getTable().getValueAt(0, 0);
+        }});
+        sleep(400);                                      // 提交确认框淡出收尾
+        edt(new Runnable() { public void run() {
+            editCell(inner, 2, 0, "行3改");
+            assert page.dirtyBar.isVisible() : "放弃用例前置条出现";
+            page.dirtyBar.discardButton.doClick();       // confirm 弹层
+        }});
         AstButton discardOk = null;
         for (int i = 0; i < 40 && discardOk == null; i++) { sleep(100); discardOk = findDialogPrimaryButton(); }
-        discardOk.doClick();
-        sleep(400);
-        assert !page.dirtyBar.isVisible() : "放弃后 DirtyBar 消失";
-        assert page.getTable().getDirtyRows().length == 0 : "放弃后脏行清零";
-        page.setDirtyBarEnabled(false);
-        editCell(inner, 3, 0, "行4改");
-        assert page.getTable().getDirtyRows().length == 1 : "disabled 不影响脏行本身";
-        assert !page.dirtyBar.isVisible() : "setDirtyBarEnabled(false) 后永不出现";
-        page.setDirtyBarEnabled(true);
-        assert page.dirtyBar.isVisible() : "重新启用后按当前脏行恢复可见";
-        page.getTable().discardDirtyRows();
-        page.setDirtyBarEnabled(true);
-        assert !page.dirtyBar.isVisible() : "脏行清后条隐藏";
+        assert discardOk != null : "放弃应弹 confirm";
+        final AstButton discardOkBtn = discardOk;
+        edt(new Runnable() { public void run() {
+            discardOkBtn.doClick();                      // 确认 → discardDirtyRows + reload
+            assert !page.dirtyBar.isVisible() : "放弃后 DirtyBar 消失";
+            assert page.getTable().getDirtyRows().length == 0 : "放弃后脏行清零";
+        }});
+        sleep(400);                                      // 放弃确认框淡出收尾
+        edt(new Runnable() { public void run() {
+            page.setDirtyBarEnabled(false);
+            editCell(inner, 3, 0, "行4改");
+            assert page.getTable().getDirtyRows().length == 1 : "disabled 不影响脏行本身";
+            assert !page.dirtyBar.isVisible() : "setDirtyBarEnabled(false) 后永不出现";
+            page.setDirtyBarEnabled(true);
+            assert page.dirtyBar.isVisible() : "重新启用后按当前脏行恢复可见";
+            page.getTable().discardDirtyRows();
+            page.setDirtyBarEnabled(true);
+            assert !page.dirtyBar.isVisible() : "脏行清后条隐藏";
+        }});
 
         // ---- ⒁ setRowSelection 三态 + setDeleteConfirm 自动 MULTI ----
         page.setRowSelection(AstCrudPage.SELECTION_NONE);

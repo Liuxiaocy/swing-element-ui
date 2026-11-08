@@ -1082,7 +1082,8 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * {@link #undo()}、cellEdited/列值监听通知、重绘）。行坐标为<b>原始行号 rawRow</b>
      * （排序/筛选下稳定，与 {@link #findRow(int, Object)} / {@code setRowStatus} 同口径；
      * 与 {@link #getValueAt(int, int)} 的数据视图行坐标不同）；被筛选隐藏的行同样可写。
-     * <p>同实效值写入为 no-op（不入撤销栈）；{@code value == null} 为显式「清除该格编辑」
+     * <p>同实效值写入<b>不入撤销栈</b>（仍写覆盖层、标脏并发通知——与用户编辑提交同口径；
+     * 回原值请用 {@code null}）；{@code value == null} 为显式「清除该格编辑」
      * ——实效值回模型原值，行内无残余编辑格时同步摘脏（该清除本身可撤销）。
      * 不受 {@link #setEditable(boolean)} 门控（那是对用户编辑入口的限制，程序调用是明确意图）。</p>
      *
@@ -3811,11 +3812,11 @@ System.out.println("AstTable self-check OK");
             assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "程序写实效值生效";
             assert heard[0] == 1 : "列值监听触发一次, got " + heard[0];   // ②
             assert tset.canUndo() : "程序写可撤销";   // ③
-            tset.setValueAt(0, 1, Integer.valueOf(99));   // ④ 同值 no-op：不入撤销栈
+            tset.setValueAt(0, 1, Integer.valueOf(99));   // ④ 同实效值：不入撤销栈（仍标脏/通知，与用户编辑提交同口径）
             tset.undo();   // 栈内仅一个单元：一次 undo 直回模型原值（同值若误入栈会先撤 99→99）
             assert Integer.valueOf(1).equals(tset.getValueAt(0, 1))
                 : "undo 恢复原值（同值未入栈）, got " + tset.getValueAt(0, 1);
-            assert !tset.canUndo() : "撤销栈仅一个单元（同值 no-op）";
+            assert !tset.canUndo() : "撤销栈仅一个单元（同实效值不入栈）";
             tset.redo();   // ⑤ redo 重放
             assert Integer.valueOf(99).equals(tset.getValueAt(0, 1)) : "redo 重放程序写";
             tset.setValueAt(0, 1, null);   // ⑥ null = 清除该格编辑 → 实效值回模型原值

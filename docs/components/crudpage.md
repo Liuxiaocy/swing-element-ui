@@ -105,7 +105,7 @@ static final class MaterialDaoLoader implements DataLoader {
 | 方法 / 常量 | 说明 |
 |------|------|
 | `setColumns(AstTableColumn... cols)` | 重建 table 槽（双击 / 脏行 / 选择接线自动迁移）；列标题登记为内存过滤的参数键定位表。IAE：null / 空数组 |
-| `setTable(Component t)` | 覆写：换入 `AstTable` 自动迁移 CRUD 接线；非 AstTable 按布局槽原语义装入（无接线） |
+| `setTable(Component t)` | 覆写：换入 `AstTable` 自动迁移 CRUD 接线（双击 / 脏条监听 / 选择模式）；**非 AstTable 抛 IAE**（CRUD 通道按 AstTable 扩展 API 装配，构造期即拦——不再「装入但不接线」）；null 按基类语义抛 IAE |
 | `setToolbar(Component b)` | 覆写：`AstRow` 工具行可被 CRUD 按钮复用追加；非 AstRow 自定义工具栏在首个 CRUD 通道配置时抛 `IllegalStateException` |
 | `getTable()` / `getPagination()` | 当前 table 槽 AstTable / 内部驱动分页器（替换 pagination 槽将失去自动翻页） |
 | `setData(List<Object[]> allRows)` | 内存模式（loader 置 null，防御性拷贝，页号回 1）。IAE：null |
@@ -116,7 +116,7 @@ static final class MaterialDaoLoader implements DataLoader {
 | `onCreate(Runnable r)` | 工具栏出现 PRIMARY「新增」按钮。IAE：null |
 | `setRowEditor(BiConsumer<AstTable, Integer> ed)` | 表行**双击**回调 `(table, row)`；row 为数据视图行号（与 getValueAt / getSelectedRows 同索引空间；非 AstTable raw 行号，需 raw 时 `getTable().getModel().rawRowOf(row)`）；单击不触发。IAE：null |
 | `setDeleteConfirm(Consumer<int[]> cb)` | 自动启用 MULTI 选择 + 工具栏 DANGER「删除」按钮 → `AstMessageBox.confirm`「确认删除选中的 N 行？」→ 确认后回调收选中行号（= `getSelectedRows()`，数据视图行号，升序）、完成后自动 `reload`，取消不动。**数据源更新责任在回调方**（内存模式不更新则 reload 后被删行「复活」）。IAE：null |
-| `removeMemoryRows(int[] rows)` | 内存模式删除便捷通道（A4 真删）：按数据视图行号删当前页行——内存全量同步移除 + 表格经 `AstTable.removeRows` 手术式删行（存活行未提交编辑 / 脏标记 / 撤销历史保留，选中清空）；**页号不回 1**（当前页重切补位，整页删空且非首页退到新末页）；表内排序下删的仍是所见行；越界/重复忽略。闭环一行式 `setDeleteConfirm(rows -> page.removeMemoryRows(rows))`。IAE：null；ISE：loader 模式 |
+| `removeMemoryRows(int[] rows)` | 内存模式删除便捷通道（A4 真删）：按数据视图行号删当前页行——内存全量同步移除 + 表格经 `AstTable.removeRows` 手术式删行（存活行未提交编辑 / 脏标记 / 撤销历史保留，选中清空）；**页号不回 1**（当前页重切补位：末页整页删空退到新末页，中间页删空由后续行补满）；表内排序下删的仍是所见行；越界/重复忽略。闭环一行式 `setDeleteConfirm(rows -> page.removeMemoryRows(rows))`——**注意**：闭环下回调后的自动 `reload()` 会整页重灌（sliceMemory → setRows），**当前页未提交编辑 / 撤销历史随之清空**；「存活行编辑 / 历史保留」的手术语义只在**直调** `removeMemoryRows`（不经确认闭环）时可见；页不回 1、选中清空、排序下删所见行在闭环下照常成立。IAE：null；ISE：loader 模式 |
 | `setRowSelection(int mode)` | `SELECTION_NONE` / `SELECTION_SINGLE` / `SELECTION_MULTIPLE`（常量 0/1/2；NONE 经内层表 rowSelectionAllowed 实现）。IAE：未知模式 |
 | `setDirtyBarEnabled(boolean b)` | 脏条开关（默认 true），见下节 |
 
@@ -144,7 +144,9 @@ page.setRowEditor((table, row) -> {                             // ② 双击行
 page.setDeleteConfirm(rows -> {                                 // ③ 勾选删除：确认后收选中行号，完成自动 reload
     for (int row : rows) { /* remove(page.getTable().getValueAt(row, 0)); */ }
 });
-// 内存模式（setData）闭环：page.setDeleteConfirm(rows -> page.removeMemoryRows(rows)); —— 停留当前页
+// 内存模式（setData）闭环：page.setDeleteConfirm(rows -> page.removeMemoryRows(rows)); —— 停留当前页。
+// 注意：回调后的自动 reload() 整页重灌（sliceMemory → setRows），当前页未提交编辑/撤销历史随之清空；
+// 「存活行编辑/历史保留」只在直调 page.removeMemoryRows(rows)（不经确认闭环）时可见
 ```
 
 未配置的通道不出现对应按钮。选择模式可经 `setRowSelection` 显式指定
