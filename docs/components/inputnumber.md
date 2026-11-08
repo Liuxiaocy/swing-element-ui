@@ -56,6 +56,13 @@ boolean，同 Swing 原签名）；外层容器不再是 Tab 停靠点，Tab 直
 即进入输入，±步进按钮点击仍是步进语义、不转发聚焦。回车/失焦提交解析沿用既有口径，值变化走
 `setValueListener`，故不提供 `addActionListener`。
 
+- **Enter 由数字框消费**：数字框获焦时 Enter 被既有回车提交通道（commitText 解析提交）消费，先于外层/窗口级
+  Enter 绑定与 JRootPane 默认按钮——光标在数字框内按 Enter 只提交数值，不会触发对话框 Enter=确认或默认按钮。
+  A1 前外层自身可持焦（Tab 先停外层空壳、对组件编程聚焦落在外层），此时 Enter 不经 commitText、落到窗口级
+  绑定；A1 后焦点总落在内层数字框，这条消费路径成为常态。
+- **滚轮步进随 A1 真正可用**：滚轮守卫判定组件 `isFocusOwner()`。A1 前内层数字框获焦时外层返回 false、滚轮
+  不响应（仅 Tab 停在外层空壳时生效）；A1 镜像内层后守卫跟随真实焦点宿主，光标在数字框内即可滚轮步进。
+
 ```java
 AstInputNumber qty = new AstInputNumber(1, 999, 1, 1);
 boolean requested = qty.requestFocusInWindow();   // 焦点直达内层文本框
