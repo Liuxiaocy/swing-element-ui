@@ -57,5 +57,10 @@ ac.setSize(AstAutoComplete.SIZE_SMALL);    // 高 28
 | `getInput()` | 取被包装的输入框 |
 | `setSize(int)` / `setSize(SizeTier)` | 尺寸档位（非法档抛 IAE，SizeTier 为类型安全入口） |
 | `getSizeTier()` | 查询当前尺寸档位 |
+| `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套转发内层文本组件（A1）：委托被包装的 AstInput，两级级联直达内层文本框；`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
+
+焦点委托（A1）：外层包装容器不是 Tab 停靠点，`ac.requestFocusInWindow()` 经被包装的 AstInput
+级联到内层文本框（`ac.isFocusOwner()` / `ac.hasFocus()` 镜像内层焦点），编程聚焦直调组件即可，
+无需经 `getInput()` 再摸内层。
 
 自检：`java -ea -cp out org.swelement.ui.AstAutoComplete`

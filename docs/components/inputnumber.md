@@ -49,6 +49,18 @@ num.setDisabled(true);        // 禁用
 num.setEnabled(true);         // 重新启用
 ```
 
+## 焦点直达（A1）
+
+`requestFocusInWindow()` 等焦点五件套转发内层数字文本框（`requestFocus()` 为 void，其余返回
+boolean，同 Swing 原签名）；外层容器不再是 Tab 停靠点，Tab 直达文本框；点击外层空隙（内边距等装饰区）
+即进入输入，±步进按钮点击仍是步进语义、不转发聚焦。回车/失焦提交解析沿用既有口径，值变化走
+`setValueListener`，故不提供 `addActionListener`。
+
+```java
+AstInputNumber qty = new AstInputNumber(1, 999, 1, 1);
+boolean requested = qty.requestFocusInWindow();   // 焦点直达内层文本框
+```
+
 ## InputNumber 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -74,6 +86,7 @@ num.setEnabled(true);         // 重新启用
 | getFormValue | 表单取值（整数返回干净整数串） | — | String |
 | setFormValue | 表单值写回（解析失败设为 0） | String v | void |
 | setInvalid | 校验失败红框开关 | boolean inv | void |
+| requestFocusInWindow / requestFocus / isFocusOwner / hasFocus | 焦点五件套转发内层文本组件（A1）；外层非 Tab 停靠点；点击装饰区即进入输入 | — / boolean temporary（requestFocus 重载） | boolean（`requestFocus()` 为 void） |
 
 
 ## 高级交互（2026-10-23）

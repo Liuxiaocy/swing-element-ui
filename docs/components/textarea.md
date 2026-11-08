@@ -45,6 +45,19 @@ remark.setInvalid(true);                    // 校验失败红描边
 remark.setEnabled(false);                   // 禁用（联动内嵌 JTextArea）
 ```
 
+## 焦点直达（A1）
+
+`requestFocusInWindow()` 等焦点五件套转发内层 JTextArea（`requestFocus()` 为 void，其余返回
+boolean，同 Swing 原签名）；外层容器不再是 Tab 停靠点，Tab 直达文本区；点击边框 / 内边距等装饰区
+即进入输入。Enter 在多行输入中是换行，故不提供 `addActionListener`；文本变化走既有
+`addChangeListener`（见 [API 参考](../api/input-select-tree.md)）。
+
+```java
+AstTextArea note = new AstTextArea("请输入处理意见", 3, 20);
+boolean requested = note.requestFocusInWindow();   // 焦点直达内层 JTextArea
+boolean focused = note.isFocusOwner();             // 镜像内层焦点（外层自身不持焦）
+```
+
 ## TextArea 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -66,3 +79,4 @@ remark.setEnabled(false);                   // 禁用（联动内嵌 JTextArea�
 | getFormValue | 表单取值（等同 getText） | — | String |
 | setFormValue | 表单值写回（null 视为空串） | String v | void |
 | setInvalid | 校验失败红描边开关 | boolean inv | void |
+| requestFocusInWindow / requestFocus / isFocusOwner / hasFocus | 焦点五件套转发内层文本组件（A1）；外层非 Tab 停靠点；点击装饰区即进入输入 | — / boolean temporary（requestFocus 重载） | boolean（`requestFocus()` 为 void） |

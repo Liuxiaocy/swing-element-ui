@@ -105,7 +105,8 @@ public class AstAutoComplete extends AstAbstractComponent {
         setLayout(new BorderLayout());
         add(input, BorderLayout.CENTER);
         // A1（2026-11-08）：外层退出 Tab 停靠——焦点委托内嵌 AstInput（级联直达内层 field）。
-        // 须在 input 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内嵌）。
+        // 须在 input 赋值后调用（时序约束）：JDK8 Component.setFocusable 由 true 转 false 时会查询
+        // isFocusOwner()，本类已覆写为委托内嵌 input，input 未赋值即 NPE。
         setFocusable(false);
         this.editor = findEditor(input);
         // 行 hover 过渡（评审批 D）：fast 档 150ms（与 Select 行 hover 同节奏）

@@ -88,6 +88,10 @@ Consumer<Boolean> on = v -> ...;   // 字段/局部长命变量持有
 sw.addChangeListener(on);          // 若匿名 lambda 直接传入且无外部引用 → GC 后静默失效
 ```
 
+A1 起 AstFloatField 的 `addChangeListener` 与 AstInput / AstFloatField 的 `addActionListener`（回车提交）
+同走 WeakListenerList 同款弱引用多播，消费方纪律不变——库内实证：AstFilterBar 经两公开通道动态接线，
+接线 lambda 存入 `textWiredListeners` 字段强持（GC 哨兵自检钉守护），匿名直传会在 GC 后静默失效。
+
 这是有意为之的权衡：**失效方向安全**——弱引用的失效模式是「不再收到
 回调」（可发现、无副作用），强引用的失效模式是「泄漏 + 僵尸回调」（不可
 见、有副作用）。javadoc 在每个 add API 处点名此约定。

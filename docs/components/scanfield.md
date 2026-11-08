@@ -46,6 +46,30 @@ fastGun.setDuplicateWindowMs(1000);   // 枪速快、防误扫要求高 → 调�
 fastGun.setDuplicateWindowMs(0);      // 0 = 关闭去重（同码重复回调）
 ```
 
+## 焦点拉回（A1）
+
+`getFocusTarget()` 公开焦点目标——内层文本域（扫码枪字符的实际落点；autoRefocus、addNotify
+待扫、提交后重聚焦都经它）；`refocus()` 等价 `getFocusTarget().requestFocusInWindow()`，用于
+弹窗确认、按钮操作等打断后编程拉回扫码框，下一枪即扫即用（窗口不可见/未挂载时无操作）。焦点五件套
+继承 AstInput：`requestFocusInWindow()` 等转发内层文本域，外层非 Tab 停靠点，点击装饰区即进入输入。
+
+```java
+import javax.swing.JComponent;
+import org.swelement.ui.AstScanField;
+
+AstScanField station = new AstScanField("扫描工单号");
+station.setScanListener(code -> System.out.println("报工: " + code));
+JComponent target = station.getFocusTarget();   // 内层文本域（扫码枪字符落点）
+station.refocus();                              // 弹窗/按钮操作后拉回扫码框
+```
+
+### addActionListener 不支持（UOE）——扫码走 setScanListener
+
+AstScanField 覆写 `addActionListener` / `removeActionListener` 为**恒抛 UnsupportedOperationException**
+（A1 裁定）：扫码枪的 Enter 若同时开放 action 通道，会与 `setScanListener`（含去重窗口）双回调——
+同一枪触发两次业务、去重对 action 通道无效，是隐蔽的坑。扫码提交一律用 `setScanListener`；
+需要「回车提交」语义的普通输入用 [Input](input.md) 的 `addActionListener`。
+
 ## ScanField 方法
 
 | 方法 | 说明 |
@@ -56,6 +80,10 @@ fastGun.setDuplicateWindowMs(0);      // 0 = 关闭去重（同码重复回调�
 | `setAutoRefocus(boolean)` | 提交/接受后清空并重聚焦内层文本域（默认 true） |
 | `isPulseActive()` | 空码脉冲是否进行中（动画完成回调自动复位） |
 | `clear()` | 清空输入文本（提交路径与业务共用） |
+| `getFocusTarget()` | 焦点目标（A1）：内层文本域（JComponent）；autoRefocus 待扫（addNotify）与提交后重聚焦均经此 |
+| `refocus()` | 把焦点拉回扫码框（A1）：`getFocusTarget().requestFocusInWindow()`；窗口不可见时无操作 |
+| `addActionListener` / `removeActionListener` | **不支持**（A1 裁定）：恒抛 UnsupportedOperationException——扫码提交走 `setScanListener` |
+| `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套（继承 AstInput，A1）转发内层文本组件：`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
 
 ## V1 边界
 

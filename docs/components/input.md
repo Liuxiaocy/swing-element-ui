@@ -107,6 +107,29 @@ AstInput tag = new AstInput("添加标签");
 tag.setSuggestions(Arrays.asList("java", "javascript", "python", "rust"));
 ```
 
+## 焦点直达与回车提交（A1）
+
+- **焦点直达**：`requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` /
+  `isFocusOwner()` / `hasFocus()` 转发内层文本框——编程聚焦直调组件即可（如表单「聚焦首个错误」），
+  无需遍历摸内层；返回值同 Swing 原签名（`requestFocus()` 为 void，其余 boolean）。
+- **Tab 直达**：外层容器不再是 Tab 停靠点，Tab 一次即进入内层文本框（原先先停外层空壳）。
+- **点击装饰区即输入**：点击边框 / 内边距 / 前后缀图标区，内层文本框直接获焦。
+- **回车提交** `addActionListener(ActionListener)`：Enter 触发（字段激活语义），事件源为
+  AstInput 自身；建议浮层打开且有高亮项时 Enter 先选中建议、**不触发**提交；密码框同样触发。
+  **弱引用持有**——监听器须保持强引用（实际工程存为页面/控制器字段），匿名 lambda 直接传入
+  且无外部引用会被 GC 后静默失效；`addActionListener(null)` 抛 IllegalArgumentException。
+
+```java
+import java.awt.event.ActionListener;
+import org.swelement.ui.AstInput;
+
+AstInput keyword = new AstInput("输入关键词后回车");
+ActionListener onSubmit = e -> System.out.println("提交: " + keyword.getText());   // 强引用持有（弱引用多播）
+keyword.addActionListener(onSubmit);      // Enter 触发；e.getSource() == keyword
+boolean requested = keyword.requestFocusInWindow();   // 焦点直达内层文本框
+keyword.removeActionListener(onSubmit);   // 成对注销
+```
+
 ## 禁用状态
 
 ```java
@@ -140,3 +163,5 @@ disabledInput.setEnabled(false);
 | setShowSuggestionsOnFocus | 聚焦是否立即展开全部候选 | boolean | void |
 | setSize | 切换尺寸档位 | int tier | void |
 | setEnabled | 启用/禁用 | boolean | void |
+| addActionListener / removeActionListener | 回车提交监听（A1）：Enter 触发，事件源为 AstInput；建议浮层高亮期 Enter 选建议、不触发；弱引用持有（须保持强引用），add(null) 抛 IAE | ActionListener l | void |
+| requestFocusInWindow / requestFocus / isFocusOwner / hasFocus | 焦点五件套转发内层文本组件（A1）；外层非 Tab 停靠点；点击装饰区即进入输入 | — / boolean temporary（requestFocus 重载） | boolean（`requestFocus()` 为 void） |

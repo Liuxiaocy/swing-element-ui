@@ -587,7 +587,8 @@ public class AstFormDrawer {
 
     private void focusFirstError() { focusFirstError(null); }
 
-    /** 校验失败时聚焦首个错误字段（scope 非空 = 规格序内首个属 scope 的错误；BFS 找内嵌文本组件）。 */
+    /** 校验失败时聚焦首个错误字段（scope 非空 = 规格序内首个属 scope 的错误；经 focusLabel 直调
+     *  字段 requestFocusInWindow——A1 输入族已转发焦点到内层文本组件）。 */
     private void focusFirstError(Collection<String> scope) {
         String firstLabel = firstErrorLabel(scope);
         if (firstLabel == null) return;

@@ -33,7 +33,12 @@ import java.awt.image.BufferedImage;
  *   <li>{@code setLeadingIcon(AstIcon.Type)}：前导图标（静态装饰，颜色随主题 token）</li>
  *   <li>{@code setError(String)} / {@code clearError()}：错误态（红描边 + 底部红字，
  *       组件首选高度自动增加一行错误文字空间）</li>
- *   <li>点击组件任意区域（含 label 占位区）聚焦输入框</li>
+ *   <li>{@code addChangeListener(Consumer<String>)} / {@code removeChangeListener}：文本变化多播
+ *       （A1，与 AstInput/AstTextArea 同款 TextFieldSupport；键入或程序 setText 均回调；弱引用持有）</li>
+ *   <li>{@code addActionListener(ActionListener)} / {@code removeActionListener}：回车提交
+ *       （A1，事件源为本组件；弱引用持有）</li>
+ *   <li>焦点直达（A1）：{@code requestFocusInWindow} 等五件套转发内层输入框，外层非 Tab 停靠点；
+ *       点击组件任意区域（含 label 占位区）聚焦输入框</li>
  * </ul>
  *
  * <h3>用法示例：</h3>
@@ -119,7 +124,8 @@ public class AstFloatField extends AstAbstractComponent {
         setLayout(null);
         field = new JTextField();
         // A1（2026-11-08）：外层退出 Tab 停靠——焦点直达内层 field。
-        // 须在 field 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内层）。
+        // 须在 field 赋值后调用（时序约束）：JDK8 Component.setFocusable 由 true 转 false 时会查询
+        // isFocusOwner()，本类已覆写为转发内层，field 未赋值即 NPE。
         setFocusable(false);
         field.setOpaque(false);
         field.setBorder(BorderFactory.createEmptyBorder());

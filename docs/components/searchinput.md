@@ -50,7 +50,12 @@ search.setLiveSearchEnabled(true);   // 键入停顿去抖后触发回调（默�
 | `isShowButton()` / `setShowButton(boolean)` | 按钮显隐 |
 | `setLiveSearchEnabled(boolean)` / `isLiveSearchEnabled()` | 实时搜索开关 |
 | `setColumns(int)` | 内嵌输入框列数 |
+| `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套转发内层文本组件（A1）：委托内嵌 AstInput，两级级联直达内层文本框；`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击输入区装饰即进入输入 |
 
 回调契约：收当前输入文本，不 trim、不清空——搜索语义保留关键词以便修改。
+
+焦点委托（A1）：外层组合容器不是 Tab 停靠点，`search.requestFocusInWindow()` 经内嵌 AstInput
+级联到内层文本框——页面装配后编程聚焦搜索框直调组件即可；点击输入区的边框 / 搜索图标等装饰区
+由内嵌 AstInput 直接转入输入，右侧按钮点击仍是搜索语义。
 
 自检：`java -ea -cp out org.swelement.ui.AstSearchInput`

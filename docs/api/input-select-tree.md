@@ -7,7 +7,9 @@
 | 方法 | 语义与边界 |
 |---|---|
 | `getText()` / `setText(String)` | 值口；setText 触发 Document 事件（**同值也发**——整文替换语义），变更监听随之触发 |
-| `addChangeListener(Consumer<String>)` / `removeChangeListener` | 任何文本变化多播新文本。**弱引用持有**：匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。回调线程跟随 setText 调用线程（EDT 约定同 Swing） |
+| `addChangeListener(Consumer<String>)` / `removeChangeListener` | 任何文本变化多播新文本。**弱引用持有**：匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。回调线程跟随 setText 调用线程（EDT 约定同 Swing）。**AstFloatField 自 A1 起同款**（同一 TextFieldSupport，按 Document 事件逐次回调） |
+| `addActionListener(ActionListener)` / `removeActionListener`（AstInput / AstFloatField，A1） | 回车提交：内层 JTextField 原生 Enter→ActionEvent 通道桥接，**事件源重定向为外层组件**；AstInput 建议浮层有高亮项时 Enter = 选建议、不触发；密码框同样触发；actionCommand 不设（沿用 JTextField 默认 = 当前文本，密码框亦为明文——勿落日志）。弱引用持有（同上纪律），add(null) 抛 IAE；EDT 回调。AstScanField 覆写为**恒抛 UnsupportedOperationException**（扫码走 `setScanListener`）；AstTextArea / AstInputNumber 不提供（Enter = 换行 / 已有 `setValueListener`） |
+| 焦点五件套 `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()`（七组件，A1） | 转发内层文本组件（Input / TextArea / InputNumber / FloatField / ScanField 直连内层；SearchInput / AutoComplete 委托内嵌 AstInput 两级级联）；返回值同 Swing 原签名（`requestFocus()` void，其余 boolean）。外层 `setFocusable(false)` 退出 Tab 停靠（`isFocusable()` 不覆写，如实返回 false）；点击装饰区即进入输入；挂外层的 `addFocusListener` 语义不变（不转发焦点监听） |
 | `setValidator(Function<String,String>)` | 失焦与 `validateNow()` 执行；非 null 返回 = 错误消息（红框置位 + `getValidationError()` 读回）。**红时改字即时复验消红**——仅管辖校验器自置的红，外部 `setInvalid(true)` 不被代清 |
 | `validateNow()` | 程序即时校验；true 通过（或未设校验器） |
 | `getValidationError()` | 最近校验错误（null = 通过/未校验） |
@@ -18,6 +20,22 @@
 
 AstInputNumber：值口是 `setValue(double)` / `getValue()` + `setValueListener(Consumer<Double>)`
 （自动 precision 归一并 clamp；**批二盘点笔误更正：变更监听本就有**，无需文本口径）。
+
+**焦点与回车（A1）**：编程聚焦一律直调组件（`input.requestFocusInWindow()`），库内消费端已同步
+清理——AstFormDialog / AstFormDrawer 的「聚焦首个错误字段」改直调，AstFilterBar 的文本接线改走
+`addChangeListener` / `addActionListener` 公开通道（不再遍历摸内层文本框）。常驻组件经公开通道
+动态接线时须**字段强持监听器**：
+
+```java
+// AstFilterBar 同款：两通道弱引用持有，接线 lambda 存入长命字段防 GC 出表
+final List<Object> wired = new ArrayList<Object>();   // 实际为组件字段，生命周期 = 组件
+Consumer<String> onChange = t -> onParamsChanged();
+ActionListener onSubmit = e -> onQuery();
+wired.add(onChange);
+wired.add(onSubmit);
+input.addChangeListener(onChange);
+input.addActionListener(onSubmit);
+```
 
 ## AstSelect（选择器）
 
@@ -56,3 +74,4 @@ AstInputNumber：值口是 `setValue(double)` / `getValue()` + `setValueListener
 
 所有 setter / 变更 API 按 Swing 惯例 EDT 调用；批二新增的 change listener 回调
 线程跟随值写入线程——消费方在非 EDT 写值时自行 invokeLater 包住 UI 副作用。
+A1 的回车提交 ActionListener 走 Swing 原生 Enter 通道，恒在 EDT 回调。

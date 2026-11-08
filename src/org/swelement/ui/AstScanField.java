@@ -221,7 +221,7 @@ public class AstScanField extends AstInput {
      * <p>键盘口径（P1-C③/P2-A Ruling 先例）：合成 ENTER 离屏可能被焦点管理器吞——
      * 以 WHEN_ANCESTOR InputMap 绑定存在锚定真实按键路径，行为断言走 Action 直驱。
      * 焦点口径（Ruling-2）：requestFocusInWindow 离屏不可断言——以重聚焦目标代码在位
-     * （focusTarget 即内层文本域）+ 提交后清空断言承载。
+     * （{@link #getFocusTarget()} 即内层文本域）+ 提交后清空断言承载。
      *
      * @param args 命令行参数（未使用）
      */

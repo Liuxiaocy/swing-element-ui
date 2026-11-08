@@ -205,7 +205,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         setLayout(new BorderLayout());
         field = password ? createPasswordField() : createTextField();
         // A1：外层退出 Tab 停靠——焦点直达内层 field（光晕本由内层焦点事件驱动）。
-        // 须在 field 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内层）。
+        // 须在 field 赋值后调用（时序约束）：JDK8 Component.setFocusable 由 true 转 false 时会查询
+        // isFocusOwner()，本类已覆写为转发内层，field 未赋值即 NPE。
         setFocusable(false);
         field.setOpaque(false);
         field.setFont(theme().getFontBase());

@@ -73,7 +73,8 @@ public class AstSearchInput extends AstAbstractComponent {
         add(input, BorderLayout.CENTER);
         add(button, BorderLayout.EAST);
         // A1（2026-11-08）：外层退出 Tab 停靠——焦点委托内嵌 AstInput（级联直达内层 field）。
-        // 须在 input 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内嵌）。
+        // 须在 input 赋值后调用（时序约束）：JDK8 Component.setFocusable 由 true 转 false 时会查询
+        // isFocusOwner()，本类已覆写为委托内嵌 input，input 未赋值即 NPE。
         setFocusable(false);
         // 回车提交：绑定挂本组件 WHEN_ANCESTOR_OF_FOCUSED_COMPONENT——内层文本域聚焦时
         // 按键沿祖先链解析到本绑定（AstScanField 同式先例）；内层 field 未注册

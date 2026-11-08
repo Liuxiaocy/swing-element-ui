@@ -23,6 +23,32 @@ String v = field.getText();
 - 错误态走 danger 系 token（描边 + 底部文字，对比度满足 WCAG AA，selfCheck 断言）；
 - label 上浮动画走 anim.goTo 中断续接——快速点击进出不闪回重播。
 
+## 变化监听、回车提交与焦点（A1）
+
+- **变化监听** `addChangeListener(Consumer<String>)`：任何文本变化（键入或程序 `setText`）回调新文本，
+  按 Document 事件逐次回调——与 AstInput / AstTextArea 同款 TextFieldSupport、同口径；回调线程跟随
+  setText 调用线程。
+- **回车提交** `addActionListener(ActionListener)`：Enter 触发（字段激活语义），事件源为 AstFloatField 自身。
+- **焦点直达**：`requestFocusInWindow()` 等焦点五件套转发内层输入框（`requestFocus()` 为 void，其余返回
+  boolean）；外层容器不再是 Tab 停靠点，Tab 直达输入框；点击任意区域聚焦（上文既有行为）与之合并为一套。
+- 两个监听通道均**弱引用持有**：监听器须保持强引用（实际工程存为字段），匿名 lambda 直接传入且无外部
+  引用会被 GC 后静默失效；add(null) 抛 IllegalArgumentException。
+
+```java
+import java.awt.event.ActionListener;
+import java.util.function.Consumer;
+import org.swelement.ui.AstFloatField;
+
+AstFloatField account = new AstFloatField("账号");
+Consumer<String> onChange = text -> System.out.println("当前: " + text);        // 强引用持有（弱引用多播）
+ActionListener onSubmit = e -> System.out.println("提交: " + account.getText());
+account.addChangeListener(onChange);    // 键入或程序 setText 均回调新文本
+account.addActionListener(onSubmit);    // Enter 触发；e.getSource() == account
+boolean requested = account.requestFocusInWindow();   // 焦点直达内层输入框
+account.removeChangeListener(onChange); // 成对注销
+account.removeActionListener(onSubmit);
+```
+
 ## 尺寸档位
 
 ```java
@@ -48,5 +74,8 @@ f.setSize(AstFloatField.SIZE_SMALL);    // 总高 40
 | `setError(msg)` / `clearError()` / `getError()` | 错误态（null 清除） |
 | `setSize(int)` / `setSize(SizeTier)` | 尺寸档位（非法档抛 IAE；SizeTier 为类型安全入口） |
 | `getSizeTier()` | 查询当前尺寸档位 |
+| `addChangeListener(Consumer<String>)` / `removeChangeListener(Consumer<String>)` | 文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；弱引用持有（须保持强引用），add(null) 抛 IAE |
+| `addActionListener(ActionListener)` / `removeActionListener(ActionListener)` | 回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；弱引用持有（须保持强引用），add(null) 抛 IAE |
+| `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套转发内层文本组件（A1）：`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
 
 自检：`java -ea -cp out org.swelement.ui.AstFloatField`
