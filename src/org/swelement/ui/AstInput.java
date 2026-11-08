@@ -4,6 +4,7 @@ import org.swelement.core.Animator;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.PopupPositioner;
+import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AwaitUtil;
@@ -20,6 +21,8 @@ import javax.swing.text.JTextComponent;
 import javax.swing.text.PlainDocument;
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyAdapter;
@@ -201,6 +204,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         this.password = (type == PASSWORD);
         setLayout(new BorderLayout());
         field = password ? createPasswordField() : createTextField();
+        // A1：外层退出 Tab 停靠——焦点直达内层 field（光晕本由内层焦点事件驱动）。
+        // 须在 field 赋值后调用：setFocusable(false) 内部会查 isFocusOwner()（本类已覆写为转发内层）。
+        setFocusable(false);
         field.setOpaque(false);
         field.setFont(theme().getFontBase());
         field.setForeground(theme().getTextPrimary());
@@ -236,6 +242,14 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }
         });
         add(field, BorderLayout.CENTER);
+        // A1 构造期桥接：内层 JTextField 原生 Enter→ActionEvent 通道，转发到外层多播。
+        // 不用实例初始化块——field 在构造器体内赋值，此处时序确定（已赋值且已挂树）。
+        field.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                ActionEvent out = new ActionEvent(AstInput.this, ActionEvent.ACTION_PERFORMED, e.getActionCommand());
+                for (ActionListener l : actionListeners.snapshot()) l.actionPerformed(out);
+            }
+        });
         clearBtn.addActionListener(e -> { setText(""); field.requestFocus(); });
         clearBtn.setAlpha(0f);
         clearBtn.setInteractive(false);
@@ -290,6 +304,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         MouseAdapter m = new MouseAdapter() {
             public void mouseEntered(MouseEvent e) { hovering = true;  anim.goTo("hover", 1f); updateClear(); }
             public void mouseExited(MouseEvent e)  { hovering = false; anim.goTo("hover", 0f); updateClear(); }
+            public void mousePressed(MouseEvent e) { field.requestFocusInWindow(); }   // A1：点击装饰区即进入输入
         };
         hoverKeeper = m;
         field.addMouseListener(m);   // field 铺满面板，鼠标事件落在 field 上
@@ -614,6 +629,37 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
      * @return 错误消息或 null
      */
     public String getValidationError() { return textSupport.getValidationError(); }
+
+    // ===================== A1（2026-11-08）：焦点转发 + 回车提交 =====================
+
+    /** A1：焦点直达内层文本框（外层容器非停靠点）。 */
+    @Override public boolean requestFocusInWindow() { return field.requestFocusInWindow(); }
+    @Override public void requestFocus() { field.requestFocus(); }
+    @Override public boolean requestFocus(boolean temporary) { return field.requestFocus(temporary); }
+    @Override public boolean isFocusOwner() { return field.isFocusOwner(); }
+    @Override public boolean hasFocus() { return field.hasFocus(); }
+
+    /** A1：回车提交监听（字段激活语义；建议弹层高亮期 Enter 选建议不触发此路）。弱引用持有。 */
+    private final WeakListenerList<ActionListener> actionListeners = new WeakListenerList<ActionListener>();
+
+    /**
+     * 注册回车提交监听（A1）：Enter 触发（字段激活语义，内层 JTextField 原生
+     * Enter→ActionEvent 通道桥接，事件源重定向为 AstInput）。弱引用持有
+     * （匿名 lambda 请保持外部引用）。
+     *
+     * @param l 监听器（null 抛 IllegalArgumentException）
+     */
+    public void addActionListener(ActionListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        actionListeners.add(l);
+    }
+
+    /**
+     * 注销回车提交监听（A1）。
+     *
+     * @param l 此前注册的监听器
+     */
+    public void removeActionListener(ActionListener l) { actionListeners.remove(l); }
 
     /** 刷新建议浮层：根据焦点 / 模式 / 输入内容决定显示、重建内容或隐藏。 */
     private void refreshSuggestions() {
@@ -1509,6 +1555,86 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         }}); } catch (Throwable t) { b2Err[0] = t; }
         if (b2Err[0] != null) throw new RuntimeException(b2Err[0]);
 
+        // ---- A1：焦点直达 + 回车提交 ----
+        final Throwable[] a1err = {null};
+        final javax.swing.JFrame[] a1f = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            javax.swing.JFrame f = new javax.swing.JFrame("A1 focus");
+            f.setSize(400, 120); f.setLayout(new java.awt.FlowLayout());
+            AstInput a1in = new AstInput("A1");
+            f.add(a1in); f.setVisible(true);
+            a1f[0] = f;
+            // ① requestFocusInWindow → 内层 field 获焦、外层非焦点宿主
+            a1in.requestFocusInWindow();
+        }}); } catch (Throwable t) { a1err[0] = t; }
+        if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+        // 焦点授予是异步的（原生窗口获焦事件排队），非 EDT 条件等待至内层获焦（EDT 空闲可派发）
+        AwaitUtil.edtAwait(() -> a1Inner((AstInput) ((java.awt.Container) a1f[0].getContentPane())
+                .getComponent(0)).isFocusOwner(), 3000, "requestFocusInWindow 应直达内层 field（等待授予）");
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
+            javax.swing.text.JTextComponent tc = a1Inner(a1in);
+            assert tc.isFocusOwner() : "requestFocusInWindow 应直达内层 field";
+            // 外层已覆写 isFocusOwner 镜像内层（§4.1 配方），真实焦点宿主经 KFM 查询
+            assert java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != a1in
+                    : "外层不应成为焦点宿主";
+            assert a1in.hasFocus() : "hasFocus() 应镜像内层";
+        }}); } catch (Throwable t) { a1err[0] = t; }
+        if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+        // ②③④ 用 try/finally 包裹：任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+        try {
+            // ② Tab 停靠点：外层不在循环、内层在（FocusTraversalPolicy 离屏推导；
+            //    焦点循环根是窗体本身——contentPane 非循环根，其 getFocusTraversalPolicy() 为 null）
+            {
+                java.awt.Container cycleRoot = a1f[0];
+                java.awt.FocusTraversalPolicy p = cycleRoot.getFocusTraversalPolicy();
+                java.util.Set<java.awt.Component> fwd = new java.util.HashSet<java.awt.Component>();
+                java.awt.Component c = p.getDefaultComponent(cycleRoot);
+                for (int i = 0; i < 24 && c != null; i++) {
+                    fwd.add(c);
+                    c = p.getComponentAfter(cycleRoot, c);
+                }
+                AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
+                assert !fwd.contains(a1in) : "外层容器不应是 Tab 停靠点";
+                assert fwd.contains(a1Inner(a1in)) : "内层 field 应是 Tab 停靠点";
+            }
+            // ③ 回车提交
+            {
+                AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
+                final int[] fired = {0};
+                ActionListener l = new ActionListener() { public void actionPerformed(ActionEvent e) { fired[0]++;
+                    assert e.getSource() == a1in : "ActionEvent 源应为 AstInput"; }};
+                a1in.addActionListener(l);
+                boolean threwNull = false;
+                try { a1in.addActionListener(null); } catch (IllegalArgumentException e) { threwNull = true; }
+                assert threwNull : "addActionListener(null) 应 IAE";
+                // Enter→ActionEvent 是内层 field 的 WHEN_FOCUSED 绑定：事件须投递到焦点宿主（field），非窗体
+                a1PressEnter(a1Inner(a1in));
+                AwaitUtil.edtAwait(() -> fired[0] == 1, 3000, "A1 ENTER 触发一次 action");
+                a1in.removeActionListener(l);
+                final int before = fired[0];
+                a1PressEnter(a1Inner(a1in));
+                try { Thread.sleep(250); } catch (InterruptedException ignore) {}
+                assert fired[0] == before : "remove 后不应再回调";
+            }
+            // ④ 点击外层装饰区（非 field 区域）→ 聚焦 field：投点到外层左上角 padding
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
+                if (!a1Inner(a1in).isFocusOwner()) a1in.requestFocusInWindow();
+            }}); } catch (Throwable t) { a1err[0] = t; }
+            if (a1err[0] != null) throw new RuntimeException(a1err[0]);
+            {
+                AstInput a1in = (AstInput) ((java.awt.Container) a1f[0].getContentPane()).getComponent(0);
+                java.awt.Point loc = a1in.getLocationOnScreen();
+                a1in.dispatchEvent(new MouseEvent(a1in, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, 2, 2, 1, false, MouseEvent.BUTTON1));
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                assert a1Inner(a1in).isFocusOwner() : "点击外层装饰区应聚焦内层 field";
+            }
+        } finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { a1f[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
+
         System.out.println("AstInput self-check OK");
     }
 
@@ -1546,6 +1672,22 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         for (Component c : in.getComponents())
             if (c instanceof JTextComponent) return (JTextComponent) c;
         throw new AssertionError("text component not found in AstInput");
+    }
+
+    /** A1 自检辅助：取 AstInput 内层文本组件。 */
+    private static javax.swing.text.JTextComponent a1Inner(AstInput in) {
+        java.awt.Component[] chs = in.getComponents();
+        for (java.awt.Component c : chs) if (c instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) c;
+        throw new AssertionError("AstInput 内层 field 未找到");
+    }
+
+    /** A1 自检辅助：向事件队列投递 ENTER（AstDialog.pressKey 同范式）。 */
+    private static void a1PressEnter(java.awt.Component target) {
+        try {
+            java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                    new KeyEvent(target, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+            Thread.sleep(150);
+        } catch (InterruptedException ignore) { }
     }
 
     /** 测试辅助：向密码框的眼睛按钮派发按下事件。 */
