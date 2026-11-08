@@ -23,6 +23,27 @@ new javax.swing.JPanel().add(cp);
 - **预设色板**：默认 Element 十色；`setPresets(Color...)` 覆写（null 恢复默认）。
 - **表单**：`getFormValue` → `#RRGGBB`（未选返回空串）；`setFormValue` 兼容 `#`/无 `#`/空。
 
+## 禁用态（setEnabled · A2 · 2026-11-08）
+
+`setEnabled(false)` 真正生效，四路语义：
+
+- **触发框点击被拦**：禁用级联到内层触发框；触发框的点击门改查外层 `isEnabled()`——A2 前查的是触发框
+  自身的 enabled，外层禁用不级联时这道门恒开，禁用后照样弹出（缺陷修复）；
+- **程序开合被拦**：`showColorPicker()` 禁用时直接返回（本组件无 toggle；`hideColorPicker()` 不拦）；
+- **禁用即收起**：禁用瞬间面板开着 → 立即收起；
+- **值设置照常**：`setColor` / `setFormValue` 不受禁用约束——表单只读回填场景。
+
+触发框暂无专门的禁用态外观（A2 只落交互语义、零新增配色）。
+
+```java
+import org.swelement.ui.AstColorPicker;
+
+AstColorPicker locked = new AstColorPicker();
+locked.setEnabled(false);               // 点击触发框 / showColorPicker 均不弹出
+locked.setFormValue("#67C23A");         // 值设置不受禁用约束（只读回填）
+boolean open = locked.isOpen();         // false
+```
+
 ## 方法
 
 | 方法 | 说明 |
@@ -32,7 +53,8 @@ new javax.swing.JPanel().add(cp);
 | `setColorListener(Consumer<Color>)` | 变更回调（null 清除） |
 | `setPresets(Color...)` | 覆写预设（null 恢复默认） |
 | `setSize(int)` / `setSize(SizeTier)` | 触发框档位（IAE 越界） |
-| `showColorPicker()` / `hideColorPicker()` / `isOpen()` | 开合（EDT） |
+| `showColorPicker()` / `hideColorPicker()` / `isOpen()` | 开合（EDT；A2：禁用时 showColorPicker 无操作） |
 | `getFormValue()` / `setFormValue(String)` | 表单契约 |
+| `setEnabled(boolean)` | 启用 / 禁用（A2）：级联触发框；禁用时点击与 showColorPicker 不弹出，开着的面板立即收起；setColor / setFormValue 不受影响 |
 
 自检：`java -ea -cp out org.swelement.ui.AstColorPicker`

@@ -62,7 +62,7 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 - **今日**：仅描一圈 PRIMARY 边框，不填充。
 - **悬停格**：浅 PRIMARY 底纹 `lerp(WHITE, PRIMARY, 0.12)` 淡入 + `TEXT_PRIMARY` 文字（做 WCAG 2.1 AA 断言）。
 
-其他月份日期与 disable 态使用静音灰（WCAG inactive 豁免，不做 AA 断言）。
+其他月份日期使用静音灰（WCAG inactive 豁免，不做 AA 断言）。**禁用日**（A2 `setDisabledDate`）不走静音灰：文字 `textRegular` 对面板底、做 AA 断言，且优先于以上全部高亮——见下文「日期禁用」。
 
 ## 悬停动画
 
@@ -93,6 +93,15 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 | getDateRange | 获取区间起止（非区间模式抛 `IllegalStateException`） | — | LocalDate[2] |
 | setShortcuts | 设置区间快捷列（null 数组/元素 IAE；空数组清空；仅区间模式渲染） | DateShortcut... | void |
 | getShortcuts | 读取快捷项（拷贝，未设置为空数组） | — | DateShortcut[] |
+| setPlaceholder | 设置空态文字 | String s | void |
+| setSize | 设置尺寸档位（0/1/2 = LARGE/DEFAULT/SMALL） | int t | void |
+| showDatePicker / hideDatePicker / toggle | 弹出 / 收起 / 切换面板（A2：禁用时 showDatePicker / toggle 无操作） | — | void |
+| isOpen | 面板是否展开 | — | boolean |
+| getFormValue / setFormValue | 表单值存取（区间形如 `start~end`） | String v | String / void |
+| setEnabled | 启用 / 禁用（A2：级联触发框；禁用时点击与 showDatePicker / toggle 不弹出，开着的弹层立即收起；值设置不受影响） | boolean enabled | void |
+| setDisabledDate | 日期禁用谓词（A2：返回 true 的日期不可选；null 清除；见「日期禁用」节） | Predicate\<LocalDate\> p | void |
+| setMinDate | 可选下界便捷重载（A2：当天可选，null = 不限；**覆盖** setDisabledDate 谓词，与 setMaxDate 边界组合） | LocalDate min | void |
+| setMaxDate | 可选上界便捷重载（A2：当天可选，null = 不限；**覆盖** setDisabledDate 谓词，与 setMinDate 边界组合） | LocalDate max | void |
 
 ## 快捷选项（W1-2 · 2026-10-26）
 
@@ -115,12 +124,6 @@ rp.setShortcuts(DateShortcut.today(), DateShortcut.lastNDays(30), DateShortcut.t
 - 点击快捷项 = `setDateRange` + fire `dateChangeListener`（与手动选完区间同口径）+ 关闭弹层。
 - 快捷项 hover 色与「今日格」同源（primary 对面板底 AA 派生），语义名 = 文案（M3-14）。
 - V1 边界：单值模式静默忽略（Element 同款快捷主要用于 range）。
-| setPlaceholder | 设置空态文字 | String s | void |
-| setSize | 设置尺寸档位（0/1/2 = LARGE/DEFAULT/SMALL） | int t | void |
-| showDatePicker / hideDatePicker / toggle | 弹出 / 收起 / 切换面板 | — | void |
-| isOpen | 面板是否展开 | — | boolean |
-| getFormValue / setFormValue | 表单值存取（区间形如 `start~end`） | String v | String / void |
-
 
 ## 高级交互（2026-10-23）
 
@@ -130,3 +133,65 @@ rp.setShortcuts(DateShortcut.today(), DateShortcut.lastNDays(30), DateShortcut.t
   日钳月长）；Enter 选定激活日（走既有单值路径：选中 + 回显 + fire 监听 + 收起）；Esc 关闭
   （AnimatedPopup 全局栈既有）。键位随弹层装卸（关闭即摘、游标清空）。
 - **（仍延后）range 模式键位与数字手输解析**：见 spec 范围申报。
+
+## 禁用态（setEnabled · A2 · 2026-11-08）
+
+`setEnabled(false)` 真正生效（A2 前禁用后弹层照开、照样能改值——缺陷修复），四路语义：
+
+- **触发框点击被拦**：禁用级联到内层触发框（呈 AstButton 既有禁用外观），点击不弹出；
+- **程序开合被拦**：`showDatePicker()` / `toggle()` 禁用时直接返回（`hideDatePicker()` 不拦，收起总是允许）；
+- **禁用即收起**：禁用瞬间弹层开着 → 立即收起；
+- **值设置照常**：`setDate` / `setDateRange` / `setFormValue` / `clear` 不受禁用约束——表单只读回填场景
+  （`AstForm.setFieldEnabled(label, false)` 后照常回填，弹层打不开）。
+
+```java
+import org.swelement.ui.AstDatePicker;
+import java.time.LocalDate;
+
+AstDatePicker locked = new AstDatePicker();
+locked.setEnabled(false);                     // 点击 / showDatePicker / toggle 均不弹出
+locked.setDate(LocalDate.of(2026, 11, 8));    // 值设置不受禁用约束（只读回填）
+boolean open = locked.isOpen();               // false
+```
+
+## 日期禁用（setDisabledDate · A2 · 2026-11-08）
+
+`setDisabledDate(Predicate<LocalDate>)`：谓词返回 true 的日期不可选，`null` 清除。`setMinDate` / `setMaxDate`
+是便捷重载（min / max **当天可选**，null = 该侧不限）。
+
+```java
+import org.swelement.ui.AstDatePicker;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+
+AstDatePicker workday = new AstDatePicker();
+// 周末不可选（谓词在绘制与点击时于 EDT 同步求值——勿做耗时操作）
+workday.setDisabledDate(d -> d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY);
+workday.setDisabledDate(null);                // 清除全部禁用
+
+// 便捷重载：只能选 [今天, 今天+30]（两端当天可选）
+AstDatePicker due = new AstDatePicker();
+due.setMinDate(LocalDate.now());
+due.setMaxDate(LocalDate.now().plusDays(30)); // 与已设下界组合为区间约束
+```
+
+五个生效点（同一谓词、同一判定口径）：
+
+1. **日格渲染**：禁用日文字 `textRegular` 对面板底（AstButton 禁用态同款口径，WCAG AA ≥ 4.5:1，selfCheck
+   双主题断言），无特殊底色；禁用渲染优先于选中 / 区间 / 悬停 / 今日高亮；
+2. **日格点击**：no-op（不改值、不触发 `dateChangeListener`、弹层保持打开）；
+3. **底栏「今天」**：今天被禁用时点击无效；
+4. **快捷选项**：求值区间的起止两端任一落在禁用日 → 整条快捷不应用（值不变、不触发监听、弹层不收）；
+5. **键盘 Enter**：方向键 / PgUp·PgDn 导航**可路过**禁用日，Enter 落在禁用日无效（可路过、不可选定）。
+
+边界：
+
+- **便捷重载覆盖谓词**：min / max 在内部组合成谓词，写入与 `setDisabledDate` 相同的单一状态源——调用
+  `setMinDate` / `setMaxDate` 会**覆盖** `setDisabledDate` 设的自定义谓词；两侧便捷边界互相记忆、组合生效。
+  min / max 与自定义规则需同时生效时，合进一个谓词交给 `setDisabledDate`（如 `d -> d.isBefore(min) || isHoliday(d)`）。
+- **边界记忆**：`setDisabledDate(...)`（含 null）只替换谓词、不清 min / max 记忆——之后再调任一便捷重载，
+  会与另一侧的旧边界组合；整体复位用 `setMinDate(null)` + `setMaxDate(null)`（两侧均 null = 清除禁用）。
+- **程序设值不受约束**：`setDate` / `setDateRange` / `setFormValue` 可写入禁用日（不回退、不抛）；已选值事后
+  被谓词命中同样不回退。
+- **区间模式**：左右两块面板共用同一谓词，起止两端各自不可点选禁用日；区间内部跨越禁用日不拦（只判端点）。
+- **即时生效**：弹层开着时改谓词 / 边界，已渲染的日历面板立即重绘反映禁用态。

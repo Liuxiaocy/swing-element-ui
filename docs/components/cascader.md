@@ -51,7 +51,7 @@ boolean multi = cascader.isMultiple();
 
 ## 弹层控制与表单集成
 
-弹层列宽 160px、行高 32px、单列超过 8 行出滚动条；展开新列时弹层自动撑宽并重新定位，点击弹层外部自动关闭。组件实现 `FormValueProvider` / `FormInvalidMarker`，可直接加入 `AstForm.addField` 参与校验与取值（多选取值为路径用 `/` 连接、路径间用 `,` 分隔）。
+弹层列宽 160px、行高 32px、单列超过 8 行出滚动条；展开新列时弹层自动撑宽并重新定位，点击弹层外部自动关闭。组件实现 `FormValueProvider` / `FormInvalidMarker`，可直接加入 `AstForm.addField` 参与校验、取值与回填（多选取值为路径用 `/` 连接、路径间用 `,` 分隔；A2 起 `setFormValue` 真回填，见下文「编辑回填」）。
 
 ```java
 AstCascader cascader = new AstCascader(
@@ -82,11 +82,14 @@ cascader.hideCascader();                    // 收起
 | getSelectedPaths | 全部选中路径（多选每条勾选叶一条完整路径，树先序） | — | List&lt;List&lt;String&gt;&gt; |
 | setMultiple / isMultiple | 切换多选（清空当前选中）/ 查询多选 | boolean multiple / — | void / boolean |
 | clear | 清空选中 / 勾选，触发框回占位符 | — | void |
-| showCascader / hideCascader / toggle | 展开 / 收起 / 开关弹层 | — | void |
+| showCascader / hideCascader / toggle | 展开 / 收起 / 开关弹层（A2：禁用时 showCascader / toggle 无操作） | — | void |
 | isOpen | 弹层是否打开 | — | boolean |
 | setPlaceholder | 设置占位符（null 抛 IAE） | String s | void |
 | getFormValue | 表单取值（单选 `" / "` 连接；多选 `,` 分隔） | — | String |
-| setFormValue | 表单值写回（暂不支持回填，忽略入参仅清空选中） | String v | void |
+| setFormValue | 表单值写回（A2 起真回填：getFormValue 逆函数、替换语义；空串 / null 清空，全未命中 → 空；不广播 selectionListener；标签含 `/` `,` 或首尾空白时改用 setSelectedPath(s)） | String v | void |
+| setSelectedPath | 单选回填（A2）：标签路径从根逐级 equals，整条命中才选中并返回 true；未命中返回 false、状态不变；不广播 selectionListener；null / 多选模式抛 IAE | List&lt;String&gt; labels | boolean |
+| setSelectedPaths | 多选回填（A2）：替换语义（先清空再置命中项），逐条匹配到叶级、null 路径跳过；至少命中一条返回 true；不广播 selectionListener；null / 单选模式抛 IAE | List&lt;List&lt;String&gt;&gt; paths | boolean |
+| setEnabled | 启用 / 禁用（A2：级联触发框；禁用时点击与 showCascader / toggle 不弹出，开着的弹层立即收起；值设置不受影响） | boolean enabled | void |
 | setInvalid | 校验失败红框开关 | boolean inv | void |
 | setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int t 或 SizeTier tier | void |
 
@@ -98,3 +101,81 @@ cascader.hideCascader();                    // 收起
 ← 回上一级（游标回位该级路径项）；Enter = 激活项点击（有子展开、叶子选定——单值收起、
 多选勾选，走既有路径回调）。Esc 关闭（AnimatedPopup 全局栈）。键位随弹层装卸
 （关闭即摘、游标清空）；激活行画 focusRing 内缩环（focus-visible 同视觉语言）。
+
+## 编辑回填（setSelectedPath(s) / setFormValue · A2 · 2026-11-08）
+
+编辑表单回显已保存的值。三个入口均**程序写值不广播** `selectionListener`、禁用状态下照常可用：
+
+| 入口 | 模式 | 语义 |
+|---|---|---|
+| `setSelectedPath(List<String> labels)` → boolean | 单选 | 从根逐级按标签 `equals` 精确匹配；**整条命中**才选中并返回 true；任一级未命中 / 空路径 → 返回 false、**状态不变** |
+| `setSelectedPaths(List<List<String>> paths)` → boolean | 多选 | **替换语义**：先清空现勾选再置命中项；逐条匹配到叶级（末级仍有子项的父级路径视为未命中，与「仅叶可勾」一致）；未命中路径与 null 路径跳过；至少命中一条 → true，全部未命中 → 勾选清空、返回 false |
+| `setFormValue(String v)` | 单 / 多选 | `getFormValue` 的逆函数（往返恒等）；**替换语义**：先清空再置命中项；空串 / null → 清空；未命中的路径忽略不抛，全部未命中 → 空。单选按 `" / "` 拆标签，多选按 `,` 拆路径、路径内按 `/` 拆标签（逐段 trim、空段丢弃） |
+
+模式不符抛 `IllegalArgumentException`：多选模式调 `setSelectedPath`、单选模式调 `setSelectedPaths`；参数为 null 同样抛 IAE。
+回填后触发框文案与 AccessibleName 同步刷新；弹层开着时列随新选中态重建。
+
+```java
+import java.util.Arrays;
+import java.util.List;
+import org.swelement.ui.AstCascader;
+
+AstCascader.Option gd = new AstCascader.Option("广东");
+AstCascader.Option gz = new AstCascader.Option("广州");
+gz.addChild(new AstCascader.Option("天河区"));
+gz.addChild(new AstCascader.Option("越秀区"));
+gd.addChild(gz);
+
+// 单选：整条命中才选中；未命中返回 false 且保持原选中
+AstCascader single = new AstCascader(Arrays.asList(gd), 3);
+boolean hit = single.setSelectedPath(Arrays.asList("广东", "广州", "天河区"));   // true
+boolean miss = single.setSelectedPath(Arrays.asList("广东", "佛山"));           // false，仍为天河区
+single.setFormValue("广东 / 广州 / 越秀区");   // 字符串回填（替换语义）
+single.setFormValue("");                       // 空串 / null → 清空
+
+// 多选：替换语义（先清空再置命中项），至少命中一条返回 true
+AstCascader multi = new AstCascader(Arrays.asList(gd), 3);
+multi.setMultiple(true);
+List<List<String>> saved = Arrays.asList(
+        Arrays.asList("广东", "广州", "天河区"),
+        Arrays.asList("广东", "广州", "越秀区"));
+boolean any = multi.setSelectedPaths(saved);   // true
+String v = multi.getFormValue();               // "广东/广州/天河区,广东/广州/越秀区"
+multi.setFormValue(v);                         // 往返恒等：选中态不变
+```
+
+- **标签限制（仅 setFormValue）**：标签本身含 `/` 或 `,`、或有首尾空白 / 空标签时，字符串无法无损拆分
+  （逐段 trim、空段丢弃）——这类标签改用 `setSelectedPath(s)`：显式 API 按 `equals` 精确匹配（不 trim），不受此限。
+- **替换语义对齐 AstSelect，但事件行为不同**：AstSelect 的 `setFormValue` 会差异广播选择监听；Cascader 程序写值
+  **不广播** `selectionListener`——`setFormValue` / `setSelectedPath` / `setSelectedPaths` 均静默（与 setDate / clear
+  家族口径一致，监听器只由用户交互触发）。回填后需要联动时由调用方显式执行。
+- **行为变化（缺陷修复）**：A2 前 `setFormValue` 忽略入参、一律清空——编辑表单经 `setFormValue`（FormValueProvider
+  契约）回显已存值无效，`AstForm.reset()` 也把级联字段清空；A2 起前者正常回显，后者（逐字段 resetField →
+  setFormValue）把级联字段恢复到 `addField` 时的初值。
+
+## 禁用态（setEnabled · A2 · 2026-11-08）
+
+`setEnabled(false)` 真正生效（A2 前弹层开合无禁用门——缺陷修复），四路语义：
+
+- **触发框点击被拦**：禁用级联到内层触发框（呈既有禁用外观），点击不弹出；
+- **程序开合被拦**：`showCascader()` / `toggle()` 禁用时直接返回（`hideCascader()` 不拦，收起总是允许）；
+- **禁用即收起**：禁用瞬间弹层开着 → 立即收起；
+- **值设置照常**：`setSelectedPath(s)` / `setFormValue` / `clear` 不受禁用约束——表单只读回填场景：
+
+```java
+import java.util.Arrays;
+import org.swelement.ui.AstCascader;
+import org.swelement.ui.AstForm;
+
+AstCascader.Option gd = new AstCascader.Option("广东");
+AstCascader.Option gz = new AstCascader.Option("广州");
+gz.addChild(new AstCascader.Option("天河区"));
+gd.addChild(gz);
+
+AstCascader region = new AstCascader(Arrays.asList(gd), 3);
+AstForm form = new AstForm();
+form.addField("地区", region);
+form.setFieldEnabled("地区", false);           // 只读展示：点击 / showCascader / toggle 均不弹出
+region.setFormValue("广东 / 广州 / 天河区");     // 回填照常（禁用不约束值设置）
+boolean open = region.isOpen();                 // false
+```
