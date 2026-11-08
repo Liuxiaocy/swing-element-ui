@@ -6,6 +6,7 @@ import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -137,6 +138,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.min = min; this.max = max; this.step = step; this.precision = precision;
         this.value = clamp(initial);
         this.field = new JTextField(format(value));
+        // A1（2026-11-08）：外层退出 Tab 停靠——焦点直达内层 field。
+        // 须在 field 赋值后调用：AWT 内部可能查询覆写后的 isFocusOwner()，内层 null 即 NPE。
+        setFocusable(false);
         this.field.setHorizontalAlignment(JTextField.CENTER);
         updateAccessibleName();
         this.field.setFont(tierFont(tier));
@@ -160,6 +164,12 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
                 doStep(e.getWheelRotation() < 0);
                 e.consume();
             }
+        });
+        // A1（2026-11-08）：点击外层装饰区 → 焦点直达内层 field。新挂独立小适配器
+        //（StepButton 私有类内的 MouseAdapter 不动：按钮点击=步进语义，不在此转发）。
+        addMouseListener(new MouseAdapter() {
+            /** 点击外层空隙聚焦内层输入区。 */
+            @Override public void mousePressed(MouseEvent e) { field.requestFocusInWindow(); }
         });
         applyTier();
         // 输入框校验：失焦/回车时解析
@@ -477,6 +487,15 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     @Override public Dimension getPreferredSize() { return new Dimension(140, tierHeight(tier)); }
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
+
+    // ===================== A1（2026-11-08）：焦点转发 ====================
+
+    /** A1：焦点直达内层文本框（外层容器非停靠点）。 */
+    @Override public boolean requestFocusInWindow() { return field.requestFocusInWindow(); }
+    @Override public void requestFocus() { field.requestFocus(); }
+    @Override public boolean requestFocus(boolean temporary) { return field.requestFocus(temporary); }
+    @Override public boolean isFocusOwner() { return field.isFocusOwner(); }
+    @Override public boolean hasFocus() { return field.hasFocus(); }
 
     /**
      * 步进按钮：AstIcon 加/减矢量符号，支持长按自动步进加速。
@@ -832,6 +851,56 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             throw new RuntimeException(e);
         }
 
+        // ---- A1（2026-11-08）：焦点直达内层 + hasFocus 镜像 + Tab 停靠（T1 同配方直连）----
+        final Throwable[] inA1Err = {null};
+        final javax.swing.JFrame[] inA1f = {null};
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("A1 num");
+                f.setSize(400, 120); f.setLayout(new java.awt.FlowLayout());
+                f.add(new AstInputNumber(0, 100, 1, 50)); f.setVisible(true);
+                inA1f[0] = f;
+                // ① 外层 requestFocusInWindow → 焦点应直达内层 field（外层自聚焦即失败）
+                ((java.awt.Container) f.getContentPane()).getComponent(0).requestFocusInWindow();
+            }}); } catch (Throwable t) { inA1Err[0] = t; }
+            if (inA1Err[0] != null) throw new RuntimeException(inA1Err[0]);
+            // 焦点授予是异步的（原生窗口获焦事件排队），非 EDT 条件等待至内层获焦（EDT 空闲可派发）
+            AwaitUtil.edtAwait(() -> {
+                javax.swing.text.JTextComponent inner = innerText((java.awt.Container)
+                        ((java.awt.Container) inA1f[0].getContentPane()).getComponent(0));
+                return inner != null && inner.isFocusOwner();
+            }, 3000, "AstInputNumber 焦点直达内层 field");
+            // ② hasFocus 镜像；真实焦点宿主经 KFM 查询（isFocusOwner 已覆写为镜像内层，T1 配方）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                java.awt.Container outer = (java.awt.Container) ((java.awt.Container) inA1f[0].getContentPane()).getComponent(0);
+                javax.swing.text.JTextComponent inner = innerText(outer);
+                assert inner.isFocusOwner() : "requestFocusInWindow 应直达内层 field";
+                assert java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != outer
+                        : "外层不应成为焦点宿主";
+                assert outer.hasFocus() : "hasFocus() 应镜像内层";
+            }}); } catch (Throwable t) { inA1Err[0] = t; }
+            if (inA1Err[0] != null) throw new RuntimeException(inA1Err[0]);
+            // ③ Tab 停靠点：外层不在循环、内层在（FocusTraversalPolicy 离屏推导；
+            //    焦点循环根是窗体本身——contentPane 非循环根，其 getFocusTraversalPolicy() 为 null）
+            {
+                java.awt.Container cycleRoot = inA1f[0];
+                java.awt.FocusTraversalPolicy p = cycleRoot.getFocusTraversalPolicy();
+                java.util.Set<java.awt.Component> fwd = new java.util.HashSet<java.awt.Component>();
+                java.awt.Component c = p.getDefaultComponent(cycleRoot);
+                for (int i = 0; i < 24 && c != null; i++) {
+                    fwd.add(c);
+                    c = p.getComponentAfter(cycleRoot, c);
+                }
+                java.awt.Container outer = (java.awt.Container) ((java.awt.Container) inA1f[0].getContentPane()).getComponent(0);
+                assert !fwd.contains(outer) : "AstInputNumber 外层容器不应是 Tab 停靠点";
+                assert fwd.contains(innerText(outer)) : "AstInputNumber 内层 field 应是 Tab 停靠点";
+            }
+        } finally {
+            // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { inA1f[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
+
         System.out.println("AstInputNumber self-check OK");
     }
 
@@ -843,5 +912,12 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      */
     public static void main(String[] args) {
         new AstInputNumber(0, 100, 1, 50).selfCheck();
+    }
+
+    /** A1 自检辅助：容器内首个文本组件（一级寻径——field 是直接子级）。 */
+    private static javax.swing.text.JTextComponent innerText(java.awt.Container c) {
+        for (java.awt.Component ch : c.getComponents())
+            if (ch instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) ch;
+        return null;
     }
 }

@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -134,6 +135,9 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
                 }
             }
         };
+        // A1（2026-11-08）：外层退出 Tab 停靠——焦点直达内层 area（描边动画本由内层焦点事件驱动）。
+        // 须在 area 赋值后调用：AWT 内部可能查询覆写后的 isFocusOwner()，内层 null 即 NPE。
+        setFocusable(false);
         area.setOpaque(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
@@ -193,6 +197,13 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
             public void focusLost(FocusEvent e)   { anim.goTo("focus", 0f); }
         });
         MouseAdapter m = new MouseAdapter() {
+            /**
+             * A1（2026-11-08）：点击装饰区（外层与 scroll 双挂，scroll 上的点击转 area 聚焦属预期）
+             * → 焦点直达内层 area。
+             *
+             * @param e 鼠标事件
+             */
+            public void mousePressed(MouseEvent e) { area.requestFocusInWindow(); }
             /**
              * hover 进入：hover 边框动画淡入。
              *
@@ -289,6 +300,15 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
      * @return 错误消息或 null
      */
     public String getValidationError() { return textSupport.getValidationError(); }
+
+    // ===================== A1（2026-11-08）：焦点转发 ====================
+
+    /** A1：焦点直达内层文本域（外层容器非停靠点）。 */
+    @Override public boolean requestFocusInWindow() { return area.requestFocusInWindow(); }
+    @Override public void requestFocus() { area.requestFocus(); }
+    @Override public boolean requestFocus(boolean temporary) { return area.requestFocus(temporary); }
+    @Override public boolean isFocusOwner() { return area.isFocusOwner(); }
+    @Override public boolean hasFocus() { return area.hasFocus(); }
 
     /** 自绘边框：圆角矩形，支持聚焦光晕、hover 背景过渡、禁用态。 */
     @Override
@@ -535,6 +555,56 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         }}); } catch (Throwable t) { ta2Err[0] = t; }
         if (ta2Err[0] != null) throw new RuntimeException(ta2Err[0]);
 
+        // ---- A1（2026-11-08）：焦点直达内层 + hasFocus 镜像 + Tab 停靠（T1 同配方直连）----
+        final Throwable[] taA1Err = {null};
+        final javax.swing.JFrame[] taA1f = {null};
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("A1 ta");
+                f.setSize(400, 160); f.setLayout(new java.awt.FlowLayout());
+                f.add(new AstTextArea("A1", 3, 12)); f.setVisible(true);
+                taA1f[0] = f;
+                // ① 外层 requestFocusInWindow → 焦点应直达内层 area（外层自聚焦即失败）
+                ((java.awt.Container) f.getContentPane()).getComponent(0).requestFocusInWindow();
+            }}); } catch (Throwable t) { taA1Err[0] = t; }
+            if (taA1Err[0] != null) throw new RuntimeException(taA1Err[0]);
+            // 焦点授予是异步的（原生窗口获焦事件排队），非 EDT 条件等待至内层获焦（EDT 空闲可派发）
+            AwaitUtil.edtAwait(() -> {
+                javax.swing.text.JTextComponent inner = innerText((java.awt.Container)
+                        ((java.awt.Container) taA1f[0].getContentPane()).getComponent(0));
+                return inner != null && inner.isFocusOwner();
+            }, 3000, "AstTextArea 焦点直达内层 area");
+            // ② hasFocus 镜像；真实焦点宿主经 KFM 查询（isFocusOwner 已覆写为镜像内层，T1 配方）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                java.awt.Container outer = (java.awt.Container) ((java.awt.Container) taA1f[0].getContentPane()).getComponent(0);
+                javax.swing.text.JTextComponent inner = innerText(outer);
+                assert inner.isFocusOwner() : "requestFocusInWindow 应直达内层 area";
+                assert java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != outer
+                        : "外层不应成为焦点宿主";
+                assert outer.hasFocus() : "hasFocus() 应镜像内层";
+            }}); } catch (Throwable t) { taA1Err[0] = t; }
+            if (taA1Err[0] != null) throw new RuntimeException(taA1Err[0]);
+            // ③ Tab 停靠点：外层不在循环、内层在（FocusTraversalPolicy 离屏推导；
+            //    焦点循环根是窗体本身——contentPane 非循环根，其 getFocusTraversalPolicy() 为 null）
+            {
+                java.awt.Container cycleRoot = taA1f[0];
+                java.awt.FocusTraversalPolicy p = cycleRoot.getFocusTraversalPolicy();
+                java.util.Set<java.awt.Component> fwd = new java.util.HashSet<java.awt.Component>();
+                java.awt.Component c = p.getDefaultComponent(cycleRoot);
+                for (int i = 0; i < 24 && c != null; i++) {
+                    fwd.add(c);
+                    c = p.getComponentAfter(cycleRoot, c);
+                }
+                java.awt.Container outer = (java.awt.Container) ((java.awt.Container) taA1f[0].getContentPane()).getComponent(0);
+                assert !fwd.contains(outer) : "AstTextArea 外层容器不应是 Tab 停靠点";
+                assert fwd.contains(innerText(outer)) : "AstTextArea 内层 area 应是 Tab 停靠点";
+            }
+        } finally {
+            // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { taA1f[0].dispose(); }}); }
+            catch (Throwable ignore) {}
+        }
+
         System.out.println("AstTextArea self-check OK");
     }
 
@@ -543,5 +613,17 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
      */
     public static void main(String[] args) {
         new AstTextArea("test", 3, 20).selfCheck();
+    }
+
+    /** A1 自检辅助：容器内首个文本组件（两级寻径——直接子级是 JScrollPane 时取其 viewport view）。 */
+    private static javax.swing.text.JTextComponent innerText(java.awt.Container c) {
+        for (java.awt.Component ch : c.getComponents()) {
+            if (ch instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) ch;
+            if (ch instanceof JScrollPane) {
+                java.awt.Component view = ((JScrollPane) ch).getViewport().getView();
+                if (view instanceof javax.swing.text.JTextComponent) return (javax.swing.text.JTextComponent) view;
+            }
+        }
+        return null;
     }
 }
