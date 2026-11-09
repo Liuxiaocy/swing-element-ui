@@ -161,6 +161,15 @@ public class AstTree extends AstInteractiveComponent {
     /** II5 节点右键菜单提供器（null=未设置且右键透传）。 */
     private java.util.function.Function<TreeNode, AstContextMenu> nodeContextMenuProvider;
     private Consumer<TreeNode> nodeToggleListener;
+    /** A5：节点点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>> nodeClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>>();
+    /** A5：节点双击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>> nodeDoubleClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>>();
+    /** A5：节点展开/折叠多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>> nodeToggleListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>>();
     // --- 节点级渲染定制（批六追加 B1） ---
     /** 节点 styler：userObject → NodeKind（未设 / userObject 为 null / 返回 null = 默认墨色现状）。 */
     private Function<Object, NodeKind> nodeStyler;
@@ -299,15 +308,19 @@ public class AstTree extends AstInteractiveComponent {
                 }
                 if (clickedExpander) {
                     toggleNode(row.node);
-                    if (nodeToggleListener != null) nodeToggleListener.accept(row.node);
-                } else if (e.getClickCount() == 2 && nodeDoubleClickListener != null) {
+                    if (nodeToggleListener != null) nodeToggleListener.accept(row.node);                               // legacy 槽先（原体）
+                    for (java.util.function.Consumer<TreeNode> l : nodeToggleListeners.snapshot()) l.accept(row.node);   // A5 多播
+                } else if (e.getClickCount() == 2 && (nodeDoubleClickListener != null || nodeDoubleClickListeners.liveCount() > 0)) {
                     // II5 双击：select + 双击回调（单击回调不触发，语义与 clickCount 分流）
+                    // A5：分支条件扩容（legacy 或多播任一在册即入），legacy 行内加回空判——原语义逐字不变
                     selectNode(row.node);
-                    nodeDoubleClickListener.accept(row.node);
+                    if (nodeDoubleClickListener != null) nodeDoubleClickListener.accept(row.node);                     // legacy 槽先（原体）
+                    for (java.util.function.Consumer<TreeNode> l : nodeDoubleClickListeners.snapshot()) l.accept(row.node);   // A5 多播
                 } else {
                     // select
                     selectNode(row.node);
-                    if (nodeClickListener != null) nodeClickListener.accept(row.node);
+                    if (nodeClickListener != null) nodeClickListener.accept(row.node);                                 // legacy 槽先（原体）
+                    for (java.util.function.Consumer<TreeNode> l : nodeClickListeners.snapshot()) l.accept(row.node);   // A5 多播
                 }
             }
         });
@@ -354,7 +367,10 @@ public class AstTree extends AstInteractiveComponent {
      * II5 节点双击回调：双击（左键）节点时触发一次（单击仍走 nodeClickListener）。
      *
      * @param l 双击回调，null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addNodeDoubleClickListener} /
+     *     {@link #removeNodeDoubleClickListener}（null 清除语义由 remove 承接）。
      */
+    @Deprecated
     public void setNodeDoubleClickListener(Consumer<TreeNode> l) { this.nodeDoubleClickListener = l; }
 
     /**
@@ -365,6 +381,15 @@ public class AstTree extends AstInteractiveComponent {
      */
     public void setNodeContextMenuProvider(java.util.function.Function<TreeNode, AstContextMenu> p) { this.nodeContextMenuProvider = p; }
 
+    /**
+     * 设置节点点击监听器。
+     * 点击节点标签区域时回调。
+     * @param l 监听器回调，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addNodeClickListener} /
+     *     {@link #removeNodeClickListener}。
+     */
+    @Deprecated
     public void setNodeClickListener(Consumer<TreeNode> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.nodeClickListener = l;
@@ -375,11 +400,41 @@ public class AstTree extends AstInteractiveComponent {
      * 点击展开图标（▶/▼）时回调。
      * @param l 监听器回调，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addNodeToggleListener} /
+     *     {@link #removeNodeToggleListener}。
      */
+    @Deprecated
     public void setNodeToggleListener(Consumer<TreeNode> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.nodeToggleListener = l;
     }
+
+    /** A5：注册节点点击监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addNodeClickListener(java.util.function.Consumer<TreeNode> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        nodeClickListeners.add(l);
+    }
+
+    /** A5：注销节点点击监听。null/未注册无操作。 */
+    public void removeNodeClickListener(java.util.function.Consumer<TreeNode> l) { nodeClickListeners.remove(l); }
+
+    /** A5：注册节点双击监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addNodeDoubleClickListener(java.util.function.Consumer<TreeNode> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        nodeDoubleClickListeners.add(l);
+    }
+
+    /** A5：注销节点双击监听。null/未注册无操作。 */
+    public void removeNodeDoubleClickListener(java.util.function.Consumer<TreeNode> l) { nodeDoubleClickListeners.remove(l); }
+
+    /** A5：注册节点展开/折叠监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addNodeToggleListener(java.util.function.Consumer<TreeNode> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        nodeToggleListeners.add(l);
+    }
+
+    /** A5：注销节点展开/折叠监听。null/未注册无操作。 */
+    public void removeNodeToggleListener(java.util.function.Consumer<TreeNode> l) { nodeToggleListeners.remove(l); }
 
     /**
      * 设置节点 styler（批六追加 B1）：绘制时每个可见节点以 {@code node.userObject}
@@ -2211,7 +2266,114 @@ public class AstTree extends AstInteractiveComponent {
             assert npT : "null node IAE";
         }
 
-System.out.println("AstTree self-check OK");
+        // ---- A5：监听器多播（三槽 nodeClick/nodeDoubleClick/nodeToggle；样板同 AstInputNumber）----
+        // 触发走用户路径：合成鼠标事件（标签区单击 / clickCount=2 双击 / 展开箭头），与上方既有用例同范式
+        {
+            final Throwable[] a5Err = {null};
+            final TreeNode a5p = new TreeNode("p");
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    // 结构：r(展开) > p(展开: p1,p2) + y —— 行 0=r / 1=p / 2=p1 / 3=p2 / 4=y
+                    TreeNode a5r = new TreeNode("r");
+                    a5p.addChild(new TreeNode("p1"));
+                    a5p.addChild(new TreeNode("p2"));
+                    a5p.setExpanded(true);
+                    a5r.addChild(a5p);
+                    a5r.addChild(new TreeNode("y"));
+                    final AstTree a5t = new AstTree(a5r);
+                    final int a5LabelY = 2 + 1 * a5t.rowH + a5t.rowH / 2;
+                    final int a5LabelX = LEFT_PAD + 1 * INDENT + EXPANDER_W + 8;   // 标签区（expander 之后）
+                    final int a5ExpX = LEFT_PAD + 1 * INDENT + EXPANDER_W / 2;     // 展开箭头区
+                    final java.util.List<String> a5click = new java.util.ArrayList<String>();
+                    final java.util.List<String> a5dbl = new java.util.ArrayList<String>();
+                    final java.util.List<String> a5tog = new java.util.ArrayList<String>();
+                    java.util.function.Consumer<TreeNode> a5c1 = n -> a5click.add("一:" + n.label);
+                    java.util.function.Consumer<TreeNode> a5c2 = n -> a5click.add("二:" + n.label);
+                    java.util.function.Consumer<TreeNode> a5d1 = n -> a5dbl.add("一:" + n.label);
+                    java.util.function.Consumer<TreeNode> a5d2 = n -> a5dbl.add("二:" + n.label);
+                    java.util.function.Consumer<TreeNode> a5g1 = n -> a5tog.add("一:" + n.label);
+                    java.util.function.Consumer<TreeNode> a5g2 = n -> a5tog.add("二:" + n.label);
+                    a5t.addNodeClickListener(a5c1);
+                    a5t.addNodeClickListener(a5c2);
+                    a5t.addNodeDoubleClickListener(a5d1);
+                    a5t.addNodeDoubleClickListener(a5d2);
+                    a5t.addNodeToggleListener(a5g1);
+                    a5t.addNodeToggleListener(a5g2);
+                    // ① 双监听按注册序都触发（三槽；后注册不覆盖 = l1 仍收）
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 1, false));
+                    assert a5click.equals(java.util.Arrays.asList("一:p", "二:p"))
+                            : "① click 双监听注册序: " + a5click;
+                    assert a5dbl.isEmpty() : "① 单击不得触发双击槽: " + a5dbl;
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 2, false));
+                    assert a5dbl.equals(java.util.Arrays.asList("一:p", "二:p"))
+                            : "① doubleClick 双监听注册序: " + a5dbl;
+                    assert a5click.size() == 2 : "① 双击不得触发单击槽: " + a5click;
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5ExpX, a5LabelY, 1, false));
+                    assert a5tog.equals(java.util.Arrays.asList("一:p", "二:p"))
+                            : "① toggle 双监听注册序: " + a5tog;
+                    assert !a5p.isExpanded() : "① 展开箭头点击后 p 应折叠";
+                    // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果（三槽）
+                    a5click.clear(); a5dbl.clear(); a5tog.clear();
+                    a5t.removeNodeClickListener(a5c1);
+                    a5t.removeNodeClickListener(a5c1);
+                    a5t.removeNodeClickListener(null);
+                    a5t.removeNodeClickListener(n -> {});
+                    a5t.removeNodeDoubleClickListener(a5d1);
+                    a5t.removeNodeDoubleClickListener(a5d1);
+                    a5t.removeNodeDoubleClickListener(null);
+                    a5t.removeNodeToggleListener(a5g1);
+                    a5t.removeNodeToggleListener(a5g1);
+                    a5t.removeNodeToggleListener(n -> {});
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 1, false));
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 2, false));
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5ExpX, a5LabelY, 1, false));
+                    assert a5click.equals(java.util.Arrays.asList("二:p")) : "③ remove 后 click 仅 l2: " + a5click;
+                    assert a5dbl.equals(java.util.Arrays.asList("二:p")) : "③ remove 后 double 仅 l2: " + a5dbl;
+                    assert a5tog.equals(java.util.Arrays.asList("二:p")) : "③ remove 后 toggle 仅 l2: " + a5tog;
+                    // ④ add(null) IAE（三槽）
+                    boolean a5Threw = false;
+                    try { a5t.addNodeClickListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ addNodeClickListener(null) 应抛 IAE"; a5Threw = false;
+                    try { a5t.addNodeDoubleClickListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ addNodeDoubleClickListener(null) 应抛 IAE"; a5Threw = false;
+                    try { a5t.addNodeToggleListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ addNodeToggleListener(null) 应抛 IAE";
+                    // ⑤ 旧 setter 回归：legacy 槽先/多播后（click/toggle 的 null IAE 已于文首断言）
+                    a5click.clear(); a5dbl.clear(); a5tog.clear();
+                    a5t.setNodeClickListener(n -> a5click.add("旧:" + n.label));
+                    a5t.setNodeDoubleClickListener(n -> a5dbl.add("旧:" + n.label));
+                    a5t.setNodeToggleListener(n -> a5tog.add("旧:" + n.label));
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 1, false));
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 2, false));
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5ExpX, a5LabelY, 1, false));
+                    assert a5click.equals(java.util.Arrays.asList("旧:p", "二:p"))
+                            : "⑤ click legacy 先/多播后: " + a5click;
+                    assert a5dbl.equals(java.util.Arrays.asList("旧:p", "二:p"))
+                            : "⑤ double legacy 先/多播后: " + a5dbl;
+                    assert a5tog.equals(java.util.Arrays.asList("旧:p", "二:p"))
+                            : "⑤ toggle legacy 先/多播后: " + a5tog;
+                    // ⑤b setNodeDoubleClickListener(null) = 清除（原体：null 不抛 IAE），清除后仅多播 l2
+                    a5t.setNodeDoubleClickListener(null);
+                    a5dbl.clear();
+                    a5t.dispatchEvent(new MouseEvent(a5t, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, a5LabelX, a5LabelY, 2, false));
+                    assert a5dbl.equals(java.util.Arrays.asList("二:p"))
+                            : "⑤b double null 清除后仅多播: " + a5dbl;
+                } catch (Throwable t) { a5Err[0] = t; }
+            }}); } catch (Throwable t) { a5Err[0] = t; }
+            if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
+
+        System.out.println("AstTree self-check OK");
     }
 
     /** S-8 像素采样容差比较（通道差之和 ≤6，与既有离屏采样断言同口径）。 */

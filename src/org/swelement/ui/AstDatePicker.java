@@ -63,6 +63,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
     private String placeholder = AstMessages.get("datepicker.placeholder"); // i18n 批 2 key 化
     private Consumer<LocalDate> dateChangeListener;
+    /** A5：日期变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<LocalDate>> dateChangeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<LocalDate>>();
     private final AstButton invoker;
     private final AnimatedPopup popup;
     private final CalendarPanel calendarPanel;   // 单值模式面板
@@ -534,11 +537,23 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      *
      * @param l 监听器，接收选中的日期，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addDateChangeListener} /
+     *     {@link #removeDateChangeListener}。
      */
+    @Deprecated
     public void setDateChangeListener(Consumer<LocalDate> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.dateChangeListener = l;
     }
+
+    /** A5：注册日期变化监听（多播，注册序触发；仅用户交互路径回调，程序写值不广播——A2 口径不变）。null 抛 IAE。 */
+    public void addDateChangeListener(java.util.function.Consumer<LocalDate> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        dateChangeListeners.add(l);
+    }
+
+    /** A5：注销日期变化监听。null/未注册无操作。 */
+    public void removeDateChangeListener(java.util.function.Consumer<LocalDate> l) { dateChangeListeners.remove(l); }
 
     // ==================== W3-3 弹层键盘（单值模式；range 键位与手输解析按范围申报延后） ====================
 
@@ -835,7 +850,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             selectedDate = clicked;
             calendarPanel.viewMonth = clicked.withDayOfMonth(1);
             updateInvokerText();
-            if (dateChangeListener != null) dateChangeListener.accept(clicked);
+            if (dateChangeListener != null) dateChangeListener.accept(clicked);                                 // legacy 槽先（原体）
+            for (java.util.function.Consumer<LocalDate> l : dateChangeListeners.snapshot()) l.accept(clicked);   // A5 多播
             repaintPanels();
             hideDatePicker();
             return;
@@ -845,7 +861,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         } else if (!endSelected) {
             endDate = clicked; endSelected = true;
             if (startDate.isAfter(endDate)) { LocalDate t = startDate; startDate = endDate; endDate = t; } // 自动交换
-            if (dateChangeListener != null) dateChangeListener.accept(startDate);
+            if (dateChangeListener != null) dateChangeListener.accept(startDate);                                // legacy 槽先（原体）
+            for (java.util.function.Consumer<LocalDate> l : dateChangeListeners.snapshot()) l.accept(startDate); // A5 多播
         } else {
             startDate = clicked; startSelected = true; endSelected = false; endDate = null; hoverDate = null;
         }
@@ -1240,7 +1257,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         LocalDate[] r = sc.range();
         if (isDateDisabled(r[0]) || isDateDisabled(r[1])) return;   // A2：落点（起止两端）含禁用日 → 不应用（不关弹层）
         setDateRange(r[0], r[1]);
-        if (dateChangeListener != null) dateChangeListener.accept(startDate);
+        if (dateChangeListener != null) dateChangeListener.accept(startDate);                                // legacy 槽先（原体）
+        for (java.util.function.Consumer<LocalDate> l : dateChangeListeners.snapshot()) l.accept(startDate);   // A5 多播
         hideDatePicker();
     }
 
@@ -2341,6 +2359,54 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             org.swelement.core.theme.ThemeManager.setCurrent(savedA2Theme);
         }
         assert savedA2Theme.equals(theme().getName()) : "A2 日期禁用矩阵后主题现场应恢复";
+
+        // ---- A5：监听器多播（dateChangeListener；样板同 AstInputNumber）----
+        // 触发走用户路径：onDayClick 直调（日格/footer/键盘三路汇聚门，既有用例同范式）；
+        // 程序路径（setDate/clear 家族）不广播，见块尾回归断言
+        {
+            final AstDatePicker a5dp = new AstDatePicker();
+            final java.util.List<String> a5order = new java.util.ArrayList<String>();
+            java.util.function.Consumer<LocalDate> a5l1 = d -> a5order.add("一:" + d);
+            java.util.function.Consumer<LocalDate> a5l2 = d -> a5order.add("二:" + d);
+            final Throwable[] a5Err = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    a5dp.addDateChangeListener(a5l1);
+                    a5dp.addDateChangeListener(a5l2);
+                    // ① 双监听按注册序都触发
+                    a5dp.onDayClick(LocalDate.of(2026, 9, 1), null);
+                    assert a5order.equals(java.util.Arrays.asList("一:2026-09-01", "二:2026-09-01"))
+                            : "① 双监听注册序: " + a5order;
+                    // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+                    a5order.clear();
+                    a5dp.removeDateChangeListener(a5l1);
+                    a5dp.removeDateChangeListener(a5l1);
+                    a5dp.removeDateChangeListener(null);
+                    a5dp.removeDateChangeListener(d -> {});
+                    a5dp.onDayClick(LocalDate.of(2026, 9, 2), null);
+                    assert a5order.equals(java.util.Arrays.asList("二:2026-09-02"))
+                            : "③ remove 幂等后仅 l2: " + a5order;
+                    // ④ add(null) IAE + 旧 setter null IAE（原体）
+                    boolean a5Threw = false;
+                    try { a5dp.addDateChangeListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ addDateChangeListener(null) 应抛 IAE"; a5Threw = false;
+                    try { a5dp.setDateChangeListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ 旧 setDateChangeListener(null) 仍抛 IAE（原行为原样）";
+                    // ⑤ 旧 setter 回归：legacy 槽先/多播后
+                    a5order.clear();
+                    a5dp.setDateChangeListener(d -> a5order.add("旧:" + d));
+                    a5dp.onDayClick(LocalDate.of(2026, 9, 3), null);
+                    assert a5order.equals(java.util.Arrays.asList("旧:2026-09-03", "二:2026-09-03"))
+                            : "⑤ legacy 先/多播后: " + a5order;
+                    // 程序路径回归：setDate 不广播（与 setDate/clear 家族口径一致，legacy/多播均静默）
+                    a5order.clear();
+                    a5dp.setDate(LocalDate.of(2026, 9, 4));
+                    assert LocalDate.of(2026, 9, 4).equals(a5dp.getDate()) : "程序路径前提：值确有变化";
+                    assert a5order.isEmpty() : "程序路径 setDate 不应广播: " + a5order;
+                } catch (Throwable t) { a5Err[0] = t; }
+            }}); } catch (Throwable t) { a5Err[0] = t; }
+            if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
 
         System.out.println("AstDatePicker self-check OK");
     }

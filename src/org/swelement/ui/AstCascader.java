@@ -131,6 +131,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 选择变更监听器 */
     private Consumer<List<String>> selectionListener;
+    /** A5：选择变更多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<String>>> selectionListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<String>>>();
 
     /** 当前选中的路径 */
     private final List<Option> selectedPath = new ArrayList<Option>();
@@ -277,11 +280,23 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      *
      * @param l 选择监听器，接收选中路径的标签列表
      * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addSelectionListener} /
+     *     {@link #removeSelectionListener}。
      */
+    @Deprecated
     public void setSelectionListener(Consumer<List<String>> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.selectionListener = l;
     }
+
+    /** A5：注册选择变化监听（多播，注册序触发；仅用户交互路径回调，程序写值不广播——A2 口径不变）。null 抛 IAE。 */
+    public void addSelectionListener(java.util.function.Consumer<List<String>> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        selectionListeners.add(l);
+    }
+
+    /** A5：注销选择变化监听。null/未注册无操作。 */
+    public void removeSelectionListener(java.util.function.Consumer<List<String>> l) { selectionListeners.remove(l); }
 
     /**
      * 设置多选模式（B2）。切换模式会<b>清空当前选中/勾选状态</b>（单选路径与多选勾选）；
@@ -937,10 +952,17 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 }
                 updateInvokerText();
                 columnsContainer.repaint();
-                if (nowChecked && selectionListener != null) {
-                    List<String> path = new ArrayList<String>();
-                    for (Option o : selectedPath) path.add(o.label);
-                    selectionListener.accept(path);
+                if (nowChecked) {
+                    if (selectionListener != null) {
+                        List<String> path = new ArrayList<String>();
+                        for (Option o : selectedPath) path.add(o.label);
+                        selectionListener.accept(path);                                  // legacy 槽先（原体）
+                    }
+                    for (java.util.function.Consumer<List<String>> l : selectionListeners.snapshot()) {   // A5 多播（可变负载：每监听器独立 new ArrayList）
+                        List<String> path = new ArrayList<String>();
+                        for (Option o : selectedPath) path.add(o.label);
+                        l.accept(path);
+                    }
                 }
                 return;
             }
@@ -966,7 +988,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         } else {
             // Leaf or max level reached → selection complete
             updateInvokerText();
-            if (selectionListener != null) selectionListener.accept(getSelectedPath());
+            if (selectionListener != null) selectionListener.accept(getSelectedPath());                                  // legacy 槽先（原体）
+            for (java.util.function.Consumer<List<String>> l : selectionListeners.snapshot()) l.accept(getSelectedPath());   // A5 多播（可变负载：每监听器独立取 getSelectedPath() 新表）
             hideCascader();
         }
     }
@@ -1847,6 +1870,57 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         assert "广东 / 广州 / 天河区".equals(fc.getFormValue()) : "禁用字段 setFormValue 回填照常";
         fc.showCascader();
         assert !fc.isOpen() : "禁用字段 showCascader 不开（T1 门）";
+
+        // ---- A5：监听器多播（selectionListener；样板同 AstInputNumber）----
+        // 触发走用户路径：onColumnClick 合成（R9 裁定——CascaderRow mousePressed 的同一入口）；
+        // 程序路径（setSelectedPath/setFormValue）不广播，见尾部 R9 回归断言
+        {
+            final Option a5a = new Option("甲");
+            final Option a5b = new Option("乙");
+            final AstCascader a5cs = new AstCascader(java.util.Arrays.asList(a5a, a5b), 1);
+            final java.util.List<String> a5order = new java.util.ArrayList<String>();
+            // 可变负载独立性探针：l1 收到即清空自己的表（交叉篡改靶），l2 的表须不受影响
+            java.util.function.Consumer<List<String>> a5l1 = new java.util.function.Consumer<List<String>>() {
+                /** 收听并篡改。 */
+                public void accept(List<String> p) { a5order.add("一:" + p.size() + ":" + p.get(0)); p.clear(); }
+            };
+            java.util.function.Consumer<List<String>> a5l2 = new java.util.function.Consumer<List<String>>() {
+                /** 收听。 */
+                public void accept(List<String> p) { a5order.add("二:" + p.size() + ":" + p.get(0)); }
+            };
+            a5cs.addSelectionListener(a5l1);
+            a5cs.addSelectionListener(a5l2);
+            // ① 双监听按注册序都触发 + 每监听器独立负载（共享同一表则 l2 收到空表）
+            a5cs.onColumnClick(0, a5a);
+            assert a5order.equals(java.util.Arrays.asList("一:1:甲", "二:1:甲"))
+                    : "① 双监听注册序+独立负载: " + a5order;
+            // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+            a5order.clear();
+            a5cs.removeSelectionListener(a5l1);
+            a5cs.removeSelectionListener(a5l1);
+            a5cs.removeSelectionListener(null);
+            a5cs.removeSelectionListener(p -> {});
+            a5cs.onColumnClick(0, a5b);
+            assert a5order.equals(java.util.Arrays.asList("二:1:乙")) : "③ remove 幂等后仅 l2: " + a5order;
+            // ④ add(null) IAE
+            boolean a5Threw = false;
+            try { a5cs.addSelectionListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+            assert a5Threw : "④ addSelectionListener(null) 应抛 IAE";
+            // ⑤ 旧 setter 回归：legacy 槽先/多播后（null IAE 已于文首断言）
+            a5order.clear();
+            a5cs.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+                /** 收听。 */
+                public void accept(List<String> p) { a5order.add("旧:" + p.size() + ":" + p.get(0)); }
+            });
+            a5cs.onColumnClick(0, a5a);
+            assert a5order.equals(java.util.Arrays.asList("旧:1:甲", "二:1:甲"))
+                    : "⑤ legacy 先/多播后: " + a5order;
+            // R9 回归：程序路径不广播（setSelectedPath 真值变化 甲→乙，legacy/多播均静默）
+            a5order.clear();
+            a5cs.setSelectedPath(java.util.Arrays.asList("乙"));
+            assert "乙".equals(a5cs.getFormValue()) : "R9 前提：程序写值确有变化";
+            assert a5order.isEmpty() : "R9 程序路径 setSelectedPath 不应广播: " + a5order;
+        }
 
         System.out.println("AstCascader self-check OK");
     }

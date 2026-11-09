@@ -55,6 +55,9 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
     private float svCacheHue = -1;
     /** 颜色变更回调。 */
     private java.util.function.Consumer<Color> colorListener;
+    /** A5：颜色变更多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Color>> colorListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Color>>();
     /** 弹层。 */
     private final AnimatedPopup popup = new AnimatedPopup();
     /** 弹层是否已懒注册。 */
@@ -110,7 +113,10 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             float[] hsb = Color.RGBtoHSB(c.getRed(), c.getGreen(), c.getBlue(), null);
             this.hue = hsb[0]; this.sat = hsb[1]; this.bri = hsb[2];
         }
-        if (fromUser && colorListener != null) colorListener.accept(c);
+        if (fromUser) {
+            if (colorListener != null) colorListener.accept(c);                                          // legacy 槽先（原体）
+            for (java.util.function.Consumer<Color> l : colorListeners.snapshot()) l.accept(c);   // A5 多播
+        }
         repaint();
     }
 
@@ -125,8 +131,20 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
      * 注册颜色变更回调（null 清除）。
      *
      * @param l 回调
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addColorListener} /
+     *     {@link #removeColorListener}（null 清除语义由 remove 承接）。
      */
+    @Deprecated
     public void setColorListener(java.util.function.Consumer<Color> l) { this.colorListener = l; }
+
+    /** A5：注册颜色变更监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addColorListener(java.util.function.Consumer<Color> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        colorListeners.add(l);
+    }
+
+    /** A5：注销颜色变更监听。null/未注册无操作。 */
+    public void removeColorListener(java.util.function.Consumer<Color> l) { colorListeners.remove(l); }
 
     /**
      * 覆写预设色板。
@@ -277,7 +295,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
         Color c = Color.getHSBColor(hue, sat, bri);
         this.color = c;
         hexField.setText(hex(c));
-        if (colorListener != null) colorListener.accept(c);
+        if (colorListener != null) colorListener.accept(c);                                   // legacy 槽先（原体）
+        for (java.util.function.Consumer<Color> l : colorListeners.snapshot()) l.accept(c);   // A5 多播
         svPanel.repaint();
     }
 
@@ -288,7 +307,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
         Color c = Color.getHSBColor(hue, sat, bri);
         this.color = c;
         hexField.setText(hex(c));
-        if (colorListener != null) colorListener.accept(c);
+        if (colorListener != null) colorListener.accept(c);                                   // legacy 槽先（原体）
+        for (java.util.function.Consumer<Color> l : colorListeners.snapshot()) l.accept(c);   // A5 多播
         hueStrip.repaint(); svPanel.repaint();
     }
 
@@ -652,6 +672,55 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
         } catch (Throwable at2) { aaErr[0] = at2; }
         if (aaErr[0] != null) throw new RuntimeException(aaErr[0]);
         assert savedVisTheme.equals(theme().getName()) : "禁用视觉 AA 矩阵后主题现场应恢复";
+
+        // ---- A5：监听器多播（colorListener；样板同 AstInputNumber）----
+        // 触发走用户路径：hex 输入回车提交（applyHex → setColorInternal(fromUser=true) → fire，既有用例同范式）
+        {
+            final AstColorPicker a5cp = new AstColorPicker(new Color(0x1E, 0x6F, 0xFF));
+            final java.util.List<String> a5order = new java.util.ArrayList<String>();
+            java.util.function.Consumer<Color> a5l1 = c -> a5order.add("一:" + hex(c));
+            java.util.function.Consumer<Color> a5l2 = c -> a5order.add("二:" + hex(c));
+            final Throwable[] a5Err = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    a5cp.addColorListener(a5l1);
+                    a5cp.addColorListener(a5l2);
+                    // ① 双监听按注册序都触发
+                    a5cp.hexField.setText("#123456");
+                    a5cp.applyHex();
+                    assert a5order.equals(java.util.Arrays.asList("一:#123456", "二:#123456"))
+                            : "① 双监听注册序: " + a5order;
+                    // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+                    a5order.clear();
+                    a5cp.removeColorListener(a5l1);
+                    a5cp.removeColorListener(a5l1);
+                    a5cp.removeColorListener(null);
+                    a5cp.removeColorListener(c -> {});
+                    a5cp.hexField.setText("#654321");
+                    a5cp.applyHex();
+                    assert a5order.equals(java.util.Arrays.asList("二:#654321"))
+                            : "③ remove 幂等后仅 l2: " + a5order;
+                    // ④ add(null) IAE
+                    boolean a5Threw = false;
+                    try { a5cp.addColorListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ addColorListener(null) 应抛 IAE";
+                    // ⑤ 旧 setter 回归：legacy 槽先/多播后；setColorListener(null)=清除（原体：null 不抛 IAE）
+                    a5order.clear();
+                    a5cp.setColorListener(c -> a5order.add("旧:" + hex(c)));
+                    a5cp.hexField.setText("#ABCDEF");
+                    a5cp.applyHex();
+                    assert a5order.equals(java.util.Arrays.asList("旧:#ABCDEF", "二:#ABCDEF"))
+                            : "⑤ legacy 先/多播后: " + a5order;
+                    a5cp.setColorListener(null);   // 原体：null 清除
+                    a5order.clear();
+                    a5cp.hexField.setText("#010203");
+                    a5cp.applyHex();
+                    assert a5order.equals(java.util.Arrays.asList("二:#010203"))
+                            : "⑤ null 清除后仅多播: " + a5order;
+                } catch (Throwable t) { a5Err[0] = t; }
+            }}); } catch (Throwable t) { a5Err[0] = t; }
+            if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
 
         System.out.println("AstColorPicker self-check OK");
     }

@@ -156,6 +156,9 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     private String placeholder = AstMessages.get("cascader.placeholder");
     /** 选择变化监听器（路径口径，与 AstCascader.setSelectionListener 同形）。 */
     private Consumer<String> selectionListener;
+    /** A5：选择变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> selectionListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
 
     private boolean popupShown;
     private boolean invalid;
@@ -404,11 +407,23 @@ public void clearSelection() {
      *
      * @param l 监听器，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addSelectionListener} /
+     *     {@link #removeSelectionListener}。
      */
+    @Deprecated
     public void setSelectionListener(Consumer<String> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.selectionListener = l;
     }
+
+    /** A5：注册选择变化监听（多播，注册序触发；路径实际变化才回调，同值守卫同旧口径）。null 抛 IAE。 */
+    public void addSelectionListener(java.util.function.Consumer<String> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        selectionListeners.add(l);
+    }
+
+    /** A5：注销选择变化监听。null/未注册无操作。 */
+    public void removeSelectionListener(java.util.function.Consumer<String> l) { selectionListeners.remove(l); }
 
     // ==================== 表单接口 ====================
 
@@ -507,8 +522,9 @@ public void clearSelection() {
         syncMasterSelection();
         updateDisplay();
         String newPath = getSelectedPath();
-        if (!oldPath.equals(newPath) && selectionListener != null) {
-            selectionListener.accept(newPath);
+        if (!oldPath.equals(newPath)) {
+            if (selectionListener != null) selectionListener.accept(newPath);                                      // legacy 槽先（原体）
+            for (java.util.function.Consumer<String> l : selectionListeners.snapshot()) l.accept(newPath);   // A5 多播
         }
     }
 
@@ -1344,6 +1360,61 @@ public void clearSelection() {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "对比度矩阵后主题现场应恢复";
+
+        // ---- A5：监听器多播（selectionListener；样板同 AstInputNumber）----
+        // 触发走用户路径：弹层内树节点合成点击（⑤c 同款几何与入口——setNodeClickListener → applySelection → fire）
+        {
+            Node a5root = new Node("华东区");
+            a5root.addChild(new Node("上海"));
+            a5root.addChild(new Node("杭州市"));
+            final AstTreeSelect a5ts = new AstTreeSelect(a5root);
+            final AstTree a5pt = a5ts.treeView();
+            assert a5pt != null : "A5 前提：弹层内树已随 setTree 创建";
+            final int a5ySh = 2 + 1 * 26 + 13;   // 行 1 = 上海（depth 1）
+            final int a5yHz = 2 + 2 * 26 + 13;   // 行 2 = 杭州市（depth 1）
+            final java.util.List<String> a5order = new java.util.ArrayList<String>();
+            java.util.function.Consumer<String> a5l1 = p -> a5order.add("一:" + p);
+            java.util.function.Consumer<String> a5l2 = p -> a5order.add("二:" + p);
+            final Throwable[] a5Err = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    a5ts.addSelectionListener(a5l1);
+                    a5ts.addSelectionListener(a5l2);
+                    // ① 双监听按注册序都触发（路径实际变化：未选 → 杭州市）
+                    a5pt.dispatchEvent(new MouseEvent(a5pt, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 80, a5yHz, 1, false));
+                    assert a5order.equals(java.util.Arrays.asList("一:华东区/杭州市", "二:华东区/杭州市"))
+                            : "① 双监听注册序: " + a5order;
+                    // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果（路径变化：杭州市 → 上海）
+                    a5order.clear();
+                    a5ts.removeSelectionListener(a5l1);
+                    a5ts.removeSelectionListener(a5l1);
+                    a5ts.removeSelectionListener(null);
+                    a5ts.removeSelectionListener(p -> {});
+                    a5pt.dispatchEvent(new MouseEvent(a5pt, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 80, a5ySh, 1, false));
+                    assert a5order.equals(java.util.Arrays.asList("二:华东区/上海"))
+                            : "③ remove 幂等后仅 l2: " + a5order;
+                    // ④ add(null) IAE
+                    boolean a5Threw = false;
+                    try { a5ts.addSelectionListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+                    assert a5Threw : "④ addSelectionListener(null) 应抛 IAE";
+                    // ⑤ 旧 setter 回归：legacy 槽先/多播后（null IAE 已于文首断言；路径变化：上海 → 杭州市）
+                    a5order.clear();
+                    a5ts.setSelectionListener(p -> a5order.add("旧:" + p));
+                    a5pt.dispatchEvent(new MouseEvent(a5pt, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 80, a5yHz, 1, false));
+                    assert a5order.equals(java.util.Arrays.asList("旧:华东区/杭州市", "二:华东区/杭州市"))
+                            : "⑤ legacy 先/多播后: " + a5order;
+                    // ⑤b 同值守卫回归（原体行为）：再点同一节点（杭州市）不触发任何监听
+                    a5order.clear();
+                    a5pt.dispatchEvent(new MouseEvent(a5pt, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 80, a5yHz, 1, false));
+                    assert a5order.isEmpty() : "⑤b 同值重设不应触发（原体行为）: " + a5order;
+                } catch (Throwable t) { a5Err[0] = t; }
+            }}); } catch (Throwable t) { a5Err[0] = t; }
+            if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
 
         System.out.println("AstTreeSelect self-check OK");
     }
