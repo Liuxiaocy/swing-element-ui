@@ -404,7 +404,9 @@ public class AstTableModel {
      *
      * <p>随行同步移动的 raw 键控状态：详情展开标记（{@link #toggleExpanded}）、行状态
      * （{@link #setRowStatus}）、合并单元格（{@link #setSpan}）——状态属于行业务记录，
-     * 不随位置丢失。树模式抛 {@link IllegalArgumentException}（V1 边界：父行先行登记的
+     * 不随位置丢失。越界键（raw ≥ 行数——{@code setRowStatus}/{@code setSpan} 只拒负数
+     * 不拒上界的写入）原样保留不平移（批次A①1.3，core {@code remapUndoStack} 同款语义）。
+     * 树模式抛 {@link IllegalArgumentException}（V1 边界：父行先行登记的
      * raw 序是树结构不变量，重排会破坏「父先于子」约束；拖拽手势在树模式下前置禁用，
      * 本守卫为直改模型的防御层）。视图重建按既有口径清空模型侧选择并通知
      * {@link SelectionListener}（门面同步清 UI 侧选择，拖拽落位后由内核重选被拖行）。</p>
@@ -427,14 +429,14 @@ public class AstTableModel {
         if (!rowStatus.isEmpty()) {
             Map<Integer, Status> st = new HashMap<Integer, Status>();
             for (Map.Entry<Integer, Status> e : rowStatus.entrySet())
-                st.put(Integer.valueOf(map[e.getKey().intValue()]), e.getValue());
+                st.put(Integer.valueOf(remapKey(map, e.getKey().intValue())), e.getValue());
             rowStatus.clear();
             rowStatus.putAll(st);
         }
         if (!spans.isEmpty()) {
             Map<Long, int[]> sp = new HashMap<Long, int[]>();
             for (Map.Entry<Long, int[]> e : spans.entrySet())
-                sp.put(spanKey(map[(int) (e.getKey() >> 16)], (int) (e.getKey() & 0xFFFFL)), e.getValue());
+                sp.put(spanKey(remapKey(map, (int) (e.getKey() >> 16)), (int) (e.getKey() & 0xFFFFL)), e.getValue());
             spans.clear();
             spans.putAll(sp);
         }
@@ -464,13 +466,28 @@ public class AstTableModel {
         return map;
     }
 
-    /** raw 键控集合按映射重排（原地；空集合零开销）。 */
+    /** raw 键控集合按映射重排（原地；空集合零开销；越界键同 {@link #remapKey} 原样保留——
+     *  expanded/treeExpanded 写入口（{@link #toggleExpanded} 等）界内校验，正常路径不可达，防御同核）。 */
     private static void remapRawSet(int[] map, Set<Integer> set) {
         if (set.isEmpty()) return;
         Set<Integer> out = new HashSet<Integer>(set.size());
-        for (Integer k : set) out.add(Integer.valueOf(map[k.intValue()]));
+        for (Integer k : set) out.add(Integer.valueOf(remapKey(map, k.intValue())));
         set.clear();
         set.addAll(out);
+    }
+
+    /**
+     * 键平移取值（批次A①1.3）：界内取 {@code map[k]} 平移、越界键原样保留——core 侧
+     * {@code AstTableCore.remapUndoStack} 同款语义（越界键应用时本就跳过/原样保留）。
+     * {@link #setRowStatus}/{@link #setSpan} 只拒负数不拒上界，越界 raw 键可达；无界
+     * {@code map[k]} 取值会 AIOOBE 且抛在 raw 已移、键控层未平移之间（半更新态）。
+     *
+     * @param map old raw → new raw 映射（长度 = 行数）
+     * @param k   旧 raw 键
+     * @return 新 raw 键；越界键返回 k 本身
+     */
+    private static int remapKey(int[] map, int k) {
+        return k >= 0 && k < map.length ? map[k] : k;
     }
 
     // --- A4：手术式删行（removeRows 的模型落点；门面编排级联收集与内核平移）---
@@ -1773,6 +1790,23 @@ public class AstTableModel {
         assert mmSel[0] > mmSelBefore : "moveRow 通知 SelectionListener";
         assert mm.isExpanded(0) && mm.getRowStatus(0) == Status.WARNING
             : "再移回后状态还原到 raw0";
+        // --- 批次A清理① 1.3：moveRow 越界键原样保留（core remapUndoStack 同款语义）——
+        // setRowStatus/setSpan 只拒负数不拒上界，越界 raw 键可达；无界 map[k] 取值 AIOOBE
+        // 且抛在 raw 已移、键控层未平移之间（半更新态）---
+        AstTableModel mo = new AstTableModel(Arrays.asList(cn, ca));
+        mo.addRow("a", 1); mo.addRow("b", 2); mo.addRow("c", 3);
+        mo.setRowStatus(9, Status.WARNING);   // 越界 raw 键（9 > n-1）
+        mo.setSpan(9, 0, 2, 1);               // 越界锚点 span
+        mo.moveRow(0, 2);                     // 现状：rowStatus remap map[9] AIOOBE
+        assert "b".equals(mo.getValueAtView(0, 0)) && "c".equals(mo.getValueAtView(1, 0))
+            && "a".equals(mo.getValueAtView(2, 0))
+            : "1.3 moveRow(0,2) → [b,c,a]（越界键不阻断平移）";
+        assert mo.getRowStatus(9) == Status.WARNING : "1.3 越界 rowStatus 键原样保留";
+        assert mo.getSpan(9, 0)[0] == 2 : "1.3 越界 span 键原样保留";
+        mo.setRowStatus(1, Status.SUCCESS);   // 界内键对照（同批）
+        mo.moveRow(0, 2);                     // [b,c,a] → [c,a,b]
+        assert mo.getRowStatus(0) == Status.SUCCESS : "1.3 界内键照常平移（raw1 → raw0）";
+        assert mo.getRowStatus(9) == Status.WARNING : "1.3 越界键仍原样保留（平移不动）";
         // 树模式 IAE（V1 边界：父行先行登记的 raw 序为树结构不变量）
         AstTableModel mtree2 = new AstTableModel(Arrays.asList(cn, ca));
         int mtRoot = mtree2.addRow(-1, new Object[]{"父", 1});

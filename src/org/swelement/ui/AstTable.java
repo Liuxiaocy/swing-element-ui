@@ -971,13 +971,16 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     /**
      * 按叶子列排序（升/降/无）；切换会清空选择。
      * 排序按 src 原始值比较（编辑值不参与排序键，见类 javadoc 语义变化申报 3）。
+     * 进行中的单元格编辑先收口（批次A①1.1：stop 提交按正确 raw 落格、随换位保持；
+     * 提交被拒则取消）。
      *
      * @param leafCol 叶子列索引
      * @param dir     排序方向
      * @throws IllegalArgumentException 如果 dir 为 null
      */
     public void setSort(int leafCol, AstTableModel.SortDir dir) {
-        core.setSort(leafCol, dir);
+        closeEditSession(true);   // 批次A①1.1：排序前收口进行中编辑（stop 优先——按正确 raw 提交，
+        core.setSort(leafCol, dir);   // raw 键排序下稳定，提交后随换位自然保持；不收口则编辑器绑旧视图行号串行）
     }
     /**
      * 按叶子列文本子串筛选（内核 RowFilter：列包含匹配、多列 AND，1.x filterQueries 语义）；
@@ -1041,11 +1044,13 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public int getPageSize() { return model.getPageSize(); }
     /**
      * 切换到指定页（1 基；越界钳到最后一页，下界钳 1），内核视图刷新为该页。
-     * 触发视图重建，清空选择（与排序/筛选同口径）。
+     * 触发视图重建，清空选择（与排序/筛选同口径）；进行中的单元格编辑先收口
+     * （批次A①1.1：stop 提交按正确 raw 落格、随页保持；提交被拒则取消）。
      *
      * @param page 目标页号（1 基）
      */
     public void setPage(int page) {
+        closeEditSession(true);   // 批次A①1.1：翻页前收口（同 setSort——分页整体换 view，编辑器绑旧页行号）
         model.setPage(page);
         core.refresh();
         syncEmptyState();
@@ -4750,6 +4755,50 @@ System.out.println("AstTable self-check OK");
             assert !open5 : "I1⑤ clearRows 后编辑会话已收口（cancel）";
 
             e1.dispose(); e2.dispose(); e3.dispose(); e4.dispose(); e5.dispose();
+        }
+
+        // ---- 批次A清理① 1.1：排序/翻页收口编辑会话（stop 优先）——A4 I1 的排序/翻页延伸。
+        // 模型侧排序（无 SORTED 事件）与分页切片（整体换 view）均不重定位不取消 JTable 编辑器，
+        // 事后 Enter 绑旧视图行号串到同号新行（b 的编辑落换位后的同号行）。入口 stop 收口后
+        // 提交按正确 raw 落格，随后随排序/翻页自然保持（raw 键在排序/翻页下稳定，用户数据不丢）。
+        // 兜底 stopCellEditing 模拟用户事后按 Enter（未收口时此提交串行）----
+        {
+            // ① 编辑 b 行 → setSort 视图换位 → 事后 Enter：提交落 b（排序后视图行 2）非同号行 a
+            AstTable s1 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            s1.addRow("a", 1); s1.addRow("b", 2); s1.addRow("c", 0);
+            JTable js1 = s1.core.getTable();
+            assert js1.editCellAt(1, 0) : "1.1① 前置：b 行进入编辑";
+            ((JTextField) js1.getEditorComponent()).setText("b改");
+            s1.setSort(1, AstTableModel.SortDir.ASC);   // 视图换位 c/a/b，视图行 1 换人为 a
+            boolean s1Open = js1.isEditing();
+            if (s1Open) js1.getCellEditor().stopCellEditing();   // 用户事后 Enter（未收口时串到视图行 1 = a）
+            assert "c".equals(s1.getValueAt(0, 0)) && "a".equals(s1.getValueAt(1, 0))
+                && "b改".equals(s1.getValueAt(2, 0))
+                : "1.1① 排序提交落 b（ASC 视图行 2）、a 不受串写, got "
+                + s1.getValueAt(0, 0) + "/" + s1.getValueAt(1, 0) + "/" + s1.getValueAt(2, 0);
+            assert !s1Open : "1.1① setSort 后编辑会话已收口（stop 提交）";
+            assert s1.isRowDirty(2) && !s1.isRowDirty(1) : "1.1① b 的提交随行（脏在视图行 2 非 1）";
+
+            // ② 编辑 b 行 → setPage 翻页 → 事后 Enter：提交落 b（翻页前页外）非新页同号行 d
+            AstTable s2 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            s2.addRow("a", 0); s2.addRow("b", 1); s2.addRow("c", 2); s2.addRow("d", 3);
+            s2.setPageSize(2);   // 页 1 = a/b
+            JTable js2 = s2.core.getTable();
+            assert js2.editCellAt(1, 0) : "1.1② 前置：b 行进入编辑";
+            ((JTextField) js2.getEditorComponent()).setText("b改");
+            s2.setPage(2);   // 页 2 = c/d，视图行 1 换人为 d
+            boolean s2Open = js2.isEditing();
+            if (s2Open) js2.getCellEditor().stopCellEditing();   // 未收口时串到新页视图行 1 = d
+            assert "c".equals(s2.getValueAt(0, 0)) && "d".equals(s2.getValueAt(1, 0))
+                : "1.1② 新页同号行 d 不受串写, got " + s2.getValueAt(0, 0) + "/" + s2.getValueAt(1, 0);
+            assert !s2Open : "1.1② setPage 后编辑会话已收口（stop 提交）";
+            s2.setPage(1);   // 回页 1 验证提交随 b 保持（raw 键翻页下稳定）
+            assert "b改".equals(s2.getValueAt(1, 0)) && s2.isRowDirty(1)
+                : "1.1② 翻页提交落 b（回页后视图行 1）, got " + s2.getValueAt(1, 0);
+
+            s1.dispose(); s2.dispose();
         }
 
         // ---- A4 终审 I2：门面数据视图行 → raw 换算（rawRowOf / getSelectedRawRows）——与

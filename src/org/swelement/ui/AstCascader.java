@@ -445,9 +445,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         }
     }
 
-    /** 键位分发（未开静默）。 */
+    /** 键位分发（未开静默；1.2：kbdLevel 上界再守卫——钳制后正常不可达，防御悬空态）。 */
     private void runKbdAction(int idx) {
-        if (!open || kbdLevel < 0) return;
+        if (!open || kbdLevel < 0 || kbdLevel >= columns.size()) return;
         if (idx == 0) moveKbd(-1);
         else if (idx == 1) moveKbd(1);
         else if (idx == 2) expandKbd();
@@ -890,6 +890,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 break;
             }
         }
+        // 批次A①1.2：列变少钳制——弹层开着程序回填/清空（refreshAfterBackfill）与展开路径
+        // 共用本重建口，列数可能少于当前键盘激活列（kbdLevel 悬空），方向键 columns.get(kbdLevel)
+        // 会越界——钳回合法域（kbdLevel ∈ [0, columns-1]；-1 未激活不动；columns 重建后恒 ≥1，空为防御）
+        if (columns.isEmpty()) kbdLevel = -1;
+        else if (kbdLevel >= columns.size()) kbdLevel = columns.size() - 1;
         // Add separator between columns
         columnsContainer.revalidate();
         columnsContainer.repaint();
@@ -1733,6 +1738,55 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             }});
         } catch (Throwable t) { kbErr[0] = t; }
         if (kbErr[0] != null) throw new RuntimeException(kbErr[0]);
+
+        // ===== 批次A清理① 1.2：列变少键盘游标钳制——弹层开着程序回填/清空后列数可能少于当前
+        // 激活列（kbdLevel 悬空），方向键 columns.get(kbdLevel) 越界（现状 IOOBE）。钳制后
+        // 游标 ∈ 合法域（kbdLevel ∈ [0, columns-1]；未激活 -1 不动）=====
+        final AstCascader c12 = new AstCascader(java.util.Arrays.asList(zj, gd2), 3);
+        final Throwable[] a12Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("Cascader clamp SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(c12); jf.validate();
+                        c12.showCascader();
+                        // 浙江 →（列 1）↓ 杭州 →（列 2）：三层展开 3 列、游标 {2,0}
+                        c12.getActionMap().get("csc-right").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-right"));
+                        c12.getActionMap().get("csc-down").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-down"));
+                        c12.getActionMap().get("csc-right").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-right"));
+                        assert c12.columns.size() == 3 : "1.2 前置：三层展开 3 列";
+                        assert java.util.Arrays.equals(c12.getKeyboardActive(), new int[]{2, 0}) : "1.2 前置：游标 {2,0}";
+                        // 回填单列路径（弹层开着——程序回填场景）：列缩为 2，原 level 2 悬空
+                        assert c12.setSelectedPath(java.util.Arrays.asList("浙江")) : "1.2 回填命中";
+                        assert c12.columns.size() == 2 : "1.2 回填后列变少（根 + 浙江子列）";
+                        // 方向键不抛且游标 ∈ 合法域（现状：columns.get(2) IOOBE）
+                        c12.getActionMap().get("csc-down").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-down"));
+                        int[] cur = c12.getKeyboardActive();
+                        assert cur != null && cur[0] >= 0 && cur[0] < c12.columns.size()
+                                && cur[1] >= 0 && cur[1] < c12.columns.get(cur[0]).optionCount()
+                                : "1.2 ↓ 后游标合法, got " + java.util.Arrays.toString(cur);
+                        c12.getActionMap().get("csc-up").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-up"));
+                        c12.getActionMap().get("csc-left").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-left"));
+                        cur = c12.getKeyboardActive();
+                        assert cur != null && cur[0] >= 0 && cur[0] < c12.columns.size()
+                                : "1.2 ← 回级后游标合法, got " + java.util.Arrays.toString(cur);
+                        // 清空 → 单列（根列）：↓/← 均不抛、游标钳 0 级行合法
+                        c12.clear();
+                        assert c12.columns.size() == 1 : "1.2 clear 后单列";
+                        c12.getActionMap().get("csc-down").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-down"));
+                        c12.getActionMap().get("csc-left").actionPerformed(new java.awt.event.ActionEvent(c12, 0, "csc-left"));
+                        cur = c12.getKeyboardActive();
+                        assert cur != null && cur[0] == 0 && cur[1] >= 0
+                                && cur[1] < c12.columns.get(0).optionCount()
+                                : "1.2 clear 后游标钳 0 级行合法, got " + java.util.Arrays.toString(cur);
+                        c12.hideCascader();
+                        assert c12.getKeyboardActive() == null : "1.2 关闭清游标";
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { a12Err[0] = t; }
+            }});
+        } catch (Throwable t) { a12Err[0] = t; }
+        if (a12Err[0] != null) throw new RuntimeException(a12Err[0]);
 
         // ===== A2：禁用四路（setEnabled 真正生效）=====
         // ①程序开合被拦 ②值设置照常（表单只读回填场景；此处用 clear，setFormValue/setSelectedPath
