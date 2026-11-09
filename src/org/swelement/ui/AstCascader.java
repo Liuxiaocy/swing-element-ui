@@ -1920,6 +1920,24 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             a5cs.setSelectedPath(java.util.Arrays.asList("乙"));
             assert "乙".equals(a5cs.getFormValue()) : "R9 前提：程序写值确有变化";
             assert a5order.isEmpty() : "R9 程序路径 setSelectedPath 不应广播: " + a5order;
+            // 评审补钉：多选叶勾选分支（偏差②重构处——每监听器独立 new ArrayList）多播覆盖 +
+            // 交叉篡改独立性；此前 ①-⑤/R9 全跑单选分支，多选分支未经多播注册执行
+            a5cs.setMultiple(true);   // 切换清空单选选中（乙）；勾选集空
+            a5order.clear();
+            java.util.function.Consumer<List<String>> a5m1 = new java.util.function.Consumer<List<String>>() {
+                /** 收听并篡改。 */
+                public void accept(List<String> p) { a5order.add("m一:" + p.size() + ":" + p.get(0)); p.clear(); }
+            };
+            java.util.function.Consumer<List<String>> a5m2 = new java.util.function.Consumer<List<String>>() {
+                /** 收听。 */
+                public void accept(List<String> p) { a5order.add("m二:" + p.size() + ":" + p.get(0)); }
+            };
+            a5cs.addSelectionListener(a5m1);
+            a5cs.addSelectionListener(a5m2);
+            a5cs.onColumnClick(0, a5a);   // 多选叶勾选（nowChecked=true 才 fire；再点同叶为取消不 fire）
+            assert a5order.equals(java.util.Arrays.asList(
+                    "旧:1:甲", "二:1:甲", "m一:1:甲", "m二:1:甲"))
+                    : "多选勾选：legacy 先/多播注册序 + 每监听器独立负载（m一 clear 不得影响 m二）: " + a5order;
         }
 
         System.out.println("AstCascader self-check OK");
