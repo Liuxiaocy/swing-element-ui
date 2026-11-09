@@ -6004,6 +6004,10 @@ class AstTableCore extends JComponent {
             bc.refresh();
             assert bc.bridgeRowOfRaw(0) == 0 && bc.bridgeRowOfRaw(1) == 2 && bc.bridgeRowOfRaw(2) == 3
                 : "2.1 缓存存桥行（展开详情行占号）, got raw1→" + bc.bridgeRowOfRaw(1);
+            //    缓存实建钉（终审 I-1）：撤回线扫旁路时代数恒 -1、数组恒空即红——不依赖机器快慢
+            //    （热 JIT 下线扫 2 万行仅数 ms，性能钉阈值抓不住回退）
+            assert bc.rawBridgeRowGen == bm.viewGen && bc.rawBridgeRowCache.length == bm.rawRowCount()
+                : "2.1 缓存实建（非线扫旁路）";
             // ② 同代复用：无结构变更时不重建（缓存数组同一引用）
             int[] sameGen = bc.rawBridgeRowCache;
             bc.bridgeRowOfRaw(2);

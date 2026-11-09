@@ -765,7 +765,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      *   <li><b>筛选模式下拖拽不可用</b>（含开启后再筛选）：viewRow↔rawRow 映射不连续，
      *       手势按下时实时判定；</li>
      *   <li>展开详情行不可拖拽也不可作为拖拽目标（跳过，指示线不落入详情块内部）；
-     *       已展开行的详情块随其数据行整体移动，展开标记/行状态/编辑值随行保留。</li>
+     *       已展开行的详情块随其数据行整体移动，展开标记/行状态/编辑值随行保留；
+     *       格底色/行底色/格墨色/行墨色四层着色亦随行平移（批次A② 2.3 拖拽改调
+     *       泛化键平移——着色属行业务记录，非屏幕位置）。</li>
      * </ul>
      *
      * @param sortable true 启用；false 禁用（进行中的拖拽即时取消）
@@ -1071,6 +1073,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     /**
      * 滚动定位到指定行（2026-11-05 批二）：分页开启时先自动翻到所在页，再滚动使该行
      * 可见并触发一次行闪示（定位反馈）。行被当前筛选过滤隐藏（无可见位置）时静默 no-op。
+     * 跨页翻页经 {@link #setPage}——翻页前同样先收口进行中编辑（批次A①）；目标行在本页时不翻页、编辑不动。
      *
      * @param rawRow 原始行号（越界抛 IndexOutOfBoundsException）
      */
@@ -1243,7 +1246,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 输入等）则 cancel；{@code commit=false}：直接 cancel。编辑器不让出控制权时强制 removeEditor
      * （JDK {@code JTable.restoreSortingEditingRow} 同款兜底）。
      *
-     * @param commit true 先尝试提交（removeRows）；false 只取消（setRows/clearRows 整换数据）
+     * @param commit true 先尝试提交（removeRows/setSort/setPage 三路径）；false 只取消（setRows/clearRows 整换数据）
      */
     private void closeEditSession(boolean commit) {
         JTable jt = core.table;

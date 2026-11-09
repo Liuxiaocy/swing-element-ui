@@ -394,7 +394,7 @@ AstTable 门面公开成员按功能分组列出（不含自检入口 `main`；�
 
 | 方法 | 说明 |
 |---|---|
-| `setSort(int, SortDir)` | 按叶子列升/降/无（清选择；编辑值不参与排序键） |
+| `setSort(int, SortDir)` | 按叶子列升/降/无（清选择；编辑值不参与排序键）；排序前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①，表头点击排序路径未收口） |
 | `setFilter(int, String)` | 列包含匹配筛选（多列 AND；空 query 清该列） |
 | `getColumnFilter(int)` | 该列筛选文本（无筛选或列不存在返回 null） |
 | `clearFilter()` | 清全部筛选 |
