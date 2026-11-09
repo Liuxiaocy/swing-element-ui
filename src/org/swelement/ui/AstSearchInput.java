@@ -45,6 +45,9 @@ public class AstSearchInput extends AstAbstractComponent {
     private final AstButton button;
     /** 搜索回调（回车或点按钮触发，EDT；收当前输入文本）。null = 未设置。 */
     private Consumer<String> searchListener;
+    /** A5：搜索多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> searchListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
     /** 是否显示右侧搜索按钮（默认 true）。 */
     private boolean showButton = true;
     /** 实时搜索开关（I4：开 = 键入停顿去抖后即触发回调，回车/按钮即时触发不受影响）。 */
@@ -94,10 +97,22 @@ public class AstSearchInput extends AstAbstractComponent {
      * 传 null 仅清除回调，组件仍可用（提交照常，只是无业务动作）。
      *
      * @param listener 回调（Consumer&lt;String&gt;），null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addSearchListener} /
+     *     {@link #removeSearchListener}（本口 null=清除；新 API null 抛 IAE）。
      */
+    @Deprecated
     public void setSearchListener(Consumer<String> listener) {
         this.searchListener = listener;
     }
+
+    /** A5：注册搜索监听（多播，注册序触发；回车/按钮/实时搜索触发路径回调）。null 抛 IAE。 */
+    public void addSearchListener(java.util.function.Consumer<String> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        searchListeners.add(l);
+    }
+
+    /** A5：注销搜索监听。null/未注册无操作。 */
+    public void removeSearchListener(java.util.function.Consumer<String> l) { searchListeners.remove(l); }
 
     /**
      * 实时搜索开关（I4 去抖落地，行为性 → Enabled 命名族）。
@@ -181,7 +196,8 @@ public class AstSearchInput extends AstAbstractComponent {
 
     /** 触发搜索（回车/按钮共用）：回调收当前输入文本（不 trim、不清空）。 */
     private void fireSearch() {
-        if (searchListener != null) searchListener.accept(input.getText());
+        if (searchListener != null) searchListener.accept(input.getText());   // legacy 槽先（原体）
+        for (java.util.function.Consumer<String> l : searchListeners.snapshot()) l.accept(input.getText());   // A5 多播（每监听器独立取当前文本）
     }
 
     // ==================== A1（2026-11-08）：焦点委托（级联至内嵌 AstInput 的内层 field） ====================
@@ -319,6 +335,56 @@ public class AstSearchInput extends AstAbstractComponent {
             // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { siA1f[0].dispose(); }}); }
             catch (Throwable ignore) {}
+        }
+
+        // ---- A5：监听器多播（searchListener；样板同 AstInputNumber/AstCascader）----
+        // 触发走用户路径：回车提交（既有 Action 直驱范式——合成 ENTER 离屏可能被焦点管理器吞）
+        {
+            AstSearchInput a5si = new AstSearchInput("a5");
+            final List<String> a5siOrder = new ArrayList<String>();
+            Consumer<String> a5siL1 = t -> a5siOrder.add("一:" + t);
+            Consumer<String> a5siL2 = t -> a5siOrder.add("二:" + t);
+            a5si.addSearchListener(a5siL1);
+            a5si.addSearchListener(a5siL2);
+            Object a5Binding = a5si.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                    .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+            Action a5Submit = a5si.getActionMap().get(a5Binding);
+            assert a5Submit != null : "A5 前提：astsearch-submit Action 应存在";
+            // ① 双监听按注册序都触发
+            a5si.setText("q1");
+            a5Submit.actionPerformed(new ActionEvent(a5si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+            assert a5siOrder.equals(java.util.Arrays.asList("一:q1", "二:q1"))
+                    : "① 双监听注册序触发: " + a5siOrder;
+            // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+            a5siOrder.clear();
+            a5si.removeSearchListener(a5siL1);
+            a5si.removeSearchListener(a5siL1);
+            a5si.removeSearchListener(null);
+            a5si.removeSearchListener(t -> {});
+            a5si.setText("q2");
+            a5Submit.actionPerformed(new ActionEvent(a5si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+            assert a5siOrder.equals(java.util.Arrays.asList("二:q2"))
+                    : "③ remove 幂等后仅 l2: " + a5siOrder;
+            // ④ add(null) IAE
+            boolean a5siThrew = false;
+            try { a5si.addSearchListener(null); } catch (IllegalArgumentException e) { a5siThrew = true; }
+            assert a5siThrew : "④ addSearchListener(null) 应抛 IAE";
+            // ⑤ 旧 setter 回归：legacy 槽先/多播后 + null 行为原样（null=清除不抛，本口独有语义）
+            a5si.setSearchListener(new Consumer<String>() {
+                /** 收听。 */
+                public void accept(String t) { a5siOrder.add("旧:" + t); }
+            });
+            a5siOrder.clear();
+            a5si.setText("q3");
+            a5Submit.actionPerformed(new ActionEvent(a5si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+            assert a5siOrder.equals(java.util.Arrays.asList("旧:q3", "二:q3"))
+                    : "⑤ legacy 先/多播后: " + a5siOrder;
+            a5si.setSearchListener(null);   // 旧口 null=清除原样（组件仍可用）
+            a5siOrder.clear();
+            a5si.setText("q4");
+            a5Submit.actionPerformed(new ActionEvent(a5si, ActionEvent.ACTION_PERFORMED, "astsearch-submit"));
+            assert a5siOrder.equals(java.util.Arrays.asList("二:q4"))
+                    : "⑤ 旧 setter null=清除原样（legacy 静默、多播照常）: " + a5siOrder;
         }
 
         System.out.println("AstSearchInput self-check OK");

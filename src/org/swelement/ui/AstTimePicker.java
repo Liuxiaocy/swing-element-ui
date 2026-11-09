@@ -66,6 +66,9 @@ public class AstTimePicker extends AstInteractiveComponent {
     private final boolean showSeconds;
     /** 时间变化监听器 */
     private Consumer<int[]> timeChangeListener;
+    /** A5：时间变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> timeChangeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
     /** 弹出面板（AnimatedPopup） */
     private final AnimatedPopup popup;
     /** 弹层是否已懒注册到全局栈（首次 show 时）。 */
@@ -165,11 +168,23 @@ public class AstTimePicker extends AstInteractiveComponent {
      *
      * @param l 监听器，传入 int[] {小时, 分钟, 秒}
      * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addTimeChangeListener} /
+     *     {@link #removeTimeChangeListener}。
      */
+    @Deprecated
     public void setTimeChangeListener(Consumer<int[]> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.timeChangeListener = l;
     }
+
+    /** A5：注册时间变化监听（多播，注册序触发；仅弹层选时路径回调，setTime 程序写值不广播——legacy 口径不变）。null 抛 IAE。 */
+    public void addTimeChangeListener(java.util.function.Consumer<int[]> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        timeChangeListeners.add(l);
+    }
+
+    /** A5：注销时间变化监听。null/未注册无操作。 */
+    public void removeTimeChangeListener(java.util.function.Consumer<int[]> l) { timeChangeListeners.remove(l); }
 
     // --- 区间模式 API ---
 
@@ -390,7 +405,8 @@ public class AstTimePicker extends AstInteractiveComponent {
                     hour = h; minute = m; second = s;
                     updateAccessibleName();   // M3-14：弹层选值即时联动 AccessibleName
                     repaint();
-                    if (timeChangeListener != null) timeChangeListener.accept(new int[]{ h, m, s });
+                    if (timeChangeListener != null) timeChangeListener.accept(new int[]{ h, m, s });   // legacy 槽先（原体）
+                    for (java.util.function.Consumer<int[]> l : timeChangeListeners.snapshot()) l.accept(new int[]{ h, m, s });   // A5 多播（可变负载：每监听器独立 new int[]）
                 }
                 /**
                  * 确认回调：关闭弹层（值已由 onPick 即时写入）。
@@ -1452,6 +1468,87 @@ public class AstTimePicker extends AstInteractiveComponent {
         } catch (Throwable at2) { aaErr[0] = at2; }
         if (aaErr[0] != null) throw new RuntimeException(aaErr[0]);
         assert savedVisTheme.equals(theme().getName()) : "禁用视觉 AA 矩阵后主题现场应恢复";
+
+        // ---- A5：监听器多播（timeChangeListener；样板同 AstInputNumber/AstCascader）----
+        // 触发走用户路径：弹层选时（既有合成范式——可见窗 showPicker + 时列 JList 改选；
+        // setTime 程序写值不广播，legacy 口径不变）
+        {
+            final AstTimePicker a5tp = new AstTimePicker();
+            a5tp.setTime(14, 30, 0);
+            final java.util.List<String> a5tpOrder = new java.util.ArrayList<String>();
+            java.util.function.Consumer<int[]> a5tpL1 = new java.util.function.Consumer<int[]>() {
+                /** 收听并篡改（可变负载独立性探针）。 */
+                public void accept(int[] hms) { a5tpOrder.add("一:" + hms[0]); hms[0] = -1; }
+            };
+            java.util.function.Consumer<int[]> a5tpL2 = new java.util.function.Consumer<int[]>() {
+                /** 收听。 */
+                public void accept(int[] hms) { a5tpOrder.add("二:" + hms[0]); }
+            };
+            a5tp.addTimeChangeListener(a5tpL1);
+            a5tp.addTimeChangeListener(a5tpL2);
+            final Throwable[] a5tpErr = {null};
+            final JFrame[] a5tpF = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame jf = new JFrame("TimePicker A5 SC"); a5tpF[0] = jf;
+                        jf.setSize(700, 500); jf.setVisible(true);
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                        cp.add(a5tp); jf.validate(); // 不 pack：保留 700×500，弹层须能在窗口内承载
+                        a5tp.showPicker();
+                        assert a5tp.isOpen() : "A5 前提：showPicker 后 open=true";
+                        // 时列 = 模型 24 项的 JList（既有定位法；分/秒列 60 项）
+                        JList<?> hourList = null;
+                        java.util.Queue<Container> q = new java.util.LinkedList<Container>(); q.add(jf.getLayeredPane());
+                        while (!q.isEmpty() && hourList == null) {
+                            Container cur = q.poll();
+                            for (int i = 0; i < cur.getComponentCount(); i++) {
+                                Component ch = cur.getComponent(i);
+                                if (ch instanceof JList && ((JList<?>) ch).getModel().getSize() == 24) {
+                                    hourList = (JList<?>) ch; break;
+                                }
+                                if (ch instanceof Container) q.add((Container) ch);
+                            }
+                        }
+                        assert hourList != null : "A5 前提：应找到时列（模型 24 项）";
+                        // ① 双监听按注册序都触发 + 每监听器独立负载（l1 篡改不得影响 l2）
+                        hourList.setSelectedIndex(15);
+                        assert a5tpOrder.equals(java.util.Arrays.asList("一:15", "二:15"))
+                                : "① 双监听注册序+独立负载: " + a5tpOrder;
+                        // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+                        a5tpOrder.clear();
+                        a5tp.removeTimeChangeListener(a5tpL1);
+                        a5tp.removeTimeChangeListener(a5tpL1);
+                        a5tp.removeTimeChangeListener(null);
+                        a5tp.removeTimeChangeListener(hms -> {});
+                        hourList.setSelectedIndex(16);
+                        assert a5tpOrder.equals(java.util.Arrays.asList("二:16"))
+                                : "③ remove 幂等后仅 l2: " + a5tpOrder;
+                        // ⑤ 旧 setter 回归：legacy 槽先/多播后（null IAE 已于文首断言）
+                        a5tpOrder.clear();
+                        a5tp.setTimeChangeListener(new java.util.function.Consumer<int[]>() {
+                            /** 收听。 */
+                            public void accept(int[] hms) { a5tpOrder.add("旧:" + hms[0]); }
+                        });
+                        hourList.setSelectedIndex(17);
+                        assert a5tpOrder.equals(java.util.Arrays.asList("旧:17", "二:17"))
+                                : "⑤ legacy 先/多播后: " + a5tpOrder;
+                        a5tp.hidePicker();
+                    } catch (Throwable t) { a5tpErr[0] = t; }
+                }});
+            } catch (Throwable t2) { a5tpErr[0] = t2; }
+            finally {
+                // 断言失败也必须 dispose，否则 JVM 因残留非 daemon 的 AWT 线程挂死（掩盖真实错误）
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (a5tpF[0] != null) { a5tpF[0].dispose(); a5tpF[0] = null; }
+                }}); } catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
+            }
+            if (a5tpErr[0] != null) throw new RuntimeException(a5tpErr[0]);
+            // ④ add(null) IAE
+            boolean a5tpThrew = false;
+            try { a5tp.addTimeChangeListener(null); } catch (IllegalArgumentException e) { a5tpThrew = true; }
+            assert a5tpThrew : "④ addTimeChangeListener(null) 应抛 IAE";
+        }
 
         System.out.println("AstTimePicker self-check OK");
     }

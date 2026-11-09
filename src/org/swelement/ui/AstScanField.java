@@ -62,6 +62,9 @@ public class AstScanField extends AstInput {
 
     /** 非空提交回调（EDT；收 trim 后码）；null = 未设置（setScanListener(null) 仅清除回调，组件仍可用）。 */
     private Consumer<String> scanListener;
+    /** A5：扫码提交多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> scanListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
     /** 同码去重窗口（ms）；0 = 关闭；&lt;0 抛 IAE（构造默认 {@value #DEFAULT_DUPLICATE_WINDOW_MS}）。 */
     private long duplicateMs = DEFAULT_DUPLICATE_WINDOW_MS;
     /** 提交/接受后清空并重聚焦（默认 true）。 */
@@ -107,8 +110,20 @@ public class AstScanField extends AstInput {
      * 组件仍可用（提交照常清空 + 重聚焦，只是无业务动作）。
      *
      * @param l 回调（Consumer&lt;String&gt;），null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addScanListener} /
+     *     {@link #removeScanListener}（本口 null=清除；新 API null 抛 IAE）。
      */
+    @Deprecated
     public void setScanListener(Consumer<String> l) { this.scanListener = l; }
+
+    /** A5：注册扫码提交监听（多播，注册序触发；仅非空且非去重的扫码提交回调——去重窗口/自动重聚焦语义不动）。null 抛 IAE。 */
+    public void addScanListener(java.util.function.Consumer<String> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        scanListeners.add(l);
+    }
+
+    /** A5：注销扫码提交监听。null/未注册无操作。 */
+    public void removeScanListener(java.util.function.Consumer<String> l) { scanListeners.remove(l); }
 
     /**
      * 设置同码去重窗口（毫秒）。同码且距上次提交 &lt; 窗口 → 抑制业务回调（仍清空 + 重聚焦）。
@@ -156,7 +171,8 @@ public class AstScanField extends AstInput {
         if (!duplicate) {
             lastCode = code;
             lastMs = now;
-            if (scanListener != null) scanListener.accept(code);   // commit 只在 EDT 触发 → 回调必在 EDT
+            if (scanListener != null) scanListener.accept(code);   // commit 只在 EDT 触发 → 回调必在 EDT；legacy 槽先（原体）
+            for (java.util.function.Consumer<String> l : scanListeners.snapshot()) l.accept(code);   // A5 多播（去重语义在通道外：一次扫码一次广播到全部监听）
         }
         // 接受语义（被去重的重复码同样成立——操作员视角扫码已"接受"，仅业务回调去重）
         clear();
@@ -365,6 +381,64 @@ public class AstScanField extends AstInput {
             // 任一断言失败也要 dispose（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { if (keyF[0] != null) keyF[0].dispose(); }}); }
             catch (Throwable ignore) {}
+        }
+
+        // ---- A5：监听器多播（scanListener；样板同 AstInputNumber/AstCascader）----
+        // 触发走用户路径：扫码提交（既有 commitVia Action 直驱范式）；
+        // 去重窗口/自动重聚焦语义不动——一次扫码一次广播到全部监听（去重语义在通道外，不因多播重放）
+        {
+            AstScanField a5sf = new AstScanField("A5 扫码");
+            final java.util.List<String> a5sfOrder = new java.util.ArrayList<String>();
+            Consumer<String> a5sfL1 = c -> a5sfOrder.add("一:" + c);
+            Consumer<String> a5sfL2 = c -> a5sfOrder.add("二:" + c);
+            a5sf.addScanListener(a5sfL1);
+            a5sf.addScanListener(a5sfL2);
+            Object a5Binding = a5sf.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                    .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+            Action a5Commit = a5sf.getActionMap().get(a5Binding);
+            assert a5Commit != null : "A5 前提：astscan-commit Action 应存在";
+            // ① 双监听按注册序都触发（一次扫码 → 注册序广播到全部）
+            commitVia(a5sf, a5Commit, "A5-001");
+            assert a5sfOrder.equals(java.util.Arrays.asList("一:A5-001", "二:A5-001"))
+                    : "① 双监听注册序触发: " + a5sfOrder;
+            assert a5sf.getText().isEmpty() : "① 提交后应清空";
+            // 去重专项（T3）：双监听下同码窗内二扫——去重语义在通道外，不因多播重放：
+            // 二扫对全部监听静默（一次扫码一次广播），但仍清空（操作员视角已接受）
+            commitVia(a5sf, a5Commit, "A5-001");
+            assert a5sfOrder.size() == 2 : "去重：窗内同码二扫不得重放广播到任何监听, got " + a5sfOrder;
+            assert a5sf.getText().isEmpty() : "去重提交仍应清空";
+            // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+            a5sfOrder.clear();
+            a5sf.removeScanListener(a5sfL1);
+            a5sf.removeScanListener(a5sfL1);
+            a5sf.removeScanListener(null);
+            a5sf.removeScanListener(c -> {});
+            commitVia(a5sf, a5Commit, "A5-002");
+            assert a5sfOrder.equals(java.util.Arrays.asList("二:A5-002"))
+                    : "③ remove 幂等后仅 l2: " + a5sfOrder;
+            // ④ add(null) IAE
+            boolean a5Threw = false;
+            try { a5sf.addScanListener(null); } catch (IllegalArgumentException e) { a5Threw = true; }
+            assert a5Threw : "④ addScanListener(null) 应抛 IAE";
+            // ⑤ 旧 setter 回归：legacy 槽先/多播后 + null 行为原样（null=清除不抛，本口独有语义）
+            a5sf.setScanListener(new Consumer<String>() {
+                /** 收听。 */
+                public void accept(String c) { a5sfOrder.add("旧:" + c); }
+            });
+            a5sfOrder.clear();
+            commitVia(a5sf, a5Commit, "A5-003");
+            assert a5sfOrder.equals(java.util.Arrays.asList("旧:A5-003", "二:A5-003"))
+                    : "⑤ legacy 先/多播后: " + a5sfOrder;
+            // 去重（legacy+多播同窗）：同码二扫 legacy 与多播一并静默
+            a5sfOrder.clear();
+            commitVia(a5sf, a5Commit, "A5-003");
+            assert a5sfOrder.isEmpty() : "去重：同码二扫 legacy/多播一并静默, got " + a5sfOrder;
+            // null 清除原样：清 legacy 后仅多播 l2（组件仍可用，提交照常清空）
+            a5sf.setScanListener(null);
+            commitVia(a5sf, a5Commit, "A5-004");
+            assert a5sfOrder.equals(java.util.Arrays.asList("二:A5-004"))
+                    : "⑤ 旧 setter null=清除原样（legacy 静默、多播照常）: " + a5sfOrder;
+            assert a5sf.getText().isEmpty() : "listener 清除后提交仍应清空";
         }
 
         System.out.println("AstScanField self-check OK");

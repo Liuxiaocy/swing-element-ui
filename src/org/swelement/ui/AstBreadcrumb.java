@@ -51,6 +51,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
     private String separator = "/";
     /** 点击事件监听器，接收被点击项的索引。 */
     private Consumer<Integer> itemClickListener;
+    /** A5：项点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> itemClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
     /** 当前鼠标悬停的项索引，-1 表示无悬停。 */
     private int hoverIndex = -1;
     /** hover 动画当前作用的项（M3#16 脏区供应商用）：退出淡出（hoverIndex=-1）仍作用在
@@ -121,7 +124,8 @@ public class AstBreadcrumb extends AstAbstractComponent {
             @Override public void mousePressed(MouseEvent e) {
                 int idx = itemIndexAt(e.getPoint());
                 if (idx < 0 || idx >= items.size() - 1) return; // 末段不可点
-                if (itemClickListener != null) itemClickListener.accept(idx);
+                if (itemClickListener != null) itemClickListener.accept(idx);   // legacy 槽先（原体）
+                for (java.util.function.Consumer<Integer> l : itemClickListeners.snapshot()) l.accept(idx);   // A5 多播
             }
         });
         addMouseMotionListener(new MouseMotionAdapter() {
@@ -201,11 +205,23 @@ public class AstBreadcrumb extends AstAbstractComponent {
      *
      * @param l 点击监听器，不能为 {@code null}
      * @throws IllegalArgumentException 当 {@code l} 为 {@code null} 时抛出
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addItemClickListener} /
+     *     {@link #removeItemClickListener}。
      */
+    @Deprecated
     public void setItemClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.itemClickListener = l;
     }
+
+    /** A5：注册项点击监听（多播，注册序触发；仅点击非末段路径回调，末段不可点——legacy 口径不变）。null 抛 IAE。 */
+    public void addItemClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        itemClickListeners.add(l);
+    }
+
+    /** A5：注销项点击监听。null/未注册无操作。 */
+    public void removeItemClickListener(java.util.function.Consumer<Integer> l) { itemClickListeners.remove(l); }
 
     /**
      * 获取路径项列表的副本。
@@ -573,6 +589,71 @@ public class AstBreadcrumb extends AstAbstractComponent {
                     dirty.x + dirty.width - 1, dirty.y + dirty.height - 1)
                     : "breadcrumb hover 项带裁剪重绘应与整绘（同前帧）逐位一致";
             hb.anim.stopAll();
+        }
+
+        // ---- A5：监听器多播（itemClickListener；样板同 AstInputNumber/AstCascader）----
+        // 触发走用户路径：合成点击段（既有范式——可见窗 pack + MOUSE_PRESSED(10,10) = 首段；
+        // itemIndexAt 依赖 getGraphics，须 displayable；末段不可点口径不变）
+        {
+            final AstBreadcrumb a5bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
+            final java.util.List<String> a5bcOrder = new java.util.ArrayList<String>();
+            java.util.function.Consumer<Integer> a5bcL1 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                public void accept(Integer idx) { a5bcOrder.add("一:" + idx); }
+            };
+            java.util.function.Consumer<Integer> a5bcL2 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                public void accept(Integer idx) { a5bcOrder.add("二:" + idx); }
+            };
+            a5bc.addItemClickListener(a5bcL1);
+            a5bc.addItemClickListener(a5bcL2);
+            final Throwable[] a5bcErr = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame jf = new JFrame("BC A5 SC");
+                jf.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                try {
+                    jf.getContentPane().setLayout(new FlowLayout());
+                    jf.getContentPane().add(a5bc); jf.pack();
+                    // ① 双监听按注册序都触发
+                    a5bc.dispatchEvent(new MouseEvent(a5bc, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 10, 10, 1, false));
+                    assert a5bcOrder.equals(java.util.Arrays.asList("一:0", "二:0"))
+                            : "① 双监听注册序触发: " + a5bcOrder;
+                    // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+                    a5bcOrder.clear();
+                    a5bc.removeItemClickListener(a5bcL1);
+                    a5bc.removeItemClickListener(a5bcL1);
+                    a5bc.removeItemClickListener(null);
+                    a5bc.removeItemClickListener(v -> {});
+                    a5bc.dispatchEvent(new MouseEvent(a5bc, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 10, 10, 1, false));
+                    assert a5bcOrder.equals(java.util.Arrays.asList("二:0"))
+                            : "③ remove 幂等后仅 l2: " + a5bcOrder;
+                    // ⑤ 旧 setter 回归：legacy 槽先/多播后（null IAE 已于文首断言）
+                    a5bcOrder.clear();
+                    a5bc.setItemClickListener(new java.util.function.Consumer<Integer>() {
+                        /** 收听。 */
+                        public void accept(Integer idx) { a5bcOrder.add("旧:" + idx); }
+                    });
+                    a5bc.dispatchEvent(new MouseEvent(a5bc, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 10, 10, 1, false));
+                    assert a5bcOrder.equals(java.util.Arrays.asList("旧:0", "二:0"))
+                            : "⑤ legacy 先/多播后: " + a5bcOrder;
+                    // 末段不可点回归：右端点击不得触发任何监听
+                    a5bcOrder.clear();
+                    int lastX = a5bc.getPreferredSize().width - 10;
+                    a5bc.dispatchEvent(new MouseEvent(a5bc, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, lastX, 10, 1, false));
+                    assert a5bcOrder.isEmpty() : "末段不可点：任何监听不得触发, got " + a5bcOrder;
+                } finally {
+                    jf.dispose();
+                }
+            }}); } catch (Throwable t) { a5bcErr[0] = t; }
+            if (a5bcErr[0] != null) throw new RuntimeException(a5bcErr[0]);
+            // ④ add(null) IAE
+            boolean a5bcThrew = false;
+            try { a5bc.addItemClickListener(null); } catch (IllegalArgumentException e) { a5bcThrew = true; }
+            assert a5bcThrew : "④ addItemClickListener(null) 应抛 IAE";
         }
 
         System.out.println("AstBreadcrumb self-check OK");

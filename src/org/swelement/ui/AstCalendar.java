@@ -56,6 +56,9 @@ public class AstCalendar extends AstInteractiveComponent {
 
     /** 日期选择监听器，接收 [year, month0, day] 格式的日期数组 */
     private Consumer<int[]> dateListener;
+    /** A5：日期选择多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> dateListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
 
     /**
      * 初始化组件，注册淡入动画。
@@ -148,7 +151,8 @@ public class AstCalendar extends AstInteractiveComponent {
                 if (day >= 1 && day <= daysInMonth) {
                     selDay = day;
                     repaint();
-                    if (dateListener != null) dateListener.accept(new int[]{ year, month, day });
+                    if (dateListener != null) dateListener.accept(new int[]{ year, month, day });   // legacy 槽先（原体）
+                    for (java.util.function.Consumer<int[]> l : dateListeners.snapshot()) l.accept(new int[]{ year, month, day });   // A5 多播（可变负载：每监听器独立 new int[]）
                 } else if (day < 1) {
                     // 上月补位日期：点击跳到上月并选中该日
                     int pm = month - 1, py = year; if (pm < 0) { pm = 11; py--; }
@@ -156,14 +160,16 @@ public class AstCalendar extends AstInteractiveComponent {
                     int pday = pdim - (firstWeekday - 1 - cell);
                     year = py; month = pm; selDay = pday;
                     repaint();
-                    if (dateListener != null) dateListener.accept(new int[]{ year, month, selDay });
+                    if (dateListener != null) dateListener.accept(new int[]{ year, month, selDay });   // legacy 槽先（原体）
+                    for (java.util.function.Consumer<int[]> l : dateListeners.snapshot()) l.accept(new int[]{ year, month, selDay });   // A5 多播（可变负载：每监听器独立 new int[]）
                 } else {
                     // 下月补位日期：点击跳到下月并选中该日
                     int nm = month + 1, ny = year; if (nm > 11) { nm = 0; ny++; }
                     int nday = day - daysInMonth;
                     year = ny; month = nm; selDay = nday;
                     repaint();
-                    if (dateListener != null) dateListener.accept(new int[]{ year, month, selDay });
+                    if (dateListener != null) dateListener.accept(new int[]{ year, month, selDay });   // legacy 槽先（原体）
+                    for (java.util.function.Consumer<int[]> l : dateListeners.snapshot()) l.accept(new int[]{ year, month, selDay });   // A5 多播（可变负载：每监听器独立 new int[]）
                 }
             }
         });
@@ -176,11 +182,23 @@ public class AstCalendar extends AstInteractiveComponent {
      *
      * @param l 日期选择监听器，接收 int[]{year, month0, day} 格式的日期数组
      * @throws IllegalArgumentException 如果监听器为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addDateListener} /
+     *     {@link #removeDateListener}。
      */
+    @Deprecated
     public void setDateListener(Consumer<int[]> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.dateListener = l;
     }
+
+    /** A5：注册日期选择监听（多播，注册序触发；仅点日格路径回调，setSelected 程序写值不广播——legacy 口径不变）。null 抛 IAE。 */
+    public void addDateListener(java.util.function.Consumer<int[]> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        dateListeners.add(l);
+    }
+
+    /** A5：注销日期选择监听。null/未注册无操作。 */
+    public void removeDateListener(java.util.function.Consumer<int[]> l) { dateListeners.remove(l); }
 
     /**
      * 设置选中的日期。
@@ -757,6 +775,57 @@ public class AstCalendar extends AstInteractiveComponent {
         }}); } catch (Throwable ignore) { }
         if (calDarkErr[0] != null) throw new RuntimeException(calDarkErr[0]);
         assert savedCalDarkTheme.equals(theme().getName()) : "Calendar dark 分支后主题现场应恢复";
+
+        // ---- A5：监听器多播（dateListener；样板同 AstInputNumber/AstCascader）----
+        // 触发走用户路径：点日格（合成 MOUSE_PRESSED；cellAt 纯坐标数学，无需可见窗）；
+        // setSelected 程序写值不广播，legacy 口径不变
+        {
+            AstCalendar a5cal = new AstCalendar();
+            a5cal.year = 2026; a5cal.month = 7;   // 2026-08：firstWeekday=6（周六）、31 天（文首网格前提）
+            assert a5cal.gridInfo()[0] == 6 : "A5 前提：2026-08 firstWeekday=6";
+            final java.util.List<String> a5calOrder = new java.util.ArrayList<String>();
+            java.util.function.Consumer<int[]> a5calL1 = new java.util.function.Consumer<int[]>() {
+                /** 收听并篡改（可变负载独立性探针）。 */
+                public void accept(int[] d) { a5calOrder.add("一:" + d[0] + "-" + d[1] + "-" + d[2]); d[0] = -1; }
+            };
+            java.util.function.Consumer<int[]> a5calL2 = new java.util.function.Consumer<int[]>() {
+                /** 收听。 */
+                public void accept(int[] d) { a5calOrder.add("二:" + d[0] + "-" + d[1] + "-" + d[2]); }
+            };
+            a5cal.addDateListener(a5calL1);
+            a5cal.addDateListener(a5calL2);
+            // day → cell 反算：cell = firstWeekday + day - 1；格中心 = 8 + col*CELL_W + 18, 72 + row*CELL_H + 16
+            // ① 双监听按注册序都触发 + 每监听器独立负载（l1 篡改不得影响 l2）
+            a5cal.dispatchEvent(new java.awt.event.MouseEvent(a5cal, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 8 + 6 * 36 + 18, 40 + 24 + 8 + 2 * 32 + 16, 1, false));   // cell 20 = day 15
+            assert a5calOrder.equals(java.util.Arrays.asList("一:2026-7-15", "二:2026-7-15"))
+                    : "① 双监听注册序+独立负载: " + a5calOrder;
+            assert a5cal.getSelected() != null && a5cal.getSelected()[2] == 15 : "① 点选应选中 day 15";
+            // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+            a5calOrder.clear();
+            a5cal.removeDateListener(a5calL1);
+            a5cal.removeDateListener(a5calL1);
+            a5cal.removeDateListener(null);
+            a5cal.removeDateListener(d -> {});
+            a5cal.dispatchEvent(new java.awt.event.MouseEvent(a5cal, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 8 + 0 * 36 + 18, 40 + 24 + 8 + 3 * 32 + 16, 1, false));   // cell 21 = day 16
+            assert a5calOrder.equals(java.util.Arrays.asList("二:2026-7-16"))
+                    : "③ remove 幂等后仅 l2: " + a5calOrder;
+            // ⑤ 旧 setter 回归：legacy 槽先/多播后（null IAE 已于文首断言）
+            a5calOrder.clear();
+            a5cal.setDateListener(new java.util.function.Consumer<int[]>() {
+                /** 收听。 */
+                public void accept(int[] d) { a5calOrder.add("旧:" + d[0] + "-" + d[1] + "-" + d[2]); }
+            });
+            a5cal.dispatchEvent(new java.awt.event.MouseEvent(a5cal, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 8 + 1 * 36 + 18, 40 + 24 + 8 + 3 * 32 + 16, 1, false));   // cell 22 = day 17
+            assert a5calOrder.equals(java.util.Arrays.asList("旧:2026-7-17", "二:2026-7-17"))
+                    : "⑤ legacy 先/多播后: " + a5calOrder;
+            // ④ add(null) IAE
+            boolean a5calThrew = false;
+            try { a5cal.addDateListener(null); } catch (IllegalArgumentException e) { a5calThrew = true; }
+            assert a5calThrew : "④ addDateListener(null) 应抛 IAE";
+        }
 
         System.out.println("AstCalendar self-check OK");
     }
