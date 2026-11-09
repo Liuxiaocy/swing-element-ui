@@ -4314,9 +4314,9 @@ System.out.println("AstTable self-check OK");
             AstTable tperf = new AstTable(new AstTableColumn[]{
                 new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
             tperf.setRows(perfRows);
-            long perf0 = System.currentTimeMillis();
+            long perf0 = System.nanoTime();
             for (int i = 0; i < 100; i++) tperf.setValueAt(19900 + i, 1, Integer.valueOf(100000 + i));
-            long perfMs = System.currentTimeMillis() - perf0;
+            long perfMs = (System.nanoTime() - perf0) / 1000000L;
             assert Integer.valueOf(100099).equals(tperf.getValueAt(19999, 1))
                 : "性能钉前置：尾格写入生效";
             assert perfMs < 100 : "setValueAt 批量：2 万行表 100 格 < 100ms（raw→桥行缓存）, got " + perfMs + "ms";

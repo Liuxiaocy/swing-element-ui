@@ -1888,7 +1888,7 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** raw → 桥行反查缓存（长度 = {@code src.rawRowCount()}，-1 = 不在视图；批次A② 2.1）。 */
+    /** raw → 桥行反查缓存（长度 = {@code src.rawRowCount()}，-1 = 不在桥即模型视图之外；批次A② 2.1）。 */
     private int[] rawBridgeRowCache = new int[0];
 
     /** {@link #rawBridgeRowCache} 构建时的 {@code src.viewGen}；不等即失效（口径同桥缓存 bridgeMapGen）。 */
@@ -1900,15 +1900,19 @@ class AstTableCore extends JComponent {
      * 读时惰性重建——失效口径与桥缓存（{@link AstTableBridgeModel} 的 {@code bridgeMapGen}）
      * 完全一致：viewGen 自增点覆盖 view 顺序/expanded/treeMode 的全部改写点，也覆盖一切行数
      * 变化（addRow/setRows/clearRows/删行手术均经 rebuildView/clearRows 自增），缓存长度与
-     * 键空间不漂移。修复前每次 O(view) 线扫，2 万行表批量 100 格程序写合计 O(n²)（终审实测
-     * 661ms）；现每结构代一次 O(view) 重建 + 单次 O(1)。first-wins（首个数据桥行），与线扫
-     * 逐位一致。
+     * 键空间不漂移；代数入口捕获、检查与盖戳同用（同 {@code syncBridgeMap} 的 2.2 口径）。
+     * 修复前每次 O(view) 线扫，2 万行表批量 100 格程序写合计 O(n²)（终审实测 661ms）；现每
+     * 结构代一次 O(view) 重建 + 单次 O(1)。first-wins（首个数据桥行），与线扫逐位一致。
+     * 存的是<b>桥行</b>（展开详情行占号），非模型视图行。
      *
      * @param rawRow raw 行号
-     * @return 其数据桥行；被筛选隐藏/越界返回 -1
+     * @return 其数据桥行；不在模型视图（模型级 filter / 分页切出 / 树收起）或越界返回 -1。
+     *         内核列筛选（{@link #setFilter}，JTable RowFilter）隐藏的行<b>仍在桥中</b>——返回其
+     *         桥行（与旧线扫同答），可见性由调用方 {@code convertRowIndexToView} 判定
      */
     private int bridgeRowOfRaw(int rawRow) {
-        if (rawBridgeRowGen != src.viewGen) {
+        int gen = src.viewGen;   // 入口捕获：检查与盖戳同源（同 syncBridgeMap 2.2 口径）
+        if (rawBridgeRowGen != gen) {
             int[] cache = new int[src.rawRowCount()];
             Arrays.fill(cache, -1);
             for (int br = 0, m = bridge.getRowCount(); br < m; br++) {
@@ -1917,7 +1921,7 @@ class AstTableCore extends JComponent {
                 if (raw >= 0 && raw < cache.length && cache[raw] < 0) cache[raw] = br;
             }
             rawBridgeRowCache = cache;
-            rawBridgeRowGen = src.viewGen;
+            rawBridgeRowGen = gen;
         }
         return rawRow >= 0 && rawRow < rawBridgeRowCache.length ? rawBridgeRowCache[rawRow] : -1;
     }
@@ -5985,6 +5989,48 @@ class AstTableCore extends JComponent {
                 : "内核：⑥ 的拖拽回调 (0,2)";
         }
 
+        // --- 批次A② 2.1（T2 评审补钉）：raw→桥行缓存语义/失效——存桥行（详情行占号）/同代复用/
+        //     代数失效重键/不在桥与越界 -1（「首建后永不重建」「存视图行非桥行」两种回归均会红）---
+        {
+            AstTableModel bm = new AstTableModel(Arrays.asList(
+                new AstTableColumn("A", 100), new AstTableColumn("B", 100)));
+            bm.addRow("r0", 10);
+            bm.addRow("r1", 11);
+            bm.addRow("r2", 12);
+            AstTableCore bc = new AstTableCore(bm);
+            bc.refresh();
+            // ① 桥行口径：raw0 展开 → 桥行 [r0, 详情, r1, r2]——raw1 的桥行是 2（视图行口径会得 1）
+            bm.toggleExpanded(0);
+            bc.refresh();
+            assert bc.bridgeRowOfRaw(0) == 0 && bc.bridgeRowOfRaw(1) == 2 && bc.bridgeRowOfRaw(2) == 3
+                : "2.1 缓存存桥行（展开详情行占号）, got raw1→" + bc.bridgeRowOfRaw(1);
+            // ② 同代复用：无结构变更时不重建（缓存数组同一引用）
+            int[] sameGen = bc.rawBridgeRowCache;
+            bc.bridgeRowOfRaw(2);
+            assert bc.rawBridgeRowCache == sameGen : "2.1 同代复用缓存（不逐次重建）";
+            // ③ 代数失效重键：setSort（src.sort → viewGen++）后桥行 [r2, r1, r0, 详情]——
+            //    首建后永不重建的缓存会答旧位 (raw2→3, raw1→2, raw0→0)
+            bc.setSort(1, AstTableModel.SortDir.DESC);
+            assert bc.bridgeRowOfRaw(2) == 0 && bc.bridgeRowOfRaw(1) == 1 && bc.bridgeRowOfRaw(0) == 2
+                : "2.1 setSort 后代数失效重键, got raw0→" + bc.bridgeRowOfRaw(0);
+            bc.setSort(1, AstTableModel.SortDir.NONE);
+            // ④ 不在桥 / 越界双 -1：模型级 filter（src.filter → viewGen++，行出桥）隐藏 r1 →
+            //    桥行 [r0, 详情, r2]；缓存缺省须为 -1（缺省 0 会把隐藏行错答成桥行 0）
+            bm.filter(row -> !"r1".equals(row[0]));
+            bc.refresh();
+            assert bc.bridgeRowOfRaw(1) == -1 && bc.bridgeRowOfRaw(2) == 2
+                : "2.1 模型级筛选隐藏行 -1, got raw1→" + bc.bridgeRowOfRaw(1);
+            assert bc.bridgeRowOfRaw(-1) == -1 && bc.bridgeRowOfRaw(3) == -1 : "2.1 越界 raw -1";
+            bm.clearFilter();
+            bc.refresh();
+            //    对照：内核列筛选（setFilter = JTable RowFilter）不改桥——隐藏行仍答其桥行
+            //    （与旧线扫同答），可见性归 convertRowIndexToView 判 -1
+            bc.setFilter(0, "r0");
+            assert bc.bridgeRowOfRaw(1) == 2 && bc.table.convertRowIndexToView(2) == -1
+                : "2.1 内核列筛选隐藏行仍在桥（可见性归 convertRowIndexToView）";
+            bc.clearFilter();
+        }
+
         // --- 批次A② 2.3：拖拽色层随行平移（着色→拖动→色随行走；泛化 remap 接管拖拽路径，
         //     旧专用版仅平移编辑覆盖层/脏行/撤销栈四层，色层四层不动）---
         {
@@ -6002,8 +6048,10 @@ class AstTableCore extends JComponent {
             cc.setDragSortable(true);
             Color cellBgC = new Color(200, 220, 255);
             Color rowBgC = new Color(255, 230, 200);
-            cc.setCellBackground(0, 0, cellBgC);   // r0（raw0）格色 + 行色 + 编辑覆盖层三态随行
+            Color shiftFgC = new Color(90, 30, 30);
+            cc.setCellBackground(0, 0, cellBgC);   // r0（raw0，被拖行）格色 + 行色 + 编辑覆盖层三态随行
             cc.setRowBackground(0, rowBgC);
+            cc.setRowForeground(2, shiftFgC);   // r2（raw2）只位移不被拖：拖后落 raw1——抓 map 方向/n 错误
             cc.applyProgrammaticEdit(0, 1, "改");
             selfCheckDrag(ct, 40, rhC / 2, 40, 2 * rhC + rhC / 2);   // r0 拖到表尾：[r1,r2,r0]
             assert "r1".equals(cm.getValueAtView(0, 0)) : "2.3 前置：重排后 [r1,r2,r0]";
@@ -6011,8 +6059,15 @@ class AstTableCore extends JComponent {
                 : "2.3：格色随拖拽平移（raw0 → raw2），原位无残留";
             assert cc.rowBackgroundColor(2) == rowBgC && cc.rowBackgroundColor(0) == null
                 : "2.3：行色随拖拽平移（raw0 → raw2）";
+            assert cc.rowForegroundColor(1) == shiftFgC && cc.rowForegroundColor(2) == null
+                : "2.3：只位移行的行墨随行平移（raw2 → raw1，map 方向）";
             assert "改".equals(cc.cellValueAt(2, 1)) && Integer.valueOf(11).equals(cc.cellValueAt(0, 1))
                 : "2.3：编辑覆盖层随拖拽平移（旧专用 remap 语义等价保留）";
+            assert cc.isRawRowDirty(2) && !cc.isRawRowDirty(0) : "2.3：脏行标记随拖拽平移（raw0 → raw2）";
+            cc.undoEdit();   // 撤销单元键随行：回写 r0 新位 raw2 的原值 10，不串写 raw0（现为 r1）
+            assert Integer.valueOf(10).equals(cc.cellValueAt(2, 1)) && Integer.valueOf(11).equals(cc.cellValueAt(0, 1))
+                : "2.3：撤销栈随拖拽平移——undo 后 (2,1) 回原值 10, got " + cc.cellValueAt(2, 1)
+                + " / (0,1)=" + cc.cellValueAt(0, 1);
         }
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
