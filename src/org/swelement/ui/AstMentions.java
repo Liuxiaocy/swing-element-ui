@@ -48,8 +48,10 @@ public class AstMentions extends AstAbstractComponent {
     private int activeIndex = -1;
     /** 触发中（@ 后的起始 offset，-1 = 无触发）。 */
     private int triggerStart = -1;
-    /** 提及变更回调。 */
-    private Consumer<List<String>> mentionListener;
+    /** A5：提及变更多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 特例：无 legacy 双轨——旧名 addMentionListener 本身即新语义（spec §5.1 名实修复）。 */
+    private final org.swelement.core.WeakListenerList<Consumer<List<String>>> mentionListeners =
+            new org.swelement.core.WeakListenerList<Consumer<List<String>>>();
     /** setText 期间抑制 DocumentListener（S4：防双触发）。 */
     private boolean suppressDoc = false;
     /** 已识别的提及集合。 */
@@ -116,11 +118,21 @@ public class AstMentions extends AstAbstractComponent {
     }
 
     /**
-     * 注册提及变更回调。
+     * 注册提及变更监听（多播，注册序触发）。null 抛 IAE。
+     * <p>A5 行为修复（spec §5.1 名实修复）：旧实现名为 add 实为单槽直赋——二次调用
+     * <b>覆盖</b>先前监听器；现修正为<b>真追加</b>。原「null 清除」语义一并随规范收口：
+     * null 改抛 IAE，注销走 {@link #removeMentionListener}。</p>
      *
-     * @param l 回调（null 清除）
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException l 为 null 时抛出
      */
-    public void addMentionListener(Consumer<List<String>> l) { this.mentionListener = l; }
+    public void addMentionListener(Consumer<List<String>> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        mentionListeners.add(l);
+    }
+
+    /** A5：注销提及变更监听。null/未注册无操作。 */
+    public void removeMentionListener(Consumer<List<String>> l) { mentionListeners.remove(l); }
 
     /**
      * 获取当前已提及的名单（按插入序）。
@@ -272,7 +284,7 @@ public class AstMentions extends AstAbstractComponent {
         for (String item : items) {
             if (text.contains("@" + item)) mentioned.add(item);
         }
-        if (mentionListener != null) mentionListener.accept(new ArrayList<String>(mentioned));
+        for (Consumer<List<String>> l : mentionListeners.snapshot()) l.accept(new ArrayList<String>(mentioned));   // A5 多播（每监听独立拷贝，防交叉篡改）
     }
 
     /** M3-14 语义名。 */
@@ -325,6 +337,30 @@ public class AstMentions extends AstAbstractComponent {
         // @ 后跟空格 → 无触发
         m.setText("@ 张三");
         assert m.triggerStart < 0 : "@ 后跟空格不应触发";
+
+        // ---- A5：特例钉——伪 add 修复为真追加（无 legacy 双轨，旧名即新语义）----
+        AstMentions ma5 = new AstMentions();
+        ma5.setItems("张三", "李四");
+        final List<List<String>> a5a = new ArrayList<List<String>>();
+        final List<List<String>> a5b = new ArrayList<List<String>>();
+        Consumer<List<String>> a = t -> a5a.add(new ArrayList<String>(t));
+        Consumer<List<String>> b = t -> a5b.add(new ArrayList<String>(t));
+        ma5.addMentionListener(a);
+        ma5.addMentionListener(b);   // 原为覆盖：b 顶掉 a；A5 行为修复为追加
+        ma5.setText("请 @张三 看下");
+        assert !a5a.isEmpty() && !a5b.isEmpty()
+                : "A5 特例①：二次 add 应追加（双监听都收）, a=" + a5a.size() + " b=" + a5b.size();
+        ma5.removeMentionListener(a);
+        a5a.clear(); a5b.clear();
+        ma5.setText("再 @李四 看下");
+        assert a5a.isEmpty() && !a5b.isEmpty() : "A5 特例②：remove(a) 后仅 b 收";
+        boolean a5threw = false;
+        try { ma5.addMentionListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "A5 特例③：add(null) 应抛 IAE（新语义）";
+        ma5.removeMentionListener(null);   // remove(null) 幂等无操作
+        a5b.clear();
+        ma5.setText("三 @张三 @李四 OK");
+        assert a5b.size() == 1 && a5b.get(0).contains("张三") : "A5 特例④：remove(null) 不影响其余监听";
 
         System.out.println("AstMentions self-check OK");
     }

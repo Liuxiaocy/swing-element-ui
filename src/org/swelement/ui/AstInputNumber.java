@@ -60,6 +60,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     private boolean disabled;
     /** 值变化监听器。 */
     private Consumer<Double> valueListener;
+    /** A5：值变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Double>> valueListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Double>>();
 
     /** 内嵌文本框，显示并编辑当前值。 */
     private final JTextField field;
@@ -319,7 +322,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         this.value = clamped;
         updateAccessibleName();   // M3-14：值变化联动 AccessibleName
         field.setText(format(value));
-        if (valueListener != null) valueListener.accept(value);
+        if (valueListener != null) valueListener.accept(value);                       // legacy 槽先（原体）
+        for (java.util.function.Consumer<Double> l : valueListeners.snapshot()) l.accept(value);   // A5 多播
     }
 
     /**
@@ -363,11 +367,23 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         repaint();
     }
 
+    /** A5：注册值变化监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addValueListener(java.util.function.Consumer<Double> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        valueListeners.add(l);
+    }
+
+    /** A5：注销值变化监听。null/未注册无操作。 */
+    public void removeValueListener(java.util.function.Consumer<Double> l) { valueListeners.remove(l); }
+
     /**
      * 设置值变化监听器。值变化时回调。
      *
      * @param l 监听器，不能为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addValueListener} /
+     *     {@link #removeValueListener}。
      */
+    @Deprecated
     public void setValueListener(Consumer<Double> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.valueListener = l;
@@ -626,6 +642,43 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         n.setValueListener(v -> got[0] = v);
         n.setValue(30);
         assert got[0] == 30 : "listener fired";
+
+        // ---- A5：监听器多播样板全套（T2-T4 逐字照抄此形态，Consumer 类型随组件）----
+        AstInputNumber in = new AstInputNumber(0, 100, 1, 0);
+        // ① 双监听按注册序都触发（② 后注册不覆盖 = ① 即证：l2 后注册、l1 仍收）
+        final java.util.List<String> a5order = new java.util.ArrayList<String>();
+        java.util.function.Consumer<Double> l1 = v -> a5order.add("一:" + v);
+        java.util.function.Consumer<Double> l2 = v -> a5order.add("二:" + v);
+        in.addValueListener(l1);
+        in.addValueListener(l2);
+        in.setValue(7d);   // 经 fire 点
+        assert a5order.equals(java.util.Arrays.asList("一:7.0", "二:7.0"))
+                : "① 双监听注册序触发: " + a5order;
+        // ③ remove 幂等：remove(l1) 后仅 l2；二次 remove/remove(null)/remove(未注册) 无异常无效果
+        a5order.clear();
+        in.removeValueListener(l1);
+        in.removeValueListener(l1);
+        in.removeValueListener(null);
+        in.removeValueListener(v -> {});
+        in.setValue(8d);
+        assert a5order.equals(java.util.Arrays.asList("二:8.0"))
+                : "③ remove 幂等后仅 l2: " + a5order;
+        // ④ add(null) IAE
+        boolean a5threw = false;
+        try { in.addValueListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "④ add(null) 应抛 IAE";
+        // ⑤ 旧 setter 回归：原体逐字保留——null IAE 原样；legacy 槽先、多播后（顺序断言）
+        java.util.function.Consumer<Double> l3 = v -> a5order.add("三:" + v);
+        in.setValueListener(l3);
+        a5threw = false;
+        try { in.setValueListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "⑤ 旧 setter null 仍抛 IAE（原行为原样）";
+        a5order.clear();
+        in.setValue(9d);
+        assert a5order.equals(java.util.Arrays.asList("三:9.0", "二:9.0"))
+                : "⑤ legacy 先/多播后: " + a5order;
+        // ⑥ GC 哨兵钉（全库样板一条，钉在本组件；实现见 a5GcSentinelSelfCheck）
+        a5GcSentinelSelfCheck();
 
         // paint
         final Throwable[] err = {null};
@@ -902,6 +955,45 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         }
 
         System.out.println("AstInputNumber self-check OK");
+    }
+
+    // ==================== A5（2026-11-08）：GC 哨兵钉（弱引用失效样板）====================
+
+    /**
+     * A5 GC 哨兵钉（全库样板一条，钉在本组件）：弱引用多播的核心承诺——除注册表外
+     * 无强引用的监听器随 GC 静默出表。判别力：WeakReference 直接指向监听器本体，
+     * 「哨兵出表 = GC 确实发生且监听器确被回收」，其后的不再回调断言不靠计数侥幸。
+     * 注册放独立方法（{@link #a5RegisterWeakAnon}）：帧返回后无栈槽驻留——
+     * 在 selfCheck 内联注册会因局部槽存活而永远收不掉、误报为泄漏。
+     */
+    private static void a5GcSentinelSelfCheck() {
+        AstInputNumber g = new AstInputNumber(0, 100, 1, 0);
+        final int[] fired = {0};
+        java.lang.ref.WeakReference<java.util.function.Consumer<Double>> gone = a5RegisterWeakAnon(g, fired);
+        g.setValue(1d);
+        assert fired[0] == 1 : "A5 GC 钉：GC 前弱引用监听应正常触发";
+        for (int i = 0; i < 100 && gone.get() != null; i++) {
+            System.gc();   // 建议性回收，循环至哨兵出表（JVM 不保证单次生效）
+            try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        assert gone.get() == null
+                : "A5 GC 钉：哨兵监听器 100 轮 GC 后仍强可达——要么实现强引用泄漏，要么测试无判别力";
+        g.setValue(2d);
+        assert fired[0] == 1 : "A5 GC 钉：监听器回收后 fire 不得再回调, got " + fired[0];
+    }
+
+    /**
+     * 注册匿名监听并返回其弱引用哨兵（独立方法：帧返回后监听器无栈槽强引用驻留，
+     * 仅剩 WeakListenerList 弱引用；返回的计数器数组≠监听器本体，不阻碍回收）。
+     */
+    private static java.lang.ref.WeakReference<java.util.function.Consumer<Double>> a5RegisterWeakAnon(
+            AstInputNumber g, final int[] fired) {
+        java.util.function.Consumer<Double> anon = new java.util.function.Consumer<Double>() {
+            /** 计数回调。 */
+            @Override public void accept(Double v) { fired[0]++; }
+        };
+        g.addValueListener(anon);
+        return new java.lang.ref.WeakReference<java.util.function.Consumer<Double>>(anon);
     }
 
     /**

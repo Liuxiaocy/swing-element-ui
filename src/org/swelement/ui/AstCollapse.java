@@ -30,7 +30,10 @@ import java.util.function.Consumer;
 public class AstCollapse extends AstAbstractComponent {
     private final List<CollapseItem> items = new ArrayList<CollapseItem>();
     private boolean accordion;
-    private Consumer<int[]> changeListener; // 当前展开项索引数组
+    private Consumer<int[]> changeListener; // 当前展开项索引数组（legacy 单槽）
+    /** A5：展开/折叠变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> changeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
 
     /**
      * 使用默认模式（非手风琴）构造折叠面板。
@@ -199,22 +202,35 @@ public class AstCollapse extends AstAbstractComponent {
         return arr;
     }
 
+    /** A5：注册展开/折叠变化监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addChangeListener(java.util.function.Consumer<int[]> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        changeListeners.add(l);
+    }
+
+    /** A5：注销展开/折叠变化监听。null/未注册无操作。 */
+    public void removeChangeListener(java.util.function.Consumer<int[]> l) { changeListeners.remove(l); }
+
     /**
      * 设置展开/折叠状态变化监听器。
      *
      * @param l 监听器，接收当前展开项索引数组，不能为 null
      * @throws IllegalArgumentException 如果 listener 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addChangeListener} /
+     *     {@link #removeChangeListener}。
      */
+    @Deprecated
     public void setChangeListener(Consumer<int[]> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.changeListener = l;
     }
 
     /**
-     * 触发状态变化事件，通知监听器当前展开项索引。
+     * 触发状态变化事件，通知监听器当前展开项索引（legacy 槽先、A5 多播后）。
      */
     void fireChange() {
-        if (changeListener != null) changeListener.accept(getOpenIndices());
+        if (changeListener != null) changeListener.accept(getOpenIndices());          // legacy 槽先（原体）
+        for (java.util.function.Consumer<int[]> l : changeListeners.snapshot()) l.accept(getOpenIndices());  // A5 多播（每监听独立快照数组）
     }
 
     // --- CollapseItem ---
@@ -481,6 +497,39 @@ public class AstCollapse extends AstAbstractComponent {
         assert ca.isOpen(2) : "C open";
         assert !ca.isOpen(1) : "B closed";
         assert lastCount[0] == 1 : "listener fired";
+
+        // ---- A5：监听器多播样板全套（照抄 AstInputNumber 形态，Consumer<int[]>）----
+        AstCollapse ca5 = new AstCollapse(false);
+        ca5.addItem("甲", new JPanel());
+        ca5.addItem("乙", new JPanel());
+        final java.util.List<String> a5order = new java.util.ArrayList<String>();
+        java.util.function.Consumer<int[]> l1 = arr -> a5order.add("一:" + java.util.Arrays.toString(arr));
+        java.util.function.Consumer<int[]> l2 = arr -> a5order.add("二:" + java.util.Arrays.toString(arr));
+        ca5.addChangeListener(l1);
+        ca5.addChangeListener(l2);
+        ca5.expand(0);   // 经 fire 点
+        assert a5order.equals(java.util.Arrays.asList("一:[0]", "二:[0]"))
+                : "① 双监听注册序触发: " + a5order;
+        a5order.clear();
+        ca5.removeChangeListener(l1);
+        ca5.removeChangeListener(l1);
+        ca5.removeChangeListener(null);
+        ca5.removeChangeListener(arr -> {});
+        ca5.toggle(0);   // 收起 → []
+        assert a5order.equals(java.util.Arrays.asList("二:[]"))
+                : "③ remove 幂等后仅 l2: " + a5order;
+        boolean a5threw = false;
+        try { ca5.addChangeListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "④ add(null) 应抛 IAE";
+        java.util.function.Consumer<int[]> l3 = arr -> a5order.add("三:" + java.util.Arrays.toString(arr));
+        ca5.setChangeListener(l3);
+        a5threw = false;
+        try { ca5.setChangeListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "⑤ 旧 setter null 仍抛 IAE（原行为原样）";
+        a5order.clear();
+        ca5.expand(0);   // 再展开 → [0]
+        assert a5order.equals(java.util.Arrays.asList("三:[0]", "二:[0]"))
+                : "⑤ legacy 先/多播后: " + a5order;
 
         // 对比度
         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "collapse header title on fillBlank");

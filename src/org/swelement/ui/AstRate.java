@@ -31,6 +31,9 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     private boolean allowHalf;
     private boolean readOnly;
     private Consumer<Float> valueListener;
+    /** A5：值变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Float>> valueListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Float>>();
     private int starSize = 24;
     /** 星间距（评审批 D S-14：4→6，缝隙不再计入相邻星命中，见 valueAt；间距 S1：6→8 = getSpaceSm() 尺码档）。 */
     private int gap = 8;
@@ -179,7 +182,8 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
         this.value = v;
         updateAccessibleName();   // M3-14：分值变化联动 AccessibleName
         repaint();
-        if (valueListener != null) valueListener.accept(v);
+        if (valueListener != null) valueListener.accept(v);                           // legacy 槽先（原体）
+        for (java.util.function.Consumer<Float> l : valueListeners.snapshot()) l.accept(v);       // A5 多播
     }
 
     /**
@@ -243,12 +247,24 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
         if (snapped != this.value) setValue(snapped);
     }
 
+    /** A5：注册评分值变化监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addValueListener(java.util.function.Consumer<Float> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        valueListeners.add(l);
+    }
+
+    /** A5：注销评分值变化监听。null/未注册无操作。 */
+    public void removeValueListener(java.util.function.Consumer<Float> l) { valueListeners.remove(l); }
+
     /**
      * 设置评分值变化监听器。
      *
      * @param l 监听器，不可为 null
      * @throws IllegalArgumentException 监听器为 null 时抛出
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addValueListener} /
+     *     {@link #removeValueListener}。
      */
+    @Deprecated
     public void setValueListener(Consumer<Float> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.valueListener = l;
@@ -564,6 +580,37 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
         r.setValueListener(v -> got[0] = v);
         r.setValue(1f);
         assert got[0] == 1f : "listener fired";
+
+        // ---- A5：监听器多播样板全套（照抄 AstInputNumber 形态，Consumer<Float>）----
+        AstRate ra = new AstRate(5, false, 0f);
+        final java.util.List<String> a5order = new java.util.ArrayList<String>();
+        java.util.function.Consumer<Float> l1 = v -> a5order.add("一:" + v);
+        java.util.function.Consumer<Float> l2 = v -> a5order.add("二:" + v);
+        ra.addValueListener(l1);
+        ra.addValueListener(l2);
+        ra.setValue(1f);   // 经 fire 点
+        assert a5order.equals(java.util.Arrays.asList("一:1.0", "二:1.0"))
+                : "① 双监听注册序触发: " + a5order;
+        a5order.clear();
+        ra.removeValueListener(l1);
+        ra.removeValueListener(l1);
+        ra.removeValueListener(null);
+        ra.removeValueListener(v -> {});
+        ra.setValue(2f);
+        assert a5order.equals(java.util.Arrays.asList("二:2.0"))
+                : "③ remove 幂等后仅 l2: " + a5order;
+        boolean a5threw = false;
+        try { ra.addValueListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "④ add(null) 应抛 IAE";
+        java.util.function.Consumer<Float> l3 = v -> a5order.add("三:" + v);
+        ra.setValueListener(l3);
+        a5threw = false;
+        try { ra.setValueListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "⑤ 旧 setter null 仍抛 IAE（原行为原样）";
+        a5order.clear();
+        ra.setValue(3f);
+        assert a5order.equals(java.util.Arrays.asList("三:3.0", "二:3.0"))
+                : "⑤ legacy 先/多播后: " + a5order;
 
         // valueAt test（间距 S1：星距 6→8 后，算式改引 r2.starSize/r2.gap 常量——公式化跟随，禁字面钉死）
         AstRate r2 = new AstRate(5, true, 0);

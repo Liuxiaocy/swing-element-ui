@@ -65,6 +65,9 @@ public class AstTransfer extends AstContainerComponent {
     private final java.util.LinkedHashSet<String> leftChecked = new java.util.LinkedHashSet<String>();
     private final java.util.LinkedHashSet<String> rightChecked = new java.util.LinkedHashSet<String>();
     private Consumer<List<Item>> changeListener;
+    /** A5：转移变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Item>>> changeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Item>>>();
     private boolean filterable = false;
     private String leftFilter = "";
     private String rightFilter = "";
@@ -144,12 +147,24 @@ public class AstTransfer extends AstContainerComponent {
         refreshModels();
     }
 
+    /** A5：注册转移变化监听（多播，注册序触发）。null 抛 IAE。 */
+    public void addChangeListener(java.util.function.Consumer<List<Item>> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        changeListeners.add(l);
+    }
+
+    /** A5：注销转移变化监听。null/未注册无操作。 */
+    public void removeChangeListener(java.util.function.Consumer<List<Item>> l) { changeListeners.remove(l); }
+
     /**
      * 设置数据转移变化监听器。
      * 当用户通过勾选框和转移按钮操作数据时回调。
      * @param l 监听器回调，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addChangeListener} /
+     *     {@link #removeChangeListener}。
      */
+    @Deprecated
     public void setChangeListener(Consumer<List<Item>> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.changeListener = l;
@@ -620,9 +635,10 @@ public class AstTransfer extends AstContainerComponent {
     /** 面板级全选开关当前状态。 */
     public boolean isSelectAllEnabled() { return selectAllEnabled; }
 
-    /** 触发变化监听器回调。 */
+    /** 触发变化监听器回调（legacy 槽先、A5 多播后，每监听独立快照列表）。 */
     private void fireChange() {
-        if (changeListener != null) changeListener.accept(getSelected());
+        if (changeListener != null) changeListener.accept(getSelected());             // legacy 槽先（原体）
+        for (java.util.function.Consumer<List<Item>> l : changeListeners.snapshot()) l.accept(getSelected()); // A5 多播
     }
 
     /**
@@ -891,6 +907,40 @@ public class AstTransfer extends AstContainerComponent {
         assert !tf.getSelectedKeys().contains("1") : "moveLeft 后 1 不在右";
         assert tf.getSelectedKeys().contains("3");
         assert fired[0] == 2 : "changeListener 第二次 fired=" + fired[0];
+
+        // ---- A5：监听器多播样板全套（照抄 AstInputNumber 形态，Consumer<List<Item>>）----
+        List<Item> a5data = new ArrayList<Item>();
+        a5data.add(new Item("k1", "甲"));
+        a5data.add(new Item("k2", "乙"));
+        AstTransfer ta5 = new AstTransfer(a5data);
+        final java.util.List<String> a5order = new java.util.ArrayList<String>();
+        java.util.function.Consumer<List<Item>> l1 = sel -> a5order.add("一:" + sel.size());
+        java.util.function.Consumer<List<Item>> l2 = sel -> a5order.add("二:" + sel.size());
+        ta5.addChangeListener(l1);
+        ta5.addChangeListener(l2);
+        ta5.setSelectedKeys(java.util.Arrays.asList("k1"));   // 经 fire 点
+        assert a5order.equals(java.util.Arrays.asList("一:1", "二:1"))
+                : "① 双监听注册序触发: " + a5order;
+        a5order.clear();
+        ta5.removeChangeListener(l1);
+        ta5.removeChangeListener(l1);
+        ta5.removeChangeListener(null);
+        ta5.removeChangeListener(sel -> {});
+        ta5.setSelectedKeys(java.util.Arrays.asList("k2"));
+        assert a5order.equals(java.util.Arrays.asList("二:1"))
+                : "③ remove 幂等后仅 l2: " + a5order;
+        boolean a5threw = false;
+        try { ta5.addChangeListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "④ add(null) 应抛 IAE";
+        java.util.function.Consumer<List<Item>> l3 = sel -> a5order.add("三:" + sel.size());
+        ta5.setChangeListener(l3);
+        a5threw = false;
+        try { ta5.setChangeListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+        assert a5threw : "⑤ 旧 setter null 仍抛 IAE（原行为原样）";
+        a5order.clear();
+        ta5.setSelectedKeys(java.util.Arrays.asList("k1", "k2"));
+        assert a5order.equals(java.util.Arrays.asList("三:2", "二:2"))
+                : "⑤ legacy 先/多播后: " + a5order;
 
         // --- II1 面板全选/反选（三态头） ---
         assert !tf.isSelectAllEnabled() : "面板全选默认关";
