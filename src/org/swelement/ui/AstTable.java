@@ -4581,6 +4581,44 @@ System.out.println("AstTable self-check OK");
                 + "（新 raw3=r4 仍 4）, got " + tro.getValueAt(1, 1) + "/" + tro.getValueAt(2, 1) + "/" + tro.getValueAt(3, 1);
             assert !tro.canRedo() && tro.canUndo() : "③b redo 栈恰一存活单元（被删键单元已丢弃）；重放后转回撤销栈";
 
+            // ③c 混合多键单元整组丢弃（批次A清理③ 3.4）：③/③b 的单元均单键——单键单元
+            //    「整组丢」与「逐键过滤」不可判别。本钉经粘贴造一个跨行混合单元（一次粘贴 =
+            //    一个单元，键含 raw0+raw1 两行），删 raw1 后单元必须<b>整组</b>丢弃：
+            //    变异「逐键过滤（只丢被删键保留存活键）」双断言处红——单元数 0（变异为 1）+
+            //    undo 不写回（变异会把 raw0 的粘贴旧值撤回 r0）。剪贴板不可用环境 SKIP
+            //    （既有 A5 粘贴用例同款门）。
+            boolean mixCb = false;
+            try { mixCb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (mixCb) {
+                AstTable tmix = new AstTable(new AstTableColumn[]{
+                    new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+                tmix.addRow("r0", 0); tmix.addRow("r1", 1); tmix.addRow("r2", 2);
+                JTable jtmix = tmix.core.getTable();
+                jtmix.setSize(160, 96);
+                jtmix.doLayout();
+                setClipboardText("50\r\n51\r\n");   // 锚 (0,0)：单列跨 raw0/raw1 两行 → 一单元两键
+                javax.swing.KeyStroke mixKs = javax.swing.KeyStroke.getKeyStroke("control V");
+                javax.swing.Action mixPaste =
+                    jtmix.getActionMap().get(jtmix.getInputMap(JComponent.WHEN_FOCUSED).get(mixKs));
+                mixPaste.actionPerformed(new ActionEvent(jtmix, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert tmix.core.undoUnitCount() == 1 : "③c 前置：一次粘贴恰一撤销单元（键跨 raw0/raw1）";
+                assert "50".equals(tmix.getValueAt(0, 0)) && "51".equals(tmix.getValueAt(1, 0))
+                    : "③c 前置：粘贴落 raw0/raw1, got " + tmix.getValueAt(0, 0) + "/" + tmix.getValueAt(1, 0);
+                tmix.removeRow(1);   // 删 r1 → 混合单元任一键命中被删行 → 整组丢弃（A4 裁定）
+                assert tmix.core.undoUnitCount() == 0
+                    : "③c 混合多键单元整组丢弃（逐键过滤变异会残留存活键单元, got "
+                      + tmix.core.undoUnitCount() + "）";
+                assert "50".equals(tmix.getValueAt(0, 0)) && "r2".equals(tmix.getValueAt(1, 0))
+                    : "③c 存活行粘贴实效值保留（覆盖层随行平移, got " + tmix.getValueAt(0, 0) + "/" + tmix.getValueAt(1, 0);
+                tmix.undo();   // 空栈 no-op——逐键过滤变异下此 undo 会把 raw0 粘贴值撤回 r0
+                assert "50".equals(tmix.getValueAt(0, 0))
+                    : "③c 混合单元已整组丢弃，undo 不得写回（逐键过滤变异下 raw0 会被撤回 r0）, got "
+                      + tmix.getValueAt(0, 0);
+            } else {
+                System.out.println("[SKIP] ③c 混合撤销单元 selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
+
             // ⑤ 树级联 + treeExpanded/父链平移：前(raw0) + 父(raw1) + 子(raw2) + 根2(raw3)
             AstTable tt = new AstTable(new AstTableModel(java.util.Arrays.asList(
                 new AstTableColumn("名", 80), new AstTableColumn("值", 80))));
@@ -4604,6 +4642,24 @@ System.out.println("AstTable self-check OK");
                 : "⑤ childRows/parentRaw/展开集无悬挂";
             assert !tmr.isTreeMode() : "⑤ 树登记清空后退出树模式（激活口径重估）";
             assert "根2".equals(tt.getValueAt(0, 0)) : "⑤ 存活行数据";
+
+            // ⑤b 多层级联（批次A清理③ 3.5）：⑤ 只覆盖两层（父→子）——「collectDescendants
+            //    不递归（只收直接子）」的变异在 ⑤ 不红。本钉三层树（顶→子→孙）删顶层，
+            //    三行全删：孙行存活即该钉红。
+            AstTable tt3 = new AstTable(new AstTableModel(java.util.Arrays.asList(
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80))));
+            AstTableModel tm3 = tt3.getModel();
+            int top3 = tm3.addRow(-1, new Object[]{"顶", 0});
+            int mid3 = tm3.addRow(top3, new Object[]{"子", 1});
+            tm3.addRow(mid3, new Object[]{"孙", 2});
+            tm3.setRowExpanded(top3, true);
+            tm3.setRowExpanded(mid3, true);
+            tt3.core.refresh();
+            assert tt3.getRowCount() == 3 && tm3.rawRowCount() == 3 : "⑤b 前置：三层展开 3 行";
+            tt3.removeRow(0);   // 删「顶」→ 级联删「子」「孙」（孙隔层——非递归收集漏删）
+            assert tm3.rawRowCount() == 0 && tt3.getRowCount() == 0
+                : "⑤b 多层级联：顶+子+孙三行全删（collectDescendants 不递归则孙行存活）";
+            assert !tm3.isTreeMode() : "⑤b 树登记清空后退出树模式";
 
             // ⑥ C7 展开态平移 + R10 新发现层（spans/rowStatus）
             AstTable texp = new AstTable(new AstTableColumn[]{

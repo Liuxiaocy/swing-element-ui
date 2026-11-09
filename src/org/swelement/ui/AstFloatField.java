@@ -900,6 +900,23 @@ public class AstFloatField extends AstAbstractComponent {
                 ffA1.requestFocusInWindow();
             }}); } catch (Throwable ignore) { }
             AwaitUtil.edtAwait(() -> ffInner(ffA1) != null && ffInner(ffA1).isFocusOwner(), 3000, "A1 FloatField 焦点直达");
+            // Tab 停靠点（批次A清理③ 3.1，AstInput A1 ② 同款 FTP 推导模板）：外层不在循环、内层在
+            // （焦点循环根是窗体本身——contentPane 非循环根，其 getFocusTraversalPolicy() 为 null）。
+            // 判别力实证：外层改显式 setFocusable(true) 时 LayoutFocusTraversalPolicy 给停靠位（本钉红）；
+            // 默认 focusable（轻量组件经 legacy fitness test 拒收）与 setFocusable(false) 均无停靠位——
+            // Tab 由内层 field 独占
+            {
+                java.awt.Container cycleRoot = fff[0];
+                java.awt.FocusTraversalPolicy p = cycleRoot.getFocusTraversalPolicy();
+                java.util.Set<java.awt.Component> fwd = new java.util.HashSet<java.awt.Component>();
+                java.awt.Component c = p.getDefaultComponent(cycleRoot);
+                for (int i = 0; i < 24 && c != null; i++) {
+                    fwd.add(c);
+                    c = p.getComponentAfter(cycleRoot, c);
+                }
+                assert !fwd.contains(ffA1) : "AstFloatField 外层容器不应是 Tab 停靠点";
+                assert fwd.contains(ffInner(ffA1)) : "AstFloatField 内层 field 应是 Tab 停靠点";
+            }
             // 投 ENTER（R8：Enter→ActionEvent 是内层 field 的 WHEN_FOCUSED 绑定，事件须投递到焦点宿主）
             java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(new java.awt.event.KeyEvent(
                     ffInner(ffA1), java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_ENTER, '\n'));

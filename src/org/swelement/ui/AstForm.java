@@ -1859,6 +1859,48 @@ public class AstForm extends AstContainerComponent {
         assert "".equals(AstForm.extractValueStatic(new JComboBox<String>())) : "JComboBox 空选返回空串零回归";
         // FormValueProvider 优先于注册表：AstInput 即 provider（上方既有断言覆盖其取值口径）
 
+        // ---- 批次A清理③ 3.6：reset() 端到端——addField 初值 → 改值 → reset → 初值恢复 ----
+        // 四类输入族字段各一（AstInput/AstSelect/AstCascader/AstDatePicker——后两者 A2/A4
+        // setFormValue 真回填）；顺带钉 reset 的 clearAllErrors 半边（必填空校验失败后清错）。
+        // 判别力口径：先断言改值确实生效（防「改值未落、恢复断言恒真」），再 reset 断四字段
+        // 逐个恢复 addField 时初值——resetField 丢初值（如改为 setFormValue("")）时四断言红。
+        AstForm rf = new AstForm();
+        AstInput rfName = new AstInput("");
+        rfName.setText("原值");
+        rf.addField("名称", rfName, new RequiredRule());
+        AstSelect rfDept = new AstSelect(new String[]{"甲", "乙"});
+        rfDept.setSelectedValue("甲");
+        rf.addField("部门", rfDept);
+        AstCascader.Option rfRoot = new AstCascader.Option("广东");
+        AstCascader.Option rfGz = new AstCascader.Option("广州");
+        rfGz.addChild(new AstCascader.Option("天河区"));
+        rfRoot.addChild(rfGz);
+        rfRoot.addChild(new AstCascader.Option("深圳"));
+        AstCascader rfCas = new AstCascader(java.util.Arrays.asList(rfRoot), 2);
+        rfCas.setSelectedPath(java.util.Arrays.asList("广东", "广州"));
+        rf.addField("区域", rfCas);
+        AstDatePicker rfDate = new AstDatePicker(java.time.LocalDate.of(2026, 1, 15));
+        rf.addField("日期", rfDate);
+        // 改值（全走 FormValueProvider.setFormValue 回填通道）+ 确实生效断言
+        rfName.setFormValue("新名");
+        rfDept.setFormValue("乙");
+        rfCas.setFormValue("广东 / 深圳");
+        rfDate.setFormValue("2027-08-20");
+        assert "新名".equals(extractValueStatic(rfName)) && "乙".equals(extractValueStatic(rfDept))
+                && "广东 / 深圳".equals(extractValueStatic(rfCas)) && "2027-08-20".equals(extractValueStatic(rfDate))
+                : "3.6 前置：改值应生效, got " + extractValueStatic(rfName) + "/" + extractValueStatic(rfDept)
+                  + "/" + extractValueStatic(rfCas) + "/" + extractValueStatic(rfDate);
+        // 必填空 → 校验失败（reset 的 clearAllErrors 半边前置）
+        rfName.setFormValue("");
+        assert !rf.validateForm() && rf.getErrors().containsKey("名称")
+                : "3.6 前置：名称空应校验失败并呈现错误";
+        rf.reset();
+        assert "原值".equals(extractValueStatic(rfName)) : "3.6 reset 后恢复初值（AstInput）, got " + extractValueStatic(rfName);
+        assert "甲".equals(extractValueStatic(rfDept)) : "3.6 reset 后恢复初值（AstSelect）, got " + extractValueStatic(rfDept);
+        assert "广东 / 广州".equals(extractValueStatic(rfCas)) : "3.6 reset 后恢复初值（AstCascader）, got " + extractValueStatic(rfCas);
+        assert "2026-01-15".equals(extractValueStatic(rfDate)) : "3.6 reset 后恢复初值（AstDatePicker）, got " + extractValueStatic(rfDate);
+        assert rf.getErrors().isEmpty() : "3.6 reset 应清除全部校验错误";
+
         System.out.println("AstForm self-check OK");
     }
 

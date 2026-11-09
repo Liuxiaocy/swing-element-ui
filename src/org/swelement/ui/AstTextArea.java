@@ -599,6 +599,31 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
                 assert !fwd.contains(outer) : "AstTextArea 外层容器不应是 Tab 停靠点";
                 assert fwd.contains(innerText(outer)) : "AstTextArea 内层 area 应是 Tab 停靠点";
             }
+            // ④ 点击装饰区聚焦（批次A清理③ 3.2，AstInput A1 ④ 同款锚点模板）：外层与 scroll 双挂
+            //    mousePressed 转发——判别力前提：锚点按钮先夺焦、edtAwait 确认失焦后再投外层
+            //    MOUSE_PRESSED；转发不存在时焦点仍停在锚点（edtAwait 超时即红）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JButton btn = new javax.swing.JButton("锚");
+                ((java.awt.Container) taA1f[0].getContentPane()).add(btn);
+                ((java.awt.Container) taA1f[0].getContentPane()).revalidate();
+                btn.requestFocusInWindow();
+            }}); } catch (Throwable t) { taA1Err[0] = t; }
+            if (taA1Err[0] != null) throw new RuntimeException(taA1Err[0]);
+            {
+                java.awt.Container outer = (java.awt.Container) ((java.awt.Container) taA1f[0].getContentPane()).getComponent(0);
+                final javax.swing.text.JTextComponent inner = innerText(outer);
+                assert inner != null : "④ 前置：内层 area 应在";
+                AwaitUtil.edtAwait(() -> !inner.isFocusOwner(), 3000,
+                        "④ 前置失败：锚点按钮未能取走焦点（area 仍持有）");
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    outer.dispatchEvent(new MouseEvent(outer, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, 2, 2, 1, false, MouseEvent.BUTTON1));
+                }}); } catch (Throwable t) { taA1Err[0] = t; }
+                if (taA1Err[0] != null) throw new RuntimeException(taA1Err[0]);
+                AwaitUtil.edtAwait(() -> inner.isFocusOwner(), 3000,
+                        "④ 点击外层装饰区应聚焦内层 area");
+                assert inner.isFocusOwner() : "④ 点击外层装饰区应聚焦内层 area";
+            }
         } finally {
             // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { taA1f[0].dispose(); }}); }

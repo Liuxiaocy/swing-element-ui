@@ -726,6 +726,24 @@ public class AstFormDialog {
                 assert findDialogCard(f) != null : "校验失败不关窗（卡片仍在 GlassPane）";
                 assert dialog.form.getErrors().containsKey("名称") : "错误应呈现（getErrors 含名称）";
             }});
+            // ---- ⑶-b 批次A清理③ 3.3：focusLabel 行为钉——校验失败 → 首错字段获焦 ----
+            // A1 后 focusLabel 直调组件级 requestFocusInWindow（输入族容器转发内层）——断言打到
+            // 内层文本组件。判别力前提：先把焦点移出首错字段（部门下拉）并确认名称未聚焦，
+            // 否则 isFocusOwner 断言恒真（名称仍空——⑷ 前不改值，二次提交仍失败路径）
+            final javax.swing.text.JTextComponent[] nameInner = {null};
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                nameInner[0] = firstTextComponent(dialog.form.getField("名称"));
+                assert nameInner[0] != null : "名称字段应含内层文本组件";
+                dialog.form.getField("部门").requestFocusInWindow();   // 焦点移出首错字段
+            }});
+            AwaitUtil.edtAwait(() -> !nameInner[0].isFocusOwner(), 3000,
+                    "⑶-b 前置：名称字段未聚焦（焦点在部门字段/别处）");
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                findOkButton(findDialogCard(f)).doClick();   // 再次提交（名称仍空 → 校验失败）
+            }});
+            AwaitUtil.edtAwait(() -> nameInner[0].isFocusOwner(), 3000,
+                    "⑶-b 校验失败首错字段应获焦（focusLabel→requestFocusInWindow→内层文本组件）");
+            assert !called[0] : "⑶-b 二次失败提交仍不应回调 onSubmit";
 
             // ---- ⑷ 补值提交关窗 + listener 值正确 ----
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -1203,6 +1221,20 @@ public class AstFormDialog {
         while (!q.isEmpty()) {
             Component c = q.poll();
             if (c instanceof AstButton && text.equals(((AstButton) c).getText())) return (AstButton) c;
+            if (c instanceof Container) {
+                for (Component ch : ((Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** BFS 子树内首个文本组件（⑶-b focusLabel 行为钉：断言打到输入族内层文本组件）。 */
+    private static JTextComponent firstTextComponent(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof JTextComponent) return (JTextComponent) c;
             if (c instanceof Container) {
                 for (Component ch : ((Container) c).getComponents()) q.add(ch);
             }
