@@ -493,7 +493,7 @@ table.addColumnValueListener(1, (oldVal, newVal) ->
 |---|---|
 | `addRowClickListener(Consumer<Integer>)` / `removeRowClickListener(Consumer<Integer>)` | 注册 / 注销行点击监听（A5 弱引用多播，注册序触发；数据视图行号；展开详情行/表头不触发——口径与旧口一致；add(null) 抛 IAE、remove(null) 无操作；匿名 lambda 请保持外部引用） |
 | `setRowClickListener(Consumer<Integer>)` | **已弃用**（A5 单槽遗留口；null 抛 IAE 原样保留）——改用 addRowClickListener / removeRowClickListener；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉 |
-| `addRowDoubleClickListener(Consumer<Integer>)` / `removeRowDoubleClickListener(Consumer<Integer>)` | 注册 / 注销行双击监听（A5 弱引用多播，注册序触发；双击数据行触发一次，数据视图行号；单击不触发；同上 null 语义与弱引用纪律） |
+| `addRowDoubleClickListener(Consumer<Integer>)` / `removeRowDoubleClickListener(Consumer<Integer>)` | 注册 / 注销行双击监听（A5 弱引用多播，注册序触发；双击数据行触发一次，数据视图行号；单击不触发；同上 null 语义与弱引用纪律）。**remove 清空本槽（legacy 空 + 无活多播）即卸载内核桥**，恢复未注册的落穿语义——双击手势第二击重新落穿到行点击（未注册双击时行点击收 2 次）；再 add/set 重装。旧 `setRowDoubleClickListener(null)` 不卸桥（A5 前 null 即内核空操作回调、第二击不落穿，逐字保留） |
 | `setContextMenu(AstContextMenu)` | 表体右键菜单（命中行同步选中；null 撤销挂载） |
 
 ### 空状态

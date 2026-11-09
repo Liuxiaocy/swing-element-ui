@@ -1469,10 +1469,21 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         installRowDoubleClickBridge();
     }
 
-    /** A5：注销行双击监听。null/未注册无操作。 */
-    public void removeRowDoubleClickListener(java.util.function.Consumer<Integer> l) { rowDoubleClickListeners.remove(l); }
+    /**
+     * A5：注销行双击监听。null/未注册不改在册集合。
+     * <p>终审修复（方案 a 门面卸载）：每次 remove 后若本槽空闲（legacy 槽空且多播表无活监听）即卸载
+     * 内核桥——内核双击单槽置 null（从未注册时的原体状态，内核侧安全），恢复<b>未注册的落穿语义</b>：
+     * 双击手势第二击不再被内核双击分支吞掉、重新落穿到行点击（与从未注册一致；add/remove 动态平衡，
+     * AstTree remove 同口径）。下次 add / setRowDoubleClickListener 重装桥（install 幂等）。
+     * 残余：弱引用表中被 GC 回收的死监听不经本方法出表——其后无人再调 remove 时桥保持已装
+     * （弱引用纪律的自然结果：双击分支命中后无活监听可扇出，第二击暂不落穿；任一 remove 即平衡）。</p>
+     */
+    public void removeRowDoubleClickListener(java.util.function.Consumer<Integer> l) {
+        rowDoubleClickListeners.remove(l);
+        uninstallRowDoubleClickBridgeIfIdle();
+    }
 
-    /** R7 门面聚合：行双击桥常驻内核（core 单槽 IntConsumer → 门面扇出，只装一次）。 */
+    /** R7 门面聚合：行双击桥（core 单槽 IntConsumer → 门面扇出；install 幂等，终审起 remove 清空即卸）。 */
     private void installRowDoubleClickBridge() {
         if (rowDoubleClickBridgeInstalled) return;
         rowDoubleClickBridgeInstalled = true;
@@ -1480,6 +1491,19 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             /** 内核桥行号 → 数据视图行号翻译后扇出。 */
             @Override public void accept(int bridgeRow) { fireRowDoubleClick(dataRowOfBridgeRow(bridgeRow)); }
         });
+    }
+
+    /**
+     * 终审修复（方案 a 门面卸载，仅 remove 路径调用）：legacy 槽空且多播无活监听 → 内核置 null +
+     * 复位标志（下次注册重装）。修复前桥常驻：add→remove 清空后内核双击分支仍按「注册态」return，
+     * 双击手势第二击被永久吞（行点击只剩 1 次），与从未注册分叉。旧 setter 不走本卸载——其 null
+     * 在 A5 前即于内核留空操作回调（第二击同样不落穿），按 A5 旧口逐字保留契约不改。
+     */
+    private void uninstallRowDoubleClickBridgeIfIdle() {
+        if (!rowDoubleClickBridgeInstalled) return;
+        if (legacyRowDoubleClickListener != null || rowDoubleClickListeners.liveCount() > 0) return;
+        core.setRowDoubleClickListener(null);
+        rowDoubleClickBridgeInstalled = false;
     }
 
     /** 行双击扇出：legacy 槽先（原体语义）、多播后（注册序）。 */
@@ -1745,7 +1769,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
     /** A5（R7）：行双击 legacy 单槽（旧 setRowDoubleClickListener 改写此处；null=清除原语义）。 */
     private java.util.function.Consumer<Integer> legacyRowDoubleClickListener;
-    /** 行双击桥是否已装（core 单槽 → 门面扇出只装一次）。 */
+    /** 行双击桥是否已装（core 单槽 → 门面扇出；终审起装/卸随需求——清空即卸，不再常驻）。 */
     private boolean rowDoubleClickBridgeInstalled;
     /** A5（R7）：粘贴聚合多播（弱引用）。 */
     private final org.swelement.core.WeakListenerList<PasteListener> pasteListeners =
@@ -2813,6 +2837,76 @@ System.out.println("AstTable self-check OK");
             } else {
                 System.out.println("[SKIP] A5 paste selfCheck: 系统剪贴板不可用（headless/受限环境）");
             }
+
+            // —— 终审钉（方案 a 门面卸载）：双击槽 remove 清空后恢复「未注册的落穿语义」——
+            // 内核 mousePressed：双击分支以「内核双击单槽非 null」为入口、命中即 return；未注册时不入分支，
+            // 第二击（clickCount=2）落穿到行点击。修复前常驻桥让 add→remove 后的表永远「注册态」，
+            // press2 被双击分支静默吞掉（行点击只剩 1 次）——与从未注册分叉。
+            final java.util.List<String> fall = new java.util.ArrayList<String>();
+            AstTable tF = new AstTable(new Column[]{ new Column("姓名", 120), new Column("年龄", 80, Align.CENTER) });
+            tF.addRow("张三", 28);
+            tF.addRow("李四", 34);
+            JTable jtF = tF.core.getTable();
+            jtF.setSize(200, 2 * tF.getRowHeight());
+            jtF.doLayout();
+            final int fallY = tF.getRowHeight() / 2;   // 第 0 数据行中心
+            java.util.function.Consumer<Integer> fallClick = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer r) { fall.add("c:" + r); }
+            };
+            java.util.function.Consumer<Integer> fallDbl = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer r) { fall.add("d:" + r); }
+            };
+            tF.addRowClickListener(fallClick);
+            // ⓐ 基线：从未注册双击 → 双击手势（press1 + press2）行点击 2 次
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0", "c:0"))
+                    : "终审ⓐ 基线：从未注册双击时双击手势行点击 2 次: " + fall;
+            // ⓑ 注册态：第二击归双击分支（行点击 1 + 双击 1）
+            fall.clear();
+            tF.addRowDoubleClickListener(fallDbl);
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0", "d:0"))
+                    : "终审ⓑ 注册态：第二击走双击分支: " + fall;
+            // ⓒ add→remove 清空 → 桥卸载，恢复基线落穿（与从未注册一致；add/remove 动态平衡）
+            fall.clear();
+            tF.removeRowDoubleClickListener(fallDbl);
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0", "c:0"))
+                    : "终审ⓒ remove 清空后恢复未注册落穿（press2 不得被吞）: " + fall;
+            // ⓓ 再 add → 桥重装（install 幂等 + 卸载复位标志），回到注册态
+            fall.clear();
+            tF.addRowDoubleClickListener(fallDbl);
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0", "d:0"))
+                    : "终审ⓓ 再 add 重装桥: " + fall;
+            // ⓔ 卸载条件含 legacy 槽：legacy 在册时 remove 掉全部多播不卸桥（legacy 仍收第二击）
+            fall.clear();
+            tF.setRowDoubleClickListener(r -> fall.add("L:" + r));
+            tF.removeRowDoubleClickListener(fallDbl);
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0", "L:0"))
+                    : "终审ⓔ legacy 在册时 remove 不卸桥: " + fall;
+            // ⓕ 旧 setter null（A5 前原体即于内核留空操作回调——第二击不落穿）→ 不卸桥，逐字保留
+            fall.clear();
+            tF.setRowDoubleClickListener(null);
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0"))
+                    : "终审ⓕ legacy null 后桥不卸（预 A5 语义逐字保留）: " + fall;
+            // ⓖ remove 为平衡点：本槽已空闲时 remove（含未注册实例）即卸桥，落穿恢复——闭环
+            fall.clear();
+            tF.removeRowDoubleClickListener(r -> { });
+            press(jtF, 10, fallY, 1, 0);
+            press(jtF, 10, fallY, 2, 0);
+            assert fall.equals(java.util.Arrays.asList("c:0", "c:0"))
+                    : "终审ⓖ 空闲槽 remove 即卸桥（闭环）: " + fall;
         }
 
         // --- P1-C④: setContextMenu 表体右键集成（真实窗口：AnimatedPopup 弹层须挂宿主分层窗格）---
