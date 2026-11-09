@@ -4,7 +4,7 @@
 
 ## 基本用法
 
-默认创建一个**未选中**的空选择器（表单场景下不应默认预填为今天）。`setDate` 设置日期，`getDate` 取回，`setDateChangeListener` 监听选择变化。
+默认创建一个**未选中**的空选择器（表单场景下不应默认预填为今天）。`setDate` 设置日期，`getDate` 取回，`addDateChangeListener` 监听选择变化（A5 弱引用多播——监听器请保持外部引用；旧单槽 `setDateChangeListener` 已弃用）。
 
 ```java
 import org.swelement.ui.AstDatePicker;
@@ -15,8 +15,9 @@ AstDatePicker dp = new AstDatePicker();
 dp.setDate(LocalDate.of(2026, 8, 21));
 LocalDate d = dp.getDate();                       // 2026-08-21
 
-// 选择变化监听
-dp.setDateChangeListener(date -> System.out.println("选中: " + date));
+// 选择变化监听（仅用户交互路径回调；setDate 等程序写值不广播）
+java.util.function.Consumer<LocalDate> onDate = date -> System.out.println("选中: " + date);   // 强引用持有（弱引用多播）
+dp.addDateChangeListener(onDate);
 
 // 表单值存取（ISO 格式 YYYY-MM-DD）
 String formStr = dp.getFormValue();               // "2026-08-21"
@@ -85,7 +86,8 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 |--------|------|------|--------|
 | setDate | 设置日期（非区间模式；null 抛 `IllegalArgumentException`） | LocalDate date | void |
 | getDate | 获取日期（非区间模式；区间模式抛 `IllegalStateException`） | — | LocalDate |
-| setDateChangeListener | 设置选择变化监听 | Consumer\<LocalDate\> | void |
+| addDateChangeListener / removeDateChangeListener | 注册 / 注销选择变化监听（A5 弱引用多播，注册序触发；单值模式选中日期时、区间模式两端都选中时触发；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer\<LocalDate\> l | void |
+| setDateChangeListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addDateChangeListener / removeDateChangeListener | Consumer\<LocalDate\> | void |
 | clear | 清空选择（单值清 selectedDate；区间清 start/end） | — | void |
 | setRangeMode | 开启 / 关闭区间模式 | boolean on | void |
 | isRangeMode | 是否处于区间模式 | — | boolean |

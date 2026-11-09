@@ -195,6 +195,7 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 - [ ] disabled 状态文字不是 `#C0C4CC` 浅灰（除非对比度验证通过）
 - [ ] plain 模式文字不是白色（除非对比度验证通过）
 - [ ] build.bat 已更新（新增文件时）
+- [ ] 监听器：事件类 add/remove 弱引用多播（A5 规范，见「监听器注册规范」节；动作型单回调走 setOnXxx）
 
 ## 动效规范
 
@@ -346,6 +347,48 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 **特例登记**：`setHighlightOnHover`——语义是行为性（关掉停 hover 追踪=少一种交互反馈，按口诀应名 setHoverHighlightEnabled），但"触发条件后缀"写法在 Swing 生态惯见（setHighlightOnFocus 类），特批保留原名，登记为下轮大版本更名候选（改名成本＞收益，二轮检验裁定）。
 
 备案已兑现（2026-09-29 refactor/print-inversion）：PrintUtil 对 ui 包的 import 已清零——表格打印经零方法接口 `PrintableTable`（契约：实现须为 Component、preferredSize=全表视图、普通渲染）反转，预览外壳改 core 自绘卡（GlassPane + token 化绘制）；AstTable 经接口正当保留为唯一服务对象（非 import 依赖）。framework→ui 反向依赖仅剩 BenchRunner/MemoryProbe/UiLargeBench 测试基建例外。
+
+## 监听器注册规范（2026-11-08 A5 钦定，所有组件必须遵循）
+
+回调 API 分两族，命名与语义不得混用。判断口诀：**多模块都想收到的是事件（add/remove）；组件只请一个执行者的是动作（setOnXxx）**。
+
+### 事件类（多观察者）——add/remove 成对 + 弱引用多播
+
+「发生了什么」的通知（值变化/选择变化/展开折叠/扫码提交……）可能有多方订阅，
+必须按监听器族注册：
+
+```java
+/** 注册监听（弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。null 抛 IAE。 */
+public void addXxxListener(XxxListener l);
+/** 注销监听。null/未注册 = 无操作幂等。 */
+public void removeXxxListener(XxxListener l);
+```
+
+- **容器一律 `org.swelement.core.WeakListenerList`**（弱引用 + 身份查重 + 快照迭代，
+  语义剖析见 `docs/deep-dive/listener-lifecycle.md`）；禁止新监听口落回裸单槽字段
+  （二次注册互相顶掉、不可注销）；
+- **null 语义**：`add(null)` 抛 IAE；`remove(null)` / `remove(未注册)` 无操作幂等；
+- **fire = `snapshot()` 简单循环**（组件级多播家族既有口径，不逐个 try/catch——
+  异常隔离 + 可定位日志属**全局资源广播**（ThemeManager/AstMessages）的纪律，
+  见 listener-lifecycle 论文分工）；
+- **可变负载（`int[]`/`List` 等防御拷贝型）每监听器独立取值**——在多播循环内各自
+  新建载荷（如 `getOpenIndices()`、`new ArrayList<>(mentioned)`），防监听间交叉篡改；
+- **legacy 双轨过渡**：迁移已有单槽 setter 时，旧口原行为逐字保留（含各自 null 语义：
+  抛 IAE 的继续抛、清除的继续清）+ `@Deprecated`；fire 恒 **legacy 槽先、多播列表按注册序后**
+  ——下游零改动，新代码一律走 add/remove（双轨为过渡期形态，收口留下个大版本）。
+  **legacy 槽须保持强引用**：不得把既有强持口原地改成弱引用通道——旧调用方的匿名直传会静默失效
+  （A5 Mentions 教训：旧名 `addMentionListener` 直接改弱引用表，库内演示页回显即中招）。
+
+### 动作型单回调（单观察者）——setOnXxx，不属监听器族
+
+「把一段行为外包给调用方」的语义（`setOnFinished`/`setOnCancel`/`setOnQuery`/`setOnSubmit` 等）
+用 `setOnXxx`：不实现 add/remove、不进弱引用表——后设覆盖就是意图本身。
+
+**存量登记**：AstShellPage 旧 `setOnPageChanged` 名为 setOn 实为事件类，A5 已补
+`addPageChangeListener`/`removePageChangeListener` 归位、旧口保行为弃用；组合层另有事件语义的
+setOn 口（`setOnCallChanged`/`setOnParamsChanged`/`setOnOrderChanged`/`setOnOrderClicked`/
+`setOnDeviceClick` 等）未入 A5 范围，按单回调存量保留（是否迁移留后续批次评估）。
+**新组件不得再以 setOn 名承载事件。**
 
 ## 组合层规范（2026-09-30 建层钦定，所有组合层组件必须遵循）
 

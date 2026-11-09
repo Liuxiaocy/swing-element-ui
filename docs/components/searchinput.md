@@ -6,12 +6,14 @@
 
 ```java
 import org.swelement.ui.AstSearchInput;
+import java.util.function.Consumer;
 
 AstSearchInput search = new AstSearchInput("搜索关键词");
 search.setColumns(24);
 
 // 回车或点击右侧 PRIMARY 按钮触发（EDT 上执行）
-search.setSearchListener(keyword -> System.out.println("搜索: " + keyword));
+Consumer<String> onSearch = keyword -> System.out.println("搜索: " + keyword);   // 强引用持有（弱引用多播）
+search.addSearchListener(onSearch);   // A5 弱引用多播；旧单槽 setSearchListener 已弃用
 ```
 
 ## 无按钮模式
@@ -45,7 +47,8 @@ search.setLiveSearchEnabled(true);   // 键入停顿去抖后触发回调（默�
 
 | 方法 | 说明 |
 |---|---|
-| `setSearchListener(Consumer<String>)` | 搜索回调（回车/按钮触发，收当前输入文本；null 仅清除回调） |
+| `addSearchListener(Consumer<String>)` / `removeSearchListener(Consumer<String>)` | 注册 / 注销搜索监听（A5 弱引用多播，注册序触发；回车/按钮/实时搜索路径回调，收当前输入文本；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） |
+| `setSearchListener(Consumer<String>)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；本口 null 仅清除回调，语义保留）——改用 addSearchListener / removeSearchListener |
 | `getText()` / `setText(String)` | 输入文本读写（代理内嵌输入框） |
 | `isShowButton()` / `setShowButton(boolean)` | 按钮显隐 |
 | `setLiveSearchEnabled(boolean)` / `isLiveSearchEnabled()` | 实时搜索开关 |

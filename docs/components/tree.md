@@ -20,9 +20,9 @@ root.addChild(new AstTree.TreeNode("角色管理"));
 AstTree tree = new AstTree(root);
 tree.selectNode(users);   // 互斥单选（先清空全树选中）
 AstTree.TreeNode sel = tree.getSelectedNode();   // 当前选中节点，无则 null
-tree.setNodeClickListener(new java.util.function.Consumer<AstTree.TreeNode>() { public void accept(AstTree.TreeNode node) {
-    System.out.println("点击: " + node.label);   // sample: skip
-} });
+java.util.function.Consumer<AstTree.TreeNode> onClick =
+        node -> System.out.println("点击: " + node.label);   // 强引用持有（弱引用多播）
+tree.addNodeClickListener(onClick);   // A5 弱引用多播；旧单槽 setNodeClickListener 已弃用
 ```
 
 ## 展开与折叠
@@ -42,9 +42,9 @@ tree.collapseAll();    // 递归折叠（根节点保持展开）
 tree.expandNode(a);    // 展开指定节点（叶子 no-op）
 tree.collapseNode(a);  // 折叠指定节点
 tree.toggleNode(a);    // 切换展开/折叠状态
-tree.setNodeToggleListener(new java.util.function.Consumer<AstTree.TreeNode>() { public void accept(AstTree.TreeNode node) {
-    System.out.println("切换: " + node.label);   // sample: skip
-} });
+java.util.function.Consumer<AstTree.TreeNode> onToggle =
+        node -> System.out.println("切换: " + node.label);   // 强引用持有（弱引用多播）
+tree.addNodeToggleListener(onToggle);   // 点击行首箭头区域触发（不选中节点）
 ```
 
 ## 复选模式（三态传播）
@@ -107,7 +107,11 @@ tree.setNodeLabelFormatter(new java.util.function.Function<Object, String>() { p
 | expandAll / collapseAll | 递归展开全部 / 递归折叠（根保持展开） | — | void |
 | expandNode / collapseNode / toggleNode | 展开 / 折叠 / 切换指定节点（null 抛 IAE，叶子 no-op） | TreeNode n | void |
 | selectNode / getSelectedNode | 互斥单选 / 当前选中节点 | TreeNode n | void / TreeNode（无则 null） |
-| setNodeClickListener / setNodeToggleListener | 节点点击 / 展开折叠回调（null 抛 IAE） | Consumer l | void |
+| addNodeClickListener / removeNodeClickListener | 注册 / 注销节点点击监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer l | void |
+| addNodeDoubleClickListener / removeNodeDoubleClickListener | 注册 / 注销节点双击监听（A5 弱引用多播；双击触发一次，单击不触发；同上 null 语义） | Consumer l | void |
+| addNodeToggleListener / removeNodeToggleListener | 注册 / 注销节点展开折叠监听（A5 弱引用多播；点击行首箭头区域触发，不选中节点；同上 null 语义） | Consumer l | void |
+| setNodeClickListener / setNodeToggleListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addNodeClickListener / addNodeToggleListener 及对应 remove | Consumer l | void |
+| setNodeDoubleClickListener | **已弃用**（A5 单槽遗留口；null 清除语义由 removeNodeDoubleClickListener 承接）——改用 addNodeDoubleClickListener / removeNodeDoubleClickListener | Consumer l | void |
 | setCheckable / isCheckable | 复选模式开关 | boolean b | void / boolean |
 | setNodeChecked | 编程式勾选/取消子树（触发一次监听） | TreeNode n, boolean checked | void |
 | setCheckedRows | 按可见行号批量替换勾选（null/越界抛 IAE） | int[] rows | void |
@@ -123,7 +127,7 @@ tree.setNodeLabelFormatter(new java.util.function.Function<Object, String>() { p
 ## 高级交互（2026-10-23）
 
 - **方向键盘**（JTree 惯例）：↑/↓ 可见行间移动选中；← 折叠已展开节点/去父节点；→ 展开已折叠节点/去首个子节点。
-- **双击**：`setNodeDoubleClickListener(Consumer<TreeNode>)`——双击节点触发一次（单击仍走 nodeClickListener）。
+- **双击**：`addNodeDoubleClickListener(Consumer<TreeNode>)`（A5 弱引用多播）——双击节点触发一次（单击仍走 nodeClickListener）；旧单槽 `setNodeDoubleClickListener` 已弃用（行为不变）。
 - **右键菜单**：`setNodeContextMenuProvider(Function<TreeNode, AstContextMenu>)`——右键节点弹出提供的菜单（返回 null 不弹；未设置则右键透传）。
 
 ## 懒装载子节点（W2-4 · 2026-10-26）

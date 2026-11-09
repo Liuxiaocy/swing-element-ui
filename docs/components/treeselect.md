@@ -66,9 +66,8 @@ AstTreeSelect.Node root = new AstTreeSelect.Node("华东区");
 root.addChild(new AstTreeSelect.Node("上海"));
 AstTreeSelect ts = new AstTreeSelect(root);
 ts.setSize(AstTreeSelect.SIZE_LARGE);          // 触发框高 40 / 32 / 28（三档）
-ts.setSelectionListener(new java.util.function.Consumer<String>() {
-    public void accept(String path) { /* 选中路径变化回调（"/" 连接） */ }
-});
+java.util.function.Consumer<String> onPath = path -> { /* 选中路径变化回调（"/" 连接） */ };   // 强引用持有（弱引用多播）
+ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽 setSelectionListener 已弃用
 ```
 
 ## 与级联选择器的差异
@@ -97,7 +96,8 @@ ts.setSelectionListener(new java.util.function.Consumer<String>() {
 | setFilterable | 开启/关闭弹层搜索框实时过滤 | boolean filterable | void |
 | isFilterable | 是否开启筛选 | — | boolean |
 | setPlaceholder | 设置占位符（null 抛 IAE） | String s | void |
-| setSelectionListener | 选中路径变化回调（null 抛 IAE） | Consumer&lt;String&gt; l | void |
+| addSelectionListener / removeSelectionListener | 注册 / 注销选中路径变化监听（A5 弱引用多播，注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;String&gt; l | void |
+| setSelectionListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;String&gt; l | void |
 | getFormValue | 表单值 = getSelectedPath | — | String |
 | setFormValue | 表单回填 = setSelectedPath（null 按清空） | String v | void |
 | setInvalid | 校验失败红框 | boolean inv | void |

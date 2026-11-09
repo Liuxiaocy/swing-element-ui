@@ -28,7 +28,8 @@ shell.setNav(Arrays.asList(
                 .child(new AstShellPage.NavItem("dash.devices", "设备", devices)),
         new AstShellPage.NavItem("quality", "质量", null)
                 .child(new AstShellPage.NavItem("quality.spc", "SPC", spc))));
-shell.setOnPageChanged(id -> System.out.println("当前页: " + id));   // 自动落首叶即触发一次
+java.util.function.Consumer<String> onNav = id -> System.out.println("当前页: " + id);   // 强引用持有（弱引用多播）
+shell.addPageChangeListener(onNav);            // 自动落首叶即触发一次
 shell.showPage("quality.spc");                 // 菜单选中 + 面包屑「MES 控制台 › 质量 › SPC」联动
 JFrame frame = new JFrame();
 frame.setContentPane(shell);                   // 直接作为窗口内容：顶栏/侧栏/内容栈三段齐备
@@ -49,7 +50,8 @@ frame.setSize(1000, 640);
 | `setContent(JComponent c)` | 直内容模式：内容不经菜单/面包屑/页头直接铺满（侧栏整体隐藏、折叠钮禁用、getCurrentPageId 置 null 不触发回调）；null IAE |
 | `showPage(String id)` | 换页：内容栈换卡 + 菜单选中联动（含自动展开父组）+ 面包屑刷新；仅页 id 实际变化触发 onPageChanged；未知 id IAE 附 id |
 | `getCurrentPageId()` | 当前页 id（无页/直内容模式为 null） |
-| `setOnPageChanged(Consumer<String> l)` | 页变化回调（仅实际变化触发，同 id 重复 showPage 不触发）；null IAE |
+| `addPageChangeListener(Consumer<String> l)` / `removePageChangeListener(Consumer<String> l)` | 注册 / 注销页变化监听（A5 弱引用多播，注册序触发；仅实际变化触发，同 id 重复 showPage 不触发；add(null) IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） |
+| `setOnPageChanged(Consumer<String> l)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；原名 setOn 实为事件类）——改用 addPageChangeListener / removePageChangeListener；null IAE |
 | `setCollapsed(boolean b)` / `isCollapsed()` | 折叠/展开侧栏（仅菜单模式有效）：折叠 = 32px 图标列（宽 = `getControlHeight(DEFAULT)`），展开 = 200px 宽版菜单（`WIDE_NAV_WIDTH`）；折叠钮 tooltip 随状态切换 |
 
 ## 结构语义（读源裁定）

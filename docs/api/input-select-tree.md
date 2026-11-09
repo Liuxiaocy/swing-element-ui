@@ -18,8 +18,9 @@
 | `setFormValue(String)` / `getFormValue()` | 表单值契约 |
 | AstInput 专属：`setPrepend/Append`、`setPrefixIcon`、`setMaxLength`、`setShowSuggestionsOnFocus`、`setColumns` | 前后置文案 / 前缀图标 / 长度限制 / 建议浮层 / 列宽 |
 
-AstInputNumber：值口是 `setValue(double)` / `getValue()` + `setValueListener(Consumer<Double>)`
-（自动 precision 归一并 clamp；**批二盘点笔误更正：变更监听本就有**，无需文本口径）。
+AstInputNumber：值口是 `setValue(double)` / `getValue()` + `addValueListener(Consumer<Double>)` /
+`removeValueListener`（A5 弱引用多播——弱引用持有纪律同上；自动 precision 归一并 clamp；旧单槽
+`setValueListener` 已弃用，保行为。**批二盘点笔误更正：变更监听本就有**，无需文本口径）。
 
 **焦点与回车（A1）**：编程聚焦一律直调组件（`input.requestFocusInWindow()`），库内消费端已同步
 清理——AstFormDialog / AstFormDrawer 的「聚焦首个错误字段」改直调，AstFilterBar 的文本接线改走
@@ -62,7 +63,8 @@ input.addActionListener(onSubmit);
 | `getCheckedRows()` / `setCheckedRows(int[])` / `addCheckListener` / `removeCheckListener` | 勾选行号口径 + 变更监听 |
 | `setNodeColor(TreeNode, Color)` / `getNodeColor`（批三） | 自定义色走 B1 类型点通道：**墨色对实际行底自动派生 AA**（消费色免自保对比度）；优先于 setNodeStyler 类型映射；null 清除 |
 | `setNodeStyler(Function<Object, NodeKind>)` / `setNodeLabelFormatter` | userObject → NodeKind 语义色点 / 显示文案替换 |
-| `setNodeClickListener` / `setNodeDoubleClickListener` / `setNodeToggleListener` / `addCheckListener` | 交互回调族 |
+| `addNodeClickListener` / `removeNodeClickListener`、`addNodeDoubleClickListener` / `removeNodeDoubleClickListener`、`addNodeToggleListener` / `removeNodeToggleListener`（A5 弱引用多播） | 交互回调族（节点点击 / 双击 / 展开折叠箭头；弱引用持有——匿名 lambda 请保持外部引用；add(null) 抛 IAE、remove(null) 无操作）。旧单槽 `setNodeClick/DoubleClick/ToggleListener` 已弃用（保行为，null 语义逐字保留） |
+| `addCheckListener` / `removeCheckListener` | 勾选变更监听（点击与编程式都触发；强引用表，A5 前既有） |
 | `expandNode` / `collapseNode` / `expandAll` / `collapseAll` / `setLazyChildren` / `setChildLoader` | 展开族 + 懒装载（装载回调 EDT 投递、dispose 后迟到回调被 A1 守卫拦截） |
 | `getRoot` / `getSelectedNode` / `setRoot` | 结构访问 |
 

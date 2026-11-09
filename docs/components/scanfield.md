@@ -9,12 +9,14 @@
 import org.swelement.ui.AstScanField;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 AstScanField scan = new AstScanField("扫描批次条码");   // 构造即装 ENTER 提交绑定
 final List<String> boundLots = new ArrayList<String>();
-scan.setScanListener(code -> boundLots.add(code));      // 非空提交回调（EDT；收 trim 后码）——MES 绑定批次
-scan.setDuplicateWindowMs(500);                         // 同码去重窗口：默认 500ms；0 = 关闭；负值抛 IAE（消息附值）
-scan.setAutoRefocus(true);                              // 提交后清空并重聚焦内层文本域（默认 true）
+Consumer<String> onScan = code -> boundLots.add(code);   // 强引用持有（弱引用多播）
+scan.addScanListener(onScan);                            // 非空提交回调（EDT；收 trim 后码）——MES 绑定批次
+scan.setDuplicateWindowMs(500);                          // 同码去重窗口：默认 500ms；0 = 关闭；负值抛 IAE（消息附值）
+scan.setAutoRefocus(true);                               // 提交后清空并重聚焦内层文本域（默认 true）
 ```
 
 ## 提交机制
@@ -58,32 +60,34 @@ import javax.swing.JComponent;
 import org.swelement.ui.AstScanField;
 
 AstScanField station = new AstScanField("扫描工单号");
-station.setScanListener(code -> System.out.println("报工: " + code));
+java.util.function.Consumer<String> onReport = code -> System.out.println("报工: " + code);   // 强引用持有（弱引用多播）
+station.addScanListener(onReport);
 JComponent target = station.getFocusTarget();   // 内层文本域（扫码枪字符落点）
 station.refocus();                              // 弹窗/按钮操作后拉回扫码框
 ```
 
-### addActionListener 不支持（UOE）——扫码走 setScanListener
+### addActionListener 不支持（UOE）——扫码走 addScanListener
 
 AstScanField 覆写 `addActionListener` / `removeActionListener` 为**恒抛 UnsupportedOperationException**
 （A1 裁定）：action 通道与扫码提交争用同一个 Enter——注册回车监听即由内层文本域接管 Enter，
-扫码提交绑定被截停，`setScanListener`、去重窗口、提交后清空与重聚焦全部失效，是隐蔽的坑。
+扫码提交绑定被截停，`addScanListener`、去重窗口、提交后清空与重聚焦全部失效，是隐蔽的坑。
 经 `getFocusTarget()` 给内层文本域直挂 ActionListener 同样会接管 Enter，亦勿如此。
-扫码提交一律用 `setScanListener`；需要「回车提交」语义的普通输入用 [Input](input.md) 的 `addActionListener`。
+扫码提交一律用 `addScanListener`（A5 弱引用多播；旧单槽 `setScanListener` 已弃用仍可用）；需要「回车提交」语义的普通输入用 [Input](input.md) 的 `addActionListener`。
 
 ## ScanField 方法
 
 | 方法 | 说明 |
 |---|---|
 | `AstScanField(String placeholder)` | 构造：占位提示；构造即装 ENTER 提交绑定（包装层 WHEN_ANCESTOR 常驻） |
-| `setScanListener(Consumer<String>)` | 非空提交回调（EDT；收 trim 后码）；传 null 仅清除回调，组件仍可用（照常清空 + 重聚焦） |
+| `addScanListener(Consumer<String>)` / `removeScanListener(Consumer<String>)` | 注册 / 注销非空提交监听（A5 弱引用多播，注册序触发；EDT；收 trim 后码；仅非空且非去重的提交回调——去重窗口/自动重聚焦语义不动；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） |
+| `setScanListener(Consumer<String>)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；本口传 null 仅清除回调，语义保留）——改用 addScanListener / removeScanListener |
 | `setDuplicateWindowMs(long)` | 同码去重窗口（ms）：默认 500；0 = 关闭；负值抛 IllegalArgumentException（消息附值） |
 | `setAutoRefocus(boolean)` | 提交/接受后清空并重聚焦内层文本域（默认 true） |
 | `isPulseActive()` | 空码脉冲是否进行中（动画完成回调自动复位） |
 | `clear()` | 清空输入文本（提交路径与业务共用） |
 | `getFocusTarget()` | 焦点目标（A1）：内层文本域（JComponent）；autoRefocus 待扫（addNotify）与提交后重聚焦均经此 |
 | `refocus()` | 把焦点拉回扫码框（A1）：`getFocusTarget().requestFocusInWindow()`；窗口不可见时无操作 |
-| `addActionListener` / `removeActionListener` | **不支持**（A1 裁定）：恒抛 UnsupportedOperationException——扫码提交走 `setScanListener` |
+| `addActionListener` / `removeActionListener` | **不支持**（A1 裁定）：恒抛 UnsupportedOperationException——扫码提交走 `addScanListener` |
 | `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套（继承 AstInput，A1）转发内层文本组件：`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
 
 ## V1 边界

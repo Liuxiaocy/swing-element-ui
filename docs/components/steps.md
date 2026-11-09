@@ -16,8 +16,9 @@ AstSteps steps = new AstSteps(Arrays.asList("填写信息", "确认订单", "支
 // 设置当前进行中的步骤
 steps.setCurrent(2);
 
-// 监听步骤点击
-steps.setStepClickListener(idx -> System.out.println("点击第 " + (idx + 1) + " 步"));
+// 监听步骤点击（A5 接线修复：点击节点圆/标签带真实触发，接收步骤索引）
+java.util.function.Consumer<Integer> onStep = idx -> System.out.println("点击第 " + (idx + 1) + " 步");   // 强引用持有（弱引用多播）
+steps.addStepClickListener(onStep);
 ```
 
 ## 竖向步骤条
@@ -136,7 +137,8 @@ steps.setCurrent(2);
 | getStepCount | 步骤总数 | — | int |
 | getCurrent | 获取当前步骤索引 | — | int |
 | setDirection | 设置排列方向（null 抛 IllegalArgumentException） | Direction d | void |
-| setStepClickListener | 设置步骤点击监听（null 抛 IllegalArgumentException） | Consumer\<Integer\> l | void |
+| addStepClickListener / removeStepClickListener | 注册 / 注销步骤点击监听（A5 弱引用多播，注册序触发；命中检测为节点圆/标签带；add(null) 抛 IllegalArgumentException、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer\<Integer\> l | void |
+| setStepClickListener | **已弃用**（A5 单槽遗留口）——改用 addStepClickListener / removeStepClickListener。**A5 行为修复**：本回调此前只存不触发（未接线），修复后点击步骤真实触发（命中索引正确） | Consumer\<Integer\> l | void |
 | setStepStatus | 设置某步显式状态（传 null 清空；越界抛 IndexOutOfBoundsException） | int idx, Status s | void |
 | getStepStatus | 获取某步显式状态（未设置返回 null） | int idx | Status |
 | setStepIcon | 设置某步图标（传 null 还原；越界抛 IndexOutOfBoundsException） | int idx, AstIcon.Type t | void |

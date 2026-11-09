@@ -96,6 +96,38 @@ A1 起 AstFloatField 的 `addChangeListener` 与 AstInput / AstFloatField 的 `a
 回调」（可发现、无副作用），强引用的失效模式是「泄漏 + 僵尸回调」（不可
 见、有副作用）。javadoc 在每个 add API 处点名此约定。
 
+### 4.2 组件级注册规范（A5 统一，2026-11-08）
+
+A5 批次把全库 20 个组件的 24 个单槽监听位（直赋字段 + 单 fire 点：二次注册互相顶掉、
+不可注销、多模块订阅须自行聚合）统一为本容器的组件级用法，规范钦定于
+`docs/superpowers/specs/component-design-guidelines.md`「监听器注册规范」节。三条纪律：
+
+1. **弱引用纪律与全局监听同一口径**：组件级事件监听同样落 WeakListenerList，调用方保持强引用的
+   契约与 §4.1 逐字一致——每个 `addXxxListener` 的 javadoc 点名「匿名 lambda 无外部引用会被 GC
+   后静默失效」；`add(null)` 抛 IAE（容器本身静默忽略 null，组件层前置收紧为显式错误），
+   `remove(null)`/`remove(未注册)` 幂等。判别力有钉：AstInputNumber 自检的 GC 哨兵（WeakReference
+   直指监听器本体，哨兵出表 = GC 确已发生且监听器确被回收，其后 fire 计数不增）——若实现退化为
+   强引用表，该断言即红。
+2. **简单循环与异常隔离的分工收口**：组件级多播 fire = `snapshot()` **简单循环、不逐个 try/catch**
+   ——监听器是组件使用方自己的代码，抛错即沿触发调用栈冒泡、尽早暴露；**异常隔离 + 附类名日志**
+   （§3）只属于**全局资源广播**（ThemeManager/AstMessages）：那里的监听方是全库任意组件
+   （含半构造僵尸），一个坏监听器不得拖垮整个主题/语言切换。两种 fire 形态各守其域，
+   组件级不为「看起来更稳」而加 catch 吞错。
+3. **legacy 双轨过渡**：既有单槽 setter（`setValueListener`/`setChangeListener`/…）**原行为逐字保留**
+   （含各自 null 语义：抛 IAE 的继续抛、清除的继续清）+ `@Deprecated`；legacy 单槽与多播表分离双轨，
+   fire 恒 **legacy 槽先、多播按注册序后**——下游零改动，新代码一律 add/remove。注意 legacy 槽是
+   **强引用**（匿名 lambda 直传安全），迁移到 add 时须同时把监听器提升为字段/长命引用持有，
+   否则即落入 §4.1 的静默失效。双轨为过渡期形态，删 legacy 槽留下个大版本。
+
+两处名实修复随规范落地：AstMentions `addMentionListener` 原为单槽直赋（名 add 实 set），修正为
+真追加 + 补 `removeMentionListener`（null 由「清除」改抛 IAE，随规范收口）；AstSteps 的步骤点击
+监听原「只存不派发」，补命中检测接线后真实触发。Mentions 是 24 槽中**唯一没有 legacy 强引用槽兜底**
+的一件——旧名直接变成弱引用通道，A5 前匿名直传的调用方随之落入 §4.1 静默失效（库内演示页的提及回显
+即实例：T5 改经 `putClientProperty` 挂事件源强持修复——生命周期 = 组件，GC 探针实证修复前丢失、
+修复后存活；静态表强持不可取，showcase 每次进页重建面板，静态表会钉住旧面板树）。AstTable 三槽（行点击/行双击/粘贴）沿
+`addCellEditListener` 先例走「门面多播聚合、内核单槽 = 聚合点」：桥对内核常驻只装一次，旧门面
+setter 改写门面 legacy 槽而非直写内核，新旧共存不互相顶掉。
+
 ## 5. 事件回放与线程
 
 - **快照迭代**期间监听器允许再操作组件（增删监听/触发新事件）——防御
@@ -110,10 +142,12 @@ A1 起 AstFloatField 的 `addChangeListener` 与 AstInput / AstFloatField 的 `a
 |---|---|
 | add 幂等（身份 ==）；null 忽略 | WeakListenerList.add |
 | snapshot 即清理（死引用就地移除） | snapshot() 迭代体 |
-| 广播异常隔离 + 日志附监听器类名 | fireThemeChanged（B7） |
+| 广播异常隔离 + 日志附监听器类名 | fireThemeChanged（B7）——全局资源广播专属，组件级 fire 为简单循环不隔离（§4.2） |
 | 构造注册 / 出层摘除 / 重挂恢复 / dispose 终局 | AstAbstractComponent 四点 |
 | dispose 后 addNotify 不重挂 | 基类 `if (disposed) return`（A1） |
 | 弱引用 = 调用方保持强引用 | 各 add API javadoc |
+| 组件级事件监听 add/remove 成对、add(null) IAE、remove 幂等（A5 20 组件 24 槽） | 各组件 A5 add/remove 对（§4.2） |
+| fire 恒 legacy 槽先、多播按注册序后（A5 过渡期） | 各组件 fire 点 |
 
 ## 7. 小结
 

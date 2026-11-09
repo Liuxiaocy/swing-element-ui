@@ -10,11 +10,12 @@ CRITICAL 条目左缘等级竖条**呼吸**提示，操作员逐条/全部**确�
 import org.swelement.ui.AstAlarmPanel;
 
 AstAlarmPanel panel = new AstAlarmPanel();                  // 空态显示"无报警"
-panel.setAlarmListener(new AstAlarmPanel.AlarmListener() {
+AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {   // 强引用持有（弱引用多播）
     public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }         // 设备异常上报
     public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) { } // 操作员处置
     public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) { }      // 报警解除
-});
+};
+panel.addAlarmListener(onAlarm);
 long vacuum = panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, "真空度异常", System.currentTimeMillis());
 long temp   = panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, "3号机温度超限", System.currentTimeMillis());
 panel.acknowledge(vacuum);      // 呼吸停止，条目保留（已确认态：无竖条 + 次级文字色）
@@ -25,7 +26,9 @@ int total = panel.getAlarmCount();
 ```
 
 MES 报警墙语义：设备异常 → `addAlarm`，操作员处置 → `acknowledge`，
-恢复 → `removeAlarm`。回调为可选（`setAlarmListener(null)` 清除）。
+恢复 → `removeAlarm`。回调为可选：`addAlarmListener` / `removeAlarmListener`（A5 弱引用多播——
+监听器请保持外部引用，匿名实现直接传入且无外部引用会被 GC 后静默失效）；旧单槽
+`setAlarmListener` 已弃用（行为不变，`setAlarmListener(null)` 仍为清除）。
 
 ## 排序规则
 
@@ -84,7 +87,8 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 | `acknowledgeAll()` | 全部确认；每条未确认→已确认转移各触发一次 onAcknowledge |
 | `removeAlarm(long)` | 移除条目（报警解除）；不存在 id → 无操作 |
 | `getUnacknowledgedCount()` / `getAlarmCount()` | 未确认数（徽标同源）/ 全部条目数 |
-| `setAlarmListener(AlarmListener)` | 生命周期回调（onAdd/onAcknowledge/onRemove）；null 清除 |
+| `addAlarmListener(AlarmListener)` / `removeAlarmListener(AlarmListener)` | 注册 / 注销生命周期监听（A5 弱引用多播，注册序触发；onAdd/onAcknowledge/onRemove 三回调与旧口同口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名实现请保持外部引用） |
+| `setAlarmListener(AlarmListener)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；null 清除语义原样保留）——改用 addAlarmListener / removeAlarmListener |
 | `isBreathing()` | 呼吸循环是否运行中（动画禁用时恒 false） |
 
 线程口径：所有公开方法须在 EDT 上调用；回调在调用线程上触发。

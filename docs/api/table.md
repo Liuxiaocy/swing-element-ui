@@ -44,8 +44,10 @@ setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增�
 |---|---|
 | `addCellEditListener(CellEditListener)` / `removeCellEditListener` | 编辑提交回调 `(rawRow, leafCol, old, new)`；编辑提交与 `commitDirtyRows` 批量提交两路都触发；null IAE |
 | `addColumnValueListener(int leafCol, BiConsumer<Object,Object>)` / `removeColumnValueListener` | 列值事件（该列任何提交回调 (old,new)）；列越界/null IAE；与上者同源广播 |
-| `setRowClickListener` / `setRowDoubleClickListener` / `setRowContextMenuProvider` | 行交互（视图行口径） |
-| `setPasteListener` / `addRowDragListener` / `setCellEditListener`（core 单槽） | 粘贴 / 拖排 / 旧单槽口（新代码用多播） |
+| `addRowClickListener` / `removeRowClickListener`、`addRowDoubleClickListener` / `removeRowDoubleClickListener`（A5 弱引用多播） | 行点击 / 行双击（数据视图行口径，与旧口一致；弱引用持有——匿名 lambda 请保持外部引用；add(null) 抛 IAE、remove(null) 无操作）。旧单槽 `setRowClickListener` / `setRowDoubleClickListener` 已弃用（保行为） |
+| `setRowContextMenuProvider` | 行级右键菜单（视图行口径） |
+| `addPasteListener` / `removePasteListener`（A5 弱引用多播；门面聚合、内核单槽 = 聚合点） | 粘贴聚合回调；旧单槽 `setPasteListener` 已弃用（保行为；改写门面 legacy 槽，不再直写内核，已注册多播不被顶掉） |
+| `addRowDragListener` / `setCellEditListener`（core 单槽） | 拖排多播 / 旧单槽口（新代码用门面 `addCellEditListener` 多播） |
 
 ## 定位与分页（批二）
 

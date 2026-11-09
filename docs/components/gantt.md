@@ -53,6 +53,26 @@ gantt.setNowLine(1_735_690_500_000L); // 当前线（danger 派生墨 1px）；n
 | `categoryLabel(int code)` / `categoryColor(int code)` | 类别标签 / 条填充色（默认类别按主题 token 派生非文本 ≥3:1 墨，随主题切换重解析） |
 | `setNowLine(Long ms)` / `getNowLine()` | 当前线时刻（null = 隐藏，默认隐藏——业务决定"now"语义，重放/回看友好） |
 | `isBarHover()` | 是否有条悬停气泡在显示（自检/测试用） |
+| `setDragEnabled(boolean)` / `isDragEnabled()` | 拖拽调度开关（默认 false = 只读） |
+| `addScheduleListener(ScheduleListener)` / `removeScheduleListener(ScheduleListener)` | 注册 / 注销调度提交监听（A5 弱引用多播，注册序触发；松开且起止**确有变化**时恰好一次，原地点击/ESC 取消/中途关闸换数据均不触发——与旧口同口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名实现请保持外部引用） |
+| `setScheduleListener(ScheduleListener)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；null 清除语义原样保留）——改用 addScheduleListener / removeScheduleListener |
+| `getScheduleListener()` | 读 legacy 单槽（未设置为 null；**不含**经 addScheduleListener 注册的多播监听） |
+
+回调接口 `AstGantt.ScheduleListener`：`void onScheduled(GanttBar bar, long oldStart, long oldEnd, long newStart, long newEnd)`——`bar` 为提交后的新条实例（已写入 GanttData，label/类别保留）。
+
+```java
+import org.swelement.chart.GanttBar;
+import org.swelement.ui.AstGantt;
+
+AstGantt planner = new AstGantt();
+planner.setDragEnabled(true);   // 开启拖拽调度（默认只读）
+AstGantt.ScheduleListener onScheduled = new AstGantt.ScheduleListener() {   // 强引用持有（弱引用多播）
+    public void onScheduled(GanttBar bar, long oldStart, long oldEnd, long newStart, long newEnd) {
+        System.out.println(bar.getLabel() + " 改期: " + newStart + " ~ " + newEnd);
+    }
+};
+planner.addScheduleListener(onScheduled);
+```
 
 ## 类别注册（默认标签为空）
 

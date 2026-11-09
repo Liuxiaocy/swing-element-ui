@@ -259,12 +259,17 @@ public final class InputPages {
         final AstMentions m = new AstMentions();
         m.setItems("张三", "李四", "王五", "赵六");
         final JLabel mentioned = lbl(AstMessages.get("demo.mentions.nobody"));
-        m.addMentionListener(new java.util.function.Consumer<java.util.List<String>>() {
+        java.util.function.Consumer<java.util.List<String>> echo = new java.util.function.Consumer<java.util.List<String>>() {
             /** 提及变更回显（DocumentListener 线程 = EDT，直接 setText 安全）。 */
             public void accept(java.util.List<String> names) {
                 mentioned.setText(AstMessages.getFmt("demo.mentions.listed", String.join("、", names)));
             }
-        });
+        };
+        // A5 弱引用纪律：addMentionListener 自 A5 起为弱引用多播（此前单槽强持），匿名实例无外部强引用
+        // 会被 GC 后回显静默失效——经 client property 挂在事件源上强持，生命周期 = 组件（AstFilterBar
+        // textWiredListeners 字段强持同款；不用静态表：showcase 每次进页重建面板，静态表会把旧面板树钉住泄漏）
+        m.putClientProperty("demo.a5.mentionEcho", echo);
+        m.addMentionListener(echo);
         p.add(section(AstMessages.get("demo.mentions.section"),
                 row(null, m, mentioned, lbl(AstMessages.get("demo.mentions.hint")))
         ));

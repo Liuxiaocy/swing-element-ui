@@ -8,11 +8,11 @@
 
 ## 1. 目标
 
-20 个组件、25 个单槽监听器槽位统一为「add/remove 成对 + 弱引用多播」规范；旧 setter 保留原行为标弃用；规范写入组件设计指南与 listener-lifecycle 论文；顺带修复两处名实不符（Mentions 的伪 add、Steps 的未接线监听器）。
+20 个组件、24 个单槽监听器槽位统一为「add/remove 成对 + 弱引用多播」规范；旧 setter 保留原行为标弃用；规范写入组件设计指南与 listener-lifecycle 论文；顺带修复两处名实不符（Mentions 的伪 add、Steps 的未接线监听器——行为变化共四处，见 §5.1）。
 
 ## 2. 现状与问题（已核实）
 
-- 全库 25 个槽位为**单槽覆盖式**（直赋值字段 + 单 fire 点），二次注册互相顶掉、多模块订阅须自行聚合、部分传 null 抛 IAE 无法注销——审计共性模式 3「监听器单槽、不可多播、不可移除」。
+- 全库 24 个槽位为**单槽覆盖式**（直赋值字段 + 单 fire 点），二次注册互相顶掉、多模块订阅须自行聚合、部分传 null 抛 IAE 无法注销——审计共性模式 3「监听器单槽、不可多播、不可移除」。
 - **AstMentions**：`addMentionListener`（:123）名为 add 实为单槽直赋（:52/:275）。
 - **AstSteps**：`stepClickListener` 字段存在（:109）、setter 存在（:307），**但从未接线**（无命中检测派发——A1 批审计实测触发 0 次）。
 - **AstTable**：行点击/双击/粘贴三槽在内核单槽（AstTableCore :229/:231/:272，setter :669 包私有），门面直通——`addCellEditListener`（批一）已有「门面多播聚合、内核单槽为聚合点」先例。
@@ -20,7 +20,7 @@
 
 ## 3. 范围
 
-**做**：§4.2 清单 20 组件 25 槽位的统一；规范三处落地（§4.4）；Mentions/Steps 两处名实修复；文档与 CHANGELOG；全量门禁。
+**做**：§4.2 清单 20 组件 24 槽位的统一；规范三处落地（§4.4）；Mentions/Steps 两处名实修复（行为变化四处，§5.1）；文档与 CHANGELOG；全量门禁。
 
 **不做**：动作型单回调（setOnFinished/setOnCancel/setOnQuery/setOnSubmit 等——规范中明确归 setOn 族）；已合规组件；新增监听（如图表点击——后续批次）；演示页与 i18n；版本号（批次 A 发布统一 1.12.0）。
 
@@ -40,7 +40,7 @@ public void removeXxxListener(XxxListener l);
 - **Mentions 特例**：旧名 `addMentionListener` 直接修正为真追加（原二次调用覆盖→追加，语义修复）+ 补 `removeMentionListener`；
 - **Steps 特例**：顺带接线（命中检测派发——旧 setter 从不触发改真触发）。
 
-### 4.2 组件清单（20 组件 25 槽位）
+### 4.2 组件清单（20 组件 24 槽位——T5 按源码逐件核实更正：原稿「25」为计数笔误，18 单槽件 + Tree×3 + Table×3 = 24）
 
 | 组件 | 旧 → 新 | 特记 |
 |---|---|---|
@@ -80,10 +80,16 @@ T1 定配方（InputNumber/Rate/Collapse/Mentions/Transfer——含 GC 哨兵钉
 - 新 API：EDT 约定随各组件现状（不新增承诺）；fire 顺序=legacy 槽先、多播列表按注册序；
 - 兼容：旧 setter 行为逐字不变（含 null 语义）。
 
-### 5.1 行为变化（两处，均名实修复，CHANGELOG 声明）
+### 5.1 行为变化（四处，均随名实修复，CHANGELOG 声明；① ③ ④ 同属 Mentions 一个 API）
 
 1. AstMentions `addMentionListener` 二次调用从覆盖改为追加；
-2. AstSteps `setStepClickListener` 从不触发改为真实触发（点击命中检测派发）。
+2. AstSteps `setStepClickListener` 从不触发改为真实触发（点击命中检测派发）；
+3. AstMentions `addMentionListener(null)` 从「清除监听器」改为抛 IAE——注销改走新 `removeMentionListener`
+   （T1 实施时随规范收口，javadoc 已注明；原 spec 漏记此翼，T5 更正补录）；
+4. AstMentions `addMentionListener` 引用强度从单槽**强持**改为**弱引用**多播（字段改 WeakListenerList 的
+   直接后果）——A5 前匿名 lambda 直传长期有效，A5 后无外部强引用者 GC 后静默失效，调用方须改持有
+   （T5 演示页审计实证：Mentions 回显即此款，已修复；原 spec 未识别此翼，T5 补录。其余 23 个旧 setter
+   legacy 槽仍强引用，不受影响）。
 
 ## 6. 颜色方案与对比度
 
@@ -108,19 +114,22 @@ T1 定配方（InputNumber/Rate/Collapse/Mentions/Transfer——含 GC 哨兵钉
 | docs/superpowers/specs/component-design-guidelines.md | 新增「监听器注册规范（A5）」节 + 新组件检查单一行 |
 | docs/deep-dive/listener-lifecycle.md | 补「组件级注册规范（A5 统一）」小节 |
 | docs/api 相关页（执行时核对） | 同步 |
-| CHANGELOG.md | [未发布] A5 条目（含两处行为修复声明） |
+| CHANGELOG.md | [未发布] A5 条目（含四处行为变化声明，§5.1） |
 
 ## 10. 演示页
 
-无改动（旧 API 全保留，演示零改动）。
+旧 API 全保留，演示走旧 setter 的注册点零改动（legacy 槽为强引用，匿名实例安全）。**T5 例外一处**：
+`InputPages.demoMentions` 的匿名回显监听经 `addMentionListener` 注册——该名自 A5 起为弱引用多播
+（此前单槽强持），匿名实例无外部强引用会被 GC 后静默失效；改经 `putClientProperty` 挂事件源强持
+（生命周期 = 组件），GC 探针实证修复前丢失、修复后存活。
 
 ## 11. 兼容性
 
-全部新增 API；旧 setter 保留原行为标弃用——下游零改动。两处行为变化均属名实修复（§5.1）。
+全部新增 API；旧 setter 保留原行为标弃用——走旧 setter 的下游零改动。四处行为变化均随名实修复（§5.1；其中 ④ Mentions 引用强度变化要求匿名直传的调用方改持有）。
 
 ## 12. 验收标准
 
-- 20 组件 25 槽位全部具备 add/remove 弱引用多播；旧 setter 行为逐字不变；
+- 20 组件 24 槽位全部具备 add/remove 弱引用多播；旧 setter 行为逐字不变；
 - Mentions/Steps 名实修复落地且各配钉；
 - 规范三处落地（指南节/检查单/论文小节）；
 - 第 8 节断言、全量门禁与文档门禁通过。

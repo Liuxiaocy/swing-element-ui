@@ -18,8 +18,10 @@ int[] t = tp.getTime();                       // {14, 30, 0}
 AstTimePicker tp2 = new AstTimePicker(false);
 tp2.setTime(9, 5, 0);
 
-// 选择变化监听
-tp.setTimeChangeListener(hms -> System.out.println(hms[0] + ":" + hms[1] + ":" + hms[2]));
+// 选择变化监听（仅弹层选时路径回调；setTime 程序写值不广播）
+java.util.function.Consumer<int[]> onTime =
+        hms -> System.out.println(hms[0] + ":" + hms[1] + ":" + hms[2]);   // 强引用持有（弱引用多播）
+tp.addTimeChangeListener(onTime);   // A5 弱引用多播；旧单槽 setTimeChangeListener 已弃用
 ```
 
 非法取值会抛 `IllegalArgumentException`：`setTime(24,0,0)`、`setTime(-1,0,0)`、`setTime(0,60,0)`、`setTime(0,0,60)` 均非法。
@@ -59,7 +61,8 @@ boolean isRange = rp.isRangeMode();
 |--------|------|------|--------|
 | setTime | 设置时间（非区间模式） | int h, int m, int s | void |
 | getTime | 获取时间（非区间模式；区间模式抛 `IllegalStateException`） | — | int[3] |
-| setTimeChangeListener | 设置选择变化监听 | Consumer\<int[]\> | void |
+| addTimeChangeListener / removeTimeChangeListener | 注册 / 注销选择变化监听（A5 弱引用多播，注册序触发；回调 int[]{时, 分, 秒}，每监听器独立取值；仅弹层选时路径回调，setTime 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer\<int[]\> l | void |
+| setTimeChangeListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addTimeChangeListener / removeTimeChangeListener | Consumer\<int[]\> | void |
 | setRangeMode | 开启 / 关闭区间模式 | boolean on | void |
 | isRangeMode | 是否处于区间模式 | — | boolean |
 | setTimeRange | 设置区间起止（end 必须严格晚于 start，否则抛 `IllegalArgumentException`） | int sh,int sm,int ss,int eh,int em,int es | void |

@@ -41,17 +41,21 @@ c.expand(1);   // 标题一自动折叠
 
 ## 监听变化
 
-`setChangeListener` 接收 `Consumer<int[]>`，回调参数为当前所有展开面板的索引数组。
+`addChangeListener` 接收 `Consumer<int[]>`，回调参数为当前所有展开面板的索引数组（A5 弱引用多播：多处订阅互不覆盖，按注册序触发；每监听器独立取值一份索引数组）。**弱引用持有**——匿名 lambda 直接传入且无外部引用会被 GC 后静默失效，请保持外部引用；旧单槽 `setChangeListener` 已弃用（行为不变）。
 
 ```java
 import org.swelement.ui.AstCollapse;
 import javax.swing.JLabel;
 import java.util.Arrays;
+import java.util.function.Consumer;
 
 AstCollapse c = new AstCollapse();
 c.addItem("标题一", new JLabel("内容一"));
 c.addItem("标题二", new JLabel("内容二"));
-c.setChangeListener(openIndices -> System.out.println("当前展开：" + Arrays.toString(openIndices)));
+Consumer<int[]> onOpen = openIndices -> System.out.println("当前展开：" + Arrays.toString(openIndices));   // 强引用持有（弱引用多播）
+c.addChangeListener(onOpen);
+c.expand(0);                        // 回调 [0]
+c.removeChangeListener(onOpen);     // 成对注销
 ```
 
 ## Collapse 属性
@@ -74,4 +78,5 @@ c.setChangeListener(openIndices -> System.out.println("当前展开：" + Arrays
 | isOpen | 指定面板是否展开 | int idx | boolean |
 | getItemCount | 面板数量 | — | int |
 | getOpenIndices | 当前展开的面板索引数组 | — | int[] |
-| setChangeListener | 设置变化监听（null 抛 IllegalArgumentException） | Consumer\<int[]\> l | void |
+| addChangeListener / removeChangeListener | 注册 / 注销展开折叠变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；每监听器独立取值索引数组） | Consumer\<int[]\> l | void |
+| setChangeListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener | Consumer\<int[]\> l | void |
