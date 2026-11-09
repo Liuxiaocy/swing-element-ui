@@ -821,6 +821,23 @@ public class AstCalendar extends AstInteractiveComponent {
                     System.currentTimeMillis(), 0, 8 + 1 * 36 + 18, 40 + 24 + 8 + 3 * 32 + 16, 1, false));   // cell 22 = day 17
             assert a5calOrder.equals(java.util.Arrays.asList("旧:2026-7-17", "二:2026-7-17"))
                     : "⑤ legacy 先/多播后: " + a5calOrder;
+            // 评审补钉（Important）：补位分支多播孪生行覆盖——上月/下月补位格合成点击
+            //（2026-08 网格：cell 0 = 上月 2026-07-26、cell 37 = 下月 2026-09-01；
+            //  补位点击会跳月改 year/month，两击之间复位回 2026-08 网格再算坐标）
+            a5calOrder.clear();
+            a5cal.dispatchEvent(new java.awt.event.MouseEvent(a5cal, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 8 + 0 * 36 + 18, 40 + 24 + 8 + 0 * 32 + 16, 1, false));   // cell 0 = 上月补位 26
+            assert a5calOrder.equals(java.util.Arrays.asList("旧:2026-6-26", "二:2026-6-26"))
+                    : "补位(上月)：legacy 先/多播后且 y/m/d 三元组正确: " + a5calOrder;
+            int[] a5pm = a5cal.getSelected();
+            assert a5pm != null && a5pm[0] == 2026 && a5pm[1] == 6 && a5pm[2] == 26
+                    : "补位(上月)：点击应跳到 2026-07 并选中 26, got " + java.util.Arrays.toString(a5pm);
+            a5cal.year = 2026; a5cal.month = 7;   // 复位回 2026-08 网格（上月补位点击已跳月）
+            a5calOrder.clear();
+            a5cal.dispatchEvent(new java.awt.event.MouseEvent(a5cal, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 8 + 2 * 36 + 18, 40 + 24 + 8 + 5 * 32 + 16, 1, false));   // cell 37 = 下月补位 1
+            assert a5calOrder.equals(java.util.Arrays.asList("旧:2026-8-1", "二:2026-8-1"))
+                    : "补位(下月)：legacy 先/多播后且 y/m/d 三元组正确: " + a5calOrder;
             // ④ add(null) IAE
             boolean a5calThrew = false;
             try { a5cal.addDateListener(null); } catch (IllegalArgumentException e) { a5calThrew = true; }
