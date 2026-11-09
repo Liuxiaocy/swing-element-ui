@@ -28,10 +28,18 @@ AstInputNumber：值口是 `setValue(double)` / `getValue()` + `addValueListener
 动态接线时须**字段强持监听器**：
 
 ```java
+import java.awt.event.ActionListener;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.swelement.ui.AstInput;
+
 // AstFilterBar 同款：两通道弱引用持有，接线 lambda 存入长命字段防 GC 出表
+// （lambda 体示意——实际为宿主的参数刷新/查询方法，如 onParamsChanged()/onQuery()）
 final List<Object> wired = new ArrayList<Object>();   // 实际为组件字段，生命周期 = 组件
-Consumer<String> onChange = t -> onParamsChanged();
-ActionListener onSubmit = e -> onQuery();
+AstInput input = new AstInput("搜索");
+Consumer<String> onChange = t -> System.out.println("params");
+ActionListener onSubmit = e -> System.out.println("query");
 wired.add(onChange);
 wired.add(onSubmit);
 input.addChangeListener(onChange);

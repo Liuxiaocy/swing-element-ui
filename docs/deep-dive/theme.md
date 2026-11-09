@@ -89,6 +89,10 @@ setCellForeground 消费方色不自动派生（底色族派生、墨色族不�
 ## 4. 品牌主题：一行换主色的实现细节
 
 ```java
+import org.swelement.core.theme.BrandTheme;
+import org.swelement.core.theme.Theme;
+import org.swelement.core.theme.ThemeManager;
+
 Theme brand = BrandTheme.overlay(ThemeManager.getCurrent())
         .primary(new Color(0x2BB3C0)).build();
 ```

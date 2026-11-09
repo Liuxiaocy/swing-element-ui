@@ -49,12 +49,15 @@ public class WeakListenerList<T> {
 ## 3. 广播侧纪律：异常隔离 + 可定位日志
 
 ```java
-List<ThemeChangeListener> snapshot = listeners.snapshot();
-for (ThemeChangeListener l : snapshot) {
-    try { l.onThemeChanged(oldTheme, newTheme); }
-    catch (RuntimeException e) {
-        System.err.println("[ThemeManager] theme listener "
-            + l.getClass().getName() + " threw: " + e);   // B7：附类名
+// 摘录：ThemeManager.fireThemeChanged——快照迭代 + 异常隔离 + 可定位日志
+private static void fireThemeChanged(Theme oldTheme, Theme newTheme) {
+    List<ThemeChangeListener> snapshot = listeners.snapshot();
+    for (ThemeChangeListener l : snapshot) {
+        try { l.onThemeChanged(oldTheme, newTheme); }
+        catch (RuntimeException e) {
+            System.err.println("[ThemeManager] theme listener "
+                + l.getClass().getName() + " threw: " + e);   // B7：附类名
+        }
     }
 }
 ```
@@ -84,8 +87,12 @@ dispose()：removeThemeChangeListener + onDispose() 钩子（终局收口）
 弱引用语义要求调用方**保持强引用**：
 
 ```java
-Consumer<Boolean> on = v -> ...;   // 字段/局部长命变量持有
-sw.addChangeListener(on);          // 若匿名 lambda 直接传入且无外部引用 → GC 后静默失效
+import java.util.function.Consumer;
+import org.swelement.ui.AstSwitch;
+
+Consumer<Boolean> on = v -> System.out.println("开关=" + v);  // 字段/局部长命变量持有
+AstSwitch sw = new AstSwitch();
+sw.addChangeListener(on);   // 若匿名 lambda 直接传入且无外部引用 → GC 后静默失效
 ```
 
 A1 起 AstFloatField 的 `addChangeListener` 与 AstInput / AstFloatField 的 `addActionListener`（回车提交）

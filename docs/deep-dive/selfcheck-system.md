@@ -11,7 +11,7 @@
 
 | 维度 | JUnit 测试 | selfCheck |
 |---|---|---|
-| 依赖 | 测试框架 + 测试类目录 | **零依赖**，`java -ea -cp out FQCN` 直接跑 |
+| 依赖 | 测试框架 + 测试类目录 | **零依赖**，`java -ea -cp out org.swelement.ui.AstButton` 直接跑 |
 | 携带 | 测试在仓库，jar 用户没有 | selfCheck 编译进 jar——**消费方一条命令即可验收交付物** |
 | 断言对象 | 外部可见行为 | 内部契约 + 绘制像素 + 对比度 |
 
