@@ -1860,14 +1860,19 @@ public class AstForm extends AstContainerComponent {
         // FormValueProvider 优先于注册表：AstInput 即 provider（上方既有断言覆盖其取值口径）
 
         // ---- 批次A清理③ 3.6：reset() 端到端——addField 初值 → 改值 → reset → 初值恢复 ----
-        // 四类输入族字段各一（AstInput/AstSelect/AstCascader/AstDatePicker——后两者 A2/A4
-        // setFormValue 真回填）；顺带钉 reset 的 clearAllErrors 半边（必填空校验失败后清错）。
+        // 四类输入族字段（AstInput×2/AstSelect/AstCascader/AstDatePicker——后两者 A2/A4
+        // setFormValue 真回填）；另钉 reset 的 clearAllErrors 半边（见备注字段）。
         // 判别力口径：先断言改值确实生效（防「改值未落、恢复断言恒真」），再 reset 断四字段
         // 逐个恢复 addField 时初值——resetField 丢初值（如改为 setFormValue("")）时四断言红。
         AstForm rf = new AstForm();
         AstInput rfName = new AstInput("");
         rfName.setText("原值");
         rf.addField("名称", rfName, new RequiredRule());
+        // 备注：初值快照本身非法的必填字段——专挂 clearAllErrors。名称回写 "原值" 发 Document 事件，
+        // 经实时复验 revalidateIfErrored 自行撤错（删 clearAllErrors 照样绿，挂不住）；备注回写空串
+        // 不发事件（AbstractDocument.replace 空→空早退）且仍非法，错误残留只能靠 clearAllErrors 清
+        AstInput rfMemo = new AstInput("");
+        rf.addField("备注", rfMemo, new RequiredRule());
         AstSelect rfDept = new AstSelect(new String[]{"甲", "乙"});
         rfDept.setSelectedValue("甲");
         rf.addField("部门", rfDept);
@@ -1890,16 +1895,18 @@ public class AstForm extends AstContainerComponent {
                 && "广东 / 深圳".equals(extractValueStatic(rfCas)) && "2027-08-20".equals(extractValueStatic(rfDate))
                 : "3.6 前置：改值应生效, got " + extractValueStatic(rfName) + "/" + extractValueStatic(rfDept)
                   + "/" + extractValueStatic(rfCas) + "/" + extractValueStatic(rfDate);
-        // 必填空 → 校验失败（reset 的 clearAllErrors 半边前置）
+        // 必填空 → 校验失败（reset 的 clearAllErrors 半边前置：名称 + 备注两键均标错）
         rfName.setFormValue("");
-        assert !rf.validateForm() && rf.getErrors().containsKey("名称")
-                : "3.6 前置：名称空应校验失败并呈现错误";
+        assert !rf.validateForm() && rf.getErrors().containsKey("名称") && rf.getErrors().containsKey("备注")
+                : "3.6 前置：名称空 + 备注初值空均应校验失败并呈现错误, got " + rf.getErrors().keySet();
         rf.reset();
         assert "原值".equals(extractValueStatic(rfName)) : "3.6 reset 后恢复初值（AstInput）, got " + extractValueStatic(rfName);
         assert "甲".equals(extractValueStatic(rfDept)) : "3.6 reset 后恢复初值（AstSelect）, got " + extractValueStatic(rfDept);
         assert "广东 / 广州".equals(extractValueStatic(rfCas)) : "3.6 reset 后恢复初值（AstCascader）, got " + extractValueStatic(rfCas);
         assert "2026-01-15".equals(extractValueStatic(rfDate)) : "3.6 reset 后恢复初值（AstDatePicker）, got " + extractValueStatic(rfDate);
-        assert rf.getErrors().isEmpty() : "3.6 reset 应清除全部校验错误";
+        assert rf.getErrors().isEmpty()
+                : "3.6 reset 应清除全部校验错误（备注回写空串无文档事件——残留只能靠 clearAllErrors 清）, got "
+                  + rf.getErrors().keySet();
 
         System.out.println("AstForm self-check OK");
     }

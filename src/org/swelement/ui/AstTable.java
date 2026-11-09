@@ -4583,9 +4583,9 @@ System.out.println("AstTable self-check OK");
 
             // ③c 混合多键单元整组丢弃（批次A清理③ 3.4）：③/③b 的单元均单键——单键单元
             //    「整组丢」与「逐键过滤」不可判别。本钉经粘贴造一个跨行混合单元（一次粘贴 =
-            //    一个单元，键含 raw0+raw1 两行），删 raw1 后单元必须<b>整组</b>丢弃：
-            //    变异「逐键过滤（只丢被删键保留存活键）」双断言处红——单元数 0（变异为 1）+
-            //    undo 不写回（变异会把 raw0 的粘贴旧值撤回 r0）。剪贴板不可用环境 SKIP
+            //    一个单元，键含 raw0+raw1 两行），删 raw1 后单元必须「整组」丢弃：
+            //    变异「逐键过滤（只丢被删键保留存活键）」在单元数断言处即红（变异残留 1 单元）；
+            //    undo 不写回为第二道（变异会把 raw0 的粘贴值撤回旧值 r0）。剪贴板不可用环境 SKIP
             //    （既有 A5 粘贴用例同款门）。
             boolean mixCb = false;
             try { mixCb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
@@ -4610,11 +4610,12 @@ System.out.println("AstTable self-check OK");
                     : "③c 混合多键单元整组丢弃（逐键过滤变异会残留存活键单元, got "
                       + tmix.core.undoUnitCount() + "）";
                 assert "50".equals(tmix.getValueAt(0, 0)) && "r2".equals(tmix.getValueAt(1, 0))
-                    : "③c 存活行粘贴实效值保留（覆盖层随行平移, got " + tmix.getValueAt(0, 0) + "/" + tmix.getValueAt(1, 0);
-                tmix.undo();   // 空栈 no-op——逐键过滤变异下此 undo 会把 raw0 粘贴值撤回 r0
-                assert "50".equals(tmix.getValueAt(0, 0))
-                    : "③c 混合单元已整组丢弃，undo 不得写回（逐键过滤变异下 raw0 会被撤回 r0）, got "
-                      + tmix.getValueAt(0, 0);
+                    : "③c raw0 粘贴实效值原位保留；被删行覆盖层条目已摘除、未错挂到前移的 r2（新 raw1）, got "
+                      + tmix.getValueAt(0, 0) + "/" + tmix.getValueAt(1, 0);
+                tmix.undo();   // 空栈 no-op——逐键过滤变异下此 undo 会把 raw0 粘贴值撤回旧值 r0
+                assert "50".equals(tmix.getValueAt(0, 0)) && "r2".equals(tmix.getValueAt(1, 0))
+                    : "③c 混合单元已整组丢弃，undo 不得写回（raw0 保持粘贴值 50、新 raw1 仍为 r2）, got "
+                      + tmix.getValueAt(0, 0) + "/" + tmix.getValueAt(1, 0);
             } else {
                 System.out.println("[SKIP] ③c 混合撤销单元 selfCheck: 系统剪贴板不可用（headless/受限环境）");
             }
