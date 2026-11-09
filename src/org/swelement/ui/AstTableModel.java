@@ -405,7 +405,7 @@ public class AstTableModel {
      * <p>随行同步移动的 raw 键控状态：详情展开标记（{@link #toggleExpanded}）、行状态
      * （{@link #setRowStatus}）、合并单元格（{@link #setSpan}）——状态属于行业务记录，
      * 不随位置丢失。越界键（raw ≥ 行数——{@code setRowStatus}/{@code setSpan} 只拒负数
-     * 不拒上界的写入）原样保留不平移（批次A①1.3，core {@code remapUndoStack} 同款语义）。
+     * 不拒上界的写入）原样保留不平移（批次A①1.3，core {@code remapUndoStackForRemoval} 同款语义）。
      * 树模式抛 {@link IllegalArgumentException}（V1 边界：父行先行登记的
      * raw 序是树结构不变量，重排会破坏「父先于子」约束；拖拽手势在树模式下前置禁用，
      * 本守卫为直改模型的防御层）。视图重建按既有口径清空模型侧选择并通知
@@ -478,7 +478,7 @@ public class AstTableModel {
 
     /**
      * 键平移取值（批次A①1.3）：界内取 {@code map[k]} 平移、越界键原样保留——core 侧
-     * {@code AstTableCore.remapUndoStack} 同款语义（越界键应用时本就跳过/原样保留）。
+     * {@code AstTableCore.remapUndoStackForRemoval} 同款语义（越界键应用时本就跳过/原样保留）。
      * {@link #setRowStatus}/{@link #setSpan} 只拒负数不拒上界，越界 raw 键可达；无界
      * {@code map[k]} 取值会 AIOOBE 且抛在 raw 已移、键控层未平移之间（半更新态）。
      *
@@ -1790,7 +1790,7 @@ public class AstTableModel {
         assert mmSel[0] > mmSelBefore : "moveRow 通知 SelectionListener";
         assert mm.isExpanded(0) && mm.getRowStatus(0) == Status.WARNING
             : "再移回后状态还原到 raw0";
-        // --- 批次A清理① 1.3：moveRow 越界键原样保留（core remapUndoStack 同款语义）——
+        // --- 批次A清理① 1.3：moveRow 越界键原样保留（core remapUndoStackForRemoval 同款语义）——
         // setRowStatus/setSpan 只拒负数不拒上界，越界 raw 键可达；无界 map[k] 取值 AIOOBE
         // 且抛在 raw 已移、键控层未平移之间（半更新态）---
         AstTableModel mo = new AstTableModel(Arrays.asList(cn, ca));

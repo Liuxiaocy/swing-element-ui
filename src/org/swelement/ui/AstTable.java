@@ -4305,6 +4305,24 @@ System.out.println("AstTable self-check OK");
             tso.dispose();
         }
 
+        // ---- 批次A② 2.1：setValueAt 批量性能钉（内核 raw→桥行反查 O(n) 线扫 → viewGen
+        // 代数判失效缓存 O(1)；2 万行表向视图尾段 raw 行写 100 格 < 100ms——尾段是反查
+        // 最坏段，阈值宽松防 CI 抖动）----
+        {
+            List<Object[]> perfRows = new ArrayList<Object[]>(20000);
+            for (int i = 0; i < 20000; i++) perfRows.add(new Object[]{"行" + i, Integer.valueOf(i)});
+            AstTable tperf = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            tperf.setRows(perfRows);
+            long perf0 = System.currentTimeMillis();
+            for (int i = 0; i < 100; i++) tperf.setValueAt(19900 + i, 1, Integer.valueOf(100000 + i));
+            long perfMs = System.currentTimeMillis() - perf0;
+            assert Integer.valueOf(100099).equals(tperf.getValueAt(19999, 1))
+                : "性能钉前置：尾格写入生效";
+            assert perfMs < 100 : "setValueAt 批量：2 万行表 100 格 < 100ms（raw→桥行缓存）, got " + perfMs + "ms";
+            tperf.dispose();
+        }
+
         // --- V2-1 列可见性通道（门面转发内核 TableColumn 移出/回插；数据不丢；所见即所导）---
         {
             AstTable cv = new AstTable(new AstTableColumn[]{

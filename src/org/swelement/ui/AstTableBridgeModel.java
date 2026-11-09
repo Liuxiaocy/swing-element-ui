@@ -277,9 +277,19 @@ class AstTableBridgeModel extends AbstractTableModel {
      * 因此「映射可能变了 ⟹ viewGen 已变 ⟹ 下次读前必然重建」，与变更来自门面 refresh、
      * 内核 toggleExpandedAtViewRow 还是调用方直改模型无关（selfCheck 的直改路径亦被覆盖）。
      * 单值代数在 EDT 单线程模型下无竞态；int 溢出回卷需 2³² 次结构变更，不可达。</p>
+     *
+     * <p><b>代数盖戳的跨线程自愈（批次A② 2.2）</b>：失效检查与盖戳同用<b>入口捕获</b>的
+     * {@code int gen = src.viewGen}，而非末尾重读。若构建期间有线程违背 EDT 契约并发改
+     * 模型（viewGen 已变），盖上的仍是捕获的旧 gen——下次读必因「代数不等」重建，缓存
+     * 至多短暂供出一版可判旧的映射（零成本自愈）。旧实现末尾重读 {@code src.viewGen}，
+     * 会把「混合了两代数据」的缓存盖上新代数——错代盖戳后该缓存被视为有效、静默供值直至
+     * 下次结构变更（挂死窗口）。EDT 单线程下捕获值与末尾重读恒等，本变更零行为差异；
+     * 构造稳定复现「构建期间 gen 变化」的跨线程竞态测试与投入不成比例，以本论证 +
+     * 常规回归（selfCheck 全量）承载。</p>
      */
     private void syncBridgeMap() {
-        if (bridgeMapGen == src.viewGen) return;
+        int gen = src.viewGen;   // 入口捕获：检查与盖戳同源（见方法 javadoc 自愈论证）
+        if (bridgeMapGen == gen) return;
         boolean c7 = !src.isTreeMode();   // 树模式互斥：详情行不产出（平表逐值同旧）
         int n = src.viewRowCount();
         int[] map = new int[n + (c7 ? src.expandedCount() : 0)];
@@ -289,7 +299,7 @@ class AstTableBridgeModel extends AbstractTableModel {
             if (c7 && src.isExpandedView(v)) map[cursor++] = -(v) - 1;
         }
         bridgeMapView = map;
-        bridgeMapGen = src.viewGen;
+        bridgeMapGen = gen;   // 盖构建前捕获的代数：构建期间并发变更 → 下次读发现不等即重建（自愈）
     }
 
     // --- Self-check ---

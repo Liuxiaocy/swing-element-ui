@@ -1732,15 +1732,22 @@ class AstTableCore extends JComponent {
 
     /**
      * 行重排执行：{@link AstTableModel#moveRow}（数据 + 模型侧 raw 键控状态随行移动，
-     * 视图重建清空选择）→ 内核 raw 键控状态重排（编辑覆盖层/脏行/撤销栈）→ 桥行级轻量
-     * 通知（fireTableRowsUpdated——非结构变更，列宽不重算）→ 重选被拖行（AntD 口径）。
+     * 视图重建清空选择）→ 内核 raw 键控状态重排（编辑覆盖层/脏行/撤销栈 + 色层四层，
+     * {@link #remapKernelStateForRemoval} 置换映射）→ 桥行级轻量通知
+     * （fireTableRowsUpdated——非结构变更，列宽不重算）→ 重选被拖行（AntD 口径）。
      *
      * @param fromRaw 被拖行 raw 索引
      * @param toRaw   目标 raw 位
      */
     private void moveRowForDrag(int fromRaw, int toRaw) {
         src.moveRow(fromRaw, toRaw);
-        remapKernelRawState(fromRaw, toRaw);
+        // 批次A② 2.3：改调泛化 remap（自建置换映射传入，替换拖拽专用 remapKernelRawState）。
+        // rawMoveMap 是纯置换（无 -1 哨兵）→ 删行语义的丢弃分支不可达，对编辑覆盖层/脏行/
+        // 撤销重做栈与旧专用版逐位等价；moveRow 只重排不改行数（键空间不变），满足
+        // 「n = 键空间行数」契约。顺带修复：色层四层（格/行底色与墨色）自此随拖拽平移
+        // ——着色随行走（状态属于行业务记录的既有口径，此前拖拽不动色层是覆盖面缺口）。
+        int n = src.rawRowCount();
+        remapKernelStateForRemoval(AstTableModel.rawMoveMap(fromRaw, toRaw, n), n);
         bridge.syncRowsMoved();   // 行级 UPDATE 事件：JTable 保留列结构（列宽不重算）
         applyRowHeights();
         rescanSpans();
@@ -1753,70 +1760,27 @@ class AstTableCore extends JComponent {
     }
 
     /**
-     * 内核 raw 键控状态随行重排：编辑覆盖层（{@link #editOverlay}）、脏行集合
-     * （{@link #dirtyRawRows}）、撤销/重做栈单元键——状态属于行业务记录，不随位置错挂。
+     * 内核 raw 键控状态随行结构手术的泛化重排（A4 删行引入；批次A② 2.3 起拖拽重排同用，
+     * 拖拽专用版已删）。两种映射共用一套语义：映射后 raw &lt; 0（删行 -1 哨兵）的条目
+     * <b>摘除</b>（被删行的业务状态随行消失；{@link AstTableModel#rawMoveMap} 的置换映射
+     * 无 -1 → 拖拽下丢弃分支不可达，行为与重排等价）；覆盖面为编辑覆盖层
+     * （{@link #editOverlay}）、脏行集合（{@link #dirtyRawRows}）、撤销/重做栈与格/行底色
+     * 墨色四层（{@link #cellBgOverlay}/{@link #rowBgOverlay}/{@link #cellFgOverlay}/
+     * {@link #rowFgOverlay}）——色层自此随拖拽平移（着色随行走）。越界键（raw ≥ n）原样
+     * 保留、不平移不摘除（防御口径），可达性分层如实：编辑覆盖层/脏行/撤销重做栈——写入口均
+     * 界内校验、setRows/clearRows 整清，正常路径不可达；格/行底色与墨色四层——门面 setter
+     * 只校验叶子列、<b>不校验行界</b>，且 setRows/clearRows（{@link #clearEditOverlay}）
+     * <b>不清色层</b>，越界写入与行数缩减后的残留键均<b>可达</b>（保留即与整换数据后的
+     * 既有残留口径一致；行数回涨后重新落到同号行——色层生命周期归调用方，行结构手术不代清）。
      *
-     * @param fromRaw 被拖行 raw 索引
-     * @param toRaw   目标 raw 位
-     */
-    private void remapKernelRawState(int fromRaw, int toRaw) {
-        int n = src.rawRowCount();
-        int[] map = AstTableModel.rawMoveMap(fromRaw, toRaw, n);
-        if (!editOverlay.isEmpty()) {
-            Map<Long, Object> out = new HashMap<Long, Object>();
-            for (Map.Entry<Long, Object> en : editOverlay.entrySet()) {
-                int raw = (int) (en.getKey() >> 16);
-                out.put(((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (en.getKey() & 0xFFFFL),
-                    en.getValue());
-            }
-            editOverlay.clear();
-            editOverlay.putAll(out);
-        }
-        if (!dirtyRawRows.isEmpty()) {
-            java.util.TreeSet<Integer> out = new java.util.TreeSet<Integer>();
-            for (Integer raw : dirtyRawRows)
-                out.add(Integer.valueOf(raw >= 0 && raw < n ? map[raw] : raw));
-            dirtyRawRows.clear();
-            dirtyRawRows.addAll(out);
-        }
-        remapUndoStack(undoStack, map, n);
-        remapUndoStack(redoStack, map, n);
-    }
-
-    /** 撤销/重做栈单元的 raw 键重排（越界键原样保留——应用时本就跳过）。 */
-    private static void remapUndoStack(java.util.ArrayDeque<UndoUnit> stack, int[] map, int n) {
-        if (stack.isEmpty()) return;
-        java.util.ArrayDeque<UndoUnit> out = new java.util.ArrayDeque<UndoUnit>(stack.size());
-        for (UndoUnit u : stack) {
-            long[] keys = new long[u.keys.length];
-            for (int i = 0; i < u.keys.length; i++) {
-                int raw = (int) (u.keys[i] >> 16);
-                keys[i] = ((long) (raw >= 0 && raw < n ? map[raw] : raw) << 16) | (u.keys[i] & 0xFFFFL);
-            }
-            out.addLast(new UndoUnit(keys, u.oldValues, u.newValues));
-        }
-        stack.clear();
-        stack.addAll(out);
-    }
-
-    /**
-     * 内核 raw 键控状态随删行手术（A4；{@link #remapKernelRawState} 的删行推广——
-     * 拖拽旧签名零改动）。与重排的区别：映射后 raw &lt; 0 的条目<b>摘除</b>（被删行的
-     * 业务状态随行消失）；覆盖面同时纳入拖拽路径未覆盖的格/行底色与墨色四层
-     * （{@link #cellBgOverlay}/{@link #rowBgOverlay}/{@link #cellFgOverlay}/{@link #rowFgOverlay}
-     * ——拖拽不动它们是既有行为，本批不同步改）。越界键（raw ≥ n）原样保留、不平移不摘除（与拖拽同款
-     * 防御口径），可达性分层如实：编辑覆盖层/脏行/撤销重做栈——写入口均界内校验、setRows/clearRows
-     * 整清，正常路径不可达；格/行底色与墨色四层——门面 setter 只校验叶子列、<b>不校验行界</b>，且
-     * setRows/clearRows（{@link #clearEditOverlay}）<b>不清色层</b>，越界写入与行数缩减后的残留键均
-     * <b>可达</b>（保留即与整换数据后的既有残留口径一致；行数回涨后重新落到同号行——色层生命周期归
-     * 调用方，删行手术不代清）。
+     * <p>时序契约：{@code n} 与 {@code map} 同键空间（删行 = 删除前行数、在模型 raw 拼接
+     * <b>之前</b>调用；拖拽 = 当前行数，moveRow 只重排不改行数、拼接前后行数恒等）；
+     * 撤销/重做单元任一键命中被删行 → <b>整组丢弃</b>（A4 裁定：残留单元会经 undo 把
+     * 已删行的编辑写回到错挂的同号新行）。</p>
      *
-     * <p>时序契约：在模型 raw 拼接<b>之前</b>调用（{@code n} = 删除前行数，键空间与 map
-     * 一致）；撤销/重做单元任一键命中被删行 → <b>整组丢弃</b>（A4 裁定：残留单元会经
-     * undo 把已删行的编辑写回到错挂的同号新行）。</p>
-     *
-     * @param map old raw → new raw（删除位 -1；{@link AstTableModel#rawRemoveMap}）
-     * @param n   删除前行数
+     * @param map old raw → new raw（删除位 -1；{@link AstTableModel#rawRemoveMap} 或
+     *            置换版 {@link AstTableModel#rawMoveMap}）
+     * @param n   键空间行数
      */
     void remapKernelStateForRemoval(int[] map, int n) {
         if (!editOverlay.isEmpty()) {
@@ -1924,11 +1888,38 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** raw 行当前的桥行（重排后重选被拖行用）；不可达返回 -1。 */
+    /** raw → 桥行反查缓存（长度 = {@code src.rawRowCount()}，-1 = 不在视图；批次A② 2.1）。 */
+    private int[] rawBridgeRowCache = new int[0];
+
+    /** {@link #rawBridgeRowCache} 构建时的 {@code src.viewGen}；不等即失效（口径同桥缓存 bridgeMapGen）。 */
+    private int rawBridgeRowGen = -1;
+
+    /**
+     * raw 行当前的桥行（拖拽重排后重选被拖行 / 程序化写格重绘定位用）；不可达返回 -1。
+     * 批次A② 2.1：反查经 {@link #rawBridgeRowCache} 缓存，以 {@code src.viewGen} 代数判失效、
+     * 读时惰性重建——失效口径与桥缓存（{@link AstTableBridgeModel} 的 {@code bridgeMapGen}）
+     * 完全一致：viewGen 自增点覆盖 view 顺序/expanded/treeMode 的全部改写点，也覆盖一切行数
+     * 变化（addRow/setRows/clearRows/删行手术均经 rebuildView/clearRows 自增），缓存长度与
+     * 键空间不漂移。修复前每次 O(view) 线扫，2 万行表批量 100 格程序写合计 O(n²)（终审实测
+     * 661ms）；现每结构代一次 O(view) 重建 + 单次 O(1)。first-wins（首个数据桥行），与线扫
+     * 逐位一致。
+     *
+     * @param rawRow raw 行号
+     * @return 其数据桥行；被筛选隐藏/越界返回 -1
+     */
     private int bridgeRowOfRaw(int rawRow) {
-        for (int br = 0, m = bridge.getRowCount(); br < m; br++)
-            if (!bridge.isExpandedRow(br) && bridge.rawRowOf(br) == rawRow) return br;
-        return -1;
+        if (rawBridgeRowGen != src.viewGen) {
+            int[] cache = new int[src.rawRowCount()];
+            Arrays.fill(cache, -1);
+            for (int br = 0, m = bridge.getRowCount(); br < m; br++) {
+                if (bridge.isExpandedRow(br)) continue;
+                int raw = bridge.rawRowOf(br);
+                if (raw >= 0 && raw < cache.length && cache[raw] < 0) cache[raw] = br;
+            }
+            rawBridgeRowCache = cache;
+            rawBridgeRowGen = src.viewGen;
+        }
+        return rawRow >= 0 && rawRow < rawBridgeRowCache.length ? rawBridgeRowCache[rawRow] : -1;
     }
 
     /**
@@ -5992,6 +5983,36 @@ class AstTableCore extends JComponent {
                 : "内核：释放后拖拽态清空、光标复位";
             assert fired[0] == firedDetail + 2 && fired[1] == 0 && fired[2] == 2
                 : "内核：⑥ 的拖拽回调 (0,2)";
+        }
+
+        // --- 批次A② 2.3：拖拽色层随行平移（着色→拖动→色随行走；泛化 remap 接管拖拽路径，
+        //     旧专用版仅平移编辑覆盖层/脏行/撤销栈四层，色层四层不动）---
+        {
+            AstTableModel cm = new AstTableModel(Arrays.asList(
+                new AstTableColumn("A", 200), new AstTableColumn("B", 200)));
+            cm.addRow("r0", 10);
+            cm.addRow("r1", 11);
+            cm.addRow("r2", 12);
+            AstTableCore cc = new AstTableCore(cm);
+            cc.refresh();
+            CoreTable ct = cc.table;
+            int rhC = cc.rowHeight();
+            ct.setSize(400, 3 * rhC);
+            ct.doLayout();
+            cc.setDragSortable(true);
+            Color cellBgC = new Color(200, 220, 255);
+            Color rowBgC = new Color(255, 230, 200);
+            cc.setCellBackground(0, 0, cellBgC);   // r0（raw0）格色 + 行色 + 编辑覆盖层三态随行
+            cc.setRowBackground(0, rowBgC);
+            cc.applyProgrammaticEdit(0, 1, "改");
+            selfCheckDrag(ct, 40, rhC / 2, 40, 2 * rhC + rhC / 2);   // r0 拖到表尾：[r1,r2,r0]
+            assert "r1".equals(cm.getValueAtView(0, 0)) : "2.3 前置：重排后 [r1,r2,r0]";
+            assert cc.cellBackgroundColor(2, 0) == cellBgC && cc.cellBackgroundColor(0, 0) == null
+                : "2.3：格色随拖拽平移（raw0 → raw2），原位无残留";
+            assert cc.rowBackgroundColor(2) == rowBgC && cc.rowBackgroundColor(0) == null
+                : "2.3：行色随拖拽平移（raw0 → raw2）";
+            assert "改".equals(cc.cellValueAt(2, 1)) && Integer.valueOf(11).equals(cc.cellValueAt(0, 1))
+                : "2.3：编辑覆盖层随拖拽平移（旧专用 remap 语义等价保留）";
         }
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
