@@ -165,6 +165,9 @@ public class AstAlarmPanel extends AstContainerComponent {
     private long nextId = 1;
     /** 生命周期回调；null = 未设置。 */
     private AlarmListener listener;
+    /** A5：生命周期多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<AlarmListener> alarmListeners =
+            new org.swelement.core.WeakListenerList<AlarmListener>();
     /** 呼吸循环（懒建单实例复用；EDT 专用）。 */
     private Animator breathAnim;
     /** 呼吸当前相位 ∈ [0,1)：竖条 alpha = BREATH_ALPHA_MIN + (1-MIN)×|sin(π·phase)|。 */
@@ -210,7 +213,8 @@ public class AstAlarmPanel extends AstContainerComponent {
         entries.add(e);
         resort();
         AlarmListener l = listener;
-        if (l != null) l.onAdd(e.id, e.level);
+        if (l != null) l.onAdd(e.id, e.level);   // legacy 槽先（原体）
+        for (AlarmListener ml : alarmListeners.snapshot()) ml.onAdd(e.id, e.level);   // A5 多播
         return e.id;
     }
 
@@ -226,7 +230,8 @@ public class AstAlarmPanel extends AstContainerComponent {
         e.acknowledged = true;
         resort();
         AlarmListener l = listener;
-        if (l != null) l.onAcknowledge(e.id, e.level);
+        if (l != null) l.onAcknowledge(e.id, e.level);   // legacy 槽先（原体）
+        for (AlarmListener ml : alarmListeners.snapshot()) ml.onAcknowledge(e.id, e.level);   // A5 多播
     }
 
     /**
@@ -246,8 +251,9 @@ public class AstAlarmPanel extends AstContainerComponent {
         if (!changed) return;
         resort();
         AlarmListener l = listener;
-        if (l != null) {
-            for (Entry e : transitions) l.onAcknowledge(e.id, e.level);
+        for (Entry e : transitions) {
+            if (l != null) l.onAcknowledge(e.id, e.level);   // legacy 槽先（原体）
+            for (AlarmListener ml : alarmListeners.snapshot()) ml.onAcknowledge(e.id, e.level);   // A5 多播
         }
     }
 
@@ -262,7 +268,8 @@ public class AstAlarmPanel extends AstContainerComponent {
         entries.remove(e);
         resort();
         AlarmListener l = listener;
-        if (l != null) l.onRemove(e.id, e.level);
+        if (l != null) l.onRemove(e.id, e.level);   // legacy 槽先（原体）
+        for (AlarmListener ml : alarmListeners.snapshot()) ml.onRemove(e.id, e.level);   // A5 多播
     }
 
     /** 未确认条目数（徽标 N 同源）。 */
@@ -279,8 +286,20 @@ public class AstAlarmPanel extends AstContainerComponent {
      * 设置生命周期回调（EDT 上触发）。传 null 仅清除回调，组件仍可用。
      *
      * @param l 回调，null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addAlarmListener} /
+     *     {@link #removeAlarmListener}。null 清除语义原样保留。
      */
+    @Deprecated
     public void setAlarmListener(AlarmListener l) { this.listener = l; }
+
+    /** A5：注册生命周期监听（多播，注册序触发；onAdd/onAcknowledge/onRemove 三回调与旧 setter 同口径）。null 抛 IAE。 */
+    public void addAlarmListener(AlarmListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        alarmListeners.add(l);
+    }
+
+    /** A5：注销生命周期监听。null/未注册无操作。 */
+    public void removeAlarmListener(AlarmListener l) { alarmListeners.remove(l); }
 
     /**
      * 呼吸循环是否运行中（存在未确认 CRITICAL 且动画全局启用；自检/查询用）。
@@ -902,6 +921,82 @@ public class AstAlarmPanel extends AstContainerComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(themeSaved);
             }
             assert themeSaved.equals(a.theme().getName()) : "恢复探针主题现场";
+
+            // ---- A5：生命周期回调多播（listener；样板同 AstInputNumber；触发走 addAlarm→acknowledge→removeAlarm 用户路径）----
+            final AstAlarmPanel ap = new AstAlarmPanel();
+            created.add(ap);
+            final java.util.List<String> a5order = new ArrayList<String>();
+            final AlarmListener a5l1 = new AlarmListener() {
+                /** 收听。 */
+                @Override public void onAdd(long id, AlarmLevel lv) { a5order.add("一:add:" + id + ":" + lv); }
+                @Override public void onAcknowledge(long id, AlarmLevel lv) { a5order.add("一:ack:" + id + ":" + lv); }
+                @Override public void onRemove(long id, AlarmLevel lv) { a5order.add("一:rm:" + id + ":" + lv); }
+            };
+            final AlarmListener a5l2 = new AlarmListener() {
+                /** 收听。 */
+                @Override public void onAdd(long id, AlarmLevel lv) { a5order.add("二:add:" + id + ":" + lv); }
+                @Override public void onAcknowledge(long id, AlarmLevel lv) { a5order.add("二:ack:" + id + ":" + lv); }
+                @Override public void onRemove(long id, AlarmLevel lv) { a5order.add("二:rm:" + id + ":" + lv); }
+            };
+            ap.addAlarmListener(a5l1);
+            ap.addAlarmListener(a5l2);
+            final long[] a5id = new long[1];
+            edt(new Runnable() { public void run() { a5id[0] = ap.addAlarm(AlarmLevel.WARNING, "A5 温度超限", 100L); }});
+            // ① 双监听按注册序都触发（onAdd）
+            assert a5order.equals(java.util.Arrays.asList("一:add:1:WARNING", "二:add:1:WARNING"))
+                    : "① 双监听注册序触发 onAdd: " + a5order;
+            // 同链补钉：acknowledge / remove 分支的多播（接口三回调各 fire 点全测）
+            a5order.clear();
+            edt(new Runnable() { public void run() { ap.acknowledge(a5id[0]); }});
+            assert a5order.equals(java.util.Arrays.asList("一:ack:1:WARNING", "二:ack:1:WARNING"))
+                    : "① 双监听注册序触发 onAcknowledge: " + a5order;
+            a5order.clear();
+            edt(new Runnable() { public void run() { ap.removeAlarm(a5id[0]); }});
+            assert a5order.equals(java.util.Arrays.asList("一:rm:1:WARNING", "二:rm:1:WARNING"))
+                    : "① 双监听注册序触发 onRemove: " + a5order;
+            // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+            final long[] a5id2 = new long[1];
+            edt(new Runnable() { public void run() { a5id2[0] = ap.addAlarm(AlarmLevel.INFO, "A5 巡检提示", 200L); }});
+            a5order.clear();
+            ap.removeAlarmListener(a5l1);
+            ap.removeAlarmListener(a5l1);
+            ap.removeAlarmListener(null);
+            ap.removeAlarmListener(new AlarmListener() {
+                /** 未注册探针。 */
+                @Override public void onAdd(long id, AlarmLevel lv) { }
+                @Override public void onAcknowledge(long id, AlarmLevel lv) { }
+                @Override public void onRemove(long id, AlarmLevel lv) { }
+            });
+            edt(new Runnable() { public void run() { ap.acknowledge(a5id2[0]); }});
+            assert a5order.equals(java.util.Arrays.asList("二:ack:2:INFO"))
+                    : "③ remove 幂等后仅 l2: " + a5order;
+            // ④ add(null) IAE
+            boolean a5threw = false;
+            try { ap.addAlarmListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+            assert a5threw : "④ addAlarmListener(null) 应抛 IAE";
+            // ⑤ 旧 setter 回归：null 清除（原行为原样，null=清除非 IAE）→ 仅多播；
+            //    再设 legacy → legacy 先/多播后；acknowledgeAll 逐条转移 legacy 先/多播后
+            ap.setAlarmListener(null);
+            final long[] a5id3 = new long[2];
+            a5order.clear();
+            edt(new Runnable() { public void run() {
+                a5id3[0] = ap.addAlarm(AlarmLevel.INFO, "A5 批量一", 300L);
+                a5id3[1] = ap.addAlarm(AlarmLevel.INFO, "A5 批量二", 400L);
+            }});
+            assert a5order.equals(java.util.Arrays.asList("二:add:3:INFO", "二:add:4:INFO"))
+                    : "⑤ 旧 setter null 清除后仅多播: " + a5order;
+            ap.setAlarmListener(new AlarmListener() {
+                /** 收听。 */
+                @Override public void onAdd(long id, AlarmLevel lv) { a5order.add("旧:add:" + id + ":" + lv); }
+                @Override public void onAcknowledge(long id, AlarmLevel lv) { a5order.add("旧:ack:" + id + ":" + lv); }
+                @Override public void onRemove(long id, AlarmLevel lv) { a5order.add("旧:rm:" + id + ":" + lv); }
+            });
+            a5order.clear();
+            edt(new Runnable() { public void run() { ap.acknowledgeAll(); }});
+            // id2 已确认（③ 步 acknowledge 过）不重复转移；逐条转移各 legacy 先/多播后
+            assert a5order.equals(java.util.Arrays.asList(
+                    "旧:ack:3:INFO", "二:ack:3:INFO", "旧:ack:4:INFO", "二:ack:4:INFO"))
+                    : "⑤ acknowledgeAll 逐条转移 legacy 先/多播后: " + a5order;
 
             System.out.println("AstAlarmPanel self-check OK");
         } finally {

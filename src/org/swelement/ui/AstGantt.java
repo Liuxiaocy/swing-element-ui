@@ -116,6 +116,9 @@ public class AstGantt extends AstDisplayComponent {
 
     private boolean dragEnabled = false;
     private ScheduleListener scheduleListener;
+    /** A5：调度提交多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<ScheduleListener> scheduleListeners =
+            new org.swelement.core.WeakListenerList<ScheduleListener>();
     private int dragMode = DRAG_NONE, dragRow = -1, dragBar = -1;
     private long dragOrigStart, dragOrigEnd;   // 按下时刻的原始起止（提交/取消的基准）
     private long dragCurStart, dragCurEnd;     // 拖动中的预览起止（实时跟随）
@@ -318,10 +321,24 @@ public class AstGantt extends AstDisplayComponent {
     /**
      * 设置调度提交回调（null 清除）。松开鼠标且起止<b>确有变化</b>时触发恰好一次；
      * 原地点击、ESC 取消、中途关闸/换数据均不触发。
+     *
+     * @param l 回调，null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addScheduleListener} /
+     *     {@link #removeScheduleListener}。null 清除语义原样保留。
      */
+    @Deprecated
     public void setScheduleListener(ScheduleListener l) { this.scheduleListener = l; }
 
-    /** 当前调度提交回调；null = 未设置。 */
+    /** A5：注册调度提交监听（多播，注册序触发；触发条件与旧 setter 同口径——起止确有变化的松开恰好一次）。null 抛 IAE。 */
+    public void addScheduleListener(ScheduleListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        scheduleListeners.add(l);
+    }
+
+    /** A5：注销调度提交监听。null/未注册无操作。 */
+    public void removeScheduleListener(ScheduleListener l) { scheduleListeners.remove(l); }
+
+    /** 当前调度提交回调（legacy 槽）；null = 未设置。 */
     public ScheduleListener getScheduleListener() { return scheduleListener; }
 
     /**
@@ -773,8 +790,9 @@ public class AstGantt extends AstDisplayComponent {
         data.setBar(r, b, nb);
         repaint();
         if (scheduleListener != null) {
-            scheduleListener.onScheduled(nb, os, oe, ns, ne);
+            scheduleListener.onScheduled(nb, os, oe, ns, ne);   // legacy 槽先（原体）
         }
+        for (ScheduleListener l : scheduleListeners.snapshot()) l.onScheduled(nb, os, oe, ns, ne);   // A5 多播
     }
 
     /** 光标反馈：可拖热区条身 MOVE / 起点 W / 终点 E，其余默认；仅开启拖拽时生效。 */
@@ -1693,7 +1711,106 @@ public class AstGantt extends AstDisplayComponent {
         } catch (Throwable t) { errDrag[0] = t; }
         if (errDrag[0] != null) throw new RuntimeException(errDrag[0]);
 
+        // ---- A5：调度提交回调多播（scheduleListener；样板同 AstInputNumber；触发走拖拽用户路径）----
+        final javax.swing.JFrame[] a5Frame = {null};
+        final Throwable[] a5Err = {null};
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    a5Frame[0] = new javax.swing.JFrame("Gantt A5 SC");
+                    a5Frame[0].getContentPane().setLayout(null);
+                    a5Frame[0].setSize(W + 60, HT + 60);
+                    a5Frame[0].setVisible(true);
+                } catch (Throwable t) { a5Err[0] = t; }
+            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    final AstGantt g5 = new AstGantt();
+                    final GanttData fx5 = freshDragFixture(BASE);
+                    g5.setGanttData(fx5);
+                    g5.setDragEnabled(true);
+                    g5.setBounds(30, 30, W, HT);
+                    a5Frame[0].getContentPane().add(g5);
+                    final java.util.List<String> a5order = new java.util.ArrayList<String>();
+                    final ScheduleListener a5l1 = new ScheduleListener() {
+                        /** 收听。 */
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { a5order.add("一:" + ns + "-" + ne); }
+                    };
+                    final ScheduleListener a5l2 = new ScheduleListener() {
+                        /** 收听。 */
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { a5order.add("二:" + ns + "-" + ne); }
+                    };
+                    g5.addScheduleListener(a5l1);
+                    g5.addScheduleListener(a5l2);
+                    // ① 双监听按注册序都触发（+ 移动真提交：负载=数据写入值）
+                    long[] nse = a5DragMoveOnce(g5, 20);
+                    assert nse[0] != BASE + H : "① 前提：拖拽确已移动条（提交值≠原值）, got " + nse[0];
+                    assert a5order.equals(java.util.Arrays.asList(
+                            "一:" + nse[0] + "-" + nse[1], "二:" + nse[0] + "-" + nse[1]))
+                            : "① 双监听注册序触发: " + a5order;
+                    // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+                    a5order.clear();
+                    g5.removeScheduleListener(a5l1);
+                    g5.removeScheduleListener(a5l1);
+                    g5.removeScheduleListener(null);
+                    g5.removeScheduleListener(new ScheduleListener() {
+                        /** 未注册探针。 */
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { }
+                    });
+                    long[] nse2 = a5DragMoveOnce(g5, 20);
+                    assert a5order.equals(java.util.Arrays.asList("二:" + nse2[0] + "-" + nse2[1]))
+                            : "③ remove 幂等后仅 l2: " + a5order;
+                    // ④ add(null) IAE
+                    boolean a5threw = false;
+                    try { g5.addScheduleListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+                    assert a5threw : "④ addScheduleListener(null) 应抛 IAE";
+                    // ⑤ 旧 setter 回归：null 清除（原行为原样，Gantt 语义 null=清除非 IAE）→ 仅多播；
+                    //    再设 legacy → legacy 先/多播后
+                    g5.setScheduleListener(null);
+                    a5order.clear();
+                    long[] nse3 = a5DragMoveOnce(g5, 20);
+                    assert a5order.equals(java.util.Arrays.asList("二:" + nse3[0] + "-" + nse3[1]))
+                            : "⑤ 旧 setter null 清除后仅多播: " + a5order;
+                    g5.setScheduleListener(new ScheduleListener() {
+                        /** 收听。 */
+                        public void onScheduled(GanttBar bar, long os, long oe, long ns, long ne) { a5order.add("旧:" + ns + "-" + ne); }
+                    });
+                    a5order.clear();
+                    long[] nse4 = a5DragMoveOnce(g5, 20);
+                    assert a5order.equals(java.util.Arrays.asList(
+                            "旧:" + nse4[0] + "-" + nse4[1], "二:" + nse4[0] + "-" + nse4[1]))
+                            : "⑤ legacy 先/多播后: " + a5order;
+                } catch (Throwable t) { a5Err[0] = t; }
+            }});
+        } catch (Throwable t) { a5Err[0] = t; }
+        finally {
+            try { javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (a5Frame[0] != null) a5Frame[0].dispose();
+            }}); } catch (Throwable ignore) { }
+        }
+        if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+
         System.out.println("AstGantt self-check OK");
+    }
+
+    /**
+     * A5 自检辅助：对行 1 的条做一次「整体平移 px 像素并松开」的合成拖拽（press→drag→release），
+     * 返回提交后的新起止（读数据——与监听负载同源断言，不依赖手算比例尺）。
+     */
+    private long[] a5DragMoveOnce(AstGantt g, int px) {
+        GanttBar bar = g.getGanttData().getBar(1, 0);
+        int w = g.getWidth();
+        int labelW = g.labelColumnWidth(w);
+        int cy = g.bandTop() + ROW_H + ROW_H / 2;
+        int bx = (int) Math.round(g.xAt((bar.getStartMs() + bar.getEndMs()) / 2, w, labelW));
+        g.dispatchEvent(new MouseEvent(g, MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx, cy, 1, false, MouseEvent.BUTTON1));
+        g.dispatchEvent(new MouseEvent(g, MouseEvent.MOUSE_DRAGGED,
+                System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK, bx + px, cy, 1, false, MouseEvent.BUTTON1));
+        g.dispatchEvent(new MouseEvent(g, MouseEvent.MOUSE_RELEASED,
+                System.currentTimeMillis(), 0, bx + px, cy, 1, false, MouseEvent.BUTTON1));
+        GanttBar nb = g.getGanttData().getBar(1, 0);
+        return new long[]{nb.getStartMs(), nb.getEndMs()};
     }
 
     /** 拖拽自检夹具（与像素断言夹具同构，每次独立实例防用例间数据串写）。 */

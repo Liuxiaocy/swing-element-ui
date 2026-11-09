@@ -678,23 +678,56 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 内核回调的桥行号经门面翻译为数据视图行号（展开行不占号口径）。
      *
      * @param l 监听器；null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addPasteListener} /
+     *     {@link #removePasteListener}。R7 门面聚合：改写门面 legacy 槽（null 清除原语义，
+     *     不再直写内核单槽，已注册多播不被顶掉）。
      */
+    @Deprecated
     public void setPasteListener(final PasteListener l) {
-        if (l == null) { core.setPasteListener(null); return; }
+        legacyPasteListener = l;
+        installPasteBridge();
+    }
+
+    /**
+     * A5：注册粘贴聚合监听（多播，注册序触发；桥行号→数据视图行号翻译口径与旧 setter 一致）。
+     * null 抛 IAE。
+     */
+    public void addPasteListener(PasteListener l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        pasteListeners.add(l);
+        installPasteBridge();
+    }
+
+    /** A5：注销粘贴聚合监听。null/未注册无操作。 */
+    public void removePasteListener(PasteListener l) { pasteListeners.remove(l); }
+
+    /**
+     * R7 门面聚合：core 是单监听器槽——首个注册（add 或旧 setter）时装一次桥，
+     * 桥内把内核回报的桥行区间换算为数据行区间后扇出 legacy 槽先/多播后。
+     */
+    private void installPasteBridge() {
+        if (pasteBridgeInstalled) return;
+        pasteBridgeInstalled = true;
         core.setPasteListener(new PasteListener() {
             /**
-             * 粘贴事件转发：把内核回报的桥行区间换算为数据行区间后再回调业务监听器。
+             * 粘贴事件转发：把内核回报的桥行区间换算为数据行区间后扇出。
              *
              * @param rowCount 粘贴行数
              * @param colCount 粘贴列数
              * @param firstBridgeRow 受影响首行（桥行口径）
              * @param lastBridgeRow 受影响末行（桥行口径）
              */
-            public void onPasted(int rowCount, int colCount, int firstBridgeRow, int lastBridgeRow) {
-                l.onPasted(rowCount, colCount,
+            @Override public void onPasted(int rowCount, int colCount, int firstBridgeRow, int lastBridgeRow) {
+                firePaste(rowCount, colCount,
                     dataRowOfBridgeRow(firstBridgeRow), dataRowOfBridgeRow(lastBridgeRow));
             }
         });
+    }
+
+    /** 粘贴聚合扇出：legacy 槽先（原体语义）、多播后（注册序）。 */
+    private void firePaste(int rowCount, int colCount, int firstRow, int lastRow) {
+        if (legacyPasteListener != null) legacyPasteListener.onPasted(rowCount, colCount, firstRow, lastRow);
+        for (PasteListener l : pasteListeners.snapshot()) l.onPasted(rowCount, colCount, firstRow, lastRow);
     }
 
     // --- 行拖拽排序（AntD Table drag-sort 对齐）---
@@ -1368,10 +1401,47 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      *
      * @param l 点击回调，接收被点击的数据视图行索引
      * @throws IllegalArgumentException 如果 listener 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addRowClickListener} /
+     *     {@link #removeRowClickListener}。R7 门面聚合：改写门面 legacy 槽（不再直写内核单槽，
+     *     已注册多播不被顶掉）。
      */
+    @Deprecated
     public void setRowClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
-        core.setRowClickListener(bridgeRow -> l.accept(dataRowOfBridgeRow(bridgeRow)));
+        legacyRowClickListener = l;
+        installRowClickBridge();
+    }
+
+    /**
+     * A5：注册行点击监听（多播，注册序触发；数据视图行号口径与旧 setter 一致）。
+     * null 抛 IAE。
+     */
+    public void addRowClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        rowClickListeners.add(l);
+        installRowClickBridge();
+    }
+
+    /** A5：注销行点击监听。null/未注册无操作。 */
+    public void removeRowClickListener(java.util.function.Consumer<Integer> l) { rowClickListeners.remove(l); }
+
+    /**
+     * R7 门面聚合：core 是单监听器槽——首个注册（add 或旧 setter）时装一次桥，
+     * 桥内先扇出 legacy 槽、后多播；桥常驻内核，后续注册不重装不顶掉。
+     */
+    private void installRowClickBridge() {
+        if (rowClickBridgeInstalled) return;
+        rowClickBridgeInstalled = true;
+        core.setRowClickListener(new java.util.function.Consumer<Integer>() {
+            /** 内核桥行号 → 数据视图行号翻译后扇出。 */
+            @Override public void accept(Integer bridgeRow) { fireRowClick(dataRowOfBridgeRow(bridgeRow)); }
+        });
+    }
+
+    /** 行点击扇出：legacy 槽先（原体语义）、多播后（注册序）。 */
+    private void fireRowClick(int dataRow) {
+        if (legacyRowClickListener != null) legacyRowClickListener.accept(dataRow);
+        for (java.util.function.Consumer<Integer> l : rowClickListeners.snapshot()) l.accept(dataRow);
     }
 
     /**
@@ -1379,9 +1449,43 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * （与 {@link #setRowClickListener} 同口径；单击不触发）。
      *
      * @param l 双击回调，null 清除
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addRowDoubleClickListener} /
+     *     {@link #removeRowDoubleClickListener}。R7 门面聚合：改写门面 legacy 槽（null 清除原语义，
+     *     不再直写内核单槽，已注册多播不被顶掉）。
      */
+    @Deprecated
     public void setRowDoubleClickListener(final Consumer<Integer> l) {
-        core.setRowDoubleClickListener(bridgeRow -> { if (l != null) l.accept(dataRowOfBridgeRow(bridgeRow)); });
+        legacyRowDoubleClickListener = l;
+        installRowDoubleClickBridge();
+    }
+
+    /**
+     * A5：注册行双击监听（多播，注册序触发；数据视图行号口径与旧 setter 一致）。
+     * null 抛 IAE。
+     */
+    public void addRowDoubleClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        rowDoubleClickListeners.add(l);
+        installRowDoubleClickBridge();
+    }
+
+    /** A5：注销行双击监听。null/未注册无操作。 */
+    public void removeRowDoubleClickListener(java.util.function.Consumer<Integer> l) { rowDoubleClickListeners.remove(l); }
+
+    /** R7 门面聚合：行双击桥常驻内核（core 单槽 IntConsumer → 门面扇出，只装一次）。 */
+    private void installRowDoubleClickBridge() {
+        if (rowDoubleClickBridgeInstalled) return;
+        rowDoubleClickBridgeInstalled = true;
+        core.setRowDoubleClickListener(new java.util.function.IntConsumer() {
+            /** 内核桥行号 → 数据视图行号翻译后扇出。 */
+            @Override public void accept(int bridgeRow) { fireRowDoubleClick(dataRowOfBridgeRow(bridgeRow)); }
+        });
+    }
+
+    /** 行双击扇出：legacy 槽先（原体语义）、多播后（注册序）。 */
+    private void fireRowDoubleClick(int dataRow) {
+        if (legacyRowDoubleClickListener != null) legacyRowDoubleClickListener.accept(dataRow);
+        for (java.util.function.Consumer<Integer> l : rowDoubleClickListeners.snapshot()) l.accept(dataRow);
     }
 
     /**
@@ -1625,6 +1729,31 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             new java.util.LinkedHashMap<Integer, java.util.List<java.util.function.BiConsumer<Object, Object>>>();
     /** 值事件桥是否已装（core 单槽 → 门面聚合广播只装一次）。 */
     private boolean editBridgeInstalled;
+
+    // ---- A5（R7 门面聚合）：行点击/行双击/粘贴聚合 三槽——门面持 WeakListenerList + legacy 槽，
+    //      向内核单槽 setter 转发一个桥接 lambda 扇出（桥常驻内核，首个注册时装一次；
+    //      addCellEditListener 批一先例；内核单槽字段/语义不动）----
+    /** A5（R7）：行点击多播（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> rowClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** A5（R7）：行点击 legacy 单槽（旧 setRowClickListener 改写此处，不再直写内核）。 */
+    private java.util.function.Consumer<Integer> legacyRowClickListener;
+    /** 行点击桥是否已装（core 单槽 → 门面扇出只装一次）。 */
+    private boolean rowClickBridgeInstalled;
+    /** A5（R7）：行双击多播（弱引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> rowDoubleClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** A5（R7）：行双击 legacy 单槽（旧 setRowDoubleClickListener 改写此处；null=清除原语义）。 */
+    private java.util.function.Consumer<Integer> legacyRowDoubleClickListener;
+    /** 行双击桥是否已装（core 单槽 → 门面扇出只装一次）。 */
+    private boolean rowDoubleClickBridgeInstalled;
+    /** A5（R7）：粘贴聚合多播（弱引用）。 */
+    private final org.swelement.core.WeakListenerList<PasteListener> pasteListeners =
+            new org.swelement.core.WeakListenerList<PasteListener>();
+    /** A5（R7）：粘贴聚合 legacy 单槽（旧 setPasteListener 改写此处；null=清除原语义）。 */
+    private PasteListener legacyPasteListener;
+    /** 粘贴聚合桥是否已装（core 单槽 → 门面扇出只装一次）。 */
+    private boolean pasteBridgeInstalled;
 
     /**
      * 注册单元格编辑监听（2026-11-05 批一）：编辑提交与批量提交脏行
@@ -2538,6 +2667,152 @@ System.out.println("AstTable self-check OK");
             assert provFired[0] == 1 : "右键应调用行级 provider, got " + provFired[0];
             t2.setRowDoubleClickListener(null);
             t2.setRowContextMenuProvider(null);
+        }
+
+        // ---- A5（R7 门面聚合）：行点击/行双击/粘贴聚合 三槽多播（样板同 AstInputNumber；
+        //      触发走合成行点击/双击与 Ctrl+V 粘贴用户路径；内核聚合点行为不变=数据行号翻译口径）----
+        {
+            final java.util.List<String> a5order = new java.util.ArrayList<String>();
+            Column[] c5 = {
+                new Column("姓名", 120),
+                new Column("年龄", 80, Align.CENTER),
+            };
+            AstTable t5 = new AstTable(c5);
+            t5.addRow("张三", 28);
+            t5.addRow("李四", 34);
+            t5.addRow("王五", 22);
+            JTable jt5 = t5.core.getTable();
+            jt5.setSize(200, 3 * t5.getRowHeight());
+            jt5.doLayout();
+            final int a5y = 2 * t5.getRowHeight() + t5.getRowHeight() / 2;   // 第 2 数据行中心
+            // —— 行点击槽 ——
+            java.util.function.Consumer<Integer> a5c1 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer r) { a5order.add("一:" + r); }
+            };
+            java.util.function.Consumer<Integer> a5c2 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer r) { a5order.add("二:" + r); }
+            };
+            t5.addRowClickListener(a5c1);
+            t5.addRowClickListener(a5c2);
+            press(jt5, 10, a5y, 1, 0);
+            assert a5order.equals(java.util.Arrays.asList("一:2", "二:2"))
+                    : "① 行点击双监听注册序（数据行号翻译口径不变）: " + a5order;
+            a5order.clear();
+            t5.removeRowClickListener(a5c1);
+            t5.removeRowClickListener(a5c1);
+            t5.removeRowClickListener(null);
+            t5.removeRowClickListener(r -> {});
+            press(jt5, 10, a5y, 1, 0);
+            assert a5order.equals(java.util.Arrays.asList("二:2")) : "③ 行点击 remove 幂等后仅 l2: " + a5order;
+            boolean a5threw = false;
+            try { t5.addRowClickListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+            assert a5threw : "④ addRowClickListener(null) 应抛 IAE";
+            // R7 核心：旧 setter 后设改写 legacy 槽——不顶掉已注册多播；legacy 先/多播后；单 fire
+            a5order.clear();
+            t5.setRowClickListener(r -> a5order.add("旧:" + r));
+            press(jt5, 10, a5y, 1, 0);
+            assert a5order.equals(java.util.Arrays.asList("旧:2", "二:2"))
+                    : "⑤ 行点击 legacy 先/多播后（旧 setter 后设不顶掉多播）: " + a5order;
+            a5order.clear();
+            t5.setRowClickListener(r -> a5order.add("旧2:" + r));   // 后设覆盖 legacy 槽（单 fire 语义保持）
+            press(jt5, 10, a5y, 1, 0);
+            assert a5order.equals(java.util.Arrays.asList("旧2:2", "二:2"))
+                    : "⑤ 行点击旧 setter 后设覆盖 legacy 槽（每监听恰一次）: " + a5order;
+
+            // —— 行双击槽 ——
+            a5order.clear();
+            java.util.function.Consumer<Integer> a5d1 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer r) { a5order.add("D一:" + r); }
+            };
+            java.util.function.Consumer<Integer> a5d2 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer r) { a5order.add("D二:" + r); }
+            };
+            t5.addRowDoubleClickListener(a5d1);
+            t5.addRowDoubleClickListener(a5d2);
+            press(jt5, 10, a5y, 2, 0);
+            assert a5order.equals(java.util.Arrays.asList("D一:2", "D二:2"))
+                    : "① 行双击双监听注册序: " + a5order;
+            a5order.clear();
+            t5.removeRowDoubleClickListener(a5d1);
+            t5.removeRowDoubleClickListener(a5d1);
+            t5.removeRowDoubleClickListener(null);
+            press(jt5, 10, a5y, 2, 0);
+            assert a5order.equals(java.util.Arrays.asList("D二:2")) : "③ 行双击 remove 幂等后仅 l2: " + a5order;
+            a5threw = false;
+            try { t5.addRowDoubleClickListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+            assert a5threw : "④ addRowDoubleClickListener(null) 应抛 IAE";
+            // null 清除原行为（清 legacy）+ 不顶掉多播；再设 legacy → 先/多播后
+            a5order.clear();
+            t5.setRowDoubleClickListener(null);
+            press(jt5, 10, a5y, 2, 0);
+            assert a5order.equals(java.util.Arrays.asList("D二:2"))
+                    : "⑤ 行双击 null 清除 legacy 后多播仍在: " + a5order;
+            a5order.clear();
+            t5.setRowDoubleClickListener(r -> a5order.add("D旧:" + r));
+            press(jt5, 10, a5y, 2, 0);
+            assert a5order.equals(java.util.Arrays.asList("D旧:2", "D二:2"))
+                    : "⑤ 行双击 legacy 先/多播后: " + a5order;
+
+            // —— 粘贴聚合槽（剪贴板可用时；与既有编辑 V2 门面用例同范式）——
+            boolean a5cb = false;
+            try { a5cb = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard() != null; }
+            catch (Throwable headless) { }
+            if (a5cb) {
+                AstTableColumn a5n = new AstTableColumn("数量", 80).editor(AstTableColumn.EditorType.NUMBER);
+                AstTableColumn a5s = new AstTableColumn("名称", 80);
+                final AstTable t5p = new AstTable(new AstTableColumn[]{a5n, a5s});
+                t5p.addRow(Integer.valueOf(1), "a");
+                t5p.addRow(Integer.valueOf(2), "b");
+                JTable jt5p = t5p.core.getTable();
+                jt5p.setSize(160, 96);
+                jt5p.doLayout();
+                final java.util.List<String> p5order = new java.util.ArrayList<String>();
+                PasteListener p5a = new PasteListener() {
+                    /** 收听。 */
+                    public void onPasted(int rc, int cc, int fr, int lr) { p5order.add("一:" + rc + "/" + cc + "/" + fr + "/" + lr); }
+                };
+                PasteListener p5b = new PasteListener() {
+                    /** 收听。 */
+                    public void onPasted(int rc, int cc, int fr, int lr) { p5order.add("二:" + rc + "/" + cc + "/" + fr + "/" + lr); }
+                };
+                t5p.addPasteListener(p5a);
+                t5p.addPasteListener(p5b);
+                setClipboardText("5\t甲\r\n6\t乙\r\n");
+                javax.swing.KeyStroke p5ks = javax.swing.KeyStroke.getKeyStroke("control V");
+                javax.swing.Action p5paste =
+                    jt5p.getActionMap().get(jt5p.getInputMap(JComponent.WHEN_FOCUSED).get(p5ks));
+                p5paste.actionPerformed(new ActionEvent(jt5p, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert p5order.equals(java.util.Arrays.asList("一:2/2/0/1", "二:2/2/0/1"))
+                        : "① 粘贴双监听注册序（桥行号→数据行号翻译口径不变）: " + p5order;
+                p5order.clear();
+                t5p.removePasteListener(p5a);
+                t5p.removePasteListener(p5a);
+                t5p.removePasteListener(null);
+                // null 清除原行为（清 legacy）+ 不顶掉已注册多播（R7 核心保证）
+                t5p.setPasteListener(null);
+                setClipboardText("7\t丙\r\n");
+                p5paste.actionPerformed(new ActionEvent(jt5p, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert p5order.equals(java.util.Arrays.asList("二:1/2/0/0"))
+                        : "③⑤ 粘贴 null 清除 legacy 后仅多播: " + p5order;
+                a5threw = false;
+                try { t5p.addPasteListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+                assert a5threw : "④ addPasteListener(null) 应抛 IAE";
+                p5order.clear();
+                t5p.setPasteListener(new PasteListener() {
+                    /** 收听。 */
+                    public void onPasted(int rc, int cc, int fr, int lr) { p5order.add("旧:" + rc + "/" + cc + "/" + fr + "/" + lr); }
+                });
+                setClipboardText("8\t丁\r\n");
+                p5paste.actionPerformed(new ActionEvent(jt5p, ActionEvent.ACTION_PERFORMED, "paste"));
+                assert p5order.equals(java.util.Arrays.asList("旧:1/2/0/0", "二:1/2/0/0"))
+                        : "⑤ 粘贴 legacy 先/多播后（旧 setter 后设不顶掉多播）: " + p5order;
+            } else {
+                System.out.println("[SKIP] A5 paste selfCheck: 系统剪贴板不可用（headless/受限环境）");
+            }
         }
 
         // --- P1-C④: setContextMenu 表体右键集成（真实窗口：AnimatedPopup 弹层须挂宿主分层窗格）---

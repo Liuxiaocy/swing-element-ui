@@ -107,6 +107,9 @@ public class AstSteps extends AstAbstractComponent {
     private boolean simple = false;
     /** 步骤点击事件回调。 */
     private Consumer<Integer> stepClickListener;
+    /** A5：步骤点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> stepClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
     /** 切换动画的插值起点索引（上一次的 current 值）；-1 表示无需插值。 */
     private int switchFrom = -1;
 
@@ -151,6 +154,18 @@ public class AstSteps extends AstAbstractComponent {
             /** ←：current-1（钳首）。 */
             @Override public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (isEnabled()) setCurrent(org.swelement.framework.util.KeyboardNavSupport.clamp(getCurrent(), -1, steps.size()));
+            }
+        });
+        // A5 接线修复（spec §5.1）：stepClickListener 此前只存不触发——挂命中检测派发
+        // legacy+多播（AstBreadcrumb.mousePressed 命中派发同式）。
+        addMouseListener(new java.awt.event.MouseAdapter() {
+            /** 左键点击命中步骤（节点圆/标签带）→ 派发 legacy 先、多播后；间隙不触发。 */
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (e.getButton() != java.awt.event.MouseEvent.BUTTON1) return;
+                int idx = stepIndexAt(e.getPoint());
+                if (idx < 0) return;
+                if (stepClickListener != null) stepClickListener.accept(idx);   // legacy 槽先（原体）
+                for (java.util.function.Consumer<Integer> l : stepClickListeners.snapshot()) l.accept(idx);   // A5 多播
             }
         });
         setSteps0(steps);
@@ -301,11 +316,24 @@ public class AstSteps extends AstAbstractComponent {
      *
      * @param l 点击回调，接收被点击的步骤索引（从 0 开始），不能为 null
      * @throws IllegalArgumentException 如果 listener 为 null
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addStepClickListener} /
+     *     {@link #removeStepClickListener}。null 抛 IAE 语义原样保留；A5 接线修复后本回调
+     *     真实触发（spec §5.1：此前只存不触发）。
      */
+    @Deprecated
     public void setStepClickListener(Consumer<Integer> l) {
         if (l == null) throw new IllegalArgumentException("listener must not be null");
         this.stepClickListener = l;
     }
+
+    /** A5：注册步骤点击监听（多播，注册序触发；命中检测同 legacy 口径——节点圆/标签带）。null 抛 IAE。 */
+    public void addStepClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        stepClickListeners.add(l);
+    }
+
+    /** A5：注销步骤点击监听。null/未注册无操作。 */
+    public void removeStepClickListener(java.util.function.Consumer<Integer> l) { stepClickListeners.remove(l); }
 
     // ---------- P3.3：状态 / 图标 / 简洁风格 ----------
 
@@ -575,6 +603,55 @@ public class AstSteps extends AstAbstractComponent {
      * @return 标签文字基线 Y 坐标
      */
     int hLabelBaseline(FontMetrics fm) { return labelTopY() + fm.getAscent(); }
+
+    /**
+     * 命中检测（A5 接线修复）：点击点 → 步骤索引。几何与绘制同源推算
+     * （{@link #paintHorizontal}/{@link #paintVertical} 同式，AstBreadcrumb.itemIndexAt 先例）：
+     * 命中任一步骤的<b>节点圆</b>（简洁风格按当前状态圆点直径）或<b>标签带</b>返回该步索引；
+     * 步骤间隙（连线/空白）返回 -1（不触发）。
+     *
+     * @param p 组件坐标点击点
+     * @return 命中的步骤索引；未命中 -1
+     */
+    private int stepIndexAt(Point p) {
+        if (p == null) return -1;
+        // 标签带度量取 BOLD 派生（非等待态绘制字体，宽于 PLAIN——命中带按较宽者计，两种渲染都覆盖）
+        FontMetrics fm = getFontMetrics(cachedBoldFont());
+        int n = steps.size();
+        if (direction == Direction.HORIZONTAL) {
+            int centerY = hNodeCenterY();
+            int labelTop = labelTopY();
+            int labelH = Math.max(LABEL_H, fm.getAscent() + fm.getDescent());
+            for (int i = 0; i < n; i++) {
+                int cx = hNodeCenterX(i, getWidth());
+                // 节点圆（光环是装饰，不参与命中）
+                int d = simple ? (resolveStatus(i) == Status.PROCESS ? SIMPLE_DOT_ACTIVE_D : SIMPLE_DOT_D) : NODE_D;
+                int dx = p.x - cx, dy = p.y - centerY;
+                if (dx * dx + dy * dy <= (d / 2) * (d / 2)) return i;
+                // 标签带（以节点为中心绘制：labelTopY 起、宽=标签宽）
+                int tw = fm.stringWidth(steps.get(i));
+                if (p.y >= labelTop && p.y < labelTop + labelH
+                        && p.x >= cx - tw / 2 && p.x < cx - tw / 2 + tw) return i;
+            }
+        } else {
+            int cx = NODE_D / 2 + 4;
+            int startY = NODE_D / 2 + 4;
+            int segH = simple ? 24 : 36;   // 与 paintVertical 同源
+            for (int i = 0; i < n; i++) {
+                int cy = startY + i * (NODE_D + segH);
+                int d = simple ? (resolveStatus(i) == Status.PROCESS ? SIMPLE_DOT_ACTIVE_D : SIMPLE_DOT_D) : NODE_D;
+                int dx = p.x - cx, dy = p.y - cy;
+                if (dx * dx + dy * dy <= (d / 2) * (d / 2)) return i;
+                // 标签（节点右侧：paintNodeAndLabel 纵向参数同源）
+                int tw = fm.stringWidth(steps.get(i));
+                int lx = cx + NODE_D / 2 + LABEL_GAP;
+                int ly = cy - NODE_D / 2 + 2;
+                if (p.x >= lx && p.x < lx + tw && p.y >= ly && p.y < ly + fm.getAscent() + fm.getDescent()) return i;
+            }
+        }
+        return -1;
+    }
+
     @Override public Dimension getMinimumSize() { return new Dimension(NODE_D, NODE_D); }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -1101,6 +1178,70 @@ public class AstSteps extends AstAbstractComponent {
         assert ks.getCurrent() == 0 : "← 两次应到 0, got " + ks.getCurrent();
         ks.getActionMap().get(kp).actionPerformed(new java.awt.event.ActionEvent(ks, 0, "k"));
         assert ks.getCurrent() == 0 : "首步 ← 应保持（无环绕）";
+
+        // ---- A5：步骤点击多播 + 接线修复（spec §5.1：旧 setter 从不触发 → 真触发；
+        //      命中检测=私有布局几何推算，节点圆/标签带命中，间隙不触发）----
+        {
+            final java.util.List<String> a5order = new java.util.ArrayList<String>();
+            final AstSteps s5 = new AstSteps(Arrays.asList("一步", "二步", "三步"));
+            s5.setBounds(0, 0, 400, 60);
+            java.util.function.Consumer<Integer> a5l1 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer idx) { a5order.add("一:" + idx); }
+            };
+            java.util.function.Consumer<Integer> a5l2 = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer idx) { a5order.add("二:" + idx); }
+            };
+            s5.addStepClickListener(a5l1);
+            s5.addStepClickListener(a5l2);
+            // 特例钉①：合成点击命中第 2 步节点圆心 → 双监听都收且索引正确（A1 审计 0 次问题根治）
+            final int c2x = s5.hNodeCenterX(2, 400), c2y = s5.hNodeCenterY();
+            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, c2x, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert a5order.equals(Arrays.asList("一:2", "二:2"))
+                    : "① 双监听注册序+点击真触发且索引正确: " + a5order;
+            // 特例钉②：命中间隙（第 1/2 步连线中点，同 y）→ 不触发
+            final int gapX = (s5.hNodeCenterX(1, 400) + s5.hNodeCenterX(2, 400)) / 2;
+            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, gapX, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert a5order.size() == 2 : "② 间隙点击不得触发: " + a5order;
+            // 特例钉③：标签带命中（第 0 步标签中心）→ 0
+            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, s5.hNodeCenterX(0, 400),
+                    s5.labelTopY() + 5, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert a5order.equals(Arrays.asList("一:2", "二:2", "一:0", "二:0"))
+                    : "③ 标签带命中第 0 步: " + a5order;
+            // 特例钉④：纵向布局命中（第 1 步节点）→ 1
+            final AstSteps s5v = new AstSteps(Arrays.asList("V一", "V二"));
+            s5v.setDirection(Direction.VERTICAL);
+            s5v.setBounds(0, 0, 200, 150);
+            final java.util.List<String> a5vOrder = new java.util.ArrayList<String>();
+            s5v.addStepClickListener(idx -> a5vOrder.add("v:" + idx));
+            s5v.dispatchEvent(new java.awt.event.MouseEvent(s5v, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, NODE_D / 2 + 4, NODE_D / 2 + 4 + (NODE_D + 36), 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert a5vOrder.equals(Arrays.asList("v:1")) : "④ 纵向命中第 1 步: " + a5vOrder;
+            // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+            a5order.clear();
+            s5.removeStepClickListener(a5l1);
+            s5.removeStepClickListener(a5l1);
+            s5.removeStepClickListener(null);
+            s5.removeStepClickListener(idx -> {});
+            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, c2x, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert a5order.equals(Arrays.asList("二:2")) : "③ remove 幂等后仅 l2: " + a5order;
+            // ④ add(null) IAE
+            boolean a5threw = false;
+            try { s5.addStepClickListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+            assert a5threw : "④ addStepClickListener(null) 应抛 IAE";
+            // ⑤ 旧 setter 回归：null IAE 原样（文首已断言）；接线修复后 legacy 真触发、legacy 先/多播后
+            a5order.clear();
+            s5.setStepClickListener(idx -> a5order.add("旧:" + idx));
+            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, c2x, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert a5order.equals(Arrays.asList("旧:2", "二:2"))
+                    : "⑤ legacy 真触发且先于多播（旧 setter 从不触发已修复）: " + a5order;
+        }
 
         System.out.println("AstSteps self-check OK");
     }

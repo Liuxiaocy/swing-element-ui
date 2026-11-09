@@ -208,6 +208,9 @@ public class AstShellPage extends AstContainerComponent {
     private String currentPageId;
     /** 页变化回调（仅实际变化时触发）。 */
     private Consumer<String> onPageChanged;
+    /** A5：页变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> pageChangeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
     /** 折叠态（true = 图标列）。 */
     private boolean collapsed;
     /** 菜单模式（true = setNav；false = setContent 直内容）。 */
@@ -385,7 +388,10 @@ public class AstShellPage extends AstContainerComponent {
         int[] mi = menuIndex.get(id);
         if (menu != null && mi != null) menu.setActive(mi[0], mi[1]);   // 选中联动（含自动展开父组）
         for (RailIcon ri : railIcons) ri.repaint();                     // 激活分支高亮刷新
-        if (changed && onPageChanged != null) onPageChanged.accept(id);
+        if (changed) {
+            if (onPageChanged != null) onPageChanged.accept(id);   // legacy 槽先（原体）
+            for (java.util.function.Consumer<String> l : pageChangeListeners.snapshot()) l.accept(id);   // A5 多播
+        }
         return this;
     }
 
@@ -397,11 +403,23 @@ public class AstShellPage extends AstContainerComponent {
      *
      * @param l 回调，不能为 null
      * @throws IllegalArgumentException l 为 null 时抛出
+     * @deprecated A5 单槽遗留口——二次注册覆盖、无法多播。改用 {@link #addPageChangeListener} /
+     *     {@link #removePageChangeListener}。null 抛 IAE 语义原样保留。
      */
+    @Deprecated
     public void setOnPageChanged(Consumer<String> l) {
         if (l == null) throw new IllegalArgumentException("onPageChanged must not be null");
         onPageChanged = l;
     }
+
+    /** A5：注册页变化监听（多播，注册序触发；仅页 id 实际变化时触发——与旧 setter 同口径）。null 抛 IAE。 */
+    public void addPageChangeListener(java.util.function.Consumer<String> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        pageChangeListeners.add(l);
+    }
+
+    /** A5：注销页变化监听。null/未注册无操作。 */
+    public void removePageChangeListener(java.util.function.Consumer<String> l) { pageChangeListeners.remove(l); }
 
     /**
      * 折叠/展开侧栏（仅菜单模式有效，直内容模式无操作）：折叠 = 图标列（宽
@@ -1029,6 +1047,68 @@ public class AstShellPage extends AstContainerComponent {
             if (frameHolder[0] != null) frameHolder[0].dispose();
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- A5：页变化回调多播（onPageChanged；样板同 AstInputNumber；
+        //      触发走 setNav 自动落首叶 + showPage 翻页用户路径）----
+        {
+            final AstShellPage[] a5shell = {null};
+            final List<String> a5order = new ArrayList<String>();
+            final java.util.function.Consumer<String> a5s1 = new Consumer<String>() {
+                /** 收听。 */
+                @Override public void accept(String id) { a5order.add("一:" + id); }
+            };
+            final java.util.function.Consumer<String> a5s2 = new Consumer<String>() {
+                /** 收听。 */
+                @Override public void accept(String id) { a5order.add("二:" + id); }
+            };
+            final Throwable[] a5err = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    AstShellPage sp = new AstShellPage();
+                    sp.addPageChangeListener(a5s1);
+                    sp.addPageChangeListener(a5s2);
+                    // 先挂回调再 setNav：自动落 DFS 首叶触发链不变（双监听都收）
+                    sp.setNav(Arrays.asList(
+                            new NavItem("p1", "页一", new JLabel("一")),
+                            new NavItem("p2", "页二", new JLabel("二"))));
+                    a5shell[0] = sp;
+                }});
+                final AstShellPage sp = a5shell[0];
+                assert "p1".equals(sp.getCurrentPageId()) : "A5 前提：setNav 应自动落 DFS 首叶 p1";
+                assert a5order.equals(Arrays.asList("一:p1", "二:p1"))
+                        : "① 自动落首叶双监听注册序触发: " + a5order;
+                // showPage 翻页双监听
+                sp.showPage("p2");
+                assert a5order.equals(Arrays.asList("一:p1", "二:p1", "一:p2", "二:p2"))
+                        : "① showPage 翻页双监听触发: " + a5order;
+                // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
+                a5order.clear();
+                sp.removePageChangeListener(a5s1);
+                sp.removePageChangeListener(a5s1);
+                sp.removePageChangeListener(null);
+                sp.removePageChangeListener(id -> {});
+                sp.showPage("p1");
+                assert a5order.equals(Arrays.asList("二:p1")) : "③ remove 幂等后仅 s2: " + a5order;
+                // 同 id 重复 showPage 不触发（触发链不变）
+                sp.showPage("p1");
+                assert a5order.size() == 1 : "同 id 重复 showPage 不得触发: " + a5order;
+                // ④ add(null) IAE
+                boolean a5threw = false;
+                try { sp.addPageChangeListener(null); } catch (IllegalArgumentException e) { a5threw = true; }
+                assert a5threw : "④ addPageChangeListener(null) 应抛 IAE";
+                // ⑤ 旧 setter 回归：null IAE 原样（文首已断言）；legacy 先/多播后
+                a5order.clear();
+                sp.setOnPageChanged(new Consumer<String>() {
+                    /** 收听。 */
+                    @Override public void accept(String id) { a5order.add("旧:" + id); }
+                });
+                sp.showPage("p2");
+                assert a5order.equals(Arrays.asList("旧:p2", "二:p2")) : "⑤ legacy 先/多播后: " + a5order;
+            } catch (Throwable t) {
+                a5err[0] = t;
+            }
+            if (a5err[0] != null) throw new RuntimeException(a5err[0]);
+        }
         System.out.println("AstShellPage self-check OK");
     }
 
