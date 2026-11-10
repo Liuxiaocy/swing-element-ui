@@ -1301,12 +1301,17 @@ class AstTableCore extends JComponent {
      * {@code commit=true}：stop 优先（按当前正确 raw 提交），被拒（NUMBER 非法输入等）则
      * cancel；{@code commit=false}：直接 cancel。编辑器不让出控制权时强制 removeEditor
      * （JDK {@code JTable.restoreSortingEditingRow} 同款兜底）。
+     * editingStopped 再入守卫（T1 评审 I1）：CellEditListener 回调内触发结构变更入口时
+     * （setValueAt 先于 removeEditor——isEditing 仍 true）见 {@code stoppingEdit} 标志即
+     * return（提交已落、removeEditor 紧随；再 stop 即重复提交 + 无限递归）。
      *
      * @param commit true 先尝试提交（removeRows/setSort/setPage/setPageSize/setFilter/clearFilter/
-     *                展开箭头两路/拖拽重排/门面 addRow·addRows 路径）；false 只取消（setRows/clearRows 整换数据）
+     *                展开箭头两路/拖拽重排/门面 addRow·addRows 路径）；false 只取消（setRows/clearRows/
+     *                setEditable(false) 关编辑）
      */
     void closeEditSession(boolean commit) {
         if (!table.isEditing()) return;
+        if (table.stoppingEdit) return;   // T1 评审 I1：editingStopped 置位窗口内早退（提交已落，removeEditor 紧随）
         javax.swing.table.TableCellEditor ed = table.getCellEditor();
         if (commit && ed.stopCellEditing()) return;
         ed.cancelCellEditing();
@@ -3078,6 +3083,23 @@ class AstTableCore extends JComponent {
         private int prevDataRow(int row) {
             for (int r = row; r >= 0; r--) if (!isExpandedDetailViewRow(r)) return r;
             return -1;
+        }
+
+        /**
+         * editingStopped 再入守卫（T1 评审 I1）：JDK {@code JTable.editingStopped} 内
+         * {@code setValueAt}（→ commitEdit → CellEditListener 回调）先于 {@code removeEditor}
+         * ——回调内再触发收口（门面 addRow 等结构变更入口）时 {@code isEditing()} 仍 true，
+         * {@code closeEditSession} 再调 {@code stopCellEditing} 即二次 editingStopped（重复
+         * 提交 + 无限递归 StackOverflowError）。置位窗口 = 整个 editingStopped（finally 清），
+         * {@code closeEditSession} 见标志即 return——提交已落、removeEditor 紧随，无需再动。
+         */
+        boolean stoppingEdit;
+
+        /** 见 {@link #stoppingEdit}（T1 评审 I1）：置位窗口内收口早退。 */
+        @Override public void editingStopped(javax.swing.event.ChangeEvent e) {
+            stoppingEdit = true;
+            try { super.editingStopped(e); }
+            finally { stoppingEdit = false; }
         }
 
         /**

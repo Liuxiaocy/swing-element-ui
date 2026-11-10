@@ -274,6 +274,39 @@ public class AstTableModel {
     // --- 数据写入 ---
 
     /**
+     * 单行值守卫（Wave3 ① M1 抽出）：{@link #addRow(Object...)} / {@link #addRow(int, Object...)}
+     * 与门面 {@code AstTable.addRow} 前置校验共用——null / null 元素 / 长度不匹配抛 IAE
+     * （消息为既有口径逐字不变；门面先校验后收口编辑会话，非法参数不动会话——setSort 1.4 先例）。
+     *
+     * @param values 行数据值
+     * @throws IllegalArgumentException 如果 values 为 null、包含 null 元素或长度不匹配
+     */
+    void checkRowValues(Object[] values) {
+        if (values == null) throw new IllegalArgumentException("values must not be null");
+        if (values.length != leafCount())
+            throw new IllegalArgumentException("values length (" + values.length + ") must match leaf columns (" + leafCount() + ")");
+        for (Object v : values) if (v == null) throw new IllegalArgumentException("value must not be null");
+    }
+
+    /**
+     * 批量行守卫（Wave3 ① M1 抽出）：{@link #addRows(java.util.List)} 与门面
+     * {@code AstTable.addRows} 前置校验共用——null 列表 / null 行 / 长度不匹配抛 IAE
+     * （消息为既有口径逐字不变；门面先校验后收口，事务性整批拒绝语义不变）。
+     *
+     * @param rows 行数据列表
+     * @throws IllegalArgumentException 如果 rows 为 null、包含 null 行或任一行长度不匹配
+     */
+    void checkRowsList(java.util.List<Object[]> rows) {
+        if (rows == null) throw new IllegalArgumentException("rows must not be null");
+        int leaves = leafCount();
+        for (Object[] row : rows) {
+            if (row == null) throw new IllegalArgumentException("row must not be null");
+            if (row.length != leaves)
+                throw new IllegalArgumentException("row length (" + row.length + ") must match leaf columns (" + leaves + ")");
+        }
+    }
+
+    /**
      * 添加一行数据。
      * 值数组长度必须与叶子列数匹配，且不能包含 null 元素。
      * 添加后自动重建视图（排序/筛选），清空选择。
@@ -298,10 +331,7 @@ public class AstTableModel {
      *                                  或 parentRaw &lt; -1 或父行未先行登记（消息附违规值）
      */
     public int addRow(int parentRaw, Object... values) {
-        if (values == null) throw new IllegalArgumentException("values must not be null");
-        if (values.length != leafCount())
-            throw new IllegalArgumentException("values length (" + values.length + ") must match leaf columns (" + leafCount() + ")");
-        for (Object v : values) if (v == null) throw new IllegalArgumentException("value must not be null");
+        checkRowValues(values);   // Wave3 ① M1：守卫抽包私有共用（消息逐字不变）
         if (parentRaw < -1 || parentRaw >= raw.size())
             throw new IllegalArgumentException("parentRaw (" + parentRaw + ") 未先行登记（当前 raw 行数 " + raw.size() + "）");
         Object[] copy = Arrays.copyOf(values, values.length);
@@ -332,12 +362,7 @@ public class AstTableModel {
     public void addRows(java.util.List<Object[]> rows) {
         if (rows == null) throw new IllegalArgumentException("rows must not be null");
         if (rows.isEmpty()) return;
-        int leaves = leafCount();
-        for (Object[] row : rows) {
-            if (row == null) throw new IllegalArgumentException("row must not be null");
-            if (row.length != leaves)
-                throw new IllegalArgumentException("row length (" + row.length + ") must match leaf columns (" + leaves + ")");
-        }
+        checkRowsList(rows);   // Wave3 ① M1：守卫抽包私有共用（消息逐字不变；null 列表仍在此入口先抛）
         int base = raw.size();
         for (Object[] row : rows) raw.add(Arrays.copyOf(row, row.length));
         parentRaw = Arrays.copyOf(parentRaw, raw.size());
