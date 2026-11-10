@@ -248,6 +248,17 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
     }
 
     /**
+     * 选中态 ink（Wave3 ⑥ N3）：选中边框/填充/白对勾底统一 primary 派生到白符号 ≥4.5:1
+     * （solidTypeBg 式，AstButton/AstTriStateCheckBox 先例）——原生 primary #409EFF 配
+     * 白对勾仅 2.78:1 双主题不达标；dark 原色达标时派生原样返回（零视觉变化）。
+     * 派生底对 fillBlank 同样 ≥3:1（对白 4.5 蕴含 1.4.11）。
+     */
+    private Color checkedInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getPrimary(), java.awt.Color.WHITE, 4.5f);
+    }
+
+    /**
      * 绘制复选框组件。
      *
      * <p>根据当前样式（默认或按钮样式）选择相应的绘制方法。</p>
@@ -264,11 +275,14 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         float check = anim.getProgress("check");
         float hover = hoverProgress();
         float focus = focusProgress(); // S-3：聚焦进度（基类 FOCUS 通道）
+        // Wave3 ⑥ N2+N3：未选环=controlBorder 派生墨（borderBase 原值 1.33:1 不达 1.4.11）；
+        // 选中态（边框/填充/白对勾底）统一 solidTypeBg 式派生（白符号 ≥4.5，AstButton 先例），
+        // 与 AstTriStateCheckBox.checkedFill / AstRadio.checkInk 收敛同口径
         Color border = isEnabled()
-            ? lerp(theme().getBorderBase(), theme().getPrimary(), Math.max(fill, hover))
+            ? lerp(theme().getControlBorder(), checkedInk(), Math.max(fill, hover))
             : theme().getTextDisabled();   // light=#C0C4CC 逐位；dark=#8D9095（旧字面值残留浅色）
         if (isEnabled() && focus > 0.01f) border = lerp(border, focusInk(), focus); // S-3 聚焦外框
-        Color bg = lerp(theme().getFillBlank(), theme().getPrimary(), fill);
+        Color bg = lerp(theme().getFillBlank(), checkedInk(), fill);
         if (!isEnabled()) bg = lerp(theme().getFillBlank(), theme().getTextDisabled(), fill);
 
         Shape box = new RoundRectangle2D.Float(0.5f, y + 0.5f, 15, 15, 4, 4);
@@ -596,11 +610,19 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
             }}); } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
         }
         if (cbFocusErr[0] != null) throw new RuntimeException(cbFocusErr[0]);
-        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）
+        // 全主题：焦点墨对 fillBlank ≥3.0（非文本）+ Wave3 ⑥ N2/N3 未选环与选中态矩阵
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " checkbox 焦点描边", 3.0f);
+                // N2：未选环（controlBorder token）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " checkbox 未选环 on fillBlank (1.4.11)", 3.0f);
+                // N3：选中态（派生底 vs 白底 ≥3 + 白对勾 vs 派生底 ≥4.5）
+                assertContrast(checkedInk(), theme().getFillBlank(),
+                        tn + " checkbox 选中底 on fillBlank (1.4.11)", 3.0f);
+                assertContrast(java.awt.Color.WHITE, checkedInk(),
+                        tn + " checkbox 白对勾 on 选中底");
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCbFocusTheme);

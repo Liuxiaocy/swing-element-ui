@@ -323,16 +323,22 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * 关态轨道色（S-1 token 化）：light 主题保持历史值 #DCDFE6（EP borderBase 系，零变化；
-     * borderBase 带 alpha 的主题下派生值与历史字面量不一致，故 light 统一返回历史字面量）；
-     * dark 派生 {@code lerp(fillBase, composite(borderBase, fillBase), 0.5)} —— 深色轨道
-     * 不再整条浅灰，白滑块对比度大幅高于 3:1。
+     * 关态轨道色（Wave3 ⑥ N4，1.4.11 ≥3:1）：controlBorder 派生墨——历史 light 字面量
+     * #DCDFE6 对白底仅 1.33:1（S-1 时代 dark 派生面亦仅 1.75:1），轨道是开关 off 态的
+     * 状态图形载体；白滑块对派生轨道同样 ≥3:1（黑白对称面）。
      */
     Color trackOff() {
-        if (!theme().isDark()) return new Color(0xDCDFE6);
-        return lerp(theme().getFillBase(),
-                org.swelement.core.ElementTheme.composite(theme().getBorderBase(), theme().getFillBase()),
-                0.5f);
+        return theme().getControlBorder();
+    }
+
+    /**
+     * 开态轨道 ink（Wave3 ⑥ N4）：primary 派生到白滑块 ≥4.5:1（solidTypeBg 式，
+     * AstButton/AstTriStateCheckBox 先例）——原生 primary #409EFF 配白滑块仅 2.78:1
+     * 双主题不达标；派生底对 fillBlank 同样 ≥3:1。
+     */
+    Color trackOn() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getPrimary(), java.awt.Color.WHITE, 4.5f);
     }
 
     /**
@@ -349,9 +355,9 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         Graphics2D g2 = createGraphics(g);
         float slide = anim.getProgress("slide");
         int w = getWidth() - 1, h = getHeight() - 1;
-        // 轨道颜色：关态轨道色（token 派生，S-1）到 PRIMARY 之间插值；
+        // 轨道颜色：关态轨道色（controlBorder 派生墨，Wave3 ⑥ N4）到开态派生 ink 之间插值；
         // 禁用时整条轨道向 disabledInk 淡出 0.55（评审批 D disabled 口径）
-        Color track = lerp(trackOff(), theme().getPrimary(), slide);
+        Color track = lerp(trackOff(), trackOn(), slide);
         if (!isEnabled()) track = lerp(track, disabledInk(), 0.55f);
         g2.setColor(track);
         g2.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
@@ -453,24 +459,26 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         assert swB6 : "B6：null 监听器应 IAE";
         // 对比度：白色滑块 vs 选中轨道色（PRIMARY）
         // 滑块为图形元素，WCAG 2.1 非文本对比度（1.4.11）要求 3:1
-        // Element UI 原生设计下对比度约 2.78:1，略低于 3:1，为保持设计一致性接受此值
-        //（既有裁定豁免：与 AstCheckbox 白符号 2.5f 同口径；开关状态另有滑块位置承载）
-        assertContrast(Color.WHITE, theme().getPrimary(), "switch knob on track (graphic)", 2.5f);
-        // ---- S-1 回归：关态轨道 token 化 ----
-        // 1) light 零变化证据：element-light 下 trackOff() 必须与旧硬编码 #DCDFE6 逐位一致
+        // Wave3 ⑥ N4 修复：旧「2.5f 设计一致性豁免」（白滑块 on 生 primary 2.78:1）作废——
+        // 开轨改 solidTypeBg 式派生（白滑块 ≥4.5），关轨改 controlBorder（≥3 对 fillBlank）
+        // ---- Wave3 ⑥ N4 回归：轨道两端 + 白滑块全态双主题矩阵 ----
         String savedSwitchTheme = theme().getName();
         try {
-            org.swelement.core.theme.ThemeManager.setCurrent("element-light");
-            assert trackOff().getRGB() == new Color(0xDCDFE6).getRGB()
-                    : "light 关态轨道必须与旧硬编码 #DCDFE6 逐位一致, got " + trackOff();
-            // 2) dark：派生轨道为深色面（不再整条浅灰），白滑块对比度 ≥ 3:1（非文本）
-            for (String tn : new String[]{"element-dark"}) {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color off = trackOff();
-                assert org.swelement.core.ElementTheme.luminance(off) < 0.2f
-                        : tn + " 关态轨道应为深色面, luminance=" + org.swelement.core.ElementTheme.luminance(off);
+                assert off.getRGB() == theme().getControlBorder().getRGB()
+                        : tn + " 关态轨道应为 controlBorder 派生墨, got " + off;
+                assertContrast(off, theme().getFillBlank(), tn + " 关态轨道 on 页面底 (1.4.11)", 3.0f);
                 assertContrast(Color.WHITE, off, tn + " 白滑块 on 关态轨道", 3.0f);
+                assertContrast(trackOn(), theme().getFillBlank(), tn + " 开态轨道 on 页面底 (1.4.11)", 3.0f);
+                assertContrast(Color.WHITE, trackOn(), tn + " 白滑块 on 开态轨道", 3.0f);
             }
+            // dark：派生轨道为深色面（不再整条浅灰），白滑块对比度 ≥ 3:1（非文本）
+            org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+            Color off = trackOff();
+            assert org.swelement.core.ElementTheme.luminance(off) < 0.2f
+                    : "element-dark 关态轨道应为深色面, luminance=" + org.swelement.core.ElementTheme.luminance(off);
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSwitchTheme);
         }

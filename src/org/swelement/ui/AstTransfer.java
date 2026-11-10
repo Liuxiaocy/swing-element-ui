@@ -745,7 +745,7 @@ public class AstTransfer extends AstContainerComponent {
                     // 间距 S1：勾选框左缘 10→16（md token）、框-文字 gap 6→8（sm token）
                     Color checkInk = checkInk();
                     int bx = theme().getSpaceMd(), by = (getHeight() - 14) / 2, bs = 14;
-                    g2.setColor(checked ? checkInk : theme().getBorderBase());
+                    g2.setColor(checked ? checkInk : theme().getControlBorder());
                     g2.setStroke(new BasicStroke(1.4f));
                     g2.drawRoundRect(bx, by, bs, bs, 2, 2);
                     if (checked) {
@@ -1085,6 +1085,9 @@ public class AstTransfer extends AstContainerComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(checkInk(), theme().getFillBlank(), tn + " AstTransfer 勾选框 on 行底", 3.0f);
+                // Wave3 ⑥ N2：未选环（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstTransfer 未选环 on 行底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedXferTheme);

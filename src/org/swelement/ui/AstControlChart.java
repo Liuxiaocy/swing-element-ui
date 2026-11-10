@@ -800,8 +800,9 @@ public class AstControlChart extends AstChart {
             g.setFont(theme().getFontCaption());
             FontMetrics fm = g.getFontMetrics();
             int gap = theme().getSpaceXs();
-            // 底部轴线（柱的落点基准）
-            g.setColor(withAlpha(theme().getBorderLighter(), a));
+            // 底部轴线（柱的落点基准；Wave3 ⑥ N13：轨道族派生墨 ≥3:1——borderLighter
+            // 原值 1.16:1，轴线是柱高的读数基准；淡入 alpha 为入场瞬态）
+            g.setColor(withAlpha(theme().getTrackBg(), a));
             g.drawLine(strip.x, strip.y + strip.height, strip.x + strip.width,
                     strip.y + strip.height);
             // 极差柱：MR_i 绘于类目 i+1 中心（首类目无），随 enter 左→右揭示；
@@ -881,8 +882,9 @@ public class AstControlChart extends AstChart {
             FontMetrics fm = g.getFontMetrics();
             int gap = theme().getSpaceXs();
             int k = xbarStats.ranges.length;
-            // 底部轴线（柱的落点基准）
-            g.setColor(withAlpha(theme().getBorderLighter(), a));
+            // 底部轴线（柱的落点基准；Wave3 ⑥ N13：轨道族派生墨 ≥3:1——borderLighter
+            // 原值 1.16:1，轴线是柱高的读数基准；淡入 alpha 为入场瞬态）
+            g.setColor(withAlpha(theme().getTrackBg(), a));
             g.drawLine(strip.x, strip.y + strip.height, strip.x + strip.width,
                     strip.y + strip.height);
             // 极差柱：每个子组带中心（无 MR 的「归属后点」偏移），随 enter 左→右揭示
@@ -1369,6 +1371,9 @@ public class AstControlChart extends AstChart {
                     assertContrast(t.getTextPrimary(), t.getFillBlank(), tn + " 能力角标文字", 4.5f);
                     assertContrast(chart.dangerInk(), t.getFillBlank(), tn + " 判异点墨", 3.0f);
                     assertContrast(chart.primaryInk(), t.getFillBlank(), tn + " MR 柱墨", 3.0f);
+                    // Wave3 ⑥ N13：MR/R 副图底部轴线（读数基准）派生墨 ≥3:1（1.4.11）
+                    assertContrast(t.getTrackBg(), t.getFillBlank(),
+                            tn + " 副图底部轴线 on 图表面 (1.4.11)", 3.0f);
                 }
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);

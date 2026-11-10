@@ -329,8 +329,8 @@ public class AstPagination extends AstAbstractComponent {
         return lerp(cardBg(), hover, progress);
     }
 
-    /** 跳页框边框色：borderBase token（与文字/底色同批 token 化）。 */
-    Color jumperBorder() { return theme().getBorderBase(); }
+    /** 跳页框边框色：controlBorder 派生墨（Wave3 ⑥ N1，对 fillBlank ≥3:1）。 */
+    Color jumperBorder() { return theme().getControlBorder(); }
 
     /**
      * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
@@ -675,8 +675,9 @@ public class AstPagination extends AstAbstractComponent {
                         : "[" + themeName + "] 跳页框文字应取 textRegular token";
                 assert t.jumper.getCaretColor().equals(t.regularInk())
                         : "[" + themeName + "] 跳页框光标应与文字同 token（深色底上黑光标不可见）";
-                assert t.jumperBorder().equals(th.getBorderBase())
-                        : "[" + themeName + "] 跳页框边框应取 borderBase token";
+                assert t.jumperBorder().equals(th.getControlBorder())
+                        : "[" + themeName + "] 跳页框边框应取 controlBorder token（Wave3 ⑥ 派生墨）";
+                assertContrast(t.jumperBorder(), blank, themeName + " 跳页框边框 (1.4.11)", 3.0f);
                 assertContrast(ElementTheme.composite(t.regularInk(), blank), blank, themeName + " 跳页框文字");
 
                 // ② 页码按钮文字：硬编码 0x606266 对深色卡片底不达 AA（element-dark 3.01:1）→ textRegular

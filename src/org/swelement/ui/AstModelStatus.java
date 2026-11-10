@@ -429,6 +429,17 @@ public class AstModelStatus extends AstDisplayComponent {
     }
 
     /**
+     * THINKING/STREAMING 状态点 ink（Wave3 ⑥ N14，1.4.11 ≥3:1）：无文字时该点是状态的
+     * 唯一载体——primary 派生到对 fillBlank ≥3:1（AstRadio.checkInk 同款公式；light 生
+     * primary 2.78 不达标，dark 原色达标原样返回）。
+     *
+     * @return 派生活动点 ink
+     */
+    private Color activeDotInk() {
+        return ElementTheme.ensureContrastMemo(theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
      * 各状态文案色（DONE=深化 success / ERROR=dangerText / 其余=textRegular）。
      *
      * @param s 状态
@@ -486,12 +497,12 @@ public class AstModelStatus extends AstDisplayComponent {
                 for (int i = 0; i < 3; i++) {
                     float phase = anim ? (bouncePhase + i / 3f) % 1f : 0f;
                     int yOff = Math.round(-BOUNCE_AMP * (float) Math.sin(2f * (float) Math.PI * phase));
-                    fillDot(g2, centers[i], midY + yOff, THINK_DOT_D, theme().getPrimary());
+                    fillDot(g2, centers[i], midY + yOff, THINK_DOT_D, activeDotInk());
                 }
                 break;
             }
             case STREAMING:
-                fillDot(g2, cx, midY, STREAM_DOT_D, theme().getPrimary());
+                fillDot(g2, cx, midY, STREAM_DOT_D, activeDotInk());
                 break;
             case DONE:
                 drawGlyph(g2, cx, midY, true, successText());
@@ -778,6 +789,9 @@ public class AstModelStatus extends AstDisplayComponent {
                                         // ERROR：dangerText（实际绘制色对）
                                         assertContrast(t.getDangerText(), t.getFillBlank(),
                                                 "AstModelStatus ERROR 文案 (" + tn + ")");
+                                        // Wave3 ⑥ N14：THINKING/STREAMING 状态点 ≥3:1（1.4.11）
+                                        assertContrast(m7.activeDotInk(), t.getFillBlank(),
+                                                "AstModelStatus 活动状态点 (" + tn + ", 1.4.11)", 3.0f);
                                     }
                                 } finally {
                                     if (!saved.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())) {

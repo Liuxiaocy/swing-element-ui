@@ -222,16 +222,23 @@ public class AstResult extends AstContainerComponent {
         }
     }
 
-    /** 当前图标色（包私有供自检）。 */
+    /**
+     * 当前图标色（包私有供自检）。Wave3 ⑥ B3（用户裁定适用，1.4.11 ≥3:1）：图标主导
+     * 风格下状态图标是图形载体——语义色派生到对 fillBlank ≥3:1（light 下 warning 2.19 /
+     * success 2.24 / danger 2.90 / primary 2.78 不达标；dark 原色达标派生原样返回）。
+     * iconColorOverride 为调用方显式指定色，不派生（调用方自担对比责任）。
+     */
     Color currentIconColor() {
         if (iconColorOverride != null) return iconColorOverride;
+        Color c;
         switch (type) {
-            case SUCCESS: return theme().getSuccess();
-            case WARNING: return theme().getWarning();
-            case ERROR: return theme().getDanger();
+            case SUCCESS: c = theme().getSuccess(); break;
+            case WARNING: c = theme().getWarning(); break;
+            case ERROR: c = theme().getDanger(); break;
             case INFO:
-            default: return theme().getPrimary();
+            default: c = theme().getPrimary(); break;
         }
+        return org.swelement.core.ElementTheme.ensureContrastMemo(c, theme().getFillBlank(), 3.0f);
     }
 
     /** 图标面板（自绘状态字形）。 */
@@ -389,6 +396,9 @@ public class AstResult extends AstContainerComponent {
                         }
                     }
                     assert glyphPx > 40 : tn + " " + ty + " 字形像素, got " + glyphPx;
+                    // Wave3 ⑥ B3（1.4.11）：状态图标墨对 fillBlank ≥3:1（dark 原色达标原样返回）
+                    assertContrast(probe.currentIconColor(), theme().getFillBlank(),
+                            tn + " AstResult " + ty + " 图标墨 (1.4.11)", 3.0f);
                 }
             }
         } finally {

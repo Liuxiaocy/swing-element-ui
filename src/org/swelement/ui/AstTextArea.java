@@ -316,7 +316,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         Graphics2D g2 = createGraphics(g);
         float focus = anim.getProgress("focus");
         float hover = anim.getProgress("hover");
-        Color border = lerp(theme().getBorderBase(), focusInk(), Math.max(focus, hover));
+        Color border = lerp(theme().getControlBorder(), focusInk(), Math.max(focus, hover));
         if (!isEnabled()) border = new Color(0xE4E7ED);
         if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
@@ -465,7 +465,9 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
                 try { p.paint(gg); } finally { gg.dispose(); }
             Color phc = theme().getTextPlaceholder();
             int topInk = -1;
-            for (int y = 0; y < 80 && topInk < 0; y++)
+            // y 从 3 起：跳过 1px 外框及圆角 AA（Wave3 ⑥ 加深后 controlBorder 的
+            // 混色像素落进 placeholder ±24 匹配窗，y∈[0,2] 圆角处会被误判为墨迹顶）
+            for (int y = 3; y < 80 && topInk < 0; y++)
                 for (int x = 0; x < 240; x++) {
                     int px = img.getRGB(x, y);
                     if (((px >>> 24) & 0xFF) > 200
@@ -517,6 +519,9 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBase(), tn + " AstTextArea 焦点描边 on fillBase 底", 3.0f);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " AstTextArea 焦点描边 on 白底", 3.0f);
+                // Wave3 ⑥ N1：默认描边（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstTextArea 默认描边 on 白底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTaBorderTheme);

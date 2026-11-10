@@ -417,6 +417,13 @@ public class AstTimePicker extends AstInteractiveComponent {
         }
     }
 
+    /** hover 描边 ink：primary 派生到对 fillBlank ≥3.0:1（Wave3 ⑥；AstInput.focusInk 同款，
+     *  原生 primary #409EFF 对白底 2.78:1 不达 1.4.11，hover 末态不能以原生色收尾）。 */
+    private Color hoverInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
     /** 自绘触发框：白底 + 边框 + 时间文字 + 时钟图标。 */
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -425,11 +432,12 @@ public class AstTimePicker extends AstInteractiveComponent {
         // A2 禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径、零新增配色）：
         // fillBase 底 + borderLight 边框（无 hover）+ textRegular 文字；启用态逐位不变
         boolean en = isEnabled();
-        // 触发框：fillBlank 底 + BORDER_BASE 边框（hover 时 PRIMARY；light 与旧白底一致）
+        // 触发框：fillBlank 底 + controlBorder 边框（Wave3 ⑥ N1 派生墨 ≥3:1；hover 插值
+        // 到 primary 派生 ink——原生 primary 对白底 2.78:1，hover 末态同样须达 1.4.11）
         Color borderC = !en ? theme().getBorderLight()
             : hover > 0.01f
-            ? lerp(theme().getBorderBase(), theme().getPrimary(), hover)
-            : theme().getBorderBase();
+            ? lerp(theme().getControlBorder(), hoverInk(), hover)
+            : theme().getControlBorder();
         // S-6 圆角语义统一：控件档 arc=直径语义——radiusBase*2（半径 4px，与输入家族一致）
         int arc = theme().getRadiusBase() * 2;
         RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, w-1.5f, h-1.5f, arc, arc);
@@ -1255,6 +1263,11 @@ public class AstTimePicker extends AstInteractiveComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
+                // Wave3 ⑥ N1：触发框默认描边（controlBorder）+ hover 末态墨，双主题 ≥3:1（1.4.11）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstTimePicker 默认描边 on fillBlank (1.4.11)", 3.0f);
+                assertContrast(hoverInk(), theme().getFillBlank(),
+                        tn + " AstTimePicker hover 描边末态 on fillBlank (1.4.11)", 3.0f);
                 // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
                 if (!theme().isDark()) {
                     assert TimePanel.disabledItemInk().getRGB() == new Color(0xBFBFBF).getRGB()

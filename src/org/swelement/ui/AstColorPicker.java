@@ -263,7 +263,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             JPanel sw = new JPanel();
             sw.setPreferredSize(new Dimension(14, 14));
             sw.setBackground(pc);
-            sw.setBorder(BorderFactory.createLineBorder(theme().getBorderBase()));
+            sw.setBorder(BorderFactory.createLineBorder(theme().getControlBorder()));
             sw.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             sw.addMouseListener(new MouseAdapter() {
                 /** 点选预设。 */
@@ -362,7 +362,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             // 框底 + 边框（AstInput 同语言）
             g2.setColor(en ? theme().getFillBlank() : theme().getFillBase());
             g2.fill(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, theme().getRadiusBase(), theme().getRadiusBase()));
-            g2.setColor(en ? theme().getBorderBase() : theme().getBorderLight());
+            g2.setColor(en ? theme().getControlBorder() : theme().getBorderLight());
             g2.setStroke(new BasicStroke(1f));
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, theme().getRadiusBase(), theme().getRadiusBase()));
             // 色块（未选画斜杠占位）——内容，启用/禁用一致
@@ -375,7 +375,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                 g2.setColor(theme().getFillBase());
                 g2.fillRect(sx, sy, sw, sh);
             }
-            g2.setColor(theme().getBorderBase());
+            g2.setColor(theme().getControlBorder());
             g2.drawRect(sx, sy, sw, sh);
             // 文字
             if (en) {
@@ -665,6 +665,10 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                         org.swelement.core.theme.ThemeManager.setCurrent(tn);
                         assertContrast(theme().getTextRegular(), theme().getFillBase(), tn + " AstColorPicker 禁用态文字");
                         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), tn + " AstColorPicker 触发框文字");
+                        // Wave3 ⑥ N1+N10：触发框/色块/预设块描边（controlBorder 派生墨，1.4.11 ≥3:1；
+                        // 白色块在浅色底的唯一边界）
+                        assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                                tn + " AstColorPicker 描边 on 白底 (1.4.11)", 3.0f);
                     }
                 } catch (Throwable at) { aaErr[0] = at; }
                 finally { org.swelement.core.theme.ThemeManager.setCurrent(savedVisTheme); }

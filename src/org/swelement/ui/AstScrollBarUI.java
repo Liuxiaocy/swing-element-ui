@@ -41,7 +41,7 @@ public final class AstScrollBarUI extends BasicScrollBarUI {
 
     @Override
     protected void configureScrollBarColors() {
-        thumbColor = ThemeManager.getCurrent().getBorderBase();
+        thumbColor = thumbColor();   // Wave3 ⑥ N9：滑块墨与 paintThumb 同源（派生 ≥3:1；字段仅 L&F 兜底，paint 期实时取）
         trackColor = ThemeManager.getCurrent().getFillBase();
         thumbDarkShadowColor = ThemeManager.getCurrent().getBorderLight();
         thumbHighlightColor = ThemeManager.getCurrent().getBorderLighter();
@@ -63,9 +63,19 @@ public final class AstScrollBarUI extends BasicScrollBarUI {
         if (thumbBounds.isEmpty() || !scrollbar.isEnabled()) return;
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setColor(ThemeManager.getCurrent().getBorderBase());
+        g2.setColor(thumbColor());
         g2.fillRoundRect(thumbBounds.x, thumbBounds.y, thumbBounds.width, thumbBounds.height, 4, 4);
         g2.dispose();
+    }
+
+    /**
+     * 滑块墨（Wave3 ⑥ N9，1.4.11 ≥3:1）：滚动把手是操作件——borderBase 派生到对轨道
+     * （fillBase）≥3:1（原值 1.24/1.56 不达标；AstInput.addonSeparatorInk 同款公式）。
+     */
+    static Color thumbColor() {
+        org.swelement.core.theme.Theme t = ThemeManager.getCurrent();
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                t.getBorderBase(), t.getFillBase(), 3.0f);
     }
 
     @Override
@@ -100,6 +110,18 @@ public final class AstScrollBarUI extends BasicScrollBarUI {
         try { AstScrollBarUI.install(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "install(null) IAE";
         AstScrollBarUI.install(sp);   // 幂等
+        // Wave3 ⑥ N9：滑块墨对轨道（fillBase）双主题 ≥3:1（1.4.11）
+        String savedSbTheme = ThemeManager.getCurrent().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                ThemeManager.setCurrent(tn);
+                org.swelement.core.ElementTheme.assertContrast(thumbColor(),
+                        ThemeManager.getCurrent().getFillBase(),
+                        tn + " AstScrollBarUI 滑块 on 轨道 (1.4.11)", 3.0f);
+            }
+        } finally {
+            ThemeManager.setCurrent(savedSbTheme);
+        }
         System.out.println("AstScrollBarUI self-check OK");
     }
 

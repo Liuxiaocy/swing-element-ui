@@ -465,12 +465,22 @@ public class AstSteps extends AstAbstractComponent {
      */
     private Color nodeFill(Status st) {
         switch (st) {
-            case FINISH:               return theme().getPrimary();
-            case SUCCESS:              return theme().getSuccess();
-            case PROCESS:              return theme().getPrimary();
-            case ERROR:                return theme().getDanger();
+            case FINISH:               return solidNodeInk(theme().getPrimary());
+            case SUCCESS:              return solidNodeInk(theme().getSuccess());
+            case PROCESS:              return solidNodeInk(theme().getPrimary());
+            case ERROR:                return solidNodeInk(theme().getDanger());
             default:                   return theme().getFillBlank(); // light #FFFFFF 与旧白一致；dark 随主题
         }
+    }
+
+    /**
+     * 实心节点底 ink（Wave3 ⑥ N7，solidTypeBg 式先例）：语义色派生到白符号（对勾/叉/
+     * 数字反白）≥4.5:1——生 primary #409EFF 配白符号仅 2.78:1、success 2.24、danger
+     * 2.90 双主题不达标；dark 下白符号同样需要派生（白对 #409EFF 恒 2.78）。
+     * 派生底对 fillBlank 页面底同样 ≥3:1（4.5 蕴含 1.4.11）。
+     */
+    private Color solidNodeInk(Color c) {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(c, java.awt.Color.WHITE, 4.5f);
     }
 
     /**
@@ -498,9 +508,11 @@ public class AstSteps extends AstAbstractComponent {
      */
     private Color lineColor(Status st) {
         boolean done = st == Status.FINISH || st == Status.SUCCESS;
-        // 评审批 D：FINISH 节点已入 primary 系，连接线随节点色（显式 SUCCESS 仍为绿）
-        return done ? (st == Status.SUCCESS ? theme().getSuccess() : theme().getPrimary())
-                    : theme().getBorderBase();
+        // 评审批 D：FINISH 节点已入 primary 系，连接线随节点色（显式 SUCCESS 仍为绿）；
+        // Wave3 ⑥ N7：完成线随节点走 solidNodeInk 派生（≥3 对页面底），未完成线 =
+        // controlBorder 派生墨（borderBase 原值 1.33:1 不达 1.4.11）
+        return done ? (st == Status.SUCCESS ? solidNodeInk(theme().getSuccess()) : solidNodeInk(theme().getPrimary()))
+                    : theme().getControlBorder();
     }
 
     /**
@@ -800,7 +812,8 @@ public class AstSteps extends AstAbstractComponent {
         g2.setColor(fill);
         g2.fill(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
         if (st == Status.WAIT) {
-            g2.setColor(theme().getBorderBase());
+            // Wave3 ⑥ N7：等待环 = controlBorder 派生墨（borderBase 原值 1.33:1 不达 1.4.11）
+            g2.setColor(theme().getControlBorder());
             g2.setStroke(new BasicStroke(1.5f));
             g2.draw(new Ellipse2D.Float(cx - r, cy - r, NODE_D, NODE_D));
         }
@@ -829,15 +842,15 @@ public class AstSteps extends AstAbstractComponent {
             g2.drawLine(cx - 5, cy - 5, cx + 5, cy + 5);
             g2.drawLine(cx + 5, cy - 5, cx - 5, cy + 5);
         } else if (st == Status.PROCESS) {
-            // 进行中节点数字：在主色背景上使用高对比度文字
-            Color numColor = pickTextColorForBg(theme().getPrimary());
+            // 进行中节点数字：在派生节点底上使用高对比度文字（Wave3 ⑥ N7：底=solidNodeInk）
+            Color numColor = pickTextColorForBg(fill);
             g2.setFont(cachedBoldFont());
             FontMetrics fm = g2.getFontMetrics();
             String num = String.valueOf(i + 1);
             int tx = cx - fm.stringWidth(num) / 2;
             int ty = cy - fm.getHeight() / 2 + fm.getAscent();
             g2.setColor(numColor);
-            assertContrast(numColor, theme().getPrimary(), "AstSteps active node");
+            assertContrast(numColor, fill, "AstSteps active node");
             g2.drawString(num, tx, ty);
         } else {
             // 等待态节点数字（白底圆内）：用 TEXT_REGULAR 保证对比度（TEXT_PLACEHOLDER 过淡）
@@ -882,10 +895,35 @@ public class AstSteps extends AstAbstractComponent {
         s.setSteps(Arrays.asList("x", "y"));
         assert s.getCurrent() == 0 : "current reset";
 
-        // 对比度：进行中节点文字 vs 主色背景
-        assertContrast(pickTextColorForBg(theme().getPrimary()), theme().getPrimary(), "Steps active node text on primary");
+        // 对比度：进行中节点文字 vs 派生节点底（Wave3 ⑥ N7：底=solidNodeInk 派生墨）
+        assertContrast(pickTextColorForBg(solidNodeInk(theme().getPrimary())),
+                solidNodeInk(theme().getPrimary()), "Steps active node text on derived fill");
         // 对比度：等待节点文字 vs fillBlank 节点底（light #FFFFFF 与旧白一致）
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "Steps waiting text on fillBlank");
+
+        // ---- Wave3 ⑥ N7 双主题矩阵（1.4.11 ≥3:1）：等待环/未完成线 + 节点底/白符号 ----
+        String savedStepsTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " Steps 等待环/未完成线 on 页面底 (1.4.11)", 3.0f);
+                assertContrast(solidNodeInk(theme().getPrimary()), theme().getFillBlank(),
+                        tn + " Steps FINISH/PROCESS 节点底 on 页面底 (1.4.11)", 3.0f);
+                assertContrast(java.awt.Color.WHITE, solidNodeInk(theme().getPrimary()),
+                        tn + " Steps 白对勾 on 节点底");
+                assertContrast(solidNodeInk(theme().getSuccess()), theme().getFillBlank(),
+                        tn + " Steps SUCCESS 节点底/连线 on 页面底 (1.4.11)", 3.0f);
+                assertContrast(java.awt.Color.WHITE, solidNodeInk(theme().getSuccess()),
+                        tn + " Steps SUCCESS 白对勾 on 节点底");
+                assertContrast(solidNodeInk(theme().getDanger()), theme().getFillBlank(),
+                        tn + " Steps ERROR 节点底 on 页面底 (1.4.11)", 3.0f);
+                assertContrast(java.awt.Color.WHITE, solidNodeInk(theme().getDanger()),
+                        tn + " Steps ERROR 白叉 on 节点底");
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedStepsTheme);
+        }
 
         // paint both directions
         final Throwable[] err = {null};
@@ -973,10 +1011,9 @@ public class AstSteps extends AstAbstractComponent {
         //   简洁风格更严重（基线算到 40，而首选高只有 24）→ 文字整个画到容器外。
         //   用**绘制级像素断言**：给节点设一个图标（图标按白色画），这样圆内不会再有
         //   pickTextColorForBg 算出的深色序号，图里唯一"文字级深色"像素就只剩标签。
-        //   阈值取 0.25 区分「标签文字」与「节点填充色」：评审批 D 后 PROCESS 标签 =
-        //   primary 派生 ensureContrast(4.5) → 亮度 ≈0.183，而节点填充 PRIMARY≈0.33、
-        //   DANGER≈0.31、SUCCESS≈0.42、光环淡染 ≈0.8，界线清晰（原 textPrimary 0.03 时代
-        //   用的 0.15 阈值不再适用）。
+        //   Wave3 ⑥ N7 后节点填充亦为 solidNodeInk 派生墨（#3077BF 级，亮度 ≈0.18 落进
+        //   <0.25 扫描窗，与 PROCESS 标签墨同色无法按亮度区分）——改为按**几何排除**
+        //   节点圆域（中心±(r+6)，含光环 4px 余量）后再扫文字像素。
         AstSteps sh = new AstSteps(Arrays.asList("步骤一"));
         sh.setCurrent(0);
         sh.setStepIcon(0, AstIcon.Type.STAR);   // 圆内画白色图标，避免序号干扰像素扫描
@@ -1004,9 +1041,13 @@ public class AstSteps extends AstAbstractComponent {
         shg.fillRect(0, 0, sh.getWidth(), sh.getHeight());
         try { sh.paint(shg); } finally { shg.dispose(); }
         int nodeBottom = sh.hNodeCenterY() + sh.hNodeRadius();
+        int ncx = sh.hNodeCenterX(0, sh.getWidth());
+        int ncy = sh.hNodeCenterY();
+        int nskip = sh.hNodeRadius() + 6;   // 节点圆域（含 PROCESS 光环 4px）按几何排除
         int topDark = -1;
         for (int y = 0; y < simg.getHeight(); y++) {
             for (int x = 0; x < simg.getWidth(); x++) {
+                if (Math.abs(x - ncx) <= nskip && Math.abs(y - ncy) <= nskip) continue;
                 int argb = simg.getRGB(x, y);
                 if (((argb >>> 24) & 0xFF) < 8) continue;              // 全透明：跳过
                 if (luminance(new Color(argb, true)) < 0.25f) {

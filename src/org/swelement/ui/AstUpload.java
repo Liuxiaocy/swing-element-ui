@@ -1109,7 +1109,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 g2.setColor(borderInk());
                 g2.setStroke(new BasicStroke(1f + dragP));
             } else {
-                g2.setColor(t.getBorderBase());
+                g2.setColor(t.getControlBorder());
                 g2.setStroke(new BasicStroke(1f));
             }
             g2.drawRoundRect(0, 0, w - 1, h - 1, radius(), radius());
@@ -2236,6 +2236,8 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                     assertContrast(p.stripInk(), bg, tn + " 进度细条", 3.0f);
                     assertContrast(p.xInk(), bg, tn + " × 常态墨", 3.0f);
                     assertContrast(p.borderInk(), bg, tn + " 拖入描边", 3.0f);
+                    // Wave3 ⑥ N1：拖落区常态 1px 外框（controlBorder token，1.4.11 ≥3:1）
+                    assertContrast(theme().getControlBorder(), bg, tn + " 拖落区常态外框 (1.4.11)", 3.0f);
                     // 离屏烟雾：双主题渲染不崩（常态 / 拖入态 / 空态）
                     assert shot(p, 420, p.getPreferredSize().height) != null : tn + " 队列渲染";
                     p.setDragHover(true);

@@ -901,7 +901,7 @@ public void clearSelection() {
         Graphics2D g2 = createGraphics(g);
         float arrowAngle = anim.getProgress("arrow");
         boolean highlighted = popupShown;
-        Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase())
+        Color border = isEnabled() ? (highlighted ? borderInk() : theme().getControlBorder())
                                    : theme().getBorderLight();
         if (invalid) border = invalidInk();
         int radius = theme().getRadiusBase() * 2;
@@ -1355,6 +1355,9 @@ public void clearSelection() {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(theme().getTextRegular(), theme().getFillBlank(),
                         tn + " AstTreeSelect 触发框路径文字 on fillBlank");
+                // Wave3 ⑥ N1：默认描边（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstTreeSelect 默认描边 on fillBlank (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);

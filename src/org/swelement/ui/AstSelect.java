@@ -1888,8 +1888,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         Graphics2D g2 = createGraphics(g);
         float arrowAngle = anim.getProgress("arrow");
         boolean highlighted = popupShown || fieldFocus;
-        // S-1：默认边框 borderBase（light=#DCDFE6 与旧硬编码逐位一致）、禁用边框 borderLight（light=#E4E7ED 一致）
-        Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase()) : theme().getBorderLight();
+        // S-1：默认边框 controlBorder（Wave3 ⑥ N1 起派生墨，对 fillBlank ≥3:1）、禁用边框 borderLight（light=#E4E7ED 一致）
+        Color border = isEnabled() ? (highlighted ? borderInk() : theme().getControlBorder()) : theme().getBorderLight();
         if (invalid) border = invalidInk();
         // S-6：圆角走主题圆角 token（arc=直径语义，radiusBase*2 → 半径 4px，与输入家族一致，
         // light/dark 下与旧硬编码 8 逐像素零变化）
@@ -3113,6 +3113,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(borderInk(), theme().getFillBlank(), tn + " AstSelect 焦点/展开描边 on fillBlank", 3.0f);
                 assertContrast(invalidInk(), theme().getFillBlank(), tn + " AstSelect invalid 描边 on fillBlank", 3.0f);
+                // Wave3 ⑥ N1：默认描边（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstSelect 默认描边 on fillBlank (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSelBorderTheme);

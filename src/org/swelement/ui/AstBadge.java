@@ -291,6 +291,17 @@ public class AstBadge extends AstDisplayComponent {
     }
 
     /**
+     * dot 模式底色 ink（Wave3 ⑥ N16，1.4.11 ≥3:1）：无文字 dot 是状态的唯一图形载体，
+     * 语义色派生到对 fillBlank ≥3:1（light 下 danger 2.90 / success 2.24 / warning 2.19
+     * 不达标；dark 原色达标派生原样返回，零视觉变化）。带文字 badge 由白字承载状态
+     * （普查豁免），仍用 {@link #colorOf} 原色。
+     */
+    private Color dotInk(Type type) {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                colorOf(type), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
      * 绘制角标：红点模式绘制实心圆，数字模式绘制胶囊形（badgeW == badgeH 时即正圆）。
      * <p>支持弹出动画缩放效果（0.6→1.0），角标中心定位在 content 右上角。</p>
      */
@@ -319,7 +330,8 @@ public class AstBadge extends AstDisplayComponent {
         g2.scale(s, s);
         g2.translate(-cx, -cy);
 
-        g2.setColor(colorOf(type));
+        // Wave3 ⑥ N16：dot 模式底色走派生 ink（≥3:1 对 fillBlank）；带文字 badge 保持原色
+        g2.setColor(dot ? dotInk(type) : colorOf(type));
         if (dot) {
             g2.fillOval(cx - dotSize / 2, cy - dotSize / 2, dotSize, dotSize);
         } else {
@@ -516,8 +528,13 @@ public class AstBadge extends AstDisplayComponent {
         for (Type t : Type.values()) {
             assert colorOf(t).getRGB() == (0xFF000000 | expectRgb(t)) : "colorOf(" + t + ") must match Theme";
             java.awt.image.BufferedImage img = renderDot(t);
-            int own = countColor(img, expectRgb(t));
-            assert own > 20 : "type " + t + " should paint its own color, got " + own;
+            // Wave3 ⑥ N16：dot 底=派生 ink（≥3 对 fillBlank；dark 达标时=原色）
+            Color ink = org.swelement.core.ElementTheme.ensureContrast(
+                    colorOf(t), theme().getFillBlank(), 3.0f);
+            assertContrast(ink, theme().getFillBlank(),
+                    "AstBadge dot(" + t + ") on fillBlank (1.4.11)", 3.0f);
+            int own = countColor(img, ink.getRGB() & 0xFFFFFF);
+            assert own > 20 : "type " + t + " should paint its own dot ink, got " + own;
             for (Type o : Type.values()) {
                 if (o == t) continue;
                 int other = countColor(img, expectRgb(o));

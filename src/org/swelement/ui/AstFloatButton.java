@@ -185,15 +185,17 @@ public class AstFloatButton extends AstInteractiveComponent {
             // 影（hover 加深）
             g2.setColor(new Color(0, 0, 0, Math.round(40 + 50 * hoverT)));
             g2.fillOval(cx - half + 2, cy - half + 3, d, d);
-            // 圆底：primary → hover 加亮（RGB 各向白拉 12%×hoverT）
-            Color base = theme().getPrimary();
+            // 圆底：primary 派生 ink（Wave3 ⑥ N3，solidTypeBg 式：白图标 ≥4.5——生 primary
+            // #409EFF 配白图标仅 2.78:1 双主题不达标）→ hover 加亮（RGB 各向白拉 12%×hoverT，
+            // 末态白图标仍 ≥3:1）。
+            Color base = solidBaseInk();
             Color fill = new Color(
                     lerp(base.getRed(), 255, 0.12f * hoverT),
                     lerp(base.getGreen(), 255, 0.12f * hoverT),
                     lerp(base.getBlue(), 255, 0.12f * hoverT));
             g2.setColor(fill);
             g2.fillOval(cx - half, cy - half, d, d);
-            // 图标白（对 primary 对比度走 ElementTheme 既有口径——图标非文字）。
+            // 图标白（对派生底 ≥4.5 常态 / ≥3.0 hover 末态，selfCheck 断言）。
             // paintIcon 画在图形原点——先平移到圆心减半尺寸（此前画在 (0,0) 偏左上）。
             g2.setColor(Color.WHITE);
             int s = d - 12;
@@ -206,6 +208,15 @@ public class AstFloatButton extends AstInteractiveComponent {
 
     private static int lerp(int a, int b, float t) {
         return Math.round(a + (b - a) * t);
+    }
+
+    /**
+     * 圆底实心 ink（Wave3 ⑥ N3）：primary 派生到白图标 ≥4.5:1（solidTypeBg 式，
+     * AstButton/AstCheckbox.checkedInk 同款先例）；hover 向白 12% 提亮末态仍 ≥3:1。
+     */
+    private Color solidBaseInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getPrimary(), Color.WHITE, 4.5f);
     }
 
     // ==================== 自检 ====================
@@ -286,6 +297,15 @@ public class AstFloatButton extends AstInteractiveComponent {
                 int[] bbox = renderCircleBbox(probe, 0f);   // {minX,minY,maxX,maxY,primaryPx,whiteMinX,whiteMinY,whiteMaxX,whiteMaxY}
                 Color p = theme().getPrimary();
                 assert bbox[4] > 300 : tn + " primary 圆底像素, got " + bbox[4];
+                // Wave3 ⑥ N3（1.4.11）：圆底=白图标 ≥4.5 派生 ink；hover 向白 12% 末态白图标 ≥3.0
+                assertContrast(Color.WHITE, probe.solidBaseInk(), tn + " FloatButton 白图标 on 圆底");
+                Color hoverFill = new Color(
+                        lerp(probe.solidBaseInk().getRed(), 255, 0.12f),
+                        lerp(probe.solidBaseInk().getGreen(), 255, 0.12f),
+                        lerp(probe.solidBaseInk().getBlue(), 255, 0.12f));
+                assertContrast(Color.WHITE, hoverFill, tn + " FloatButton 白图标 on hover 圆底 (1.4.11)", 3.0f);
+                assertContrast(probe.solidBaseInk(), theme().getFillBlank(),
+                        tn + " FloatButton 圆底 on 页面底 (1.4.11)", 3.0f);
                 // 图标居中回归：白图标 bbox 中心 == 圆底 bbox 中心（±2px）
                 int wcX = (bbox[5] + bbox[7]) / 2, wcY = (bbox[6] + bbox[8]) / 2;
                 int pcX = (bbox[0] + bbox[2]) / 2, pcY = (bbox[1] + bbox[3]) / 2;
@@ -308,7 +328,8 @@ public class AstFloatButton extends AstInteractiveComponent {
     /**
      * 自检辅助：按指定 hover 进度渲染 52×52，返回圆底与白图标像素 bbox。
      * 返回 {minX,minY,maxX,maxY,primaryPx, wMinX,wMinY,wMaxX,wMaxY}（无匹配像素时对应 -1）。
-     * 圆底匹配容差 45：hover 满态圆底是 primary 向白拉 12% 的加亮色。
+     * 圆底匹配容差 45：Wave3 ⑥ N3 起圆底=primary 派生 ink（白图标 ≥4.5，solidBaseInk
+     * 同公式），hover 满态圆底是该 ink 向白拉 12% 的加亮色。
      */
     private static int[] renderCircleBbox(AstFloatButton fb, float hoverTo) {
         if (hoverTo >= 0f) fb.anim.goTo("hover", hoverTo);   // 动画全局禁用 → 直落
@@ -316,7 +337,8 @@ public class AstFloatButton extends AstInteractiveComponent {
                 52, 52, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = bi.createGraphics();
         try { fb.paint(g); } finally { g.dispose(); }
-        Color p = org.swelement.core.theme.ThemeManager.getCurrent().getPrimary();
+        Color p = org.swelement.core.ElementTheme.ensureContrast(
+                org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 4.5f);
         int minX = -1, minY = -1, maxX = -1, maxY = -1, primaryPx = 0;
         int wMinX = -1, wMinY = -1, wMaxX = -1, wMaxY = -1;
         for (int y = 0; y < 52; y++) {

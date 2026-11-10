@@ -264,24 +264,25 @@ public class AstSlider extends AstInteractiveComponent {
     }
 
     /**
-     * 未选轨道底色：borderLight token（Element 惯例轨道色，也是已选填充的最不利相邻面）。
-     * <p>light 主题该 token 即 {@code #E4E7ED}，与旧硬编码逐像素一致（零变化）；
-     * dark 系主题自然取到深色轨道，不再出现"暗面板上一条浅灰"的突兀感。
-     * token 带 alpha 时直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
+     * 未选轨道底色（Wave3 ⑥ N5，1.4.11 ≥3:1）：轨道族 token {@code getTrackBg()}
+     * ——原 borderLight 直用对白底仅 1.24:1（dark 1.83:1），滑轨是交互范围的图形载体；
+     * 也是已选填充的最不利相邻面。派生后仍是"浅灰轨道"观感（light ≈#939599）。
      *
-     * @return 当前主题的未选轨道底色
+     * @return 当前主题的未选轨道底色（不透明派生墨）
      */
-    private Color trackRestColor() { return theme().getBorderLight(); }
+    private Color trackRestColor() {
+        return theme().getTrackBg();
+    }
 
     /**
-     * 未选轨道对照面：borderLight 合成到 fillBlank（面板底）后的实际可见色。
-     * <p>已选轨道 ink 派生与 selfCheck 断言共用本口径——token 带 alpha 时，
-     * 直接算亮度会虚高/虚低，必须先合成（同 AstCircularProgress.trackRef）。</p>
+     * 未选轨道对照面：轨道色合成到 fillBlank（面板底）后的实际可见色。
+     * <p>已选轨道 ink 派生与 selfCheck 断言共用本口径——派生墨不透明，合成保持
+     * 同值（口径留作与 AstCircularProgress.trackRef 一致的稳定入口）。</p>
      *
      * @return 未选轨道的实际可见色（不透明）
      */
     private Color trackRef() {
-        return org.swelement.core.ElementTheme.composite(theme().getBorderLight(), theme().getFillBlank());
+        return org.swelement.core.ElementTheme.composite(trackRestColor(), theme().getFillBlank());
     }
 
     /**
@@ -293,17 +294,56 @@ public class AstSlider extends AstInteractiveComponent {
     private Color disabledTrackColor() { return theme().getBorderBase(); }
 
     /**
-     * 已选轨道/滑块描边 ink：primary 派生到对未选轨道与白色圆点都 ≥3.0:1（WCAG 1.4.11）。
-     * <p>两步派生：先对轨道实际可见色达标，再对白色圆点保一次——dark 系轨道变暗后
-     * primary（如 #409EFF 对 #414243 = 3.6:1）可能原样达标，但对白色圆点仅 2.8:1；
-     * 两个对照面都要覆盖。禁用态轨道走 borderBase token（评审批 D，原 #C0C4CC 硬编码；
- * WCAG 1.4.11 不要求禁用控件）。</p>
+     * 已选轨道填充 ink（Wave3 ⑥ N5 重派生，1.4.11 ≥3:1）：N5 后未选轨道是中灰派生墨
+     * （light ≈#8F9094 / dark ≈#626364），单一 primary 色无法同时对中灰轨道与白色圆点
+     * ≥3（亮暗两侧窗口均空），故填充与滑块描边拆为两个 ink：
+     * <ul>
+     *   <li><b>本方法（填充）</b>：对未选轨道（唯一相邻面，填充铺在轨道槽内不贴页面底）
+     *       ≥3:1——dark 向亮派生（ensureContrast 自动向白分支），light 向黑深化
+     *       （×0.9 循环，AstTriStateCheckBox.checkedFill 先例，对比度驱动非硬编码），
+     *       深化同时自动满足对白色圆点 ≥3；</li>
+     *   <li>{@link #thumbBorderInk()}（滑块描边）：对白色圆点内面 ≥3:1。</li>
+     * </ul>
+     * 禁用态轨道走 borderBase token（评审批 D；WCAG 1.4.11 不要求禁用控件）。
      *
-     * @return 派生后的轨道 ink
+     * @return 派生后的已选轨道填充 ink
      */
     private Color trackInk() {
-        Color ink = org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
-        return org.swelement.core.ElementTheme.ensureContrast(ink, Color.WHITE, 3.0f);
+        if (theme().isDark()) {
+            return org.swelement.core.ElementTheme.ensureContrast(
+                    theme().getPrimary(), trackRef(), 3.0f);
+        }
+        Color c = theme().getPrimary();
+        int guard = 0;
+        while ((org.swelement.core.ElementTheme.contrastRatio(c, trackRef()) < 3.0f
+                    || org.swelement.core.ElementTheme.contrastRatio(c, Color.WHITE) < 3.0f)
+                && guard++ < 16) {
+            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
+                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
+                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
+        }
+        return c;
+    }
+
+    /**
+     * 滑块描边 ink（Wave3 ⑥ N5 拆分）：对白色圆点内面 ≥3:1——dark 下已选填充向亮派生
+     * （对白 &lt;3），描边先对白保底再向黑深化到对填充亦 ≥3（×0.9 循环，勾边承载
+     * 把手边界）；light 下填充已对白 ≥3，描边=填充（Element 惯例同色勾边，与填充
+     * 的相邻同色不构成状态边界，不派生第二色）。
+     *
+     * @return 派生后的滑块描边 ink
+     */
+    private Color thumbBorderInk() {
+        Color ink = org.swelement.core.ElementTheme.ensureContrast(trackInk(), Color.WHITE, 3.0f);
+        if (!theme().isDark()) return ink;
+        Color c = ink;
+        int guard = 0;
+        while (org.swelement.core.ElementTheme.contrastRatio(c, trackInk()) < 3.0f && guard++ < 16) {
+            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
+                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
+                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
+        }
+        return c;
     }
 
     /**
@@ -381,7 +421,7 @@ public class AstSlider extends AstInteractiveComponent {
         float r = thumbRadius(hover);
         g2.setColor(Color.WHITE);
         g2.fillOval(Math.round(cx - r), Math.round(cy - r), Math.round(2 * r), Math.round(2 * r));
-        g2.setColor(trackColor);
+        g2.setColor(isEnabled() ? thumbBorderInk() : trackColor);
         g2.setStroke(new BasicStroke(2f));
         g2.drawOval(Math.round(cx - r), Math.round(cy - r), Math.round(2 * r), Math.round(2 * r));
         // S-3 焦点可见性：聚焦时轨道外沿 1px primary 派生描边（≥3.0 非文本）
@@ -671,17 +711,24 @@ public class AstSlider extends AstInteractiveComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 // 已选轨道填充 vs 相邻的未选轨道（实际可见色）
                 assertContrast(trackInk(), trackRef(), tn + " slider 已选轨道 on 未选轨道", 3.0f);
-                // 滑块白色圆点上的描边（与轨道同 ink）
-                assertContrast(trackInk(), Color.WHITE, tn + " slider 滑块描边 on 白色圆点", 3.0f);
-                if (tn.equals("element-light")) {
-                    // light 零变化契约：token 即旧硬编码 #E4E7ED，逐像素一致
-                    assert trackRestColor().getRGB() == new Color(0xE4E7ED).getRGB()
-                            : "element-light 未选轨道应等于旧硬编码 #E4E7ED（零变化），got " + trackRestColor();
-                } else {
-                    // dark 必须真的走 token，不得残留 light 硬编码浅灰
-                    assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
-                            : tn + " 未选轨道不得残留 light 硬编码 #E4E7ED";
+                // 滑块描边 on 白色圆点内面（N5 拆分后描边独立派生；light 下与填充同色）
+                assertContrast(thumbBorderInk(), Color.WHITE, tn + " slider 滑块描边 on 白色圆点", 3.0f);
+                // N5 拆分补充：dark 下描边对已选填充（把手勾边相邻面）≥3
+                if (theme().isDark()) {
+                    assertContrast(thumbBorderInk(), trackInk(),
+                            tn + " slider 滑块描边 on 已选轨道", 3.0f);
                 }
+                // Wave3 ⑥ N5：未选轨道本身对页面底 ≥3:1（原 borderLight 直用 1.24/1.83 不达标）
+                assertContrast(trackRestColor(), theme().getFillBlank(),
+                        tn + " slider 未选轨道 on 页面底 (1.4.11)", 3.0f);
+                if (tn.equals("element-light")) {
+                    // light 有意视觉变化（Wave3 ⑥）：轨道加深离开 #E4E7ED（派生 ≥3:1）
+                    assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
+                            : "element-light 未选轨道应离开旧硬编码 #E4E7ED（1.33:1 级不达标）";
+                }
+                // dark 必须真的走派生，不得残留 light 硬编码浅灰
+                assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
+                        : tn + " 未选轨道不得残留 light 硬编码 #E4E7ED";
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSliderTheme);

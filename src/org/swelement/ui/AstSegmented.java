@@ -556,6 +556,16 @@ public class AstSegmented extends AstInteractiveComponent {
     /** 轨道底色（整体胶囊填充）：fillLight token。 */
     private Color trackColor() { return theme().getFillLight(); }
 
+    /**
+     * 胶囊外框/段分隔线墨（Wave3 ⑥ N8，1.4.11 ≥3:1）：borderBase 派生到对轨道面
+     * （fillLight，框内侧的最不利相邻面）≥3:1——原值对白底 1.33:1 白底上分段件整体
+     * 几乎不可辨；对页面底（fillBlank）自动 ≥3（fillBlank 恒在 fillLight 更不利一侧）。
+     */
+    private Color frameInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getBorderBase(), theme().getFillLight(), 3.0f);
+    }
+
     /** 选中段叠加色：light = 黑 0.78（mac sink），dark = 白 0.25（合成后白字仍达标）。 */
     private Color selOverlay() {
         return theme().isDark()
@@ -627,8 +637,8 @@ public class AstSegmented extends AstInteractiveComponent {
                 }
             }
 
-            // 段间 1px 分隔细线（上下内缩，不与胶囊描边相接）
-            g2.setColor(theme().getBorderBase());
+            // 段间 1px 分隔细线（上下内缩，不与胶囊描边相接；Wave3 ⑥ N8 随外框同墨派生）
+            g2.setColor(frameInk());
             int acc = 0;
             for (int i = 0; i < widths.length - 1; i++) {
                 acc += widths[i];
@@ -663,8 +673,9 @@ public class AstSegmented extends AstInteractiveComponent {
                 }
             }
 
-            // 胶囊描边（1px）
-            g2.setColor(theme().getBorderBase());
+            // 胶囊描边（1px；Wave3 ⑥ N8：frameInk 派生墨——borderBase 原值对
+            // 白底 1.33:1 白底上分段件整体几乎不可辨，控件边界须 ≥3:1）
+            g2.setColor(frameInk());
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, RADIUS * 2f - 1, RADIUS * 2f - 1));
 
             // 焦点环（primary 派生 ink，随 focus 动画淡入至全不透明）
@@ -914,6 +925,11 @@ public class AstSegmented extends AstInteractiveComponent {
                         org.swelement.core.ElementTheme.ensureContrast(
                                 theme().getPrimary(), theme().getFillLight(), 3.0f),
                         theme().getFillLight(), tn + " AstSegmented 焦点环 on 轨道面", 3.0f);
+                // Wave3 ⑥ N8：胶囊外框+段分隔线（frameInk 派生墨）对轨道面/页面底 ≥3:1
+                assertContrast(frameInk(), theme().getFillLight(),
+                        tn + " AstSegmented 外框 on 轨道面 (1.4.11)", 3.0f);
+                assertContrast(frameInk(), theme().getFillBlank(),
+                        tn + " AstSegmented 外框 on 页面底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSegRingTheme);

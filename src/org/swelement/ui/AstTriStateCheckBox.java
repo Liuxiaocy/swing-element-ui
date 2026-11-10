@@ -236,11 +236,13 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
             }
         }
 
-        // 描边：跟随底色（未选时 borderBase，选中/半选时随填充色保持锐利）；聚焦时 lerp 到焦点墨
+        // 描边：跟随底色（未选时 controlBorder 派生墨——Wave3 ⑥ N2：borderBase 原值对白底
+        // 1.33:1 不达 1.4.11，与 AstCheckbox/AstTree 复选未选环同 token 收敛；选中/半选时随
+        // 填充色保持锐利）；聚焦时 lerp 到焦点墨
         float focus = focusProgress(); // S-3 焦点可见性
         // hover 时边框向 checkedFill 过渡（评审轻微-7：同族 AstCheckbox 的 hover 反馈漏接）
         Color border = enabled
-                ? lerp(theme().getBorderBase(), checkedFill(), Math.max(fill, hoverProgress()))
+                ? lerp(theme().getControlBorder(), checkedFill(), Math.max(fill, hoverProgress()))
                 : theme().getBorderBase();
         if (enabled && focus > 0.01f) border = lerp(border, focusInk(), focus);
         g2.setColor(border);
@@ -398,11 +400,17 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         // ---- 组④：对比度（白对勾/白横线 vs 加深 primary 底 ≥ 4.5:1）----
         assertContrast(Color.WHITE, fill, "AstTriStateCheckBox 白对勾 vs 加深 primary 底");
         assertContrast(Color.WHITE, fill, "AstTriStateCheckBox 白横线 vs 加深 primary 底");
+        // Wave3 ⑥ N2：未选环（controlBorder 派生墨，1.4.11 ≥3:1——与 AstCheckbox/AstTree 同组）
+        assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                "AstTriStateCheckBox 未选环 (1.4.11)", 3.0f);
         // 跨主题（element-dark）：加深逻辑应自动成立
         String savedTheme = theme().getName();
         try {
             org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             assertContrast(Color.WHITE, checkedFill(), "AstTriStateCheckBox dark 主题白符号 vs 底");
+            // Wave3 ⑥ N2：未选环（controlBorder 派生墨，1.4.11 ≥3:1——与 AstCheckbox/AstTree 同组）
+            assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                    "AstTriStateCheckBox dark 未选环 (1.4.11)", 3.0f);
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }

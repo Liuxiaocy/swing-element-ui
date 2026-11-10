@@ -782,8 +782,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             boolean highlighted = open;
-            // AstSelect 同款边框语言：默认 borderBase、展开 borderInk（焦点/展开 2px）、禁用 borderLight
-            Color border = isEnabled() ? (highlighted ? borderInk() : theme().getBorderBase())
+            // AstSelect 同款边框语言：默认 controlBorder（Wave3 ⑥ N1 派生墨）、展开 borderInk（焦点/展开 2px）、禁用 borderLight
+            Color border = isEnabled() ? (highlighted ? borderInk() : theme().getControlBorder())
                                        : theme().getBorderLight();
             if (invalid) border = invalidInk();
             int radius = theme().getRadiusBase() * 2;
@@ -1493,6 +1493,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, selectedBg(), tn + " Cascader 选中行白字 on 选中底");
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " Cascader hover 末态墨 on fillBlank 行底");
+                // Wave3 ⑥ N1：默认描边（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstCascader 默认描边 on fillBlank (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCascTheme);

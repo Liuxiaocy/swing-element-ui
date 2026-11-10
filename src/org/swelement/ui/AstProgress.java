@@ -141,24 +141,22 @@ public class AstProgress extends AstDisplayComponent {
     }
 
     /**
-     * 轨道底色：borderLighter token（Element 惯例轨道色，也是填充条的最不利相邻面）。
-     * <p>light 主题该 token 即 {@code #EBEEF5}，与旧硬编码逐像素一致（零变化）；
-     * dark 系主题自然取到深色轨道，不再出现"暗面板上一条浅灰"的突兀感。
-     * token 带 alpha 时直接绘制合成在底色上（同 AstCircularProgress 口径）。</p>
+     * 轨道底色（Wave3 ⑥ N6，1.4.11 ≥3:1）：轨道族 token {@code getTrackBg()}——
+     * 原 borderLighter 直用对白底仅 1.16:1（dark 1.53:1），底槽是进度量程的图形载体；
+     * 也是填充条的最不利相邻面。派生后仍是"浅灰底槽"观感（light ≈#939599）。
      *
-     * @return 当前主题的轨道底色
+     * @return 当前主题的轨道底色（不透明派生墨）
      */
-    private Color trackColor() { return theme().getBorderLighter(); }
+    private Color trackColor() { return theme().getTrackBg(); }
 
     /**
-     * 轨道对照面：borderLighter 合成到 fillBlank（卡片面）后的实际可见色。
-     * <p>填充条 ink 派生与 selfCheck 断言共用本口径——token 带 alpha 时，
-     * 直接算亮度会虚高/虚低，必须先合成（同 AstCircularProgress.trackRef）。</p>
+     * 轨道对照面：轨道色合成到 fillBlank（卡片面）后的实际可见色。
+     * <p>填充条 ink 派生与 selfCheck 断言共用本口径（同 AstCircularProgress.trackRef）。</p>
      *
      * @return 轨道的实际可见色（不透明）
      */
     private Color trackRef() {
-        return org.swelement.core.ElementTheme.composite(theme().getBorderLighter(), theme().getFillBlank());
+        return org.swelement.core.ElementTheme.composite(trackColor(), theme().getFillBlank());
     }
 
     /**
@@ -184,14 +182,29 @@ public class AstProgress extends AstDisplayComponent {
     }
 
     /**
-     * 填充条 ink：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * 填充条 ink（Wave3 ⑥ N6 重派生）：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11）。
      * <p>showText 时百分比文字与填充条表达同一信息（冗余豁免口径），
-     * 但 showText(false) 时填充条是唯一进度指示，故统一按达标派生。</p>
+     * 但 showText(false) 时填充条是唯一进度指示，故统一按达标派生。
+     * N6 后轨道为中灰派生墨，light 下 ensureContrast 会把 primary 推向白侧（近白填充
+     * 观感错误），唯一正确方向是向黑深化（×0.9 循环，AstTriStateCheckBox.checkedFill
+     * 先例，与 AstSlider.trackInk 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白
+     * 分支派生（亮蓝填充）。</p>
      *
      * @return 派生后的填充条 ink
      */
     private Color barInk() {
-        return org.swelement.core.ElementTheme.ensureContrast(theme().getPrimary(), trackRef(), 3.0f);
+        if (theme().isDark()) {
+            return org.swelement.core.ElementTheme.ensureContrastMemo(
+                    theme().getPrimary(), trackRef(), 3.0f);
+        }
+        Color c = theme().getPrimary();
+        int guard = 0;
+        while (org.swelement.core.ElementTheme.contrastRatio(c, trackRef()) < 3.0f && guard++ < 16) {
+            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
+                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
+                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
+        }
+        return c;
     }
 
     /**
@@ -246,18 +259,17 @@ public class AstProgress extends AstDisplayComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道", 3.0f);
+                // Wave3 ⑥ N6：底槽本身对卡片面 ≥3:1（原 borderLighter 直用 1.16/1.53 不达标）
+                assertContrast(trackColor(), theme().getFillBlank(),
+                        tn + " progress 底槽 on 卡片面 (1.4.11)", 3.0f);
                 // 百分比文字对卡片面 ≥4.5:1（textRegular 带 alpha 时先合成再断言）
                 assertContrast(textRef(), theme().getFillBlank(), tn + " progress 百分比文字 on 卡片面");
+                // Wave3 ⑥ 起轨道底=派生墨（light 有意视觉变化），双主题均不得残留旧硬编码浅灰
+                assert trackColor().getRGB() != new Color(0xEBEEF5).getRGB()
+                        : tn + " 轨道底不得残留 light 硬编码 #EBEEF5（1.16:1 级不达标）";
                 if (tn.equals("element-light")) {
-                    // light 零变化契约：轨道/文字 token 即旧硬编码，逐像素一致
-                    assert trackColor().getRGB() == new Color(0xEBEEF5).getRGB()
-                            : "element-light 轨道底应等于旧硬编码 #EBEEF5（零变化），got " + trackColor();
                     assert theme().getTextRegular().getRGB() == new Color(0x606266).getRGB()
                             : "element-light textRegular 应等于旧硬编码 #606266（零变化），got " + theme().getTextRegular();
-                } else {
-                    // dark 必须真的走 token，不得残留 light 硬编码浅灰
-                    assert trackColor().getRGB() != new Color(0xEBEEF5).getRGB()
-                            : tn + " 轨道底不得残留 light 硬编码 #EBEEF5";
                 }
             }
         } finally {

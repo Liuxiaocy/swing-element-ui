@@ -257,13 +257,14 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         return isEnabled() ? theme().getFillBlank() : theme().getFillBase();
     }
 
-    /** 外框描边 ink：启用 borderBase、禁用 borderLight；invalid 时 danger 派生到 ≥3.0:1。 */
+    /** 外框描边 ink：启用 controlBorder（Wave3 ⑥ N1，≥3:1）、禁用 borderLight；
+     *  invalid 时 danger 派生到 ≥3.0:1。 */
     private Color borderInk() {
         if (invalid) {
             return org.swelement.core.ElementTheme.ensureContrastMemo(
                     theme().getDanger(), theme().getFillBlank(), 3.0f);
         }
-        return isEnabled() ? theme().getBorderBase() : theme().getBorderLight();
+        return isEnabled() ? theme().getControlBorder() : theme().getBorderLight();
     }
 
     /**
@@ -560,8 +561,11 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
                     : theme().getFillBase();
             g2.setColor(bg);
             g2.fillRect(0, 0, w, h);
-            // 左/右边框
-            g2.setColor(theme().getBorderBase());
+            // 左/右边框（内侧竖分隔线）：borderBase 对 fillBase 派生墨（Wave3 ⑥，与 B2 addon
+            // 分隔线同公式同裁定——按钮/输入区交界是功能边界，最不利相邻面取 hover 侧 fillBase；
+            // borderBase 原值 1.33:1 不达 1.4.11，controlBorder 对 fillBase 亦仅 2.94:1）
+            g2.setColor(org.swelement.core.ElementTheme.ensureContrastMemo(
+                    theme().getBorderBase(), theme().getFillBase(), 3.0f));
             if (plus) g2.drawLine(0, 0, 0, h);
             else g2.drawLine(w - 1, 0, w - 1, h);
             // 符号：AstIcon 加/减矢量绘制（替代原 +/− drawString 字形），
@@ -716,13 +720,14 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
                 Graphics2D gg = img.createGraphics();
                 gg.setColor(Color.WHITE); gg.fillRect(0, 0, 140, 32);
                 try { rn.paint(gg); } finally { gg.dispose(); }
-                Color bb = theme().getBorderBase();
-                // 断言 2：左缘中点应出现 1px borderBase 外框（画在步进按钮底色之上）
+                Color bb = theme().getControlBorder();
+                // 断言 2：左缘中点应出现 1px controlBorder 外框（画在步进按钮底色之上；
+                // Wave3 ⑥ N1 起外框墨=borderBase 派生 token，对 fillBlank ≥3:1）
                 int edge = img.getRGB(0, 16);
                 int dEdge = Math.abs(((edge >> 16) & 0xFF) - bb.getRed())
                         + Math.abs(((edge >> 8) & 0xFF) - bb.getGreen())
                         + Math.abs((edge & 0xFF) - bb.getBlue());
-                assert dEdge <= 6 : "左缘中点应为 borderBase 外框, px=" + Integer.toHexString(edge);
+                assert dEdge <= 6 : "左缘中点应为 controlBorder 外框, px=" + Integer.toHexString(edge);
                 // 断言 3：左上角 (0,0) 在圆角轮廓外，应为画布白（直角外框时代该点为按钮底/边界色）
                 int corner = img.getRGB(0, 0);
                 assert (corner & 0xFFFFFF) == 0xFFFFFF
@@ -737,6 +742,22 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             } catch (Throwable t) { s6Err[0] = t; }
         }}); } catch (Throwable t) { s6Err[0] = t; }
         if (s6Err[0] != null) throw new RuntimeException(s6Err[0]);
+
+        // ---- Wave3 ⑥ N1：外框/步进分隔线派生墨，双主题 ≥3:1（1.4.11）----
+        String savedInbTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstInputNumber 外框墨 on 白底 (1.4.11)", 3.0f);
+                // 步进分隔线：对最不利相邻面 fillBase（hover 侧按钮底）派生（B2 同公式）
+                assertContrast(org.swelement.core.ElementTheme.ensureContrast(
+                                theme().getBorderBase(), theme().getFillBase(), 3.0f),
+                        theme().getFillBase(), tn + " AstInputNumber 步进分隔线 on fillBase (1.4.11)", 3.0f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedInbTheme);
+        }
         // FormValueProvider 取值契约
         AstInputNumber fn2 = new AstInputNumber(0, 100, 1, 50);
         assert fn2.getFormValue().equals("50") : "AstInputNumber.getFormValue";

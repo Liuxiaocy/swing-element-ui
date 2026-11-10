@@ -469,6 +469,27 @@ public final class ThemeManager {
                         : t.getName() + " focusRing 应委托 primaryTextDeep";
             }
 
+            // 测试12.8: 控件边框墨 token（Wave3 ⑥ 2026-11-10，1.4.11 ≥3:1）——默认公式
+            // ensureContrast(borderBase, fillBlank, 3f)；内置主题 static final 覆写
+            //（同实例 + 值与默认公式逐位相等双锚定，getDangerText 族同款先例）
+            for (Theme t : themes.values()) {
+                assert t.getControlBorder() == t.getControlBorder()
+                        : t.getName() + " controlBorder 应为同实例（static final 字段）";
+                assert t.getControlBorder().getRGB() == org.swelement.core.ElementTheme.ensureContrast(
+                        t.getBorderBase(), t.getFillBlank(), 3f).getRGB()
+                        : t.getName() + " controlBorder 值应等于默认公式派生";
+                org.swelement.core.ElementTheme.assertContrast(t.getControlBorder(), t.getFillBlank(),
+                        t.getName() + " controlBorder vs fillBlank (1.4.11)", 3f);
+                // 轨道/底槽墨（N5/N6 轨道族 token）：同 instance+值双锚定 + ≥3:1
+                assert t.getTrackBg() == t.getTrackBg()
+                        : t.getName() + " trackBg 应为同实例（static final 字段）";
+                assert t.getTrackBg().getRGB() == org.swelement.core.ElementTheme.ensureContrast(
+                        t.getBorderLighter(), t.getFillBlank(), 3f).getRGB()
+                        : t.getName() + " trackBg 值应等于默认公式派生";
+                org.swelement.core.ElementTheme.assertContrast(t.getTrackBg(), t.getFillBlank(),
+                        t.getName() + " trackBg vs fillBlank (1.4.11)", 3f);
+            }
+
             // 测试13: 间距 token 体系 —— 接口 default 值精确断言（4/8pt 栅格、Airbnb 式克制集，
             // 全主题统一值、不随明暗变化，不覆写即继承）
             Theme mock = new MockTheme("token-probe");

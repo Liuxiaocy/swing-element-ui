@@ -124,6 +124,15 @@ public class ElementLightTheme implements Theme {
     /** 深色 tooltip 文字：默认公式白色。 */
     private static final Color TOOLTIP_DARK_FG = Color.WHITE;
 
+    /** 控件边框墨：默认公式 ensureContrast(BORDER_BASE, FILL_BLANK, 3f)——
+     *  light 派生值（borderBase #DCDFE6 对白 1.33:1 不达 1.4.11，向黑深化达标，
+     *  与 AstRate.emptyStarInk 同值）。 */
+    private static final Color CONTROL_BORDER = ElementTheme.ensureContrast(BORDER_BASE, FILL_BLANK, 3f);
+
+    /** 轨道/底槽墨：默认公式 ensureContrast(BORDER_LIGHTER, FILL_BLANK, 3f)——
+     *  light 派生值 ≈#939599（borderLighter #EBEEF5 对白 1.16:1 不达 1.4.11）。 */
+    private static final Color TRACK_BG = ElementTheme.ensureContrast(BORDER_LIGHTER, FILL_BLANK, 3f);
+
     // hover/press 表面派生缓存（perf 2026-09-29）：surface 入参是有限 token 集
     //（fillBlank/fillBase/派生底等），按 ARGB 值键 LRU 缓存 lighten/darken 结果，
     // 同面重复派生免分配；值与接口默认公式逐位一致（selfCheck equals 断言锚定）。
@@ -350,6 +359,24 @@ public class ElementLightTheme implements Theme {
      */
     @Override
     public Color getTooltipDarkFg() { return TOOLTIP_DARK_FG; }
+    /**
+     * 控件边框墨（Wave3 ⑥）：默认公式派生值——borderBase #DCDFE6 对白底 1.33:1
+     * 不达 1.4.11（≥3:1），向黑派生至达标（AstRate.emptyStarInk 同款先例）；
+     * static final 覆写，值与接口默认公式逐位一致。
+     *
+     * @return 控件边框墨常量（对 fillBlank ≥3:1）
+     */
+    @Override
+    public Color getControlBorder() { return CONTROL_BORDER; }
+    /**
+     * 轨道/底槽墨（Wave3 ⑥）：默认公式派生值——borderLighter #EBEEF5 对白底 1.16:1
+     * 不达 1.4.11（≥3:1），向黑派生至 ≈#939599（3.00:1）；static final 覆写，
+     * 值与接口默认公式逐位一致。
+     *
+     * @return 轨道/底槽墨常量（对 fillBlank ≥3:1）
+     */
+    @Override
+    public Color getTrackBg() { return TRACK_BG; }
 
     // hover/press 表面派生（值键 LRU 缓存，公式同接口默认：hover=lighten 20%、press=darken 90%）
     /**
@@ -479,6 +506,21 @@ public class ElementLightTheme implements Theme {
         assert theme.getBorderBase().getRGB() == new Color(0xDCDFE6).getRGB() : "BORDER_BASE mismatch";
         assert theme.getBorderLight().getRGB() == new Color(0xE4E7ED).getRGB() : "BORDER_LIGHT mismatch";
         assert theme.getBorderLighter().getRGB() == new Color(0xEBEEF5).getRGB() : "BORDER_LIGHTER mismatch";
+        // 控件边框墨（Wave3 ⑥ 1.4.11 修复）：值=默认公式派生（常量锚定与派生互证）+
+        // 对 fillBlank ≥3:1 断言；borderBase 原值 1.33:1 是本 token 存在的理由
+        assert theme.getControlBorder().getRGB() == ElementTheme.ensureContrast(
+                theme.getBorderBase(), theme.getFillBlank(), 3f).getRGB()
+                : "light controlBorder 应等于 ensureContrast 派生值";
+        assert theme.getControlBorder().getRGB() != theme.getBorderBase().getRGB()
+                : "light controlBorder 必须深于 borderBase（borderBase 对白 1.33:1 不达标）";
+        ElementTheme.assertContrast(theme.getControlBorder(), theme.getFillBlank(),
+                "light controlBorder vs fillBlank", 3f);
+        // 轨道/底槽墨（Wave3 ⑥ N5/N6）：值=默认公式派生 + 对 fillBlank ≥3:1
+        assert theme.getTrackBg().getRGB() == ElementTheme.ensureContrast(
+                theme.getBorderLighter(), theme.getFillBlank(), 3f).getRGB()
+                : "light trackBg 应等于 ensureContrast 派生值";
+        ElementTheme.assertContrast(theme.getTrackBg(), theme.getFillBlank(),
+                "light trackBg vs fillBlank", 3f);
 
         assert theme.getFillBlank().getRGB() == Color.WHITE.getRGB() : "FILL_BLANK should be white";
         assert theme.getFillBase().getRGB() == new Color(0xF5F7FA).getRGB() : "FILL_BASE mismatch";

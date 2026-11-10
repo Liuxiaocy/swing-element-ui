@@ -672,9 +672,9 @@ public class AstButton extends AstInteractiveComponent {
             case PRIMARY: return t.getPrimary();
             case SUCCESS: return t.getSuccess();
             case WARNING: return t.getWarning();
-            case DANGER: return t.getDanger();
-            case INFO: return t.getInfo();
-            default: return t.getBorderBase(); // DEFAULT
+            case DANGER:  return t.getDanger();
+            case INFO:    return t.getInfo();
+            default: return t.getControlBorder(); // DEFAULT（Wave3 ⑥ N15：派生墨 ≥3:1）
         }
     }
 
@@ -878,13 +878,14 @@ public class AstButton extends AstInteractiveComponent {
             // loading: use normal colors with reduced opacity so text stays visible
             bg = lerp(lerp(baseBg(type), hoverBg(type), hover), activeBg(type), active);
             fg = lerp(baseFg(type), hoverFg(type), hover);
-            border = plain ? borderColor(type) : bg;
+            border = plain ? borderColor(type)
+                    : (type == DEFAULT ? theme().getControlBorder() : bg);
             if (plain) {
                 bg = plainBg(type);
                 fg = plainFg(type);
             }
             if (plain && type == DEFAULT) {
-                border = lerp(theme().getBorderBase(), theme().getPrimaryBorderTint(), hover);
+                border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
             }
             bg = new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 200);
             fg = new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 230);
@@ -897,7 +898,11 @@ public class AstButton extends AstInteractiveComponent {
         } else {
             bg = lerp(lerp(baseBg(type), hoverBg(type), hover), activeBg(type), active);
             fg = lerp(baseFg(type), hoverFg(type), hover);
-            border = plain ? borderColor(type) : bg;
+            // Wave3 ⑥ N15（缺陷修复，用户裁定）：DEFAULT 非纯色态补边框——原 border=bg
+            // （bg=fillBlank）与底同色完全不可见，补 Element 惯例默认按钮描边
+            // （controlBorder 派生墨 ≥3:1）；实心类型按钮维持 border=bg 同色描边惯例
+            border = plain ? borderColor(type)
+                    : (type == DEFAULT ? theme().getControlBorder() : bg);
             if (plain) {
                 bg = lerp(plainBg(type), plainHoverBg(type), hover);
                 bg = lerp(bg, plainActiveBg(type), active);
@@ -905,7 +910,7 @@ public class AstButton extends AstInteractiveComponent {
                 border = lerp(borderColor(type), plainFg(type), Math.max(hover, active));
             }
             if (plain && type == DEFAULT) {
-                border = lerp(theme().getBorderBase(), theme().getPrimaryBorderTint(), hover);
+                border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
             }
         }
 
@@ -1267,11 +1272,36 @@ public class AstButton extends AstInteractiveComponent {
                 assertContrast(textStyleFg(),
                         ElementTheme.composite(textStyleFill(1f), theme().getFillBlank()),
                         tn + " AstButton 文字按钮墨 on 满 hover 淡染底");
+                // Wave3 ⑥ N15（缺陷修复）：DEFAULT 补边框（controlBorder 派生墨，1.4.11 ≥3:1；
+                // 修复前非纯色态 border=bg=fillBlank 完全不可见）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstButton DEFAULT 边框 on 白底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedBtnInkTheme);
         }
         assert savedBtnInkTheme.equals(theme().getName()) : "Button 对比度矩阵后主题现场应恢复";
+
+        // ---- Wave3 ⑥ N15 缺陷修复回归（绘制级）：默认按钮左缘中点应出现 controlBorder 描边 ----
+        // 修复前 border=bg（fillBlank），1px 描边与底同色不可见（普查渲染实测确认）
+        {
+            AstButton dflt = new AstButton("默认");
+            dflt.setSize(90, 32);
+            java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                    90, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dg = dimg.createGraphics();
+            try { dflt.paint(dg); } finally { dg.dispose(); }
+            Color expect = theme().getControlBorder();
+            int edge = dimg.getRGB(0, 16);   // 左缘中点（1px 描边落点）
+            Color got = new Color((edge >> 16) & 0xFF, (edge >> 8) & 0xFF, edge & 0xFF);
+            int dd = Math.abs(got.getRed() - expect.getRed())
+                    + Math.abs(got.getGreen() - expect.getGreen())
+                    + Math.abs(got.getBlue() - expect.getBlue());
+            assert dd <= 40 : "默认按钮左缘应为 controlBorder 描边（N15 补边框）, got " + got
+                    + " expect≈" + expect;
+            assert !got.equals(new Color(theme().getFillBlank().getRGB()))
+                    : "默认按钮边框不得与底色同色（N15 修复前缺陷形态）";
+        }
 
         // 双主题护栏复验：切到 element-dark 复验零漂移护栏（默认 hover/press 公式在 dark 上不覆写、
         // 逐位一致），再切回原主题恢复现场（主题切换自检详见 ThemeManager.selfCheck）

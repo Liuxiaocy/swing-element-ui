@@ -481,6 +481,47 @@ public interface Theme {
      */
     default Color getFocusRing() { return getPrimaryTextDeep(); }
 
+    /**
+     * 控件边框墨（语义层 token，用途命名，Wave3 ⑥ 2026-11-10）：交互控件默认边框的
+     * 唯一取色口——输入族/选择器族默认边框、复选/单选未选环、分段外框、色块描边等
+     * WCAG 1.4.11「适用面」的控件边界图形。
+     * <p>
+     * 默认公式 {@code ElementTheme.ensureContrast(getBorderBase(), getFillBlank(), 3f)}
+     * （AstRate.emptyStarInk / AstWaferMap 网格同款派生先例）：light 下 borderBase
+     * {@code #DCDFE6} 对白底仅 1.33:1，向黑派生至 ≈{@code #8F9196}（3.15:1，仍是
+     * "浅灰描边"观感）；dark 下 borderBase {@code #4C4D4F} 对 {@code #141414} 仅 2.18:1，
+     * 向亮派生至 ≈{@code #626365} 达标。装饰性边框（浮层描边、容器装饰边等）仍直用
+     * borderBase/Light/Lighter，不受本 token 影响。
+     * <p>
+     * 派生 token：两个内置主题以 static final 字段覆写（构造期一次派生，paint 期取值
+     * 零分配，值与默认公式逐位一致，ThemeManager.selfCheck 双锚定）。
+     *
+     * @return 控件边框墨（对 fillBlank ≥3:1，1.4.11 非文字对比）
+     */
+    default Color getControlBorder() {
+        return org.swelement.core.ElementTheme.ensureContrast(getBorderBase(), getFillBlank(), 3f);
+    }
+
+    /**
+     * 轨道/底槽墨（语义层 token，用途命名，Wave3 ⑥ 2026-11-10）：滑轨未选段、进度条
+     * 底槽、环形进度轨道等「量程图形载体」的唯一取色口——交互范围的图形边界，
+     * WCAG 1.4.11 适用面。
+     * <p>
+     * 默认公式 {@code ElementTheme.ensureContrast(getBorderLighter(), getFillBlank(), 3f)}：
+     * light 下 borderLighter {@code #EBEEF5} 对白底仅 1.16:1，向黑派生至 ≈{@code #939599}
+     * （3.00:1，仍是"浅灰底槽"观感）；dark 下 borderLighter {@code #363637} 对
+     * {@code #141414} 仅 1.53:1，向亮派生至 ≈{@code #636364}（3.07:1）。
+     * AstSlider 未选轨（borderLight 基）同族同公式派生；滑块/滚动条把手等对 fillBase
+     * 参照的件不归本 token（各组件按实际相邻面派生）。
+     * <p>
+     * 派生 token：两个内置主题以 static final 字段覆写（ThemeManager.selfCheck 双锚定）。
+     *
+     * @return 轨道/底槽墨（对 fillBlank ≥3:1，1.4.11 非文字对比）
+     */
+    default Color getTrackBg() {
+        return org.swelement.core.ElementTheme.ensureContrast(getBorderLighter(), getFillBlank(), 3f);
+    }
+
     // 间距 token 体系（三层架构，见 .agents/skills/design-tokens-structure 与
     // component-design-guidelines「间距与排版 token」；默认实现，主题禁止覆写为栅格外取值）：
     //   尺码层（primitive 原始值族）—— getSpaceXs..Xxl：上下文无关的 4/8pt 栅格取值，

@@ -2435,8 +2435,17 @@ class AstTableCore extends JComponent {
         return c;
     }
 
-    /** 表头底部分隔 token。 */
-    Color headerSeparator() { return ElementTheme.composite(th().getBorderBase(), headerBg()); }
+    /**
+     * 表头底部分隔 token（Wave3 ⑥ B1，用户裁定适用，1.4.11 ≥3:1）：表头底 fillBase 与
+     * 白底仅 1.07:1 几乎不可辨，分隔线实际承担表头/表体区分——borderBase 复合基调对
+     * headerBg 派生达标（原值 1.24/1.56 不达）。freezeSeparator 同款「派生+就地断言」。
+     */
+    Color headerSeparator() {
+        Color c = ElementTheme.ensureContrast(
+                ElementTheme.composite(th().getBorderBase(), headerBg()), headerBg(), 3.0f);
+        ElementTheme.assertContrast(c, headerBg(), "AstTableCore 表头分隔线 vs 表头底", 3.0f);
+        return c;
+    }
 
     /**
      * 表格视图行的行底（选中 &gt; 展开行 fillBase &gt; 状态淡染 &gt; 斑马 fillBase &gt; fillBlank）。

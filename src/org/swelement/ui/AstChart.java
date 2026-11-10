@@ -2406,6 +2406,26 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
+    /**
+     * 缩放窗手柄墨（Wave3 ⑥ N11，1.4.11 ≥3:1）：手柄落在选中窗 fillLight 底上——
+     * textSecondary 派生到对 fillLight ≥3:1（light 原色 2.95:1 临界不达标；
+     * dark 原色达标原样返回，零视觉变化）。
+     */
+    private Color zoomHandleInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getTextSecondary(), theme().getFillLight(), 3.0f);
+    }
+
+    /**
+     * 缩放窗框墨（Wave3 ⑥ N11，1.4.11 ≥3:1）：borderLight 原值对白底 1.24:1——窗框是
+     * 缩放操作的把手边界；对窗底 fillLight（框内侧最不利相邻面）派生 ≥3:1
+     * （AstSegmented.frameInk 同款公式，对 fillBlank 自动 ≥3）。
+     */
+    private Color zoomFrameInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getBorderBase(), theme().getFillLight(), 3.0f);
+    }
+
     /** 滑块带<b>动态层</b>（perf2）：③ 缩略渲染 + ④ 窗外遮罩 + ⑤ 窗边框 + ⑥ 手柄。 */
     private void paintZoomBandOverlay(Graphics2D g2, Rectangle band) {
         if (band.width <= 0 || band.height <= 0) return;
@@ -2428,11 +2448,12 @@ public abstract class AstChart extends AstDisplayComponent {
                 g3.fillRect(win.x + win.width, band.y,
                         band.x + band.width - win.x - win.width, band.height);
             }
-            // ⑤ 选中窗边框（评审轻微-11：borderBase→borderLight，与网格线同档不抢戏）
-            g3.setColor(theme().getBorderLight());
+            // ⑤ 选中窗边框（Wave3 ⑥ N11：zoomFrameInk 派生墨——borderLight 原值 1.24:1
+            //    白底上缩放窗几乎不可辨，窗框是缩放操作的把手边界须 ≥3:1）
+            g3.setColor(zoomFrameInk());
             g3.drawRect(win.x, band.y, win.width - 1, band.height - 1);
-            // ⑥ 左右手柄（6px 竖条 textSecondary，上下留 5px）
-            g3.setColor(theme().getTextSecondary());
+            // ⑥ 左右手柄（6px 竖条 textSecondary 派生墨，上下留 5px；原色 2.95:1 临界）
+            g3.setColor(zoomHandleInk());
             g3.fillRoundRect(win.x - HANDLE_W / 2, band.y + 5, HANDLE_W, band.height - 10, 3, 3);
             g3.fillRoundRect(win.x + win.width - HANDLE_W / 2, band.y + 5, HANDLE_W, band.height - 10, 3, 3);
         } finally {
@@ -3570,6 +3591,13 @@ public abstract class AstChart extends AstDisplayComponent {
                 Color ink = refLineInk();
                 assertContrast(ink, rt.getFillBlank(), tn + " refLine ink on chart surface", 3.0f);
                 assertContrast(ink, rt.getOverlaySurface(), tn + " refLine ink on overlay surface", 3.0f);
+                // Wave3 ⑥ N11：缩放窗框（zoomFrameInk 派生）+ 手柄（textSecondary 派生）≥3:1
+                assertContrast(zoomFrameInk(), theme().getFillLight(),
+                        tn + " zoom 窗框 on 窗底 fillLight (1.4.11)", 3.0f);
+                assertContrast(zoomFrameInk(), rt.getFillBlank(),
+                        tn + " zoom 窗框 on 图表面 (1.4.11)", 3.0f);
+                assertContrast(zoomHandleInk(), rt.getFillLight(),
+                        tn + " zoom 手柄 on 窗底 fillLight (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedInkTheme);

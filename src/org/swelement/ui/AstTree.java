@@ -1209,7 +1209,7 @@ public class AstTree extends AstInteractiveComponent {
 
     /**
      * 绘制单行复选框：圆角方框 + 状态符号。
-     * 未选 = fillBlank 底 + borderBase 描边；半选 = 加深 primary 底 + 白色短横线；
+     * 未选 = fillBlank 底 + controlBorder 派生墨描边（Wave3 ⑥ N2 ≥3:1）；半选 = 加深 primary 底 + 白色短横线；
      * 已选 = 加深 primary 底 + 白色对勾；禁用态灰化不画符号。
      *
      * @param g2 图形上下文
@@ -1235,8 +1235,8 @@ public class AstTree extends AstInteractiveComponent {
             if (st == CheckState.CHECKED) drawCheck(g2, x, y);
             else if (st == CheckState.PARTIAL) drawDash(g2, x, y);
         }
-        // 描边
-        Color border = enabled && st != CheckState.UNCHECKED ? fill : theme().getBorderBase();
+        // 描边（未选环 = controlBorder 派生墨，Wave3 ⑥ N2：borderBase 原值 1.33:1 不达 1.4.11）
+        Color border = enabled && st != CheckState.UNCHECKED ? fill : theme().getControlBorder();
         g2.setColor(border);
         g2.setStroke(new BasicStroke(1f));
         g2.draw(box);
@@ -1752,9 +1752,14 @@ public class AstTree extends AstInteractiveComponent {
         try {
             org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             assertContrast(Color.WHITE, ct.checkedFill(), "AstTree 复选白符号 vs 勾选底 (element-dark)");
+            // Wave3 ⑥ N2：未选环（controlBorder token，1.4.11 ≥3:1）
+            assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                    "element-dark AstTree 未选环 on 行底 (1.4.11)", 3.0f);
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTreeTheme);
         }
+        assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                "AstTree 未选环 on 行底 (1.4.11)", 3.0f);
 
         // ---- dark 分支（回归：行背景/行文字曾硬编码白色，深色主题下白底浅字不可见）----
         // 修复后行底 = theme().getFillBlank()（element-dark #141414）、

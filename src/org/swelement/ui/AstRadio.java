@@ -278,7 +278,7 @@ public class AstRadio extends AstInteractiveComponent {
         // 禁用态（评审批 D）：外圈/内点/文字统一淡出，不消费 hover/focus 通道
         boolean dis = !isEnabled();
         Color borderColor = dis ? disabledInk()
-                : lerp(theme().getBorderBase(), checkInk(), Math.max(border, Math.max(hover, focus)));
+                : lerp(theme().getControlBorder(), checkInk(), Math.max(border, Math.max(hover, focus)));
         g2.setColor(theme().getFillBlank());
         g2.fillOval(cx - r, cy - r, r * 2, r * 2);
         g2.setColor(borderColor);
@@ -507,12 +507,15 @@ public class AstRadio extends AstInteractiveComponent {
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：选中描边 + 内点（对绘制实际使用的色断言）----
         // 圆形样式选中态的 primary 描边与内点是选中状态的图形载体 → 须 ≥3.0（底面 fillBlank）。
         // 按钮样式选中态（实心彩底白字）遵循 Element 惯例，属既有文字态家族例外，不在本矩阵。
-        // 未选中描边 borderBase 为结构边界（非 primary 状态色），按既有 Element 惯例保留。
+        // 未选中描边（Wave3 ⑥ N2 起 = controlBorder 派生墨）：结构边界是 1.4.11 适用面，
+        // borderBase 原值对白底 1.33:1 不达标，不再「按惯例保留」。
         String savedRadioTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(checkInk(), theme().getFillBlank(), tn + " AstRadio 选中描边/内点 on 白底", 3.0f);
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstRadio 未选环 on 白底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedRadioTheme);

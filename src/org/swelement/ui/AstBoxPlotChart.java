@@ -167,7 +167,10 @@ public class AstBoxPlotChart extends AstChart {
         float enter = Math.max(0f, Math.min(1f, enterP));
         int boxW = (int) Math.round(cs.bandExtent() * plot.width * BOX_BAND_RATIO);
         Color color = seriesColor();
-        Color whisker = theme().getBorderLighter();
+        // Wave3 ⑥ N12：须线=分布数据的图形组成部分（非网格装饰）——borderLighter 原值
+        // 对白底 1.16:1 不达 1.4.11，升档轨道族派生墨（getTrackBg ≈#939599，仍弱于
+        // 箱体主色，层级保留）
+        Color whisker = theme().getTrackBg();
         // 错峰偏移按类目数归一（T4 修复教训：固定 0.05 步进 i≥28 恒 0，尾部永久不绘制）
         float stagger = Math.min(0.05f, 0.4f / Math.max(1, d.size()));
         Color fill = new Color(color.getRed(), color.getGreen(), color.getBlue(),
@@ -306,7 +309,7 @@ public class AstBoxPlotChart extends AstChart {
             double[] dm = k.domainForTest();
             LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 与 paintPlot 同源（域对齐）
             Color color = k.seriesColor();
-            Color whisker = theme().getBorderLighter();
+            Color whisker = theme().getTrackBg();   // Wave3 ⑥ N12：与 paintPlot 同源派生墨
             Color bg = theme().getFillBlank();
             Color fill = blend(color, bg, BOX_FILL_ALPHA);
             int boxW = (int) Math.round(cs.bandExtent() * plot.width * BOX_BAND_RATIO);
@@ -348,11 +351,11 @@ public class AstBoxPlotChart extends AstChart {
                     + "/" + (boxW - 4);
             assert runBorder == 4 : "④b 左右描边各 2px 应共 4 列纯系列色, got " + runBorder;
 
-            // ⑤ 须线像素：上下须中点（非 niceTick，排除网格线同色干扰）= borderLighter；端帽 4px
+            // ⑤ 须线像素：上下须中点（非 niceTick，排除网格线同色干扰）= 轨道族派生墨（Wave3 ⑥ N12）；端帽 4px
             int yWLo = plotY(vs, plot, (it0.getMin() + it0.getQ1()) / 2d);
             int yWHi = plotY(vs, plot, (it0.getQ3() + it0.getMax()) / 2d);
-            assert colorNear(img, cx, yWLo, whisker) : "⑤ 下须应为 borderLighter 像素";
-            assert colorNear(img, cx, yWHi, whisker) : "⑤ 上须应为 borderLighter 像素";
+            assert colorNear(img, cx, yWLo, whisker) : "⑤ 下须应为轨道派生墨像素";
+            assert colorNear(img, cx, yWHi, whisker) : "⑤ 上须应为轨道派生墨像素";
             int yCapMax = plotY(vs, plot, it0.getMax());
             assert colorNear(img, cx - WHISKER_CAP / 2, yCapMax, whisker)
                     && colorNear(img, cx + WHISKER_CAP / 2 - 1, yCapMax, whisker)
@@ -442,6 +445,8 @@ public class AstBoxPlotChart extends AstChart {
 
             // ⑦ 系列/须线 token 可解析（文字对比度四主题矩阵由 super.selfCheck() ⑦ 覆盖）
             assert color != null && whisker != null : "⑦ 系列色/须线 token 应可解析";
+            // Wave3 ⑥ N12：须线墨对图表面 ≥3:1（1.4.11；borderLighter 原值 1.16:1）
+            assertContrast(whisker, bg, "AstBoxPlotChart 须线 on 图表面 (1.4.11)", 3.0f);
 
             // ⑧（V5 T1）退化域设防：全等值五数（全域极值相等，pad=0）渲染不抛异常，且 Y 轴
             //    刻度文字不被左缘裁掉（绘图区左侧带内存在 axisTextColor 文字像素）

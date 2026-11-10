@@ -964,6 +964,18 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
+     * addon 分隔线墨（Wave3 ⑥ B2，1.4.11 ≥3:1）：分隔线落在 addon 块（fillBase 底）
+     * 与输入区（fillBlank 底）交界，最不利相邻面取 fillBase——borderBase 原值对
+     * fillBase 仅 1.24:1，向深派生达标（对 fillBlank 自动 ≥3，fillBlank 恒更亮/更暗于
+     * fillBase 的一侧）。用户裁定 B2 适用（addon 块底色 vs 白 1.07 几乎不可辨，分隔线
+     * 实际承担 addon/输入区区分）。
+     */
+    private Color addonSeparatorInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getBorderBase(), theme().getFillBase(), 3.0f);
+    }
+
+    /**
      * 自绘输入框底板：圆角填充 + 边框（borderBase→focusInk 随 focus/hover 插值，
      * disabled/invalid 各有专属色），focus 态叠 4px primary 半透明光环。
      * 前后置 addon 块在底板填充之后、边框描边之前绘制（边框/焦点环压住色块边缘）。
@@ -974,7 +986,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         syncClear();
         float focus = anim.getProgress("focus");
         float hover = anim.getProgress("hover");
-        Color border = lerp(theme().getBorderBase(), focusInk(), Math.max(focus, hover));
+        Color border = lerp(theme().getControlBorder(), focusInk(), Math.max(focus, hover));
         if (!isEnabled()) border = theme().getBorderLight();
         if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
@@ -998,7 +1010,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /**
      * 前后置 addon 块绘制：fillBase 底 + textRegular 字（档位字体，垂直居中）+
-     * borderBase 分隔线（前置画右缘、后置画左缘），裁剪到边框内缩 1px 的圆角形
+     * addon 分隔线（{@link #addonSeparatorInk()} 派生墨，前置画右缘、后置画左缘），
+     * 裁剪到边框内缩 1px 的圆角形
      * （不越边框、不啃圆角外的底色）。
      *
      * @param g2      绘制上下文（组件坐标系）
@@ -1014,7 +1027,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         a.clip(new RoundRectangle2D.Float(1f, 1f, getWidth() - 2f, getHeight() - 2f, radius, radius));
         a.setColor(theme().getFillBase());
         a.fillRect(x, 1, w, getHeight() - 2);
-        a.setColor(theme().getBorderBase());
+        a.setColor(addonSeparatorInk());
         a.setStroke(new BasicStroke(1f));
         float sep = prepend ? x + w + 0.5f : x - 0.5f;   // 分隔线落在与输入区交界的 field 一侧
         a.draw(new Line2D.Float(sep, 1f, sep, getHeight() - 2f));
@@ -1309,6 +1322,11 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 assertContrast(focusInk(), theme().getFillBase(), tn + " AstInput 焦点描边 on fillBase 底", 3.0f);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " AstInput 焦点描边 on 白底", 3.0f);
                 assertContrast(invalidInk(), theme().getFillBase(), tn + " AstInput invalid 描边 on fillBase 底", 3.0f);
+                // Wave3 ⑥ N1：默认描边（controlBorder token）+ B2 addon 分隔线（对 fillBase 派生）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstInput 默认描边 on 白底 (1.4.11)", 3.0f);
+                assertContrast(addonSeparatorInk(), theme().getFillBase(),
+                        tn + " AstInput addon 分隔线 on fillBase 底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedInputBorderTheme);

@@ -35,7 +35,8 @@ import java.util.function.Supplier;
  *
  * 设计：
  *  - 触发框：AstButton 风格，显示 YYYY-MM-DD（区间模式显示 "start  至  end"，未选侧显示 placeholder）。
- *    悬停时触发框描边由 BORDER_BASE 淡入到 PRIMARY（"boxHover" 通道，180ms），与 AstInput 的 hover 观感一致。
+ *    悬停时触发框描边淡入到 primary 派生墨（"boxHover" 通道，180ms，Wave3 ⑥ 起 ≥3:1——原生
+ *    primary 对白底 2.78:1），与 AstInput 的 hover 观感一致。
  *  - 弹层：单值模式一块日历面板；区间模式左右并排两块（左=起始月，右=起始月+1），各自独立翻月。
  *    日期格（日历面板）有独立 hover 反馈：悬停格淡入 fillBase 灰底（"dayHover" 通道，120ms；
  *    S-13 月历视觉语言统一——与 AstCalendar 的 hover 同语）。
@@ -135,7 +136,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         this.calendarPanel = new CalendarPanel(initial);
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         this.invoker.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }});
-        // 触发框 hover：描边 BORDER_BASE → PRIMARY 淡入淡出（"boxHover" 通道）。
+        // 触发框 hover：描边淡入淡出到 primary 派生墨 ≥3:1（"boxHover" 通道，Wave3 ⑥）。
         // 监听器只装在 invoker 上：invoker 铺满整个组件（BorderLayout.CENTER），
         // 若同时挂在 this 上，指针「父→子」移动会先收到 mouseExited 再收到 mouseEntered 造成闪烁。
         this.invoker.addMouseListener(new MouseAdapter() {
@@ -172,7 +173,10 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         int w = getWidth() - in.left - in.right;
         int h = getHeight() - in.top - in.bottom;
         if (w <= 2 || h <= 2) { g2.dispose(); return; }
-        Color p = theme().getPrimary();
+        // Wave3 ⑥：hover 末态描边不能以原生 primary 收尾（对白底 2.78:1 不达 1.4.11）——
+        // primary 派生墨 ≥3:1（AstTimePicker.hoverInk 同款）
+        Color p = org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getPrimary(), theme().getFillBlank(), 3.0f);
         int alpha = Math.round(255 * Math.min(1f, hp));
         g2.setColor(new Color(p.getRed(), p.getGreen(), p.getBlue(), alpha));
         g2.setStroke(new BasicStroke(1f));
@@ -481,14 +485,24 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         try { setDate(LocalDate.parse(v.trim())); } catch (Exception e) { clear(); }
     }
     /**
-     * 设置无效状态（表单校验失败）。显示红色边框。
+     * 设置无效状态（表单校验失败）。显示红色边框（danger 派生墨——Wave3 ⑥：对 fillBlank
+     * ≥3:1（1.4.11），原生 danger 对白底 2.90:1 不达标，输入族 invalidInk 同口径）。
      *
      * @param inv true 为无效状态，false 为正常状态
      */
     @Override public void setInvalid(boolean inv) {
         this.invalid = inv;
-        setBorder(inv ? BorderFactory.createLineBorder(theme().getDanger(), 1) : null);
+        setBorder(inv ? BorderFactory.createLineBorder(invalidInk(), 1) : null);
         repaint();
+    }
+
+    /**
+     * invalid 边框 ink（Wave3 ⑥，S2 输入族 invalidInk 同口径）：danger 派生到对
+     * fillBlank ≥3.0:1（原生 danger light 2.90:1 临界不达标；dark 原色达标原样返回）。
+     */
+    private Color invalidInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getDanger(), theme().getFillBlank(), 3.0f);
     }
 
     /**
@@ -1028,7 +1042,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             int W = getWidth(), H = getHeight();
             // 面板底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
             Color bg = AstDatePicker.this.theme().getFillBlank();
-            Color borderC = AstDatePicker.this.theme().getBorderBase();
+            Color borderC = AstDatePicker.this.theme().getControlBorder();
             int r = AstDatePicker.this.theme().getRadiusBase() * 2;
             RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, W-1.5f, H-1.5f, r, r);
             g2.setColor(bg); g2.fill(rect);
@@ -1923,6 +1937,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(Color.WHITE, endpointBg(), tn + " AstDatePicker 端点白字 on 端点底");
                 assertContrast(todayInk(), theme().getFillBlank(), tn + " AstDatePicker 今日格文字 on fillBlank 底");
+                // Wave3 ⑥ N1：日历面板外框描边（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstDatePicker 面板外框 on fillBlank (1.4.11)", 3.0f);
+                // Wave3 ⑥：触发框 hover 末态描边 + invalid 边框（派生墨，1.4.11 ≥3:1）
+                assertContrast(org.swelement.core.ElementTheme.ensureContrast(
+                                theme().getPrimary(), theme().getFillBlank(), 3.0f),
+                        theme().getFillBlank(), tn + " AstDatePicker hover 描边末态 (1.4.11)", 3.0f);
+                assertContrast(invalidInk(), theme().getFillBlank(),
+                        tn + " AstDatePicker invalid 边框 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedDpTheme);

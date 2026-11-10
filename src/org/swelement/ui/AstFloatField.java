@@ -503,7 +503,7 @@ public class AstFloatField extends AstAbstractComponent {
         if (!isEnabled()) return theme().getBorderBase();
         float t = focusProgress();
         if (hovering && t < 0.5f) t = 0.5f;
-        return lerp(theme().getBorderBase(), focusInk(), t);
+        return lerp(theme().getControlBorder(), focusInk(), t);
     }
 
     /**
@@ -627,18 +627,19 @@ public class AstFloatField extends AstAbstractComponent {
         f.setLeadingIcon(null);
         assert f.textLeftX() == PAD_X : "移除图标后文本左缘复原";
 
-        // ---- 评审批 D：hover 边框反馈（borderBase lerp 到 focusInk 50%）----
+        // ---- 评审批 D：hover 边框反馈（controlBorder lerp 到 focusInk 50%；静态基墨
+        // Wave3 ⑥ N1 起为 controlBorder 派生 token，对 fillBlank ≥3:1）----
         f.hovering = true;
         f.focused = false;
         Color hoverB = f.borderColor();
-        Color baseB = theme().getBorderBase();
+        Color baseB = theme().getControlBorder();
         Color inkB = f.focusInk();
         Color expB = f.lerp(baseB, inkB, HOVER_LERP_T);
         assert hoverB.equals(expB)
-                : "hover 边框应 = borderBase→focusInk 50%, expect " + expB + " got " + hoverB;
-        assert !hoverB.equals(baseB) : "hover 边框必须区别于静态 borderBase";
+                : "hover 边框应 = controlBorder→focusInk 50%, expect " + expB + " got " + hoverB;
+        assert !hoverB.equals(baseB) : "hover 边框必须区别于静态 controlBorder";
         f.hovering = false;
-        assert f.borderColor().equals(baseB) : "无 hover 无焦点时应回到 borderBase";
+        assert f.borderColor().equals(baseB) : "无 hover 无焦点时应回到 controlBorder";
 
         // 首选尺寸：高 44（label + 输入双行空间；默认档，S-5 豁免独立规格），错误态 +16
         f.setSize(240, HEIGHT);
@@ -851,6 +852,9 @@ public class AstFloatField extends AstAbstractComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(focusInk(), theme().getFillBlank(), tn + " AstFloatField 焦点描边 on 白底", 3.0f);
                 assertContrast(errorInk(), theme().getFillBlank(), tn + " AstFloatField 错误描边 on 白底", 3.0f);
+                // Wave3 ⑥ N1：默认描边（controlBorder token，1.4.11 ≥3:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstFloatField 默认描边 on 白底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedFfBorderTheme);

@@ -161,21 +161,38 @@ public class AstCircularProgress extends AstDisplayComponent {
 
     // ==================== 绘制 ====================
 
-    /** 轨道对照面：borderLighter（token 带 alpha 时）合成到卡片面（fillBlank）后的实际可见色。
-     *  <p>评审批 D：轨道 token 与 AstProgress 统一为 borderLighter（原 borderLight 两档并存）。</p> */
+    /** 轨道底色（Wave3 ⑥ N6，1.4.11 ≥3:1）：轨道族 token {@code getTrackBg()}——
+     *  原 borderLighter 直用对白底仅 1.16:1（dark 1.53:1）；本组件无文字，轨道+弧段
+     *  是进度的唯一载体。与 AstProgress 统一。 */
+    private Color trackColor() { return theme().getTrackBg(); }
+
+    /** 轨道对照面：轨道色合成到卡片面（fillBlank）后的实际可见色。 */
     private Color trackRef() {
-        return org.swelement.core.ElementTheme.composite(
-                theme().getBorderLighter(), theme().getFillBlank());
+        return org.swelement.core.ElementTheme.composite(trackColor(), theme().getFillBlank());
     }
 
     /**
-     * 弧段 ink：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>弧段角度是进度值的唯一载体（本组件无文字）→ 图形必需元素。</p>
+     * 弧段 ink（Wave3 ⑥ N6 重派生）：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11）。
+     * <p>弧段角度是进度值的唯一载体（本组件无文字）→ 图形必需元素。
+     * N6 后轨道为中灰派生墨：light 下 ensureContrast 会推向白侧（近白弧段观感错误），
+     * 唯一正确方向是向黑深化（×0.9 循环，checkedFill 先例，与 AstProgress.barInk
+     * 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白分支（亮蓝弧段）。</p>
      *
      * @return 派生后的弧段 ink
      */
     private Color arcInk() {
-        return org.swelement.core.ElementTheme.ensureContrastMemo(theme().getPrimary(), trackRef(), 3.0f);
+        if (theme().isDark()) {
+            return org.swelement.core.ElementTheme.ensureContrastMemo(
+                    theme().getPrimary(), trackRef(), 3.0f);
+        }
+        Color c = theme().getPrimary();
+        int guard = 0;
+        while (org.swelement.core.ElementTheme.contrastRatio(c, trackRef()) < 3.0f && guard++ < 16) {
+            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
+                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
+                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
+        }
+        return c;
     }
 
     /**
@@ -205,8 +222,8 @@ public class AstCircularProgress extends AstDisplayComponent {
         Rectangle2D.Float bounds = new Rectangle2D.Float(
                 cx - radius, cy - radius, radius * 2f, radius * 2f);
 
-        // 轨道整圆（borderLighter，评审批 D：与 AstProgress 统一）
-        g2.setColor(theme().getBorderLighter());
+        // 轨道整圆（getTrackBg 轨道族 token，Wave3 ⑥ N6：与 AstProgress 统一）
+        g2.setColor(trackColor());
         g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
         g2.draw(new Arc2D.Float(bounds.x, bounds.y, bounds.width, bounds.height, 0, 360,
                 Arc2D.OPEN));
@@ -331,6 +348,9 @@ public class AstCircularProgress extends AstDisplayComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color trackRef = cp.trackRef();
                 assertContrast(cp.arcInk(), trackRef, tn + " progress 弧段 on 轨道", 3.0f);
+                // Wave3 ⑥ N6：轨道本身对卡片面 ≥3:1（原 borderLighter 直用 1.16/1.53 不达标）
+                assertContrast(cp.trackColor(), theme().getFillBlank(),
+                        tn + " circular 轨道 on 卡片面 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCpTheme);
