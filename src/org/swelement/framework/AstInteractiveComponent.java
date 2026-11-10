@@ -503,12 +503,16 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
      * 设置组件启用状态。
      * <p>
      * 禁用时重置所有交互状态并停止对应动画，确保组件回到初始视觉状态。
+     * <p>
+     * <b>Wave2 B1</b>：光标随启用态切换——启用恢复手型（HAND），禁用回落系统默认
+     * （DEFAULT，禁用态不再显手型；A2 批 ColorPicker 触发门先例对齐）。
      *
      * @param enabled true 启用，false 禁用
      */
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
+        setCursor(Cursor.getPredefinedCursor(enabled ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
         if (!enabled) {
             hovering = false;
             pressing = false;

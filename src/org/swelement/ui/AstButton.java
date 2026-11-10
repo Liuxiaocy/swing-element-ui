@@ -1190,6 +1190,19 @@ public class AstButton extends AstInteractiveComponent {
         assert "保存中...".equals(lb2.getText()) : "custom loading text should be used, got " + lb2.getText();
         lb2.setLoading(false);
 
+        // ---- Wave2 B1 光标随启用态切换（基类统一，交互件禁用态去手型）----
+        AstButton cursorBtn = new AstButton("光标");
+        assert cursorBtn.getCursor() == Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                : "B1 初始光标应为 HAND, got " + cursorBtn.getCursor();
+        cursorBtn.setEnabled(false);
+        assert cursorBtn.getCursor() == Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR)
+                : "B1 禁用态光标应为 DEFAULT, got " + cursorBtn.getCursor();
+        assert cursorBtn.getCursor() != Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                : "B1 禁用态不得显手型";
+        cursorBtn.setEnabled(true);
+        assert cursorBtn.getCursor() == Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                : "B1 启用恢复后光标应回 HAND, got " + cursorBtn.getCursor();
+
         AstButton tb = new AstButton("文本按钮");
         tb.setTextStyle(true);
         assert tb.getPreferredSize().width > 0 : "text button should have positive width";
