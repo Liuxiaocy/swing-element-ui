@@ -5250,8 +5250,31 @@ System.out.println("AstTable self-check OK");
             assert x9Threw2 && jx9.isEditing() : "⑦c addRows 批内非法同样先抛不动会话";
             jx9.getCellEditor().cancelCellEditing();   // 收尾：取消悬挂会话
 
+            // ⑧ setPageSize 树模式 IAE 不动编辑会话（Wave3 ③ 3.3 评审 Minor6，Wave2 留白）：
+            //    编辑中经模型登记树形行（切树模式，不经门面收口）→ setPageSize → IAE 且
+            //    会话不动（checkPagingAllowed 守卫先校验后收口保序——门面复用模型口径后不回退）
+            AstTable x10 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            x10.addRow("a", 0); x10.addRow("b", 1);
+            int x10Root = x10.getModel().addRow(-1, new Object[]{"父", 2});
+            x10.getModel().addRow(x10Root, new Object[]{"子", 3});   // 树形登记（parentRaw>=0）→ isTreeMode
+            x10.core.refresh();
+            assert x10.getModel().isTreeMode() : "⑧ 前置：树模式生效";
+            JTable jx10 = x10.core.getTable();
+            assert jx10.editCellAt(1, 0) : "⑧ 前置：b 行进入编辑";
+            ((JTextField) jx10.getEditorComponent()).setText("b改");
+            boolean x10Threw = false;
+            try { x10.setPageSize(5); }
+            catch (IllegalArgumentException e) { x10Threw = true; }
+            assert x10Threw : "⑧ 树模式 setPageSize 抛 IllegalArgumentException";
+            assert jx10.isEditing() : "⑧ 树模式 IAE 不动编辑会话（编辑器仍开——守卫先校验后收口）";
+            assert "b".equals(x10.getValueAt(1, 0)) && x10.getDirtyRows().length == 0
+                    : "⑧ 未提交（值不动、不脏）, got " + x10.getValueAt(1, 0);
+            assert x10.getPageSize() == 0 : "⑧ 分页未开启（IAE 前状态原样）";
+            jx10.getCellEditor().cancelCellEditing();   // 收尾：取消悬挂会话
+
             x1.dispose(); x2.dispose(); x3.dispose(); x4.dispose(); x5.dispose();
-            x6.dispose(); x7.dispose(); x8.dispose(); x9.dispose();
+            x6.dispose(); x7.dispose(); x8.dispose(); x9.dispose(); x10.dispose();
         }
 
         // ---- A4 终审 I2：门面数据视图行 → raw 换算（rawRowOf / getSelectedRawRows）——与

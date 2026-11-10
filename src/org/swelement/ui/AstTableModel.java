@@ -792,6 +792,8 @@ public class AstTableModel {
      * 分页树模式守卫（Wave3 ③ 3.3 抽出）：{@link #setPageSize(int)} 与门面
      * {@code AstTable.setPageSize} 前置校验共用——树模式抛 IAE（消息为既有口径逐字
      * 不变；门面先校验后收口编辑会话，树模式 IAE 不动会话——checkRowValues 同式）。
+     *
+     * @throws IllegalArgumentException 如果当前处于树模式
      */
     void checkPagingAllowed() {
         if (isTreeMode())
