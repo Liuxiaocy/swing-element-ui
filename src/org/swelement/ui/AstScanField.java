@@ -60,7 +60,7 @@ public class AstScanField extends AstInput {
     /** 默认同码去重窗口（ms）。 */
     static final long DEFAULT_DUPLICATE_WINDOW_MS = 500;
 
-    /** 非空提交回调（EDT；收 trim 后码）；null = 未设置（setScanListener(null) 仅清除回调，组件仍可用）。 */
+    /** 非空提交回调（EDT；收 trim 后码；A5 前弃用单槽——注册走 {@link #addScanListener}）；null = 未设置（组件仍可用）。 */
     private Consumer<String> scanListener;
     /** A5：扫码提交多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> scanListeners =
@@ -149,14 +149,14 @@ public class AstScanField extends AstInput {
     public void clear() { setText(""); }
 
     /** A1 裁定：不支持——本通道与扫码提交争用同一个 Enter：注册即启用内层 notify-field-accept 并由其
-     * 消费 Enter，包装层 WHEN_ANCESTOR 扫码提交被截停（{@link #setScanListener}、去重窗口、清空与
-     * 重聚焦全部失效）；扫码场景一律用 setScanListener。 */
+     * 消费 Enter，包装层 WHEN_ANCESTOR 扫码提交被截停（{@link #addScanListener}、去重窗口、清空与
+     * 重聚焦全部失效）；扫码场景一律用 addScanListener（Wave3 ③ 3.1：旧口 setScanListener 已弃用）。 */
     @Override public void addActionListener(java.awt.event.ActionListener l) {
-        throw new UnsupportedOperationException("AstScanField: 扫码提交走 setScanListener（注册回车监听会截停扫码提交）");
+        throw new UnsupportedOperationException("AstScanField: 扫码提交走 addScanListener（注册回车监听会截停扫码提交）");
     }
 
     @Override public void removeActionListener(java.awt.event.ActionListener l) {
-        throw new UnsupportedOperationException("AstScanField: 扫码提交走 setScanListener");
+        throw new UnsupportedOperationException("AstScanField: 扫码提交走 addScanListener");
     }
 
     // ==================== 提交与脉冲 ====================
@@ -341,7 +341,7 @@ public class AstScanField extends AstInput {
         catch (UnsupportedOperationException ex) { uoe1 = true; }
         try { sfA1.removeActionListener(null); }
         catch (UnsupportedOperationException ex) { uoe2 = true; }
-        assert uoe1 : "ScanField.addActionListener 应抛 UOE（扫码场景用 setScanListener）";
+        assert uoe1 : "ScanField.addActionListener 应抛 UOE（扫码场景用 addScanListener）";
         assert uoe2 : "ScanField.removeActionListener 应抛 UOE";
 
         // ---- ⑨ 真实按键回归钉（A1 修复轮）：可见窗 ENTER 投递内层文本域 → 扫码提交恰一次 + 清空 ----

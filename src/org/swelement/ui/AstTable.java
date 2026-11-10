@@ -1058,9 +1058,8 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @throws IllegalArgumentException 如果当前处于树模式
      */
     public void setPageSize(int size) {
-        if (model.isTreeMode())
-            throw new IllegalArgumentException("树模式不支持分页（V1 边界，分页仅对平表）");
-        closeEditSession(true);   // Wave2 A2 + 复审 Minor2：先校验后收口（树模式 IAE 不动编辑会话，removeRows 先例）
+        model.checkPagingAllowed();   // Wave3 ③ 3.3：先校验（守卫与模型同源共用）——树模式 IAE 不动编辑会话
+        closeEditSession(true);       // Wave2 A2 + 复审 Minor2：先校验后收口（removeRows 先例）
         model.setPageSize(size);
         core.refresh();
         syncEmptyState();

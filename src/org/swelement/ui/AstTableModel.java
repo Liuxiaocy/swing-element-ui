@@ -789,6 +789,16 @@ public class AstTableModel {
     // --- 分页（客户端内建）---
 
     /**
+     * 分页树模式守卫（Wave3 ③ 3.3 抽出）：{@link #setPageSize(int)} 与门面
+     * {@code AstTable.setPageSize} 前置校验共用——树模式抛 IAE（消息为既有口径逐字
+     * 不变；门面先校验后收口编辑会话，树模式 IAE 不动会话——checkRowValues 同式）。
+     */
+    void checkPagingAllowed() {
+        if (isTreeMode())
+            throw new IllegalArgumentException("树模式不支持分页（V1 边界，分页仅对平表）");
+    }
+
+    /**
      * 设置客户端分页大小（每页行数），触发视图重建（选择清空——与排序/筛选同口径）。
      *
      * <p>切片发生在视图重建链末段：<b>筛选 → 排序 → 切片 {@code [(page-1)*size, page*size)}</b>。
@@ -807,8 +817,7 @@ public class AstTableModel {
      * @throws IllegalArgumentException 如果当前处于树模式
      */
     public void setPageSize(int size) {
-        if (isTreeMode())
-            throw new IllegalArgumentException("树模式不支持分页（V1 边界，分页仅对平表）");
+        checkPagingAllowed();   // Wave3 ③ 3.3：守卫抽包私有共用（消息逐字不变）
         this.pageSize = size;
         rebuildView();
     }

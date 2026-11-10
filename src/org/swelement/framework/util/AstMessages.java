@@ -283,7 +283,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.calendar.not-picked", "（尚未点选日期）");
         DEFAULTS.put("demo.calendar.picked", "点选日期：{0}");
         DEFAULTS.put("demo.calendar.section", "日历面板（默认选中今天）");
-        DEFAULTS.put("demo.calendar.tip", "在上方日历点选任意日期，setDateListener 实时回显");
+        DEFAULTS.put("demo.calendar.tip", "在上方日历点选任意日期，addDateListener 实时回显");
         DEFAULTS.put("demo.card.action", "操作");
         DEFAULTS.put("demo.card.basic", "基础卡片");
         DEFAULTS.put("demo.card.detail", "详情");
@@ -308,7 +308,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.cascader.path", "最近勾选路径：{0}");
         DEFAULTS.put("demo.cascader.pick-hint", "← 逐级点选");
         DEFAULTS.put("demo.cascader.section", "级联选择（三级）");
-        DEFAULTS.put("demo.cascader.tip", "setMultiple 多选级联 · 叶级勾选触发 setSelectionListener 回显");
+        DEFAULTS.put("demo.cascader.tip", "setMultiple 多选级联 · 叶级勾选触发 addSelectionListener 回显");
         DEFAULTS.put("demo.category.basic", "基础组件");
         DEFAULTS.put("demo.category.chart", "图表");
         DEFAULTS.put("demo.category.composite", "聚合组件");
@@ -490,8 +490,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.collapse.accordion-a-body", "同一时刻只展开一项。");
         DEFAULTS.put("demo.collapse.accordion-b", "手风琴 B");
         DEFAULTS.put("demo.collapse.accordion-b-body", "展开新项自动收起旧项。");
-        DEFAULTS.put("demo.collapse.change-section", "setChangeListener 展开项回显（消费当前展开索引全集）");
-        DEFAULTS.put("demo.collapse.change-tip", "点标题栏展开/收起，setChangeListener 全量回显展开项索引");
+        DEFAULTS.put("demo.collapse.change-section", "addChangeListener 展开项回显（消费当前展开索引全集）");
+        DEFAULTS.put("demo.collapse.change-tip", "点标题栏展开/收起，addChangeListener 全量回显展开项索引");
         DEFAULTS.put("demo.collapse.consistency", "一致性 Consistency");
         DEFAULTS.put("demo.collapse.consistency-body", "与现实生活一致、与平台一致。");
         DEFAULTS.put("demo.collapse.echo", "当前展开索引：{0}");
@@ -1105,7 +1105,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.input-number.echo-init", "当前值：10.0");
         DEFAULTS.put("demo.input-number.hint", "min=0 max=100 step=1 · 精度 1 位小数 · 禁用");
         DEFAULTS.put("demo.input-number.section", "数字输入（步进 / 精度 / 禁用）");
-        DEFAULTS.put("demo.input-number.tip", "步进或输入提交后 setValueListener 实时回显");
+        DEFAULTS.put("demo.input-number.tip", "步进或输入提交后 addValueListener 实时回显");
         DEFAULTS.put("demo.input.compound-section", "复合输入框（setPrefixComponent / setSuffixComponent 框内嵌组件）");
         DEFAULTS.put("demo.input.default", "默认输入框");
         DEFAULTS.put("demo.input.disabled", "禁用状态");
@@ -1503,7 +1503,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.rate.large", "大号");
         DEFAULTS.put("demo.rate.readonly", "只读");
         DEFAULTS.put("demo.rate.section", "评分（整数 / 半星 / 只读 / 大号）");
-        DEFAULTS.put("demo.rate.tip", "点选星级，setValueListener 实时回显（半星粒度）");
+        DEFAULTS.put("demo.rate.tip", "点选星级，addValueListener 实时回显（半星粒度）");
         DEFAULTS.put("demo.region.east", "华东");
         DEFAULTS.put("demo.region.guangzhou", "广州");
         DEFAULTS.put("demo.region.hangzhou", "杭州");
@@ -1537,7 +1537,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.search.button", "搜索");
         DEFAULTS.put("demo.search.placeholder", "搜索关键词");
         DEFAULTS.put("demo.search.section", "搜索框（搜索图标 + 输入 + 回车/按钮触发回调）");
-        DEFAULTS.put("demo.search.hint", "回车或点右侧「搜索」按钮触发 setSearchListener 回调");
+        DEFAULTS.put("demo.search.hint", "回车或点右侧「搜索」按钮触发 addSearchListener 回调");
         DEFAULTS.put("demo.search.no-button-section", "无按钮模式（setShowButton(false) 仅回车触发）");
         DEFAULTS.put("demo.search.echo", "搜索：{0}");
         DEFAULTS.put("demo.search.echo-init", "搜索：—");
@@ -1895,7 +1895,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.table.op-pause", "暂停");
         DEFAULTS.put("demo.table.op-report", "报工");
         DEFAULTS.put("demo.table.paste-hint", "粘贴事务：从当前选中单元格起写入，逐格按列编辑器类型校验，任一不符整批拒绝");
-        DEFAULTS.put("demo.table.paste-section", "Excel 粘贴导入（setPasteListener · 表格聚焦后 Ctrl+V 写入 TSV 矩形）");
+        DEFAULTS.put("demo.table.paste-section", "Excel 粘贴导入（addPasteListener · 表格聚焦后 Ctrl+V 写入 TSV 矩形）");
         DEFAULTS.put("demo.table.paste-tip", "Excel 复制区域后可直接粘贴导入（TSV 口径，写入覆盖层并标脏）");
         DEFAULTS.put("demo.table.pasted", "粘贴完成：写入 {0} 行 × {1} 列（数据行 {2}–{3}，已标脏可在上方批量提交）");
         DEFAULTS.put("demo.table.preview", "TSV 共 {0} 数据行 + 表头；首行：{1}");
@@ -1962,7 +1962,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.time-picker.range-section", "区间模式（setRangeMode + setTimeRange 白班 08:00:00–17:30:00）");
         DEFAULTS.put("demo.time-picker.section", "时间选择（含秒 / 不含秒）");
         DEFAULTS.put("demo.time-picker.selected", "已选 {0}");
-        DEFAULTS.put("demo.time-picker.tip", "点选时/分/秒列块后 setTimeChangeListener 实时回显");
+        DEFAULTS.put("demo.time-picker.tip", "点选时/分/秒列块后 addTimeChangeListener 实时回显");
         DEFAULTS.put("demo.timeline.card-section", "卡片化（setCardEnabled）+ 描述行 + WARNING 型");
         DEFAULTS.put("demo.timeline.first-article", "首件检验通过");
         DEFAULTS.put("demo.timeline.first-article-desc", "抽检 3 件全尺寸合格，允许批量投产");
@@ -2027,7 +2027,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.transfer.item-unit-test", "单元测试");
         DEFAULTS.put("demo.transfer.section", "穿梭框（可过滤 + 预选）");
         DEFAULTS.put("demo.transfer.selected-count", "已选 {0} 项");
-        DEFAULTS.put("demo.transfer.tip", "左右穿梭条目，setChangeListener 实时回显已选数");
+        DEFAULTS.put("demo.transfer.tip", "左右穿梭条目，addChangeListener 实时回显已选数");
         DEFAULTS.put("demo.transfer.title-all", "全部条目");
         DEFAULTS.put("demo.transfer.title-done", "本次点检项");
         DEFAULTS.put("demo.transfer.title-selected", "已选条目");
