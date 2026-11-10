@@ -988,21 +988,26 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 按叶子列文本子串筛选（内核 RowFilter：列包含匹配、多列 AND，1.x filterQueries 语义）；
      * 空查询清空该列筛选。筛选到 0 行时触发空状态显示。
      * 表头漏斗入口与本校验同源（{@link #getColumnFilter} 可查）。
+     * 进行中的单元格编辑先收口（Wave2 A3：过滤可能滤隐藏被编辑行——先提交保数据不丢；
+     * stop 优先提交落原 raw 行，提交被拒则取消）。
      *
      * @param leafCol 叶子列索引
      * @param query   筛选文本
      * @throws IndexOutOfBoundsException 如果 leafCol 超出范围
      */
     public void setFilter(int leafCol, String query) {
+        closeEditSession(true);   // Wave2 A3：过滤可能滤隐藏被编辑行——先提交保数据不丢（stop 被拒则取消）
         core.setFilter(leafCol, query);
         if (query == null || query.isEmpty()) filterQueries.remove(leafCol);
         else filterQueries.put(leafCol, query);
         syncEmptyState();
     }
     /**
-     * 清除全部筛选条件。
+     * 清除全部筛选条件。进行中的单元格编辑先收口（Wave2 A3：同 {@link #setFilter(int, String)}
+     * ——解除过滤重建视图前先提交，数据不丢）。
      */
     public void clearFilter() {
+        closeEditSession(true);   // Wave2 A3：同 setFilter——解除过滤重建视图前先收口进行中编辑
         core.clearFilter();
         filterQueries.clear();
         syncEmptyState();
@@ -1029,11 +1034,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * <p>{@code size <= 0} 关闭分页（默认态，行为与未开启分页逐位一致）。
      * <b>V1 边界</b>：树模式（模型存在树形登记）不支持分页——转发模型的
      * {@link IllegalArgumentException}（AntD 分页也只对平表）。</p>
+     * <p>进行中的单元格编辑先收口（Wave2 A2：同 {@link #setPage(int)}——整切 view、
+     * 页钳制后同号行换人；stop 优先提交落原 raw 行、随页保持，提交被拒则取消）。</p>
      *
      * @param size 每页行数；<= 0 关闭分页
      * @throws IllegalArgumentException 如果当前处于树模式
      */
     public void setPageSize(int size) {
+        closeEditSession(true);   // Wave2 A2：换页大小前收口（同 setPage——整切 view，页钳制后同号行换人）
         model.setPageSize(size);
         core.refresh();
         syncEmptyState();
@@ -1239,22 +1247,14 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     public void removeRow(int rawRow) { removeRows(rawRow); }
 
     /**
-     * A4 终审 I1：结构变更前收口进行中的单元格编辑会话。排序在模型侧、内核 RowSorter 恒无排序键，
-     * 无列筛选时 JDK8 {@code DefaultRowSorter.sort()} 早退不发 SORTED 事件——JTable 不重定位也不取消
-     * 编辑器，编辑器仍绑旧视图行号，事后提交串到同号新行（有列筛选时 JTable 按桥行号重定位，删行后
-     * 同号桥行亦已换人）。{@code commit=true}：stop 优先（按当前正确 raw 提交），被拒（NUMBER 非法
-     * 输入等）则 cancel；{@code commit=false}：直接 cancel。编辑器不让出控制权时强制 removeEditor
-     * （JDK {@code JTable.restoreSortingEditingRow} 同款兜底）。
+     * A4 终审 I1：结构变更前收口进行中的单元格编辑会话。实现收口于内核公共入口
+     * {@code AstTableCore#closeEditSession(boolean)}（Wave2 A1 抽出——表头点击排序走内核
+     * 直达路径 {@code core.setSort}，两侧共用同一收口实现）。
      *
-     * @param commit true 先尝试提交（removeRows/setSort/setPage 三路径）；false 只取消（setRows/clearRows 整换数据）
+     * @param commit true 先尝试提交（removeRows/setSort/setPage/setPageSize/setFilter/clearFilter 路径）；false 只取消（setRows/clearRows 整换数据）
      */
     private void closeEditSession(boolean commit) {
-        JTable jt = core.table;
-        if (!jt.isEditing()) return;
-        javax.swing.table.TableCellEditor ed = jt.getCellEditor();
-        if (commit && ed.stopCellEditing()) return;
-        ed.cancelCellEditing();
-        if (jt.isEditing()) jt.removeEditor();
+        core.closeEditSession(commit);
     }
 
     /**
@@ -4877,6 +4877,87 @@ System.out.println("AstTable self-check OK");
                 : "1.1② 翻页提交落 b（回页后视图行 1）, got " + s2.getValueAt(1, 0);
 
             s1.dispose(); s2.dispose();
+        }
+
+        // ---- 批次A清理 Wave2 A 组：表头点击排序 / setPageSize / setFilter(+clearFilter) 收口。
+        // 表头点击走内核 mousePressed→core.setSort（内核直达路径，门面 setSort 的收口盖不到）；
+        // setPageSize 整切分页（页钳制后同号视图行换人）；setFilter 可能滤隐藏被编辑行（先提交保
+        // 数据不丢）。表头侧为合成 MOUSE_PRESSED 于表头区（1/4 处避开右侧漏斗带 [w-40,w-12]），
+        // sortApplyCount 断言保证真触达（未命中排序区则前置失败而非静默通过）。
+        // 兜底 stopCellEditing 模拟用户事后按 Enter（未收口时此提交串行）----
+        {
+            // ① 编辑 b 行 → 合成点击表头「值」列（可排序）→ 事后 Enter：提交落 b（排序后视图行 2）非同号行 a
+            AstTable w1 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80),
+                new AstTableColumn("值", 80, AstTable.Align.LEFT, true, AstTableColumn.Fixed.NONE, null)});
+            w1.addRow("a", 1); w1.addRow("b", 2); w1.addRow("c", 0);
+            JTable jw1 = w1.core.getTable();
+            assert jw1.editCellAt(1, 0) : "A① 前置：b 行进入编辑";
+            ((JTextField) jw1.getEditorComponent()).setText("b改");
+            javax.swing.table.JTableHeader hw1 = jw1.getTableHeader();
+            hw1.setSize(hw1.getPreferredSize());   // 离屏无布局：表头 0 高时 BasicTableHeaderUI 判全部
+            hw1.doLayout();                        // 点击为 resize 边界带（resizingColumn 置位被守卫早退）——
+            java.awt.Rectangle hw1r = hw1.getHeaderRect(1);   // 「值」列表头（先铺出真实高）
+            hw1.dispatchEvent(new MouseEvent(hw1, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                InputEvent.BUTTON1_DOWN_MASK, hw1r.x + hw1r.width / 4, hw1r.y + hw1r.height / 2, 1, false));
+            assert w1.core.sortApplyCount == 1
+                : "A① 前置：合成点击触达 core.setSort（表头→setSort 汇入），got " + w1.core.sortApplyCount;
+            boolean w1Open = jw1.isEditing();
+            if (w1Open) jw1.getCellEditor().stopCellEditing();   // 用户事后 Enter（未收口时串到换位后同号行 a）
+            assert "c".equals(w1.getValueAt(0, 0)) && "a".equals(w1.getValueAt(1, 0))
+                && "b改".equals(w1.getValueAt(2, 0))
+                : "A① 表头点击排序提交落 b（ASC 视图行 2）、a 不受串写, got "
+                + w1.getValueAt(0, 0) + "/" + w1.getValueAt(1, 0) + "/" + w1.getValueAt(2, 0);
+            assert !w1Open : "A① 表头点击排序后编辑会话已收口（stop 提交）";
+            assert w1.isRowDirty(2) && !w1.isRowDirty(1) : "A① b 的提交随行（脏在视图行 2 非 1）";
+
+            // ② 编辑页 2 的 d 行 → setPageSize(4)（页钳制回页 1，同号视图行换人为 b）→ 事后 Enter：提交落 d 非 b
+            AstTable w2 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            w2.addRow("a", 0); w2.addRow("b", 1); w2.addRow("c", 2); w2.addRow("d", 3);
+            w2.setPageSize(2);   // 页 1 = a/b
+            w2.setPage(2);       // 页 2 = c/d
+            JTable jw2 = w2.core.getTable();
+            assert jw2.editCellAt(1, 0) : "A② 前置：d 行进入编辑";
+            ((JTextField) jw2.getEditorComponent()).setText("d改");
+            w2.setPageSize(4);   // 单页全量：页钳制回页 1，视图行 1 换人为 b
+            boolean w2Open = jw2.isEditing();
+            if (w2Open) jw2.getCellEditor().stopCellEditing();   // 未收口时串到全量视图行 1 = b
+            assert "a".equals(w2.getValueAt(0, 0)) && "b".equals(w2.getValueAt(1, 0))
+                && "c".equals(w2.getValueAt(2, 0)) && "d改".equals(w2.getValueAt(3, 0))
+                : "A② setPageSize 提交落 d（全量视图行 3）、b 不受串写, got "
+                + w2.getValueAt(0, 0) + "/" + w2.getValueAt(1, 0) + "/"
+                + w2.getValueAt(2, 0) + "/" + w2.getValueAt(3, 0);
+            assert !w2Open : "A② setPageSize 后编辑会话已收口（stop 提交）";
+            assert w2.isRowDirty(3) && !w2.isRowDirty(1) : "A② d 的提交随行（脏在视图行 3 非 1）";
+
+            // ③ 编辑 b 行 → setFilter 滤隐藏 b：会话先收口（隐藏前落格）——编辑值在、undo 可回；
+            //    随后编辑 a 行 → clearFilter：同样先收口（提交落 a 随全量恢复保持）
+            AstTable w3 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            w3.addRow("a", 0); w3.addRow("b", 1); w3.addRow("c", 2);
+            JTable jw3 = w3.core.getTable();
+            assert jw3.editCellAt(1, 0) : "A③ 前置：b 行进入编辑";
+            ((JTextField) jw3.getEditorComponent()).setText("b改");
+            w3.setFilter(0, "a");   // 仅 a 可见——被编辑行 b 被滤隐藏
+            assert !jw3.isEditing() : "A③ setFilter 后编辑会话已收口（stop 提交——行被隐藏前落格）";
+            assert w3.getRowCount() == 1 && "a".equals(w3.getValueAt(0, 0))
+                : "A③ 过滤生效仅 a 可见, got " + w3.getRowCount() + " 行/" + w3.getValueAt(0, 0);
+            w3.clearFilter();   // b 回视图——编辑值已随行提交，数据不丢
+            assert "b改".equals(w3.getValueAt(1, 0)) && w3.isRowDirty(1) && w3.canUndo()
+                : "A③ 被滤隐藏行的编辑值不丢（提交在、脏、undo 可回）, got " + w3.getValueAt(1, 0);
+            assert jw3.editCellAt(0, 0) : "A③ 前置：a 行进入编辑";
+            ((JTextField) jw3.getEditorComponent()).setText("a改");
+            w3.clearFilter();   // 无筛选时同样先收口（clearFilter 独立入口）
+            boolean w3Open = jw3.isEditing();
+            if (w3Open) jw3.getCellEditor().stopCellEditing();
+            assert !w3Open : "A③ clearFilter 后编辑会话已收口（stop 提交）";
+            assert "a改".equals(w3.getValueAt(0, 0)) && "b改".equals(w3.getValueAt(1, 0))
+                && "c".equals(w3.getValueAt(2, 0))
+                : "A③ clearFilter 提交落 a、两次提交值均在, got "
+                + w3.getValueAt(0, 0) + "/" + w3.getValueAt(1, 0) + "/" + w3.getValueAt(2, 0);
+
+            w1.dispose(); w2.dispose(); w3.dispose();
         }
 
         // ---- A4 终审 I2：门面数据视图行 → raw 换算（rawRowOf / getSelectedRawRows）——与

@@ -1292,8 +1292,30 @@ class AstTableCore extends JComponent {
     // --- 排序（控制器裁定：走 src.sort）---
 
     /**
+     * 结构变更前收口进行中的单元格编辑会话——core 侧公共包私有入口（Wave2 A1 抽出，
+     * 门面 {@code AstTable.closeEditSession} 委托本方法，两侧共用同一实现）。排序在模型侧、
+     * 内核 RowSorter 恒无排序键，无列筛选时 JDK8 {@code DefaultRowSorter.sort()} 早退不发
+     * SORTED 事件——JTable 不重定位也不取消编辑器，编辑器仍绑旧视图行号，事后提交串到
+     * 同号新行（有列筛选时 JTable 按桥行号重定位，删行后同号桥行亦已换人）。
+     * {@code commit=true}：stop 优先（按当前正确 raw 提交），被拒（NUMBER 非法输入等）则
+     * cancel；{@code commit=false}：直接 cancel。编辑器不让出控制权时强制 removeEditor
+     * （JDK {@code JTable.restoreSortingEditingRow} 同款兜底）。
+     *
+     * @param commit true 先尝试提交（removeRows/setSort/setPage/setPageSize/setFilter/clearFilter 路径）；false 只取消（setRows/clearRows 整换数据）
+     */
+    void closeEditSession(boolean commit) {
+        if (!table.isEditing()) return;
+        javax.swing.table.TableCellEditor ed = table.getCellEditor();
+        if (commit && ed.stopCellEditing()) return;
+        ed.cancelCellEditing();
+        if (table.isEditing()) table.removeEditor();
+    }
+
+    /**
      * 按叶子列排序（表头点击循环的落点；门面 setSort 委托本方法）。
      * 走 {@code src.sort} + 桥 {@code syncFromSource}；切换排序清空选择（旧语义）。
+     * 进行中的单元格编辑先收口（stop 优先提交落原 raw 行、随换位保持；Wave2 A1——
+     * 表头点击的内核直达路径自此同门面一致收口）。
      *
      * @param leafCol 叶子列索引
      * @param dir     排序方向，不能为 null
@@ -1301,6 +1323,8 @@ class AstTableCore extends JComponent {
      */
     void setSort(int leafCol, AstTableModel.SortDir dir) {
         if (dir == null) throw new IllegalArgumentException("dir must not be null");
+        closeEditSession(true);   // Wave2 A1：表头点击路径收口（门面 setSort 侧已收口，双重关闭无害——
+                                  // isEditing=false 即跳过）；stop 优先按正确 raw 提交
         src.sort(leafCol, dir);
         sortApplyCount++;
         refresh();

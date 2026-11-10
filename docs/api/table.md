@@ -54,7 +54,7 @@ setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增�
 | 方法 | 语义与边界 |
 |---|---|
 | `scrollToRow(int rawRow)` | 分页自动翻页 → 滚动可见 → 行闪示。被筛选隐藏 no-op；越界 IOOBE。跨页翻页经 `setPage`——翻页前同样先收口进行中编辑（批次A①；目标行在本页时不翻页、编辑不动） |
-| `setPage(int)` / `getPage` / `getPageCount` / `setPageSize` | 1 基页号；切片在排序/筛选之后（详见内核篇 §3）；`setPage` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；`setPageSize` 换页路径未收口） |
+| `setPage(int)` / `getPage` / `getPageCount` / `setPageSize` | 1 基页号；切片在排序/筛选之后（详见内核篇 §3）；`setPage` / `setPageSize` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；Wave2 A2 补 `setPageSize`） |
 
 ## 选择 / 排序筛选 / 列
 
@@ -62,7 +62,7 @@ setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增�
 |---|---|
 | `setSelectedRow(int)` / `setSelectedRows(int[])` / `getSelectedRow(s)` / `clearRowSelection` / `setSelectionMode` | 视图行口径；SINGLE/MULTIPLE |
 | `rawRowOf(int dataRow)` / `getSelectedRawRows()`（A4 终审） | 视图行 → raw：前者单行（越界 IOOBE），后者与 `getSelectedRows()` 逐位对应（同长同序）；排序 + 表头漏斗筛选 + 展开详情行下均与 `getValueAt` 同一索引空间 |
-| `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源）；`setSort` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①，表头点击排序路径未收口） |
+| `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源）；`setSort` / `setFilter` / `clearFilter` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；表头点击路径 Wave2 A1、`setFilter`/`clearFilter` Wave2 A3 收口——自此覆盖全部结构变更路径） |
 | `setColumnVisible(title, b)` / `isColumnVisible` / `setColumnRenderer(title, renderer)` / **`setColumnWidth(title, px)`**（批三） | 按标题定位叶子列；宽度走 Swing 列模型（<40 钳 COL_MIN_W） |
 | `setSummary(leafCol, Aggregator)` / `clearSummary` | 表尾合计行 |
 
