@@ -61,7 +61,7 @@ import java.util.function.IntConsumer;
  * {@link #setMasterLoader} javadoc；renderer 收到的行值快照仍正确）。</p>
  *
  * <p><b>选择联动语义（读源裁定）</b>：master 行<b>选择变化</b>（非点击）→ 右侧换装。
- * AstTable 门面唯一行监听 {@code setRowClickListener} 为<b>单击</b>语义（单槽、
+ * AstTable 门面行监听 {@code addRowClickListener} 为<b>单击</b>语义（
  * 键盘导航不触发），不适用；{@code AstTableModel.SelectionListener} 为模型侧写入口
  * 回调——UI 选择经镜像写入时 clear-then-set <b>双触发</b>且等值跳过，时序不精确。
  * 故本件经内层 JTable 的 {@code ListSelectionModel} 挂 {@code ListSelectionListener}

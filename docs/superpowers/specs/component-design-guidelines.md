@@ -388,6 +388,10 @@ public void removeXxxListener(XxxListener l);
 `addPageChangeListener`/`removePageChangeListener` 归位、旧口保行为弃用；组合层另有事件语义的
 setOn 口（`setOnCallChanged`/`setOnParamsChanged`/`setOnOrderChanged`/`setOnOrderClicked`/
 `setOnDeviceClick` 等）未入 A5 范围，按单回调存量保留（是否迁移留后续批次评估）。
+AstPagination `addPageChangeListener`/`removePageChangeListener` 名为 add 实为**强引用
+ArrayList**（非 WeakListenerList；`add(null)` 无 IAE）——A5 前遗留形态，存量登记不迁移
+（改弱引用会令既有匿名直传静默失效），**新代码勿学**：新监听口一律按本节
+WeakListenerList + `add(null)` 抛 IAE。
 **新组件不得再以 setOn 名承载事件。**
 
 ## 组合层规范（2026-09-30 建层钦定，所有组合层组件必须遵循）

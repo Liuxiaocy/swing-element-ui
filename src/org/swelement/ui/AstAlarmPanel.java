@@ -72,7 +72,7 @@ import java.util.List;
  * <p>用法示例：
  * <pre>
  *   AstAlarmPanel panel = new AstAlarmPanel();
- *   panel.setAlarmListener(new AstAlarmPanel.AlarmListener() {
+ *   panel.addAlarmListener(new AstAlarmPanel.AlarmListener() {  // 弱引用持有：匿名 lambda/类需保持外部引用
  *       public void onAdd(long id, AstAlarmPanel.AlarmLevel level) { }
  *       public void onAcknowledge(long id, AstAlarmPanel.AlarmLevel level) { }
  *       public void onRemove(long id, AstAlarmPanel.AlarmLevel level) { }

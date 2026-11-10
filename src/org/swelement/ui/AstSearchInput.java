@@ -25,15 +25,15 @@ import java.util.function.Consumer;
  *       焦点宿主是内层文本域，按键沿祖先链解析到本绑定（AstScanField / AstTableCore
  *       同式先例）；</li>
  *   <li><b>按钮提交</b>：右侧 PRIMARY 按钮点击与回车走同一回调；</li>
- *   <li><b>回调契约</b>：{@link #setSearchListener(Consumer)} 收当前输入文本（不 trim、
- *       不清空——搜索语义保留关键词以便修改），EDT 上触发；null 仅清除回调。</li>
+ *   <li><b>回调契约</b>：{@link #addSearchListener(Consumer)} 收当前输入文本（不 trim、
+ *       不清空——搜索语义保留关键词以便修改），EDT 上触发。</li>
  * </ul>
  *
  * <p>用法示例：
  * <pre>
  *   AstSearchInput search = new AstSearchInput("搜索关键词");
  *   search.setColumns(24);
- *   search.setSearchListener(keyword -&gt; doSearch(keyword));   // 回车或点按钮触发
+ *   search.addSearchListener(keyword -&gt; doSearch(keyword));   // 回车或点按钮触发；弱引用持有：匿名 lambda 需保持外部引用
  *   search.setShowButton(false);                              // 无按钮模式（仅回车）
  * </pre>
  */

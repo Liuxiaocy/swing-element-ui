@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * 单值用法：
  *   AstDatePicker dp = new AstDatePicker();
  *   dp.setDate(LocalDate.of(2026, 8, 21));
- *   dp.setDateChangeListener(date -&gt; System.out.println("选中: " + date));
+ *   dp.addDateChangeListener(date -&gt; System.out.println("选中: " + date));  // 弱引用持有：匿名 lambda 需保持外部引用
  *
  * 区间模式（日期范围选择）：
  *   AstDatePicker rp = new AstDatePicker();

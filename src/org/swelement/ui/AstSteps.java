@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  *   List<String> steps = Arrays.asList("填写信息", "确认订单", "支付", "完成");
  *   AstSteps s = new AstSteps(steps);
  *   s.setCurrent(2); // 当前在"支付"
- *   s.setStepClickListener(idx -> System.out.println("点击第 " + idx));
+ *   s.addStepClickListener(idx -> System.out.println("点击第 " + idx));  // 弱引用持有：匿名 lambda 需保持外部引用
  *
  * 设计：圆形节点(28px) + 标签 + 连接线。
  * - 已完成节点：SUCCESS 填充 + 白色对勾
@@ -49,7 +49,7 @@ import java.util.function.Consumer;
  * List<String> steps = Arrays.asList("填写信息", "确认订单", "支付", "完成");
  * AstSteps s = new AstSteps(steps);
  * s.setCurrent(2);                    // 当前在"支付"
- * s.setStepClickListener(idx -> System.out.println("点击第 " + idx));
+ * s.addStepClickListener(idx -> System.out.println("点击第 " + idx));  // 弱引用持有：匿名 lambda 需保持外部引用
  * s.next();                           // 前进到第 3 步
  * s.prev();                           // 回退到第 2 步
  * s.setDirection(Direction.VERTICAL); // 切换为纵向

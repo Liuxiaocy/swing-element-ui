@@ -110,7 +110,7 @@ cascader.hideCascader();                    // 收起
 
 | 入口 | 模式 | 语义 |
 |---|---|---|
-| `setSelectedPath(List<String> labels)` → boolean | 单选 | 从根逐级按标签 `equals` 精确匹配；**整条命中**才选中并返回 true；任一级未命中 / 空路径 → 返回 false、**状态不变** |
+| `setSelectedPath(List<String> labels)` → boolean | 单选 | 从根逐级按标签 `equals` 精确匹配；**整条命中**才选中并返回 true；任一级未命中 / 空路径 → 返回 false、**状态不变**。**接受父级路径**（末级带子项也整条选中）——交互不可达态（弹层点父级只展开下一列、选中仅达叶级），多选侧叶级强制，不对称为已知语义 |
 | `setSelectedPaths(List<List<String>> paths)` → boolean | 多选 | **替换语义**：先清空现勾选再置命中项；逐条匹配到叶级（末级仍有子项的父级路径视为未命中，与「仅叶可勾」一致）；未命中路径与 null 路径跳过；至少命中一条 → true，全部未命中 → 勾选清空、返回 false |
 | `setFormValue(String v)` | 单 / 多选 | `getFormValue` 的逆函数（往返恒等）；**替换语义**：先清空再置命中项；空串 / null → 清空；未命中的路径忽略不抛，全部未命中 → 空。单选按 `" / "` 拆标签，多选按 `,` 拆路径、路径内按 `/` 拆标签（逐段 trim、空段丢弃） |
 

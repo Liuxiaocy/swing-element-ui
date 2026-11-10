@@ -59,7 +59,7 @@ import java.util.function.Consumer;
  *       new AstShellPage.NavItem("sys", "系统", null)     // 组节点：无内容、子项换页
  *           .child(new AstShellPage.NavItem("perm", "权限", permPanel))
  *           .child(new AstShellPage.NavItem("log", "日志", logPanel))));
- *   shell.setOnPageChanged(id -> refreshBreadCrumbEcho(id));
+ *   shell.addPageChangeListener(id -> refreshBreadCrumbEcho(id));  // 弱引用持有：匿名 lambda 需保持外部引用
  *   shell.showPage("perm");                                // 菜单选中/面包屑自动联动
  * </pre></p>
  *

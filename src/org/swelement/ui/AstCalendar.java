@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  * <h3>用法示例：</h3>
  * <pre>{@code
  * AstCalendar cal = new AstCalendar();
- * cal.setDateListener(date -> System.out.println(date[0]+"-"+(date[1]+1)+"-"+date[2]));
+ * cal.addDateListener(date -> System.out.println(date[0]+"-"+(date[1]+1)+"-"+date[2]));  // 弱引用持有：匿名 lambda 需保持外部引用
  * frame.add(cal);
  * }</pre>
  *

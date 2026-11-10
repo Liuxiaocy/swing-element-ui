@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  * opts.add(root);
  * AstCascader cascader = new AstCascader(opts, 3);
  * cascader.setPlaceholder("请选择城市");
- * cascader.setSelectionListener(path -> System.out.println("选中: " + path));
+ * cascader.addSelectionListener(path -> System.out.println("选中: " + path));  // 弱引用持有：匿名 lambda 需保持外部引用
  * }</pre>
  *
  * <h3>设计要点：</h3>
@@ -620,6 +620,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /**
      * 单选回填（A2）：按标签路径从根逐级整条匹配——命中→置为当前选中并返回 true；
      * 未命中→状态不变返回 false。仅单选模式（多选模式抛 IllegalArgumentException）。
+     *
+     * <p><b>接受父级路径</b>（末级 Option 带子项的路径同样整条置为选中）——交互不可达态：
+     * 单选弹层点父级只展开下一列、选中仅能达叶级，此为程序回填侧的放宽；多选侧
+     * {@link #setSelectedPaths(List)} 严守叶级（父级路径按未命中忽略）——两侧不对称为已知语义。</p>
      *
      * <p>程序写值不广播 selectionListener（与 setDate/clear 家族口径一致）；
      * 禁用状态下照常可用（表单只读回填场景）。标签按 equals 精确匹配（不 trim）——

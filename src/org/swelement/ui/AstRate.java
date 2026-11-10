@@ -19,7 +19,7 @@ import java.util.function.Consumer;
  * 用法：
  *   AstRate rate = new AstRate(5, true); // 5星，允许半星
  *   rate.setValue(3.5f);
- *   rate.setValueListener(v -&gt; System.out.println("评分: " + v));
+ *   rate.addValueListener(v -&gt; System.out.println("评分: " + v));  // 弱引用持有：匿名 lambda 需保持外部引用
  *
  * 设计：5 边星形自绘；已选星用 WARNING 金色填充，未选为 BORDER_BASE；
  * hover 时实时预览（不改变 value，仅视觉），离开恢复。点击设置 value。

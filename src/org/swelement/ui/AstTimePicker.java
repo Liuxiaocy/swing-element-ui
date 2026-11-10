@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * <pre>{@code
  *   AstTimePicker tp = new AstTimePicker();
  *   tp.setTime(14, 30, 0);
- *   tp.setTimeChangeListener(hms -> System.out.println(hms[0]+":"+hms[1]+":"+hms[2]));
+ *   tp.addTimeChangeListener(hms -> System.out.println(hms[0]+":"+hms[1]+":"+hms[2]));  // 弱引用持有：匿名 lambda 需保持外部引用
  *   frame.add(tp);
  *
  *   // 关闭秒列（只选时:分）：

@@ -59,7 +59,7 @@ import java.util.Map;
  *       {@link #reset()} 复位完成后触发；</li>
  *   <li>{@link #setOnParamsChanged}：TEXT/NUMBER 文本变化（A1 公开通道
  *       {@code AstInput.addChangeListener}，程序写值经 mutating 守卫抑制）、DATE 用户
- *       选值（{@code setDateChangeListener}，程序写值不触发）、<b>SELECT 选中变化</b>
+ *       选值（{@code addDateChangeListener}，程序写值不触发）、<b>SELECT 选中变化</b>
  *       （批六 B2 通道 {@code AstSelect.addSelectionListener}——选择集实际变化时按值回调，
  *       同值重选不触发；程序写值同样通知，故 reset 的批量复位经内部 mutating 守卫抑制
  *       逐字段回调，仍只触发一次 onQuery 不触发 N 次 onParamsChanged）时触发。</li>

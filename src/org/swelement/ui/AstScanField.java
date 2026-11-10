@@ -26,7 +26,7 @@ import java.util.function.Consumer;
  *   <li><b>ENTER 提交</b>：按键绑定挂包装层 {@code WHEN_ANCESTOR_OF_FOCUSED_COMPONENT}
  *       ——焦点宿主是内层 field，JComponent 按键绑定沿祖先链解析到本绑定
  *       （AstTableCore 表头筛选提交同式先例）；提交 = trim 后非空 → 触发
- *       {@link #setScanListener(Consumer) 监听器}（EDT；收 trim 后码）→ 清空 →
+ *       {@link #addScanListener(Consumer) 监听器}（EDT；收 trim 后码）→ 清空 →
  *       （{@link #setAutoRefocus(boolean) autoRefocus}）重聚焦内层 field；</li>
  *   <li><b>空码反馈</b>：trim 后为空 → 不触发监听器、不清空，danger 派生墨边框
  *       三峰脉冲（{@link Animator} 150ms×3 ≈ 450ms 后复位——动画走 Animator，禁私建
@@ -44,7 +44,7 @@ import java.util.function.Consumer;
  * <p>用法示例：
  * <pre>
  *   AstScanField scan = new AstScanField("扫描批次条码");
- *   scan.setScanListener(code -&gt; bindLot(code));   // 非空提交回调（EDT；trim 后）
+ *   scan.addScanListener(code -&gt; bindLot(code));   // 非空提交回调（EDT；trim 后）；弱引用持有：匿名 lambda 需保持外部引用
  *   scan.setDuplicateWindowMs(500);                // 同码去重窗口（0 = 关闭）
  * </pre>
  *

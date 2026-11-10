@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  *   AstCollapse c = new AstCollapse(true); // 手风琴
  *   c.addItem("标题一", createContentA());
  *   c.addItem("标题二", createContentB());
- *   c.setChangeListener((idx, open) -&gt; System.out.println(idx + " " + (open?"open":"close")));
+ *   c.addChangeListener(openIdx -&gt; System.out.println("open=" + java.util.Arrays.toString(openIdx)));  // 弱引用持有：匿名 lambda 需保持外部引用
  *
  * 设计：每个面板标题栏（44px，评审批 D 38→44）+ 内容区。标题栏：白底 + 底部 1px 分隔线，
  * 右侧 ▶/▼ 箭头，展开时旋转 90°（AnimationManager 220ms easeInOut）。

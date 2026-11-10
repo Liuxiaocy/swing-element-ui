@@ -32,7 +32,7 @@ import java.util.function.Function;
  *   root.addChild(users);
  *   root.addChild(new AstTree.TreeNode("角色管理"));
  *   AstTree tree = new AstTree(root);
- *   tree.setNodeClickListener(node -> System.out.println("点击: " + node.label));
+ *   tree.addNodeClickListener(node -> System.out.println("点击: " + node.label));  // 弱引用持有：匿名 lambda 需保持外部引用
  * }</pre>
  *
  * 设计要点：

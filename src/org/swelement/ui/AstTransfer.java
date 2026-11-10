@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  *   data.add(new AstTransfer.Item("1", "选项一"));
  *   data.add(new AstTransfer.Item("2", "选项二"));
  *   AstTransfer tf = new AstTransfer(data);
- *   tf.setChangeListener(selected -> System.out.println("已选 " + selected.size() + " 项"));
+ *   tf.addChangeListener(selected -> System.out.println("已选 " + selected.size() + " 项"));  // 弱引用持有：匿名 lambda 需保持外部引用
  *   frame.add(tf);
  *
  *   // 预设已选：

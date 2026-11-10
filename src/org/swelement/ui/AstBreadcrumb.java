@@ -31,7 +31,7 @@ import java.util.function.Consumer;
  * <pre>{@code
  * AstBreadcrumb bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
  * bc.setSeparator("/");
- * bc.setItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));
+ * bc.addItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));  // 弱引用持有：匿名 lambda 需保持外部引用
  * }</pre>
  *
  * <h3>设计要点：</h3>

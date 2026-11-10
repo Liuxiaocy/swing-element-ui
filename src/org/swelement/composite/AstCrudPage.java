@@ -83,7 +83,7 @@ import java.util.function.IntConsumer;
  * {@code AstRow}；已设 AstRow 工具行则复用追加，非 AstRow 自定义工具栏抛 {@code IllegalStateException}
  * ——按钮落位需要行容器）；{@link #setRowEditor} 表行<b>双击</b>回调 {@code (table, row)}
  * （数据视图行号，与 getValueAt/getSelectedRows/getDirtyRows 同一索引空间；单击不触发；经内层
- * JTable 鼠标事件接入——AstTable 门面唯一行监听 {@code setRowClickListener} 为单击语义，不适用）；
+ * JTable 鼠标事件接入——AstTable 门面行监听 {@code addRowClickListener} 为单击语义，不适用）；
  * {@link #setDeleteConfirm} 自动启用 MULTI 选择 + 工具栏出现 DANGER「删除」按钮 →
  * {@code AstMessageBox.confirm(宿主, "确认删除选中的 N 行？")} → 确认回调收选中行号（同为数据视图
  * 行号）、完成后自动 {@link #reload}，取消不动。<b>确认期间数据被刷新（在途异步装载回填/翻页/查询——GlassPane

@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  * 用法：
  *   AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
  *   num.setValue(50);
- *   num.setValueListener(v -&gt; System.out.println("值: " + v));
+ *   num.addValueListener(v -&gt; System.out.println("值: " + v));  // 弱引用持有：匿名 lambda 需保持外部引用
  *
  * 设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
  * 长按按钮 500ms 后每 100ms 自动步进（加速）。键盘上下箭头也可步进。
@@ -36,7 +36,7 @@ import java.util.function.Consumer;
  * <pre>
  *   AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
  *   num.setValue(50);
- *   num.setValueListener(v -&gt; System.out.println("值: " + v));
+ *   num.addValueListener(v -&gt; System.out.println("值: " + v));  // 弱引用持有：匿名 lambda 需保持外部引用
  * </pre>
  *
  * <p>设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
