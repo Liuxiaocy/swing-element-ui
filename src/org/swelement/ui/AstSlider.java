@@ -412,11 +412,13 @@ public class AstSlider extends AstInteractiveComponent {
 
     /**
      * 滑块描边 ink 派生公式（纯函数；方向与口径见 {@link #thumbBorderInk()}）。
-     * <p>兜底（Wave4 B2，仅 dark 分支有循环）：向黑深化 16 步后对填充仍 &lt;3（填充自身
-     * 很暗时深化拉不开）——改由 {@code ensureContrast} 强制派生（向亮取中灰），但<b>仅当
-     * 派生值不破坏「对白色圆点 ≥3」这一首要约束才采纳</b>：填充亮度落在约 0.06–0.12 的
-     * 窄带时，向亮达标必使对白 &lt;3，此时保持深化结果——白圆点对深填充本就高对比、把手
-     * 仍清晰，保首要约束（故本方法对白色圆点恒 ≥3，对填充 ≥3 为尽力而为）。</p>
+     * <p>兜底（Wave4 B2，仅 dark 分支有循环）：向黑深化 16 步后对填充仍 &lt;3 时分两路——
+     * <b>a 纯黑</b>：纯黑对填充可达 3:1 即直取（深化方向的极限；×0.9 循环 16 步且逐步
+     * 舍入到不了纯黑，填充亮度约 0.10–0.12 时差这一口气）；<b>b 反向</b>：否则由
+     * {@code ensureContrast} 向亮强制派生取中灰（填充近黑时），但<b>仅当派生值不破坏
+     * 「对白色圆点 ≥3」这一首要约束才采纳</b>。两路都不成（填充亮度约 0.06–0.10：纯黑
+     * 不够、向亮达标必使对白 &lt;3，两约束不可兼得）则保持深化结果——白圆点对深填充
+     * 本就高对比、把手仍清晰（故本方法对白色圆点恒 ≥3，对填充 ≥3 在可兼得时达成）。</p>
      *
      * @param t    求值主题
      * @param fill 该主题下的已选轨道填充 ink（{@link #deriveTrackInk(Theme)} 的结果）
@@ -433,8 +435,12 @@ public class AstSlider extends AstInteractiveComponent {
                     Math.max(0, Math.round(c.getBlue() * 0.9f)));
         }
         if (org.swelement.core.ElementTheme.contrastRatio(c, fill) < 3.0f) {
-            Color forced = org.swelement.core.ElementTheme.ensureContrast(ink, fill, 3.0f);   // 兜底：向黑深化不可达
-            if (org.swelement.core.ElementTheme.contrastRatio(forced, Color.WHITE) >= 3.0f) c = forced;   // 采纳门：不破坏对白点 ≥3
+            if (org.swelement.core.ElementTheme.contrastRatio(Color.BLACK, fill) >= 3.0f) {
+                c = Color.BLACK;   // 兜底 a：深化方向的极限
+            } else {
+                Color forced = org.swelement.core.ElementTheme.ensureContrast(ink, fill, 3.0f);   // 兜底 b：反向强制派生
+                if (org.swelement.core.ElementTheme.contrastRatio(forced, Color.WHITE) >= 3.0f) c = forced;   // 采纳门：不破坏对白点 ≥3
+            }
         }
         return c;
     }
@@ -848,7 +854,9 @@ public class AstSlider extends AstInteractiveComponent {
         //      ⑥ 描边兜底（dark 分支）：近黑主色使填充自身近黑——描边向黑深化与填充拉不开，
         //         强制派生取中灰后对填充、对白点双 ≥3；
         //      ⑦ 描边兜底的采纳门：填充亮度落在「对白 ≥3 与对填充 ≥3 两约束不可兼得」的窄带时
-        //         不采纳强制派生（采纳即破坏对白 ≥3 的首要约束）——保持深化结果，对白点恒 ≥3
+        //         不采纳强制派生（采纳即破坏对白 ≥3 的首要约束）——保持深化结果，对白点恒 ≥3；
+        //      ⑧ 描边兜底·纯黑：填充亮度落在「纯黑才够」的一小段——循环 16 步到不了纯黑，
+        //         直取纯黑后对填充、对白点双 ≥3
         {
             String savedMemoTheme = theme().getName();
             try {
@@ -938,6 +946,23 @@ public class AstSlider extends AstInteractiveComponent {
                     : "B2⑦ 前置：强制派生值将破坏对白点 ≥3（不可兼得带）";
             assertContrast(deriveThumbBorderInk(midFill, midTrackInk), Color.WHITE,
                     "slider 滑块描边（不可兼得窄带主题）on 白色圆点（首要约束保持）", 3.0f);
+
+            // ⑧ 描边兜底·深化方向的极限：填充亮度落在「纯黑才够」的一小段（约 0.10–0.12）——
+            //    ×0.9 循环 16 步（且逐步舍入）到不了纯黑、向亮派生又破坏对白 → 直取纯黑：双约束达标
+            Theme blackBand = new org.swelement.core.theme.ElementDarkTheme() {
+                /** 极端主题探针：灰主色（填充亮度约 0.10——纯黑恰可对其达 3:1）。 */
+                @Override public Color getPrimary() { return new Color(90, 90, 90); }
+                /** 极端主题探针：亮轨道（灰主色对之原样 ≥3 保留）。 */
+                @Override public Color getTrackBg() { return new Color(0xC0, 0xC0, 0xC0); }
+            };
+            Color blackBandFill = deriveTrackInk(blackBand);
+            assert blackBand.isDark() && blackBandFill.getRGB() == new Color(90, 90, 90).getRGB()
+                    : "B2⑧ 前置：灰主色原样保留为填充, got " + blackBandFill;
+            assert org.swelement.core.ElementTheme.contrastRatio(Color.BLACK, blackBandFill) >= 3.0f
+                    : "B2⑧ 前置：纯黑对该填充可达 3:1（两约束可兼得）";
+            Color blackBandBorder = deriveThumbBorderInk(blackBand, blackBandFill);
+            assertContrast(blackBandBorder, blackBandFill, "slider 滑块描边兜底（纯黑可达带）on 已选轨道", 3.0f);
+            assertContrast(blackBandBorder, Color.WHITE, "slider 滑块描边兜底（纯黑可达带）on 白色圆点", 3.0f);
         }
 
         // ---- M3#16 thumb/hover 通道脏区像素不变：两帧差分 confined + 双路等价 ----
