@@ -2,7 +2,7 @@
 
 JScrollPane 的主题化滚动条 UI 委托（B4 反馈修复 · 2026-11-02，源自 swing-project-hub 实战反馈 UP4 配方框架化）。深色主题下系统滚动条刺眼（浅灰白条）的根治方案——消费方不再需要自写约 60 行 `BasicScrollBarUI` 子类。
 
-- 颜色全部走主题 token（thumb = borderBase、track = fillBase），明暗主题热切自适应
+- 颜色全部走主题 token（thumb = borderBase 对轨道派生墨 ≥ 3.0:1（WCAG 1.4.11 把手）、track = fillBase），明暗主题热切自适应
 - 滚动条变细（8px）、圆角 thumb、隐藏上下箭头按钮（零尺寸）
 - 单位滚动步进 16px（比系统默认更跟手）
 

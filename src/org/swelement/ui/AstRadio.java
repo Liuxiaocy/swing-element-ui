@@ -307,7 +307,6 @@ public class AstRadio extends AstInteractiveComponent {
         float hover = hoverProgress();
         boolean enabled = isEnabled();
         Color primary = theme().getPrimary();
-        Color borderBase = theme().getBorderBase();
         Color fillBlank = theme().getFillBlank();
         // 评审批 D：禁用灰 #C0C4CC → fadeUntilContrast 派生（dark 下不再生硬浅灰）
         Color muted = disabledInk();
@@ -319,7 +318,12 @@ public class AstRadio extends AstInteractiveComponent {
             // 选中态白字彩底（实心态，按惯例不做 AA 断言）；fill 进度驱动背景与文字色平滑过渡
             bg = lerp(fillBlank, primary, fill);
             fg = lerp(theme().getTextRegular(), Color.WHITE, fill);
-            border = lerp(borderBase, primary, Math.max(fill, hover));
+            // Wave3 终审 I1：未选静止边框 borderBase 1.33:1 不达 1.4.11——未选环（静止→hover
+            // 全程）与圆形样式 paintComponent 同口径 controlBorder→checkInk 派生墨（≥3:1）；
+            // 选中进度边框并入原生 primary 填充（选中实心态＝既有文字态家族例外不动，fill=1
+            // 时边框与底同色，与改前逐位一致）
+            border = lerp(theme().getControlBorder(), checkInk(), hover);
+            border = lerp(border, primary, fill);
             // S-3 聚焦边框：lerp 到 primary 派生墨（≥3.0 非文本）
             float focus = focusProgress();
             if (focus > 0.01f) border = lerp(border, checkInk(), focus);
@@ -521,6 +525,36 @@ public class AstRadio extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedRadioTheme);
         }
         assert savedRadioTheme.equals(theme().getName()) : "AstRadio 自检应恢复原主题现场";
+
+        // Wave3 终审 I1：按钮样式未选边框（绘制级像素钉，双主题）——顶边 1px 描边像素
+        // 静止态=controlBorder、hover 终态=checkInk（撤回 borderBase/primary 即红）；
+        // 按钮样式选中态（实心彩底白字）遵循 Element 惯例属既有文字态家族例外，不在本钉范围
+        String savedRadioBtnTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                AstRadio rb = new AstRadio("选项");
+                rb.setButtonStyle(true);
+                rb.setSize(rb.getPreferredSize());
+                java.awt.image.BufferedImage bi = paintToImage(rb);
+                Color restBorder = new Color(bi.getRGB(bi.getWidth() / 2, 0));
+                assert restBorder.getRGB() == theme().getControlBorder().getRGB()
+                        : tn + " AstRadio 按钮样式未选静止边框应为 controlBorder, got " + restBorder;
+                assertContrast(restBorder, theme().getFillBlank(),
+                        tn + " AstRadio 按钮样式未选静止边框 on fillBlank (1.4.11)", 3.0f);
+                rb.anim.setProgress(org.swelement.core.AnimationManager.HOVER, 1f);   // hover 终态
+                java.awt.image.BufferedImage bhv = paintToImage(rb);
+                Color hoverBorder = new Color(bhv.getRGB(bhv.getWidth() / 2, 0));
+                assert hoverBorder.getRGB() == checkInk().getRGB()
+                        : tn + " AstRadio 按钮样式未选 hover 边框应收敛 checkInk, got " + hoverBorder;
+                assertContrast(hoverBorder, theme().getFillBlank(),
+                        tn + " AstRadio 按钮样式未选 hover 边框 on fillBlank (1.4.11)", 3.0f);
+                rb.anim.stopAll();
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedRadioBtnTheme);
+        }
+        assert savedRadioBtnTheme.equals(theme().getName()) : "AstRadio 按钮样式边框钉后主题现场应恢复";
 
         // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外圈焦点描边 =====
         // 终审修复：JDK8 上合成 FocusEvent 会被 KeyboardFocusManager 吞掉（不派发给组件监听器），

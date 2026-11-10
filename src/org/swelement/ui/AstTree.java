@@ -1210,7 +1210,7 @@ public class AstTree extends AstInteractiveComponent {
     /**
      * 绘制单行复选框：圆角方框 + 状态符号。
      * 未选 = fillBlank 底 + controlBorder 派生墨描边（Wave3 ⑥ N2 ≥3:1）；半选 = 加深 primary 底 + 白色短横线；
-     * 已选 = 加深 primary 底 + 白色对勾；禁用态灰化不画符号。
+     * 已选 = 加深 primary 底 + 白色对勾；禁用态灰化不画符号、描边回 borderBase（同 AstTriStateCheckBox）。
      *
      * @param g2 图形上下文
      * @param n  该行节点（状态由此派生）
@@ -1235,8 +1235,11 @@ public class AstTree extends AstInteractiveComponent {
             if (st == CheckState.CHECKED) drawCheck(g2, x, y);
             else if (st == CheckState.PARTIAL) drawDash(g2, x, y);
         }
-        // 描边（未选环 = controlBorder 派生墨，Wave3 ⑥ N2：borderBase 原值 1.33:1 不达 1.4.11）
-        Color border = enabled && st != CheckState.UNCHECKED ? fill : theme().getControlBorder();
+        // 描边（未选环 = controlBorder 派生墨，Wave3 ⑥ N2：borderBase 原值 1.33:1 不达 1.4.11）；
+        // 禁用态回 borderBase（Wave3 终审 M1：与 AstTriStateCheckBox 禁用描边同口径——WCAG
+        // 1.4.11 对 inactive 豁免，禁用统一轻描边「淡出」，不随未选环 token 加深）
+        Color border = !enabled ? theme().getBorderBase()
+                : (st != CheckState.UNCHECKED ? fill : theme().getControlBorder());
         g2.setColor(border);
         g2.setStroke(new BasicStroke(1f));
         g2.draw(box);
@@ -1760,6 +1763,62 @@ public class AstTree extends AstInteractiveComponent {
         }
         assertContrast(theme().getControlBorder(), theme().getFillBlank(),
                 "AstTree 未选环 on 行底 (1.4.11)", 3.0f);
+
+        // Wave3 终审 M1 钉（绘制级像素，按行采样复选框带——避开文字 AA 灰阶串扰）：禁用树
+        // 复选描边回 borderBase（与 AstTriStateCheckBox 同口径，inactive 豁免）——禁用带内
+        // 不得出现 controlBorder 系描边（启用未选环才是它）；启用对照：未选环 controlBorder 系
+        // 描边出现。撤回（禁用仍走 controlBorder）即红。
+        // 注：AstTree 复选框几何无 0.5f 像素内缩（与 AstCheckbox 默认样式不同），1f 描边
+        // 落在像素边界上呈 ~50% 覆盖——期望色按描边 token 对相邻底 50% 混合计（拖拽淡染
+        // 像素钉同口径，tol 8 吸收取整差）。
+        {
+            TreeNode m1r = new TreeNode("m1");
+            m1r.addChild(new TreeNode("a"));
+            m1r.addChild(new TreeNode("b"));
+            AstTree m1t = new AstTree(m1r);
+            m1t.setCheckable(true);
+            m1t.setSize(320, 200);
+            m1t.setEnabled(false);
+            java.awt.image.BufferedImage m1img = new java.awt.image.BufferedImage(
+                    320, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D m1g = m1img.createGraphics();
+            try { m1t.paint(m1g); } finally { m1g.dispose(); }
+            // 禁用：描边 borderBase 对 fillBase 50% 混合出现；controlBorder 对 fillBase 混合（撤修签名）为 0
+            Color m1DisExpect = ElementTheme.lerp(
+                    m1t.theme().getBorderBase(), m1t.theme().getFillBase(), 0.5f);
+            Color m1DisRevert = ElementTheme.lerp(
+                    m1t.theme().getControlBorder(), m1t.theme().getFillBase(), 0.5f);
+            int m1DisBase = 0, m1DisCtrl = 0;
+            for (int i = 0; i < m1t.flatRows.size(); i++) {
+                int d = m1t.flatRows.get(i).depth;
+                java.awt.image.BufferedImage band = m1img.getSubimage(
+                        m1t.checkboxX(d), 2 + i * m1t.rowH + (m1t.rowH - CHECK_BOX) / 2,
+                        CHECK_BOX, CHECK_BOX);
+                m1DisBase += countNear(band, m1DisExpect, 8);
+                m1DisCtrl += countNear(band, m1DisRevert, 8);
+            }
+            assert m1DisBase > 0
+                    : "M1：禁用复选描边应为 borderBase 系（TriState 同口径）";
+            assert m1DisCtrl == 0
+                    : "M1：禁用复选带不得出现 controlBorder 系描边（启用未选环专属）, px=" + m1DisCtrl;
+            m1t.setEnabled(true);
+            java.awt.image.BufferedImage m1img2 = new java.awt.image.BufferedImage(
+                    320, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D m1g2 = m1img2.createGraphics();
+            try { m1t.paint(m1g2); } finally { m1g2.dispose(); }
+            // 启用对照：controlBorder 对 fillBlank 50% 混合出现
+            Color m1EnExpect = ElementTheme.lerp(
+                    m1t.theme().getControlBorder(), m1t.theme().getFillBlank(), 0.5f);
+            int m1EnCtrl = 0;
+            for (int i = 0; i < m1t.flatRows.size(); i++) {
+                int d = m1t.flatRows.get(i).depth;
+                java.awt.image.BufferedImage band = m1img2.getSubimage(
+                        m1t.checkboxX(d), 2 + i * m1t.rowH + (m1t.rowH - CHECK_BOX) / 2,
+                        CHECK_BOX, CHECK_BOX);
+                m1EnCtrl += countNear(band, m1EnExpect, 8);
+            }
+            assert m1EnCtrl > 0 : "M1 对照：启用未选环描边为 controlBorder 系";
+        }
 
         // ---- dark 分支（回归：行背景/行文字曾硬编码白色，深色主题下白底浅字不可见）----
         // 修复后行底 = theme().getFillBlank()（element-dark #141414）、

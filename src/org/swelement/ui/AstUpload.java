@@ -2174,11 +2174,10 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             // 拖入高亮：2px primary 派生描边 + 浅 primary 底；撤除后回常态
             AstUpload ph = smp[0];
             int w = 420, h = ph.getPreferredSize().height;
-            Color baseBorder = ph.theme().getBorderBase();
             BufferedImage base = shot(ph, w, h);
             int midY = h / 2;
             assert !hasColorInk(base, 1, midY, 1, midY, ph.borderInk())
-                    : "基线：x=1 无 primary 描边（常态 1px borderBase）";
+                    : "基线：x=1 无 primary 描边（常态 1px controlBorder 描边）";
             ph.setDragHover(true);
             ph.anim.setProgress(ANIM_DRAG, 1f);   // 硬置终点（离屏探针不依赖时钟）
             BufferedImage drag = shot(ph, w, h);

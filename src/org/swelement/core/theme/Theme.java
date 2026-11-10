@@ -483,8 +483,9 @@ public interface Theme {
 
     /**
      * 控件边框墨（语义层 token，用途命名，Wave3 ⑥ 2026-11-10）：交互控件默认边框的
-     * 唯一取色口——输入族/选择器族默认边框、复选/单选未选环、分段外框、色块描边等
-     * WCAG 1.4.11「适用面」的控件边界图形。
+     * 唯一取色口——输入族/选择器族默认边框、复选/单选（含按钮样式）未选环、色块描边等
+     * WCAG 1.4.11「适用面」的控件边界图形（AstSegmented 分段外框参照面为 fillLight，
+     * 不归本 token——各组件按实际相邻面派生）。
      * <p>
      * 默认公式 {@code ElementTheme.ensureContrast(getBorderBase(), getFillBlank(), 3f)}
      * （AstRate.emptyStarInk / AstWaferMap 网格同款派生先例）：light 下 borderBase
@@ -511,8 +512,9 @@ public interface Theme {
      * light 下 borderLighter {@code #EBEEF5} 对白底仅 1.16:1，向黑派生至 ≈{@code #939599}
      * （3.00:1，仍是"浅灰底槽"观感）；dark 下 borderLighter {@code #363637} 对
      * {@code #141414} 仅 1.53:1，向亮派生至 ≈{@code #636364}（3.07:1）。
-     * AstSlider 未选轨（borderLight 基）同族同公式派生；滑块/滚动条把手等对 fillBase
-     * 参照的件不归本 token（各组件按实际相邻面派生）。
+     * 轨道族消费方（Slider 未选轨/Progress 底槽/Circular 轨道/箱线图须线/SPC 副图轴线）
+     * 直取本 token；滑块/滚动条把手等对 fillBase 参照的件不归本 token（各组件按实际
+     * 相邻面派生）。
      * <p>
      * 派生 token：两个内置主题以 static final 字段覆写（ThemeManager.selfCheck 双锚定）。
      *

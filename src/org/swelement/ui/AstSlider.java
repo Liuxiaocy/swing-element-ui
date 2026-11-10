@@ -724,7 +724,7 @@ public class AstSlider extends AstInteractiveComponent {
                 if (tn.equals("element-light")) {
                     // light 有意视觉变化（Wave3 ⑥）：轨道加深离开 #E4E7ED（派生 ≥3:1）
                     assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
-                            : "element-light 未选轨道应离开旧硬编码 #E4E7ED（1.33:1 级不达标）";
+                            : "element-light 未选轨道应离开旧硬编码 #E4E7ED（1.24:1 级不达标）";
                 }
                 // dark 必须真的走派生，不得残留 light 硬编码浅灰
                 assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()

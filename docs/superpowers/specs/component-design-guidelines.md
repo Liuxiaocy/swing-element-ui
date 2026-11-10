@@ -61,6 +61,30 @@ Color textColor = ElementTheme.pickTextColorForBg(bgColor);
 
 实心彩色按钮（白色文字在彩色背景上）遵循 Element UI 标准设计，视觉清晰但严格 WCAG 对比度可能不足。此类需在组件设计文档中明确标注为例外，并确保 hover/active 状态对比度提升。
 
+### 1.6 非文字对比度（WCAG 1.4.11，≥ 3:1，Wave3 起生效）
+
+「理解/操作组件所需的图形与边界」属 1.4.11 适用面，对相邻色**任何状态下 ≥ 3:1**（双主题）：
+
+- **交互控件边界**：输入框/选择器/色块等默认描边、复选/单选（含按钮样式）未选环、分段外框；
+- **状态指示图形**：选中/开关/步骤/徽点等状态载体（含选中底对页面底）；
+- **滑轨与把手**：滑块轨道、进度底槽、滚动条 thumb、拖拽把手——操作范围的图形载体。
+
+**豁免**（对照 Wave3 普查 E 族先例裁定）：纯装饰图形（表格行分隔线、图表网格/轴、
+浮层边框、容器装饰边等——识别由内容/布局/阴影承载）与 inactive 组件（禁用态，
+WCAG 明示豁免；库内按「淡出仍可辨」处理，如 AstTriStateCheckBox 禁用描边 borderBase）。
+
+**取色口义务（禁止直用中性三档做适用面图形）**：borderBase/Light/Lighter 对浅色底仅
+1.33/1.24/1.16:1，深色底 2.18/1.83/1.53:1——一律不达 3:1。新组件的适用面图形必须走：
+
+- 控件边框：`theme().getControlBorder()`（`ensureContrast(borderBase, fillBlank, 3f)` 唯一取色口）；
+- 轨道/底槽：`theme().getTrackBg()`（`ensureContrast(borderLighter, fillBlank, 3f)` 唯一取色口）；
+- 特殊参照面（fillLight/fillBase 等实际相邻面）：就地带 `ensureContrast`/`ensureContrastMemo`
+  派生（先例：AstSegmented.frameInk、AstScrollBarUI.thumbColor、AstInput.addonSeparatorInk）。
+
+**selfCheck 断言要求**：每个适用面图形补 `ElementTheme.assertContrast(fg, bg, where, 3f)`
+双主题断言（明暗各一），覆盖该图形的全部状态（默认/hover/选中/开关等；禁用态豁免不强制）；
+绘制级取色的关键路径宜加像素钉（采样描边像素 == 期望 token，撤修即红）。
+
 ## 2. 颜色系统
 
 ### 2.1 主题色板
@@ -188,6 +212,7 @@ ElementTheme.assertContrast(disabledFg, disabledBg, "Xxx disabled");
 代码审查时必须检查：
 
 - [ ] 所有状态的文字对比度 ≥ 4.5:1（运行 `java -ea` 自检验证）
+- [ ] 非文字适用面（控件边界/状态图形/滑轨把手）≥ 3:1 且走 `getControlBorder()`/`getTrackBg()` 或就地带派生，不直用 borderBase/Light/Lighter（§1.6，selfCheck 补 3f 双主题断言）
 - [ ] 无硬编码颜色值（使用 ElementTheme 常量或定义在类顶部的常量数组）
 - [ ] 动画使用 Animator，无 Thread.sleep 或手动 Timer
 - [ ] selfCheck() 包含对比度断言

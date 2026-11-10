@@ -53,6 +53,6 @@ big.setValue(50);
 | `getDiameter()` / `setDiameter(int)` | 环外径读写 |
 | `getStroke()` / `setStroke(int)` | 描边宽度读写 |
 
-颜色取主题 token：弧段 primary（对轨道对比度 ≥ 3.0:1，WCAG 1.4.11 非文字图形），轨道 borderLighter；环弧为非文字图形，豁免 4.5:1 文字对比度断言。
+颜色取主题 token：弧段 primary（对轨道对比度 ≥ 3.0:1，WCAG 1.4.11 非文字图形），轨道 `getTrackBg()`（borderLighter 派生墨，对页面底 ≥ 3.0:1）；环弧为非文字图形，豁免 4.5:1 文字对比度断言。
 
 自检：`java -ea -cp out org.swelement.ui.AstCircularProgress`

@@ -325,7 +325,6 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         float hover = hoverProgress();
         boolean enabled = isEnabled();
         Color primary = theme().getPrimary();
-        Color borderBase = theme().getBorderBase();
         Color fillBlank = theme().getFillBlank();
         Color muted = theme().getTextDisabled();   // light=#C0C4CC 逐位；dark 派生
 
@@ -336,7 +335,12 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
             // 选中态白字彩底（实心态，按惯例不做 AA 断言）；fill 进度驱动背景与文字色平滑过渡
             bg = lerp(fillBlank, primary, fill);
             fg = lerp(theme().getTextRegular(), Color.WHITE, fill);
-            border = lerp(borderBase, primary, Math.max(fill, hover));
+            // Wave3 终审 I1：未选静止边框 borderBase 1.33:1 不达 1.4.11——未选环（静止→hover
+            // 全程）与默认样式 paintComponent 同口径 controlBorder→checkedInk 派生墨（≥3:1）；
+            // 选中进度边框并入原生 primary 填充（选中实心态＝既有文字态家族例外不动，fill=1
+            // 时边框与底同色，与改前逐位一致）
+            border = lerp(theme().getControlBorder(), checkedInk(), hover);
+            border = lerp(border, primary, fill);
             // S-3 聚焦边框：lerp 到 primary 派生墨（≥3.0 非文本）
             float focus = focusProgress();
             if (focus > 0.01f) border = lerp(border, focusInk(), focus);
@@ -628,6 +632,36 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
             org.swelement.core.theme.ThemeManager.setCurrent(savedCbFocusTheme);
         }
         assert savedCbFocusTheme.equals(theme().getName()) : "checkbox 焦点矩阵后主题现场应恢复";
+
+        // Wave3 终审 I1：按钮样式未选边框（绘制级像素钉，双主题）——顶边 1px 描边像素
+        // 静止态=controlBorder、hover 终态=checkedInk（撤回 borderBase/primary 即红）；
+        // 选中态实心彩底为既有文字态家族例外，不在本钉范围
+        String savedCbBtnTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                AstCheckbox bb = new AstCheckbox("选项");
+                bb.setButtonStyle(true);
+                bb.setSize(bb.getPreferredSize());
+                java.awt.image.BufferedImage bi = paintToImage(bb);
+                Color restBorder = new Color(bi.getRGB(bi.getWidth() / 2, 0));
+                assert restBorder.getRGB() == theme().getControlBorder().getRGB()
+                        : tn + " 按钮样式未选静止边框应为 controlBorder, got " + restBorder;
+                assertContrast(restBorder, theme().getFillBlank(),
+                        tn + " 按钮样式未选静止边框 on fillBlank (1.4.11)", 3.0f);
+                bb.anim.setProgress(org.swelement.core.AnimationManager.HOVER, 1f);   // hover 终态
+                java.awt.image.BufferedImage bhv = paintToImage(bb);
+                Color hoverBorder = new Color(bhv.getRGB(bhv.getWidth() / 2, 0));
+                assert hoverBorder.getRGB() == checkedInk().getRGB()
+                        : tn + " 按钮样式未选 hover 边框应收敛 checkedInk, got " + hoverBorder;
+                assertContrast(hoverBorder, theme().getFillBlank(),
+                        tn + " 按钮样式未选 hover 边框 on fillBlank (1.4.11)", 3.0f);
+                bb.anim.stopAll();
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedCbBtnTheme);
+        }
+        assert savedCbBtnTheme.equals(theme().getName()) : "按钮样式边框钉后主题现场应恢复";
 
         // 禁用墨 token 化：dark 下不得残留 light 字面值 #C0C4CC（textDisabled dark=#8D9095，
         // 旧字面值在深底上视觉权重错误）

@@ -21,7 +21,7 @@ cb.doClick();   // 点击循环推进：INDETERMINATE → SELECTED（鼠标/Spac
 
 | 状态 | 语义 | 视觉 |
 |---|---|---|
-| UNSELECTED | 未选 | fillBlank 底 + borderBase 圆角描边，无符号 |
+| UNSELECTED | 未选 | fillBlank 底 + controlBorder 派生圆角描边（≥ 3.0:1，WCAG 1.4.11），无符号 |
 | INDETERMINATE | 半选（子级部分选中） | 加深 primary 底 + 白色短横线 |
 | SELECTED | 选中 | 加深 primary 底 + 白色对勾 |
 

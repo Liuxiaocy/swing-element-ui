@@ -6157,6 +6157,82 @@ class AstTableCore extends JComponent {
                 + " / (0,1)=" + cc.cellValueAt(0, 1);
         }
 
+        // --- Wave3 终审 M7：COMBO 列单击起编（clickCountToStart=1）+拖拽的「stop 成功提交落位」钉 ---
+        //     单击起编的按下同拍「记录拖拽候选 + 起编」（内核候选先于 UI），未做选择直接拖走——
+        //     落位时收口 stop 成功提交（提交落原 raw 0 格，随行平移到 raw 2）。纯鼠标全程可达的
+        //     stop 成功提交路径（stop 被拒的 NUMBER 非法输入须键盘先行产生）。
+        //     判别力：撤 moveRowForDrag 的 closeEditSession(true)（收口）即红——编辑器悬挂
+        //     （isEditing 仍 true）、无提交通知、无脏行。
+        {
+            AstTableModel m7m = new AstTableModel(Arrays.asList(
+                new AstTableColumn("A", 100),
+                new AstTableColumn("班次", 100)
+                    .editor(AstTableColumn.EditorType.COMBO, new String[]{"早", "中", "晚"})));
+            m7m.addRow("r0", "早");
+            m7m.addRow("r1", "早");
+            m7m.addRow("r2", "早");
+            AstTableCore m7c = new AstTableCore(m7m);
+            m7c.refresh();
+            CoreTable m7t = m7c.table;
+            int rh7 = m7c.rowHeight();
+            m7t.setSize(300, 3 * rh7);
+            m7t.doLayout();
+            m7c.setDragSortable(true);
+            final int[] m7Events = {0};
+            final int[] m7Raw = {-1};
+            final Object[] m7New = {null};
+            m7c.setCellEditListener(new CellEditListener() {
+                /**
+                 * 自检探针：M7 拖拽收口提交通知计数与参数（提交应发生在重排前——raw 0）。
+                 *
+                 * @param rawRow 数据行 raw 下标
+                 * @param leafCol 叶列下标
+                 * @param oldVal 编辑前值
+                 * @param newVal 编辑后值
+                 */
+                public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) {
+                    m7Events[0]++; m7Raw[0] = rawRow; m7New[0] = newVal;
+                }
+            });
+            Rectangle m7Cell = m7t.getCellRect(0, 1, false);
+            int m7x = m7Cell.x + m7Cell.width / 2, m7y = m7Cell.y + m7Cell.height / 2;
+            int m7Mods = InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK;
+            long m7Now = System.currentTimeMillis();
+            MouseEvent m7Single = new MouseEvent(m7t, MouseEvent.MOUSE_PRESSED,
+                m7Now, m7Mods, m7x, m7y, 1, false);
+            // 前置对照：默认 clickCountToStart=2，单击不进编辑（驱动同款单击事件）
+            assert !m7t.editCellAt(0, 1, m7Single) : "M7 前置：默认双击门槛下单击不进编辑";
+            // 单击起编配置（宿主合法配置：COMBO 单击开下拉），真实按下驱动
+            ((DefaultCellEditor) m7t.getDefaultEditor(Object.class)).setClickCountToStart(1);
+            // 离屏环境 BasicTableUI 起编后 repostEvent 把该按下转交 COMBO 编辑器误开下拉抛
+            // IllegalComponentStateException（t1EditStart 注记同因）——拖拽候选与编辑器均已
+            // 就绪（候选在 super 之前记录），捕获伪影后继续驱动拖拽段；有窗环境无异常亦成立
+            try {
+                m7t.dispatchEvent(m7Single);
+            } catch (java.awt.IllegalComponentStateException repostOffscreen) {
+                // 离屏重派发伪影，见上注
+            }
+            assert m7t.isEditing() && m7t.getEditorComponent() instanceof JComboBox
+                : "M7：单击起编（clickCountToStart=1 真实按下路径）";
+            JComboBox m7Combo = (JComboBox) m7t.getEditorComponent();
+            assert "早".equals(m7Combo.getSelectedItem()) : "M7：编辑器反映当前值 早";
+            // 同一按住的手势拖到表尾（间隙 3）再释放：落位收口
+            m7t.dispatchEvent(new MouseEvent(m7t, MouseEvent.MOUSE_DRAGGED, m7Now + 10,
+                m7Mods, m7x, 2 * rh7 + rh7 / 2, 1, false));
+            assert m7c.dragActiveForTest() : "M7：起编的按下同拍升级为拖拽（候选仍活）";
+            m7t.dispatchEvent(new MouseEvent(m7t, MouseEvent.MOUSE_RELEASED, m7Now + 20,
+                m7Mods, m7x, 2 * rh7, 1, false));
+            // 收口-提交-落位三联：编辑器关、提交通知落重排前 raw 0、脏行/覆盖层随行平移到 raw 2
+            assert !m7t.isEditing() : "M7：拖拽落位收口关闭编辑器（stop 成功）";
+            assert m7Events[0] == 1 && m7Raw[0] == 0 && "早".equals(m7New[0])
+                : "M7：stop 提交落重排前 raw 0（1 次, 早）, got " + m7Events[0] + " 次 raw="
+                + m7Raw[0] + " val=" + m7New[0];
+            assert "r1".equals(m7m.getValueAtView(0, 0)) && "r0".equals(m7m.getValueAtView(2, 0))
+                : "M7：重排后 [r1,r2,r0]";
+            assert m7c.isRawRowDirty(2) && !m7c.isRawRowDirty(0)
+                : "M7：提交覆盖层/脏行随行平移（raw0 → raw2）";
+        }
+
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
         String saved = ThemeManager.getCurrent().getName();
         try {
