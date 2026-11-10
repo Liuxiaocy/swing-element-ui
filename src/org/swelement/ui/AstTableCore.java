@@ -883,14 +883,15 @@ class AstTableCore extends JComponent {
 
     /**
      * 设置编辑开关（2.0 默认开启；关闭后双击/F2 不再进入编辑、粘贴不写入）。
-     * 编辑会话进行中关闭时取消当前编辑（{@code cancelCellEditing}——取消不提交，
-     * 半成品值不落覆盖层、不入撤销栈；与 Esc 取消同路径）。
+     * 编辑会话进行中关闭时取消当前编辑（取消不提交，半成品值不落覆盖层、不入撤销栈；
+     * 与 Esc 取消同路径——复审 Minor3：统一走 {@link #closeEditSession(boolean)} 公共入口，
+     * 附 removeEditor 兜底）。
      *
      * @param on true 允许编辑
      */
     void setEditingEnabled(boolean on) {
         this.editingEnabled = on;
-        if (!on && table.isEditing()) table.getCellEditor().cancelCellEditing();
+        if (!on) closeEditSession(false);
     }
 
     /** 编辑开关当前值（门面 {@code isEditable} 读侧；默认 true）。 */
@@ -1341,6 +1342,8 @@ class AstTableCore extends JComponent {
     /**
      * 按叶子列文本子串筛选；空查询清空该列条件；多列 AND。
      * 展开详情行跟随其数据行（数据行被滤掉则展开行同隐）。
+     * 进行中的单元格编辑先收口（stop 优先提交落原 raw——过滤可能滤隐藏被编辑行，先提交
+     * 保数据不丢；Wave2 复审 I1——表头漏斗弹层确定/清除走本内核直达路径，收口在此覆盖）。
      *
      * @param leafCol 叶子列索引
      * @param query   筛选文本；null 或空 = 清除该列条件
@@ -1349,6 +1352,7 @@ class AstTableCore extends JComponent {
     void setFilter(int leafCol, String query) {
         if (leafCol < 0 || leafCol >= bridge.getColumnCount())
             throw new IndexOutOfBoundsException("leafCol " + leafCol);
+        closeEditSession(true);   // 复审 I1：先校验后收口（越界不动编辑会话，removeRows 先例）
         if (query == null || query.isEmpty()) filterQueries.remove(leafCol);
         else filterQueries.put(leafCol, query);
         applyFilter();
@@ -1356,8 +1360,12 @@ class AstTableCore extends JComponent {
         repaint();
     }
 
-    /** 清除全部筛选条件。 */
+    /**
+     * 清除全部筛选条件。进行中的单元格编辑先收口（复审 I1：同 {@link #setFilter(int, String)}
+     * ——解除过滤重建视图前先提交，数据不丢）。
+     */
     void clearFilter() {
+        closeEditSession(true);   // 复审 I1：同 setFilter——先收口再解除过滤
         filterQueries.clear();
         applyFilter();
         revalidate();
