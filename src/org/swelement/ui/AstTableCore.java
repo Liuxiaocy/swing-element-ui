@@ -824,6 +824,11 @@ class AstTableCore extends JComponent {
      * 即时消失，<b>数据模型与编辑覆盖层不动——数据不丢</b>）；{@code true} 暂存列按
      * <b>叶子序</b>回插（本库表格默认关闭列拖动重排，视图序=叶子序，回插位=视图中
      * 模型索引更小的可见列数）。重复隐藏/恢复幂等。移出/回插后重算表头首选宽并重排重绘。
+     * <p>
+     * 编辑会话前置条件（Wave4 B1）：本方法触发的 {@code JTable.columnRemoved/columnAdded}
+     * 内自 {@code removeEditor}——进行中的编辑会被静默丢弃。收口由调用方（门面，唯一
+     * 入口）在校验与幂等判定之后、调用本方法之前执行（{@link #closeEditSession(boolean)}
+     * stop 优先）；新增内核直达调用点须同样先收口。
      *
      * @param leaf    叶子列索引（0..leafCount-1）
      * @param visible true 恢复可见；false 隐藏
@@ -1306,7 +1311,8 @@ class AstTableCore extends JComponent {
      * return（提交已落、removeEditor 紧随；再 stop 即重复提交 + 无限递归）。
      *
      * @param commit true 先尝试提交（removeRows/setSort/setPage/setPageSize/setFilter/clearFilter/
-     *                展开箭头两路/拖拽重排/门面 addRow·addRows 路径）；false 只取消（setRows/clearRows/
+     *                展开箭头两路/拖拽重排/门面 addRow·addRows 路径/门面 setColumnVisible 列结构
+     *                变更——Wave4 B1）；false 只取消（setRows/clearRows/
      *                setEditable(false) 关编辑）
      */
     void closeEditSession(boolean commit) {

@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
 
 import javax.swing.*;
@@ -168,31 +169,98 @@ public class AstCircularProgress extends AstDisplayComponent {
 
     /** 轨道对照面：轨道色合成到卡片面（fillBlank）后的实际可见色。 */
     private Color trackRef() {
-        return org.swelement.core.ElementTheme.composite(trackColor(), theme().getFillBlank());
+        return trackRef(theme());
     }
 
     /**
-     * 弧段 ink（Wave3 ⑥ N6 重派生）：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11）。
-     * <p>弧段角度是进度值的唯一载体（本组件无文字）→ 图形必需元素。
-     * N6 后轨道为中灰派生墨：light 下 ensureContrast 会推向白侧（近白弧段观感错误），
-     * 唯一正确方向是向黑深化（×0.9 循环，checkedFill 先例，与 AstProgress.barInk
-     * 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白分支（亮蓝弧段）。</p>
+     * 指定主题下的轨道对照面（{@link #trackRef()} 的主题参数化口径）：派生缓存按主题实例
+     * 键控，派生函数须对显式主题求值（Wave4 B2）。
      *
-     * @return 派生后的弧段 ink
+     * @param t 求值主题
+     * @return 该主题下轨道的实际可见色（不透明）
+     */
+    private static Color trackRef(Theme t) {
+        return org.swelement.core.ElementTheme.composite(t.getTrackBg(), t.getFillBlank());
+    }
+
+    /**
+     * 弧段 ink 派生缓存的键（Wave4 B2）：缓存所依的主题实例（<b>身份</b>比较）。
+     * <p>派生（{@link #deriveArcInk(Theme)}）是主题 token 的纯函数（primary / trackBg /
+     * fillBlank / isDark，无实例级取色入参），按主题实例缓存即完备（AstProgress.barInk
+     * 同款）。失效两道：① {@link #arcInk()} 每次取用按身份校验本键——组件出层期间
+     * （{@code removeNotify} 已摘除主题广播监听）发生的主题切换收不到
+     * {@link #onThemeUpdated}，身份键保证重新入层后首帧即取新值；②
+     * {@link #onThemeUpdated} 置空 {@link #arcInkCache}——同实例重播（如
+     * {@code ThemeManager.setDensity}）同样重派生。</p>
+     */
+    private transient Theme arcInkTheme;
+
+    /** 弧段 ink 派生缓存值（键见 {@link #arcInkTheme}）；null = 未派生 / 已失效。 */
+    private transient Color arcInkCache;
+
+    /**
+     * 弧段 ink（Wave3 ⑥ N6 重派生）：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11）。
+     * <p>弧段角度是进度值的唯一载体（本组件无文字）→ 图形必需元素。派生公式见
+     * {@link #deriveArcInk(Theme)}。</p>
+     * <p>Wave4 B2 memo 化：paint 每帧取用（不确定态旋转时逐帧重绘），原实现逐帧重跑
+     * ×0.9 循环（每轮一次 composite、一次 new Color、一组对比度幂运算）；现按主题实例
+     * 缓存，命中路径 = 取当前主题 + 引用比较，零派生零分配（失效口径见
+     * {@link #arcInkTheme}）。</p>
+     *
+     * @return 派生后的弧段 ink（同主题下恒为同一实例）
      */
     private Color arcInk() {
-        if (theme().isDark()) {
-            return org.swelement.core.ElementTheme.ensureContrastMemo(
-                    theme().getPrimary(), trackRef(), 3.0f);
+        Theme t = theme();
+        Color c = arcInkCache;
+        if (c == null || arcInkTheme != t) {
+            c = deriveArcInk(t);
+            arcInkCache = c;
+            arcInkTheme = t;
         }
-        Color c = theme().getPrimary();
+        return c;
+    }
+
+    /**
+     * 弧段 ink 派生公式（纯函数，只读入参主题的 token）。
+     * <p>N6 后轨道为中灰派生墨：light 下 ensureContrast 会推向白侧（近白弧段观感错误），
+     * 唯一正确方向是向黑深化（×0.9 循环，checkedFill 先例，与 AstProgress.barInk
+     * 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白分支（亮蓝弧段）。</p>
+     * <p>兜底（Wave4 B2，AstProgress.deriveBarInk 同款）：向黑深化只对「轨道比主色亮」
+     * 的主题有解——自定义主题未覆写 {@code isDark()}（接口默认 false）却配深色轨道时，
+     * 16 步后仍不达标，改由 {@code ensureContrast} 从 primary 原色按轨道明暗自选方向
+     * 强制派生（light 分支兜底后对任意主题恒 ≥3:1）。两内置主题不触发兜底，派生值与
+     * Wave3 逐位一致。</p>
+     *
+     * @param t 求值主题
+     * @return 对该主题轨道 ≥3.0:1 的弧段 ink
+     */
+    private static Color deriveArcInk(Theme t) {
+        Color primary = t.getPrimary();
+        Color ref = trackRef(t);
+        if (t.isDark()) {
+            return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 3.0f);
+        }
+        Color c = primary;
         int guard = 0;
-        while (org.swelement.core.ElementTheme.contrastRatio(c, trackRef()) < 3.0f && guard++ < 16) {
+        while (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f && guard++ < 16) {
             c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
                     Math.max(0, Math.round(c.getGreen() * 0.9f)),
                     Math.max(0, Math.round(c.getBlue() * 0.9f)));
         }
+        if (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f) {
+            c = org.swelement.core.ElementTheme.ensureContrast(primary, ref, 3.0f);   // 兜底：向黑深化不可达
+        }
         return c;
+    }
+
+    /**
+     * 主题变更：置空弧段 ink 缓存（Wave4 B2 失效点之二——跨实例切换另有 {@link #arcInk()}
+     * 的身份键兜住，此处覆盖同实例重播），再走基类重绘。
+     */
+    @Override
+    protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        arcInkCache = null;
+        super.onThemeUpdated(oldTheme, newTheme);
     }
 
     /**
@@ -356,6 +424,57 @@ public class AstCircularProgress extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCpTheme);
         }
         assert savedCpTheme.equals(theme().getName()) : "AstCircularProgress 自检应恢复原主题现场";
+
+        // ---- Wave4 B2：arcInk 派生 memo 化 + 兜底（AstProgress.barInk 同款五钉）：
+        //      ① 同主题连取同实例（命中路径零派生零分配）；② 切主题后取新值；
+        //      ③ 出层期切主题仍取新值（removeNotify 已摘除主题广播——主题实例身份键的判别钉）；
+        //      ④ 同实例重播经 onThemeUpdated 置空后重派生（以身份变化观测）；
+        //      ⑤ 兜底：light 标记 + 深色轨道 + 深色主色的极端自定义主题，向黑深化 16 步
+        //         不可达 3:1，强制 ensureContrast 派生后达标 ----
+        {
+            String savedMemoTheme = theme().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                AstCircularProgress mc = new AstCircularProgress();
+                Color lightInk = mc.arcInk();
+                assert lightInk == mc.arcInk() : "B2① 同主题连取应为同一实例（memo 命中零分配）";
+                assert lightInk.getRGB() == deriveArcInk(theme()).getRGB()
+                        : "B2① 缓存值应与当场派生逐位相等, got " + lightInk;
+                org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                Color darkInk = mc.arcInk();
+                assert darkInk.getRGB() == deriveArcInk(theme()).getRGB()
+                        : "B2② 切主题后应取新主题派生值（缓存已失效）, got " + darkInk;
+                assert darkInk.getRGB() != lightInk.getRGB()
+                        : "B2② 前置：明暗两主题派生值应不同（否则失效钉无判别力）";
+                assert darkInk == mc.arcInk() : "B2② 新主题下同样命中缓存";
+                mc.removeNotify();   // 出层：基类摘除主题广播监听（此后收不到 onThemeUpdated）
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                Color relit = mc.arcInk();
+                assert relit.getRGB() == lightInk.getRGB()
+                        : "B2③ 出层期切主题后仍应取新主题值（主题实例身份键）, got " + relit;
+                assert deriveArcInk(theme()) != deriveArcInk(theme())
+                        : "B2④ 前置：light 派生每次产出新实例（身份变化可观测重派生）";
+                mc.onThemeUpdated(theme(), theme());   // 同实例重播（setDensity 口径：old==new）
+                assert mc.arcInk() != relit && mc.arcInk().getRGB() == relit.getRGB()
+                        : "B2④ 同实例重播后应重派生（onThemeUpdated 置空缓存）、值不变";
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedMemoTheme);
+            }
+            assert savedMemoTheme.equals(theme().getName()) : "AstCircularProgress B2 钉后主题现场应恢复";
+
+            Theme extreme = new org.swelement.core.theme.ElementLightTheme() {
+                /** 极端主题探针：深色主色（对深轨道初始即不达标，循环会启动）。 */
+                @Override public Color getPrimary() { return new Color(0x1A, 0x3A, 0x6B); }
+                /** 极端主题探针：light 标记下的深色轨道（向黑深化永不可达 3:1）。 */
+                @Override public Color getTrackBg() { return new Color(0x20, 0x20, 0x20); }
+            };
+            Color extremeRef = trackRef(extreme);
+            assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支（×0.9 循环）";
+            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 3.0f
+                    : "B2⑤ 前置：主色对深轨道初始不达标";
+            assertContrast(deriveArcInk(extreme), extremeRef,
+                    "circular 弧段兜底（极端自定义主题）on 轨道", 3.0f);
+        }
 
         System.out.println("AstCircularProgress self-check OK");
     }

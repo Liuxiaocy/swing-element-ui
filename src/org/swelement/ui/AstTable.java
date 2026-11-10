@@ -1269,7 +1269,8 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * {@code AstTableCore#closeEditSession(boolean)}（Wave2 A1 抽出，两侧共用同一收口实现）。
      *
      * @param commit true 先尝试提交（removeRows/setPage/setPageSize/setFilter/clearFilter/
-     *                addRow/addRows 路径——Wave3 ① M3 同步；setSort 已不经本门面口——收口在
+     *                addRow/addRows 路径——Wave3 ① M3 同步；列结构变更 setColumnVisible——
+     *                Wave4 B1；setSort 已不经本门面口——收口在
      *                内核直达路径 {@code core.setSort} 校验后执行）；false 只取消（setRows/clearRows 整换数据）
      */
     private void closeEditSession(boolean commit) {
@@ -1331,13 +1332,24 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * <p>边界：内核经 TableColumn 移出/回插实现，本库表格默认关闭列拖动重排（视图序=叶子序），
      * 恢复位按叶子序计算；与列冻结/合并跨列的组合未定义（最小通道，列设置面板场景无此组合）。</p>
      *
+     * <p>进行中的单元格编辑先收口（Wave4 B1——列结构变更，与行收口同语义）：JDK
+     * {@code JTable.columnRemoved/columnAdded} 内自 {@code removeEditor}，未收口时隐藏/恢复
+     * <b>任一列</b>都会把进行中的编辑静默丢弃（编辑值蒸发：不落格、不标脏、不入撤销栈）；
+     * 现 stop 优先提交落原 raw 行，提交被拒（NUMBER 非法输入等）则取消。<b>先校验后收口</b>：
+     * 非法标题抛 IAE 且不动编辑会话（Wave3 ① M1 先例）；可见性未变化的幂等调用是 no-op
+     * ——不结构变更不收口（{@link #addRows(java.util.List)} 空列表先例）。</p>
+     *
      * @param title   列标题（非 null；须命中叶子列）
      * @param visible true 恢复可见；false 隐藏
-     * @throws IllegalArgumentException title 为 null 或未命中任何叶子列
+     * @throws IllegalArgumentException title 为 null 或未命中任何叶子列（此时编辑会话不动）
      */
     public void setColumnVisible(String title, boolean visible) {
         if (title == null) throw new IllegalArgumentException("title must not be null");
-        core.setColumnVisible(leafIndexOf(title), visible);
+        int leaf = leafIndexOf(title);   // 先校验（未知标题 IAE）——非法参数不动编辑会话（Wave3 ① M1 先例）
+        if (core.isLeafColumnVisible(leaf) == visible) return;   // 幂等 no-op：不结构变更不收口（addRows 空集先例）
+        closeEditSession(true);   // Wave4 B1：列结构变更前收口——JTable columnRemoved/columnAdded 自
+                                  // removeEditor 静默丢编辑；stop 优先提交落原 raw 行，被拒则取消
+        core.setColumnVisible(leaf, visible);
     }
 
     /**
@@ -5275,6 +5287,133 @@ System.out.println("AstTable self-check OK");
 
             x1.dispose(); x2.dispose(); x3.dispose(); x4.dispose(); x5.dispose();
             x6.dispose(); x7.dispose(); x8.dispose(); x9.dispose(); x10.dispose();
+        }
+
+        // ---- 批次A清理 Wave4 B1：setColumnVisible 列收口。JDK JTable 的 columnRemoved/
+        // columnAdded（隐藏/恢复列必经）内自 removeEditor——进行中的编辑被静默丢弃
+        //（编辑值蒸发：不落格、不标脏、不入撤销栈）。门面收口后 stop 优先提交落原 raw 行
+        //（与行收口同语义），被拒则取消；先校验后收口（null/未知标题 IAE 不动编辑会话——
+        // Wave3 ① M1 先例）；幂等 no-op 不收口（不结构变更——addRows 空集先例）----
+        {
+            // ① 编辑 b 行「值」列 → 隐藏前置列「名」（columnRemoved；视图列号左移）→
+            //    提交落 b：值在、行脏、可撤销（未收口时 removeEditor 收走会话——2改蒸发）
+            AstTable y1 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            y1.addRow("a", "1"); y1.addRow("b", "2"); y1.addRow("c", "3");
+            JTable jy1 = y1.core.getTable();
+            assert jy1.editCellAt(1, 1) : "B1① 前置：b 行「值」列进入编辑";
+            ((JTextField) jy1.getEditorComponent()).setText("2改");
+            y1.setColumnVisible("名", false);
+            assert !jy1.isEditing() : "B1① 隐藏列后编辑会话已收口";
+            assert "2改".equals(y1.getValueAt(1, 1)) && y1.isRowDirty(1) && y1.canUndo()
+                : "B1① 隐藏前置列：提交落 b（编辑值不蒸发）, got " + y1.getValueAt(1, 1);
+            y1.setColumnVisible("名", true);
+            assert "2改".equals(y1.getValueAt(1, 1)) && y1.getColumnCount() == 2
+                : "B1① 恢复列后视图两列、值仍在";
+
+            // ② 编辑「值」列 → 隐藏被编辑列自身：提交先落格、列暂离视图（数据/编辑覆盖层
+            //    不动）→ 恢复后编辑值在（「数据不丢」的列版钉）
+            AstTable y2 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            y2.addRow("a", "1"); y2.addRow("b", "2");
+            JTable jy2 = y2.core.getTable();
+            assert jy2.editCellAt(1, 1) : "B1② 前置：b 行「值」列进入编辑";
+            ((JTextField) jy2.getEditorComponent()).setText("2改");
+            y2.setColumnVisible("值", false);
+            assert !jy2.isEditing() : "B1② 隐藏被编辑列后编辑会话已收口";
+            assert "2改".equals(y2.getValueAt(1, 1)) && y2.isRowDirty(1)
+                : "B1② 提交先落格（叶子口径仍可读）, got " + y2.getValueAt(1, 1);
+            y2.setColumnVisible("值", true);
+            assert "2改".equals(y2.getValueAt(1, 1)) && y2.isColumnVisible("值")
+                : "B1② 恢复后编辑值仍在";
+
+            // ③ 编辑 b 行 → 恢复此前隐藏的列（addColumn+moveColumn：columnAdded 同样自
+            //    removeEditor、columnMoved 自 stop/cancel——双路径同样蒸发）→ 提交落 b
+            AstTable y3 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            y3.addRow("a", "1"); y3.addRow("b", "2"); y3.addRow("c", "3");
+            y3.setColumnVisible("名", false);   // 前置：名 已隐藏（此步无编辑在身）
+            JTable jy3 = y3.core.getTable();
+            assert jy3.editCellAt(1, 0) : "B1③ 前置：b 行（值 = 现视图列 0）进入编辑";
+            ((JTextField) jy3.getEditorComponent()).setText("2改");
+            y3.setColumnVisible("名", true);   // 恢复：columnAdded + columnMoved
+            assert !jy3.isEditing() : "B1③ 恢复列后编辑会话已收口（stop 提交）";
+            assert "a".equals(y3.getValueAt(0, 0)) && "2改".equals(y3.getValueAt(1, 1))
+                && y3.isRowDirty(1)
+                : "B1③ 恢复列：提交落 b（值列）、a 不受串写, got "
+                + y3.getValueAt(0, 0) + "/" + y3.getValueAt(1, 1);
+
+            // ④ stop 被拒（NUMBER 非法输入）→ cancel 兜底：会话关、值不动、不脏、无撤销单元
+            //   （未收口时 removeEditor 同样关会话——本钉锚定收口路径的 cancel 语义，I1③ 同款）
+            AstTable y4 = new AstTable(new AstTableColumn[]{ new AstTableColumn("名", 80),
+                new AstTableColumn("值", 80).editor(AstTableColumn.EditorType.NUMBER)});
+            y4.addRow("a", 1); y4.addRow("b", 2);
+            JTable jy4 = y4.core.getTable();
+            assert jy4.editCellAt(1, 1) : "B1④ 前置：b 行 NUMBER 列进入编辑";
+            ((JTextField) jy4.getEditorComponent()).setText("abc");   // JFormattedTextField：提交闸门拒绝
+            y4.setColumnVisible("名", false);
+            assert !jy4.isEditing() : "B1④ stop 被拒（非法输入）→ cancel 兜底收口";
+            assert Integer.valueOf(2).equals(y4.getValueAt(1, 1)) && !y4.isRowDirty(1) && !y4.canUndo()
+                : "B1④ 取消不提交（b 值仍 2）, got " + y4.getValueAt(1, 1);
+
+            // ⑤ 非法参数不动编辑会话（先校验后收口）：null/未知标题 → IAE 且编辑器仍开
+            AstTable y5 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            y5.addRow("a", "1"); y5.addRow("b", "2");
+            JTable jy5 = y5.core.getTable();
+            assert jy5.editCellAt(1, 0) : "B1⑤ 前置：b 行进入编辑";
+            ((JTextField) jy5.getEditorComponent()).setText("b改");
+            boolean y5Threw = false;
+            try { y5.setColumnVisible(null, false); }
+            catch (IllegalArgumentException e) { y5Threw = true; }
+            assert y5Threw : "B1⑤ null 标题应 IAE"; y5Threw = false;
+            try { y5.setColumnVisible("不存在", false); }
+            catch (IllegalArgumentException e) { y5Threw = true; }
+            assert y5Threw : "B1⑤ 未知标题应 IAE";
+            assert jy5.isEditing() : "B1⑤ 非法参数不动编辑会话（编辑器仍开——先校验后收口）";
+            assert "b".equals(y5.getValueAt(1, 0)) && y5.getDirtyRows().length == 0
+                : "B1⑤ 未提交（值不动、不脏）, got " + y5.getValueAt(1, 0);
+            jy5.getCellEditor().cancelCellEditing();   // 收尾：取消悬挂会话
+
+            // ⑥ 幂等 no-op 不收口（不结构变更——addRows 空集先例）：已隐藏再隐藏 /
+            //    本就可见再恢复，编辑会话保持
+            y5.setColumnVisible("值", false);   // 无编辑在身的结构变更（B1⑤ 已收口）
+            assert jy5.editCellAt(1, 0) : "B1⑥ 前置：b 行进入编辑";
+            ((JTextField) jy5.getEditorComponent()).setText("b改");
+            y5.setColumnVisible("值", false);   // 已隐藏再隐藏：no-op
+            assert jy5.isEditing() : "B1⑥ 幂等隐藏不动编辑会话";
+            y5.setColumnVisible("名", true);    // 本就可见再恢复：no-op
+            assert jy5.isEditing() : "B1⑥ 幂等恢复不动编辑会话";
+            jy5.getCellEditor().cancelCellEditing();   // 收尾
+            y5.setColumnVisible("值", true);    // 复原可见性
+
+            // ⑦ I1 重入守卫沿用（列版）：CellEditListener 回调内 setColumnVisible——
+            //    editingStopped 置位窗口内收口早退（提交已落、removeEditor 紧随），
+            //    提交恰一次、无递归、列隐藏生效
+            AstTable y6 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            y6.addRow("a", "1"); y6.addRow("b", "2");
+            JTable jy6 = y6.core.getTable();
+            final AstTable y6t = y6;
+            final int[] y6Edits = {0};
+            y6.addCellEditListener(new AstTableCore.CellEditListener() {
+                /** 自检探针：提交回调内隐藏一列（I1 再入路径 · 列版）。 */
+                @Override public void cellEdited(int rawRow, int leafCol, Object oldVal, Object newVal) {
+                    y6Edits[0]++;
+                    y6t.setColumnVisible("名", false);   // 回调内再入收口（未防再入时二次 editingStopped → 重复提交 + 递归）
+                }
+            });
+            assert jy6.editCellAt(1, 0) : "B1⑦ 前置：b 行进入编辑";
+            ((JTextField) jy6.getEditorComponent()).setText("b改");
+            jy6.getCellEditor().stopCellEditing();   // 模拟 Enter（未防再入时此处递归崩溃）
+            assert y6Edits[0] == 1 : "B1⑦ 提交恰一次（回调内列收口经 stoppingEdit 早退）, got " + y6Edits[0];
+            assert !jy6.isEditing() : "B1⑦ 会话正常收束";
+            assert "b改".equals(y6.getValueAt(1, 0)) && y6.isRowDirty(1) && y6.core.undoUnitCount() == 1
+                : "B1⑦ 提交落 b、恰一个撤销单元, got " + y6.getValueAt(1, 0);
+            assert !y6.isColumnVisible("名") && y6.getColumnCount() == 2
+                : "B1⑦ 回调内的列隐藏真生效（叶子口径仍两列）";
+
+            y1.dispose(); y2.dispose(); y3.dispose(); y4.dispose(); y5.dispose(); y6.dispose();
         }
 
         // ---- A4 终审 I2：门面数据视图行 → raw 换算（rawRowOf / getSelectedRawRows）——与

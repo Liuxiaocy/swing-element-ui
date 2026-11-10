@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
 
 import javax.swing.*;
@@ -156,7 +157,18 @@ public class AstProgress extends AstDisplayComponent {
      * @return 轨道的实际可见色（不透明）
      */
     private Color trackRef() {
-        return org.swelement.core.ElementTheme.composite(trackColor(), theme().getFillBlank());
+        return trackRef(theme());
+    }
+
+    /**
+     * 指定主题下的轨道对照面（{@link #trackRef()} 的主题参数化口径）：派生缓存按主题实例
+     * 键控，派生函数须对显式主题求值（Wave4 B2）。
+     *
+     * @param t 求值主题
+     * @return 该主题下轨道的实际可见色（不透明）
+     */
+    private static Color trackRef(Theme t) {
+        return org.swelement.core.ElementTheme.composite(t.getTrackBg(), t.getFillBlank());
     }
 
     /**
@@ -182,29 +194,84 @@ public class AstProgress extends AstDisplayComponent {
     }
 
     /**
+     * 填充条 ink 派生缓存的键（Wave4 B2）：缓存所依的主题实例（<b>身份</b>比较）。
+     * <p>派生（{@link #deriveBarInk(Theme)}）是主题 token 的纯函数（primary / trackBg /
+     * fillBlank / isDark，无实例级取色入参）——本组件无取色 setter，按主题实例缓存即完备
+     * （AstColorPicker.svCache 键值字段同款）。失效两道：① {@link #barInk()} 每次取用按
+     * 身份校验本键——组件出层期间（{@code removeNotify} 已摘除主题广播监听）发生的主题
+     * 切换收不到 {@link #onThemeUpdated}，身份键保证重新入层后首帧即取新值；②
+     * {@link #onThemeUpdated} 置空 {@link #barInkCache}——同实例重播（如
+     * {@code ThemeManager.setDensity}）同样重派生。</p>
+     */
+    private transient Theme barInkTheme;
+
+    /** 填充条 ink 派生缓存值（键见 {@link #barInkTheme}）；null = 未派生 / 已失效。 */
+    private transient Color barInkCache;
+
+    /**
      * 填充条 ink（Wave3 ⑥ N6 重派生）：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11）。
      * <p>showText 时百分比文字与填充条表达同一信息（冗余豁免口径），
-     * 但 showText(false) 时填充条是唯一进度指示，故统一按达标派生。
-     * N6 后轨道为中灰派生墨，light 下 ensureContrast 会把 primary 推向白侧（近白填充
+     * 但 showText(false) 时填充条是唯一进度指示，故统一按达标派生。派生公式见
+     * {@link #deriveBarInk(Theme)}。</p>
+     * <p>Wave4 B2 memo 化：paint 每帧取用，原实现逐帧重跑 ×0.9 循环（每轮一次 composite、
+     * 一次 new Color、一组对比度幂运算）；现按主题实例缓存，命中路径 = 取当前主题 + 引用
+     * 比较，零派生零分配（失效口径见 {@link #barInkTheme}）。</p>
+     *
+     * @return 派生后的填充条 ink（同主题下恒为同一实例）
+     */
+    private Color barInk() {
+        Theme t = theme();
+        Color c = barInkCache;
+        if (c == null || barInkTheme != t) {
+            c = deriveBarInk(t);
+            barInkCache = c;
+            barInkTheme = t;
+        }
+        return c;
+    }
+
+    /**
+     * 填充条 ink 派生公式（纯函数，只读入参主题的 token）。
+     * <p>N6 后轨道为中灰派生墨，light 下 ensureContrast 会把 primary 推向白侧（近白填充
      * 观感错误），唯一正确方向是向黑深化（×0.9 循环，AstTriStateCheckBox.checkedFill
      * 先例，与 AstSlider.trackInk 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白
      * 分支派生（亮蓝填充）。</p>
+     * <p>兜底（Wave4 B2）：向黑深化只对「轨道比主色亮」的主题有解——自定义主题未覆写
+     * {@code isDark()}（接口默认 false）却配深色轨道时，深化越走越贴近轨道，16 步后仍
+     * 不达标。此时改由 {@code ensureContrast} 从 primary 原色按轨道明暗自选方向强制派生
+     * （深化 16 步仍不达标 ⟹ 轨道亮度低于约 0.19 ⟹ 向白方向必可达 3:1——故 light 分支
+     * 兜底后对任意主题恒 ≥3:1）。两内置主题不触发兜底，派生值与 Wave3 逐位一致。</p>
      *
-     * @return 派生后的填充条 ink
+     * @param t 求值主题
+     * @return 对该主题轨道 ≥3.0:1 的填充条 ink
      */
-    private Color barInk() {
-        if (theme().isDark()) {
-            return org.swelement.core.ElementTheme.ensureContrastMemo(
-                    theme().getPrimary(), trackRef(), 3.0f);
+    private static Color deriveBarInk(Theme t) {
+        Color primary = t.getPrimary();
+        Color ref = trackRef(t);
+        if (t.isDark()) {
+            return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 3.0f);
         }
-        Color c = theme().getPrimary();
+        Color c = primary;
         int guard = 0;
-        while (org.swelement.core.ElementTheme.contrastRatio(c, trackRef()) < 3.0f && guard++ < 16) {
+        while (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f && guard++ < 16) {
             c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
                     Math.max(0, Math.round(c.getGreen() * 0.9f)),
                     Math.max(0, Math.round(c.getBlue() * 0.9f)));
         }
+        if (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f) {
+            c = org.swelement.core.ElementTheme.ensureContrast(primary, ref, 3.0f);   // 兜底：向黑深化不可达
+        }
         return c;
+    }
+
+    /**
+     * 主题变更：置空填充条 ink 缓存（Wave4 B2 失效点之二——跨实例切换另有 {@link #barInk()}
+     * 的身份键兜住，此处覆盖同实例重播），再走基类重绘。
+     */
+    @Override
+    protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
+        barInkCache = null;
+        super.onThemeUpdated(oldTheme, newTheme);
     }
 
     /**
@@ -276,6 +343,61 @@ public class AstProgress extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedProgressTheme);
         }
         assert savedProgressTheme.equals(theme().getName()) : "AstProgress 自检应恢复原主题现场";
+
+        // ---- Wave4 B2：barInk 派生 memo 化 + 兜底。派生是主题 token 的纯函数，原实现每帧
+        //      paint 重跑 ×0.9 循环（逐轮 composite + new Color + 对比度幂运算）。五钉：
+        //      ① 同主题连取同实例（命中路径零派生零分配——ThemeManager 测试 12.55 同款口径）；
+        //      ② 切主题后取新值（与当场重派生逐位相等，且明暗两值不同——失效钉有判别力）；
+        //      ③ 出层期切主题仍取新值：removeNotify 已摘除主题广播监听，收不到
+        //         onThemeUpdated——只靠广播置空会返回旧主题的陈旧墨（主题实例身份键的判别钉）；
+        //      ④ 同实例重播（setDensity 即 old==new==当前主题）经 onThemeUpdated 置空后重派生
+        //         （light 派生每次产出新实例——以身份变化观测重派生）；
+        //      ⑤ 兜底：light 标记 + 深色轨道 + 深色主色的极端自定义主题——向黑深化越走越贴近
+        //         深轨道，16 步不可达 3:1，强制 ensureContrast 派生后达标 ----
+        {
+            String savedMemoTheme = theme().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                AstProgress mp = new AstProgress();
+                Color lightInk = mp.barInk();
+                assert lightInk == mp.barInk() : "B2① 同主题连取应为同一实例（memo 命中零分配）";
+                assert lightInk.getRGB() == deriveBarInk(theme()).getRGB()
+                        : "B2① 缓存值应与当场派生逐位相等, got " + lightInk;
+                org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                Color darkInk = mp.barInk();
+                assert darkInk.getRGB() == deriveBarInk(theme()).getRGB()
+                        : "B2② 切主题后应取新主题派生值（缓存已失效）, got " + darkInk;
+                assert darkInk.getRGB() != lightInk.getRGB()
+                        : "B2② 前置：明暗两主题派生值应不同（否则失效钉无判别力）";
+                assert darkInk == mp.barInk() : "B2② 新主题下同样命中缓存";
+                mp.removeNotify();   // 出层：基类摘除主题广播监听（此后收不到 onThemeUpdated）
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                Color relit = mp.barInk();
+                assert relit.getRGB() == lightInk.getRGB()
+                        : "B2③ 出层期切主题后仍应取新主题值（主题实例身份键）, got " + relit;
+                assert deriveBarInk(theme()) != deriveBarInk(theme())
+                        : "B2④ 前置：light 派生每次产出新实例（身份变化可观测重派生）";
+                mp.onThemeUpdated(theme(), theme());   // 同实例重播（setDensity 口径：old==new）
+                assert mp.barInk() != relit && mp.barInk().getRGB() == relit.getRGB()
+                        : "B2④ 同实例重播后应重派生（onThemeUpdated 置空缓存）、值不变";
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedMemoTheme);
+            }
+            assert savedMemoTheme.equals(theme().getName()) : "AstProgress B2 钉后主题现场应恢复";
+
+            Theme extreme = new org.swelement.core.theme.ElementLightTheme() {
+                /** 极端主题探针：深色主色（对深轨道初始即不达标，循环会启动）。 */
+                @Override public Color getPrimary() { return new Color(0x1A, 0x3A, 0x6B); }
+                /** 极端主题探针：light 标记下的深色轨道（向黑深化永不可达 3:1）。 */
+                @Override public Color getTrackBg() { return new Color(0x20, 0x20, 0x20); }
+            };
+            Color extremeRef = trackRef(extreme);
+            assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支（×0.9 循环）";
+            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 3.0f
+                    : "B2⑤ 前置：主色对深轨道初始不达标";
+            assertContrast(deriveBarInk(extreme), extremeRef,
+                    "progress 填充条兜底（极端自定义主题）on 轨道", 3.0f);
+        }
 
         // ---- M3#16 fill 通道脏区像素不变：两帧差分 confined + 双路等价（同前帧，脏区内逐位） ----
         {
