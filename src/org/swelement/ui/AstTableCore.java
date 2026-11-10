@@ -1324,8 +1324,8 @@ class AstTableCore extends JComponent {
      */
     void setSort(int leafCol, AstTableModel.SortDir dir) {
         if (dir == null) throw new IllegalArgumentException("dir must not be null");
-        closeEditSession(true);   // Wave2 A1：表头点击路径收口（门面 setSort 侧已收口，双重关闭无害——
-                                  // isEditing=false 即跳过）；stop 优先按正确 raw 提交
+        closeEditSession(true);   // Wave2 A1：表头点击路径收口（门面 setSort 经此汇入单点收口——
+                                  // 755d549 起门面侧无独立关闭）；stop 优先按正确 raw 提交
         src.sort(leafCol, dir);
         sortApplyCount++;
         refresh();

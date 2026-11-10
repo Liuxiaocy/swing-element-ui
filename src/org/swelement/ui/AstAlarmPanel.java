@@ -104,7 +104,7 @@ public class AstAlarmPanel extends AstContainerComponent {
 
     /**
      * 报警生命周期回调（可选）：add/acknowledge（逐条确认与 acknowledgeAll 的
-     * 每次未确认→已确认转移各触发一次）/remove。setAlarmListener(null) 清除。
+     * 每次未确认→已确认转移各触发一次）/remove。清除用 {@link #removeAlarmListener}。
      */
     public interface AlarmListener {
         /** 条目新增后回调（EDT）。 */

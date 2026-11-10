@@ -62,7 +62,7 @@ setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增�
 |---|---|
 | `setSelectedRow(int)` / `setSelectedRows(int[])` / `getSelectedRow(s)` / `clearRowSelection` / `setSelectionMode` | 视图行口径；SINGLE/MULTIPLE |
 | `rawRowOf(int dataRow)` / `getSelectedRawRows()`（A4 终审） | 视图行 → raw：前者单行（越界 IOOBE），后者与 `getSelectedRows()` 逐位对应（同长同序）；排序 + 表头漏斗筛选 + 展开详情行下均与 `getValueAt` 同一索引空间 |
-| `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源）；`setSort` / `setFilter` / `clearFilter` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；表头点击路径 Wave2 A1、`setFilter`/`clearFilter` Wave2 A3+复审 I1 收口——**含表头漏斗弹层内核直达路径**，收口在内核校验后执行；自此覆盖全部结构变更路径） |
+| `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源）；`setSort` / `setFilter` / `clearFilter` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；表头点击路径 Wave2 A1、`setFilter`/`clearFilter` Wave2 A3+复审 I1 收口——**含表头漏斗弹层内核直达路径**，收口在内核校验后执行；八路径（removeRows/setRows/clearRows/setSort/setPage/setPageSize/setFilter/clearFilter）全覆盖；展开箭头/拖拽重排/排序下 `addRow` 三条 opt-in 路径为既有未收口面（Wave3 台账）） |
 | `setColumnVisible(title, b)` / `isColumnVisible` / `setColumnRenderer(title, renderer)` / **`setColumnWidth(title, px)`**（批三） | 按标题定位叶子列；宽度走 Swing 列模型（<40 钳 COL_MIN_W） |
 | `setSummary(leafCol, Aggregator)` / `clearSummary` | 表尾合计行 |
 
