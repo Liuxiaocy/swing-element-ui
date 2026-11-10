@@ -9,7 +9,7 @@
 | 方法 | 语义与边界 |
 |---|---|
 | `setRows(List<Object[]>)` | 整表替换（防御拷贝）。**副作用**：进行中的单元格编辑先取消（不提交——A4 终审：原编辑器仍绑旧视图行号，事后提交串到新数据同号行）、清编辑覆盖层与撤销栈（raw 键控语义失效）、清选择；diff 后触发行闪示 |
-| `addRow(Object... values)` / `addRows(List)` | 尾部追加；列数不符抛 IAE |
+| `addRow(Object... values)` / `addRows(List)` | 尾部追加；列数不符抛 IAE。排序激活时新行经模型重建入排序位（置换视图行号）——体首先收口进行中的编辑（stop 优先提交落原 raw 行、随排序保持，被拒则取消；Wave3 ①；无排序时收口为幂等 no-op） |
 | `clearRows()` | 清空（覆盖层/撤销同清；进行中的编辑取消不提交） |
 | `getValueAt(int row, int col)` | **实效值**：编辑覆盖层优先，回落模型值。行号为视图行（含详情行语义） |
 | `setValueAt(int rawRow, int leafCol, Object value)`（A4） | 程序化写格，**raw 行**坐标（排序/筛选稳定）。走编辑覆盖层——与用户编辑同链：标脏、入撤销栈、`CellEditListener`/列值监听通知、重绘；不写回模型。**同实效值写入、或 `null` 施于未编辑格（无覆盖条目）：完全 no-op**（不写覆盖层/不标脏/不通知/不入栈——A4 终审裁定，有意偏离用户编辑提交的边界行为：后台同步循环反复写同值不标脏）；`null` = 清除该格编辑（删覆盖条目、回模型原值，行内无残余编辑时摘脏；实效值有变时可撤销）；不受 `setEditable` 门控；行/列越界 IOOBE（消息附界） |
@@ -62,7 +62,7 @@ setCellForeground/setRowForeground）、定位（scrollToRow）与程序化增�
 |---|---|
 | `setSelectedRow(int)` / `setSelectedRows(int[])` / `getSelectedRow(s)` / `clearRowSelection` / `setSelectionMode` | 视图行口径；SINGLE/MULTIPLE |
 | `rawRowOf(int dataRow)` / `getSelectedRawRows()`（A4 终审） | 视图行 → raw：前者单行（越界 IOOBE），后者与 `getSelectedRows()` 逐位对应（同长同序）；排序 + 表头漏斗筛选 + 展开详情行下均与 `getValueAt` 同一索引空间 |
-| `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源）；`setSort` / `setFilter` / `clearFilter` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；表头点击路径 Wave2 A1、`setFilter`/`clearFilter` Wave2 A3+复审 I1 收口——**含表头漏斗弹层内核直达路径**，收口在内核校验后执行；八路径（removeRows/setRows/clearRows/setSort/setPage/setPageSize/setFilter/clearFilter）全覆盖；展开箭头/拖拽重排/排序下 `addRow` 三条 opt-in 路径为既有未收口面（Wave3 台账）） |
+| `setSort(leafCol, SortDir)` / `setFilter(leafCol, query)` / `clearFilter` / `getColumnFilter` | 排序/筛选后 raw 行号不变（查询稳定性的来源）；`setSort` / `setFilter` / `clearFilter` 前先收口进行中编辑——stop 优先提交落原 raw 行（批次A①；表头点击路径 Wave2 A1、`setFilter`/`clearFilter` Wave2 A3+复审 I1 收口——**含表头漏斗弹层内核直达路径**，收口在内核校验后执行；`setSort` 的 leafCol 界校验前置——越界 IOOBE 不动编辑会话，Wave3 ① 1.4）。编辑会话收口自此覆盖**全部结构变更路径**（removeRows/setRows/clearRows/setSort/setPage/setPageSize/setFilter/clearFilter + 展开箭头两路（C7 详情/树形）/拖拽重排/排序下 `addRow`·`addRows`——Wave2 登记的三条 opt-in 未收口面已于 Wave3 ① 清零） |
 | `setColumnVisible(title, b)` / `isColumnVisible` / `setColumnRenderer(title, renderer)` / **`setColumnWidth(title, px)`**（批三） | 按标题定位叶子列；宽度走 Swing 列模型（<40 钳 COL_MIN_W） |
 | `setSummary(leafCol, Aggregator)` / `clearSummary` | 表尾合计行 |
 

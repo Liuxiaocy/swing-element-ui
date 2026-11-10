@@ -522,10 +522,15 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     // --- Public API（行号口径见类 javadoc：数据视图行号，展开行不占号）---
     /**
      * 添加一行数据。
+     * <p>
+     * 排序激活时新行经模型重建入排序位——编辑器绑定的旧视图行号被置换（Wave3 ①：
+     * 未收口时事后提交串到换位后同号行），体首先收口进行中的单元格编辑（stop 优先提交
+     * 按当前正确 raw 落原行、随排序保持；提交被拒则取消）。</p>
      *
      * @param values 行数据值，长度必须匹配叶子列数，不能包含 null 元素
      */
     public void addRow(Object... values) {
+        closeEditSession(true);      // Wave3 ①：排序下新行入排序位置换视图行号——先收口（无排序时幂等 no-op）
         model.addRow(values);          // null/arity 守卫在模型（IllegalArgumentException，旧口径）
         core.refresh();
         syncEmptyState();
@@ -535,10 +540,13 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * <p>
      * 视图只重建一次：逐行 {@link #addRow(Object...)} 循环导入大数据为 O(n²)，
      * 本接口 O(n)。校验失败整批拒绝（事务性）。
+     * 排序激活时新行经模型重建入排序位——体首先收口进行中的单元格编辑（Wave3 ①，同
+     * {@link #addRow(Object...)}）。</p>
      *
      * @param rows 行数据列表
      */
     public void addRows(java.util.List<Object[]> rows) {
+        closeEditSession(true);      // Wave3 ①：同 addRow——排序下新行入排序位置换视图行号
         model.addRows(rows);           // null/arity 守卫在模型（IllegalArgumentException，同 addRow）
         core.refresh();
         syncEmptyState();
@@ -974,11 +982,13 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 按叶子列排序（升/降/无）；切换会清空选择。
      * 排序按 src 原始值比较（编辑值不参与排序键，见类 javadoc 语义变化申报 3）。
      * 进行中的单元格编辑先收口（stop 提交按正确 raw 落格、随换位保持；提交被拒则取消
-     * ——收口在内核 {@code core.setSort} 校验后执行，Wave2 复审 Minor2：非法参数不动编辑会话）。
+     * ——收口在内核 {@code core.setSort} 校验后执行，Wave2 复审 Minor2：非法参数不动编辑
+     * 会话；Wave3 ① 1.4 补齐 leafCol 界校验前置——越界 IOOBE 同样不动编辑会话）。
      *
      * @param leafCol 叶子列索引
      * @param dir     排序方向
      * @throws IllegalArgumentException 如果 dir 为 null
+     * @throws IndexOutOfBoundsException 如果 leafCol 越界
      */
     public void setSort(int leafCol, AstTableModel.SortDir dir) {
         core.setSort(leafCol, dir);
@@ -4997,6 +5007,155 @@ System.out.println("AstTable self-check OK");
             assert "b改".equals(w4.getValueAt(1, 0)) && w4.isRowDirty(1) : "A④ redo 恢复 b改（行脏）";
 
             w1.dispose(); w2.dispose(); w3.dispose(); w4.dispose();
+        }
+
+        // ---- 批次A清理 Wave3 ①：opt-in 收口组——展开箭头（C7/树）两路 / 拖拽重排 / 排序下
+        // addRow·addRows + setSort leafCol 先校验。前四路是 Wave2「八路径」之外的结构变更面：
+        // 展开插详情/子行、拖拽 moveRow 平移、排序下新行入排序位——均让编辑器绑定的旧视图行号
+        // 「换人」（未收口时事后 Enter 串到同号新行或提交落详情行被守卫丢弃）。收口统一 stop
+        // 优先（提交按当前正确 raw 落格、随行平移/换位保持），被拒则 cancel；拖拽钉用非法
+        // NUMBER 输入（press 期 BasicTableUI 的 stop 已被拒、事件被 UI 早退——内核手势候选
+        // 先于 UI 记录故仍激活，落位时收口兜底）。⑤ 非法 leafCol：IOOBE 且编辑会话不动（先
+        // 校验后收口——setFilter/removeRows 先例）。兜底 stopCellEditing 模拟用户事后按
+        // Enter（未收口时此提交串行/丢失）----
+        {
+            // ① C7 展开箭头：编辑 b 行 → 点行 0 chevron（MOUSE_PRESSED 在内核管线被吞——
+            //    BasicTableUI 不可达，编辑会话不经 UI 收口）→ 详情行插入置换视图行 1 → 事后
+            //    Enter：未收口时提交落点是详情行（commitEdit 守卫丢弃——编辑值静默丢失）
+            AstTable x1 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            x1.setRowExpandText(r -> "详情#" + r);
+            x1.addRow("a", 1); x1.addRow("b", 2); x1.addRow("c", 3);
+            JTable jx1 = x1.core.getTable();
+            jx1.setSize(200, 3 * x1.getRowHeight());
+            jx1.doLayout();
+            assert jx1.editCellAt(1, 0) : "① 前置：b 行进入编辑";
+            ((JTextField) jx1.getEditorComponent()).setText("b改");
+            jx1.dispatchEvent(new MouseEvent(jx1, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK, 5, x1.getRowHeight() / 2, 1, false));
+            assert x1.getModel().isExpanded(0) : "① 前置：chevron 命中展开（点击真触达 toggle 路径）";
+            boolean x1Open = jx1.isEditing();
+            if (x1Open) jx1.getCellEditor().stopCellEditing();   // 用户事后 Enter（未收口时提交落详情行被丢弃）
+            assert "b改".equals(x1.getValueAt(1, 0))
+                : "① 展开箭头收口：提交落 b（数据视图行 1）不丢失, got " + x1.getValueAt(1, 0);
+            assert !x1Open : "① 展开后编辑会话已收口（stop 提交）";
+            assert x1.isRowDirty(1) && x1.getDirtyRows().length == 1 : "① b 的提交随行（脏在数据视图行 1）";
+
+            // ② 树形展开箭头：编辑 根2 行 → 点 父 行 chevron → 子行插入置换视图行 1 → 事后
+            //    Enter：未收口时串写到同号新行 子
+            AstTable x2 = new AstTable(new AstTableModel(java.util.Arrays.asList(
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80))));
+            AstTableModel x2m = x2.getModel();
+            int x2p = x2m.addRow(-1, new Object[]{"父", 0});
+            x2m.addRow(x2p, new Object[]{"子", 1});
+            x2m.addRow(-1, new Object[]{"根2", 2});
+            x2.core.refresh();
+            JTable jx2 = x2.core.getTable();
+            jx2.setSize(200, 3 * x2.getRowHeight());
+            jx2.doLayout();
+            assert jx2.editCellAt(1, 0) : "② 前置：根2 行进入编辑";
+            ((JTextField) jx2.getEditorComponent()).setText("根2改");
+            jx2.dispatchEvent(new MouseEvent(jx2, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK, 5, x2.getRowHeight() / 2, 1, false));
+            assert x2m.isTreeExpanded(x2p) : "② 前置：树 chevron 命中展开";
+            boolean x2Open = jx2.isEditing();
+            if (x2Open) jx2.getCellEditor().stopCellEditing();   // 未收口时串到换位后视图行 1 = 子
+            assert "父".equals(x2.getValueAt(0, 0)) && "子".equals(x2.getValueAt(1, 0))
+                && "根2改".equals(x2.getValueAt(2, 0))
+                : "② 树展开收口：提交落 根2（视图行 2）、子 不受串写, got "
+                + x2.getValueAt(0, 0) + "/" + x2.getValueAt(1, 0) + "/" + x2.getValueAt(2, 0);
+            assert !x2Open : "② 树展开后编辑会话已收口（stop 提交）";
+            assert x2.isRowDirty(2) && !x2.isRowDirty(1) : "② 根2 的提交随行（脏在视图行 2 非 1）";
+
+            // ③ 拖拽重排：编辑 b 行 NUMBER 列输入非法值 → 拖 b（raw1）到底部（落位 raw2）→
+            //    收口 stop 被拒 → cancel 兜底：会话关、b 值不动（未收口时会话随行换人悬挂）
+            AstTable x3 = new AstTable(new AstTableColumn[]{ new AstTableColumn("名", 80),
+                new AstTableColumn("值", 80).editor(AstTableColumn.EditorType.NUMBER)});
+            x3.addRow("a", 1); x3.addRow("b", 2); x3.addRow("c", 3);
+            x3.setDragSortable(true);
+            final int[] x3cb = {0, -1, -1};
+            x3.addRowDragListener(new RowDragListener() {
+                /** 自检探针：拖拽回调计数与最近一次参数。 */
+                @Override public void onRowDragged(int fromRaw, int toRaw) {
+                    x3cb[0]++; x3cb[1] = fromRaw; x3cb[2] = toRaw;
+                }
+            });
+            JTable jx3 = x3.core.getTable();
+            int x3rh = x3.getRowHeight();
+            jx3.setSize(200, 3 * x3rh);
+            jx3.doLayout();
+            assert jx3.editCellAt(1, 1) : "③ 前置：b 行 NUMBER 列进入编辑";
+            ((JTextField) jx3.getEditorComponent()).setText("abc");   // JFormattedTextField：提交闸门拒绝
+            dragGesture(jx3, InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON1_MASK,
+                30, x3rh + x3rh / 2, 30, 2 * x3rh + x3rh / 2);   // b 拖到 c 之后（回调 (1,2)）
+            assert x3cb[0] == 1 && x3cb[1] == 1 && x3cb[2] == 2
+                : "③ 前置：拖拽落位真触达（回调 (1,2)）, got " + x3cb[0] + " 次 (" + x3cb[1] + "," + x3cb[2] + ")";
+            assert !jx3.isEditing() : "③ 拖拽重排后编辑会话已收口（stop 被拒 → cancel 兜底）";
+            assert "a".equals(x3.getValueAt(0, 0)) && "c".equals(x3.getValueAt(1, 0))
+                && "b".equals(x3.getValueAt(2, 0))
+                : "③ 重排后视图 [a,c,b], got "
+                + x3.getValueAt(0, 0) + "/" + x3.getValueAt(1, 0) + "/" + x3.getValueAt(2, 0);
+            assert Integer.valueOf(2).equals(x3.getValueAt(2, 1)) && x3.getDirtyRows().length == 0 && !x3.canUndo()
+                : "③ 取消不提交（b 值仍 2、不脏、无撤销单元）";
+
+            // ④ 排序下 addRow：编辑 b 行（排序视图行 2）→ addRow("d",-1)（新行值最小入排序
+            //    首位——视图行 2 换人为 a）→ 事后 Enter：未收口时串写到换位后同号行 a
+            AstTable x4 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            x4.addRow("a", 1); x4.addRow("b", 2); x4.addRow("c", 0);
+            x4.setSort(1, AstTableModel.SortDir.ASC);   // 视图 c/a/b（值 0/1/2）
+            JTable jx4 = x4.core.getTable();
+            assert jx4.editCellAt(2, 0) : "④ 前置：排序视图行 2（b）进入编辑";
+            ((JTextField) jx4.getEditorComponent()).setText("b改");
+            x4.addRow("d", -1);   // d 值 -1 入排序首位：视图 d/c/a/b
+            boolean x4Open = jx4.isEditing();
+            if (x4Open) jx4.getCellEditor().stopCellEditing();   // 未收口时串到视图行 2 = a
+            assert "d".equals(x4.getValueAt(0, 0)) && "c".equals(x4.getValueAt(1, 0))
+                && "a".equals(x4.getValueAt(2, 0)) && "b改".equals(x4.getValueAt(3, 0))
+                : "④ 排序下 addRow 提交落 b（视图行 3）、a 不受串写, got "
+                + x4.getValueAt(0, 0) + "/" + x4.getValueAt(1, 0) + "/"
+                + x4.getValueAt(2, 0) + "/" + x4.getValueAt(3, 0);
+            assert !x4Open : "④ addRow 后编辑会话已收口（stop 提交）";
+            assert x4.isRowDirty(3) && !x4.isRowDirty(2) : "④ b 的提交随行（脏在视图行 3 非 2）";
+
+            // ④b 排序下 addRows：同 ④（批量口同款收口——新行入排序位同样置换视图行号）
+            AstTable x5 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            x5.addRow("a", 1); x5.addRow("b", 2); x5.addRow("c", 0);
+            x5.setSort(1, AstTableModel.SortDir.ASC);   // 视图 c/a/b
+            JTable jx5 = x5.core.getTable();
+            assert jx5.editCellAt(2, 0) : "④b 前置：排序视图行 2（b）进入编辑";
+            ((JTextField) jx5.getEditorComponent()).setText("b改");
+            x5.addRows(java.util.Collections.singletonList(new Object[]{"d", -1}));   // 视图 d/c/a/b
+            boolean x5Open = jx5.isEditing();
+            if (x5Open) jx5.getCellEditor().stopCellEditing();   // 未收口时串到视图行 2 = a
+            assert "d".equals(x5.getValueAt(0, 0)) && "c".equals(x5.getValueAt(1, 0))
+                && "a".equals(x5.getValueAt(2, 0)) && "b改".equals(x5.getValueAt(3, 0))
+                : "④b 排序下 addRows 提交落 b（视图行 3）、a 不受串写, got "
+                + x5.getValueAt(0, 0) + "/" + x5.getValueAt(1, 0) + "/"
+                + x5.getValueAt(2, 0) + "/" + x5.getValueAt(3, 0);
+            assert !x5Open : "④b addRows 后编辑会话已收口（stop 提交）";
+            assert x5.isRowDirty(3) && !x5.isRowDirty(2) : "④b b 的提交随行（脏在视图行 3 非 2）";
+
+            // ⑤ setSort leafCol 先校验（Wave3 ① 1.4）：编辑中越界 leafCol → IOOBE 且编辑会话
+            //    不动（原校验在 src.sort 内——收口后，非法调用会先提交再抛）
+            AstTable x6 = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+            x6.addRow("a", 0); x6.addRow("b", 1);
+            JTable jx6 = x6.core.getTable();
+            assert jx6.editCellAt(1, 0) : "⑤ 前置：b 行进入编辑";
+            ((JTextField) jx6.getEditorComponent()).setText("b改");
+            boolean x6Threw = false;
+            try { x6.setSort(5, AstTableModel.SortDir.ASC); }
+            catch (IndexOutOfBoundsException e) { x6Threw = true; }
+            assert x6Threw : "⑤ 越界 leafCol 抛 IndexOutOfBoundsException";
+            assert jx6.isEditing() : "⑤ 非法参数不动编辑会话（编辑器仍开——先校验后收口）";
+            assert "b".equals(x6.getValueAt(1, 0)) && x6.getDirtyRows().length == 0
+                : "⑤ 未提交（值不动、不脏）, got " + x6.getValueAt(1, 0);
+            assert x6.core.sortApplyCount == 0 : "⑤ 排序未生效";
+            jx6.getCellEditor().cancelCellEditing();   // 收尾：取消悬挂会话
+
+            x1.dispose(); x2.dispose(); x3.dispose(); x4.dispose(); x5.dispose(); x6.dispose();
         }
 
         // ---- A4 终审 I2：门面数据视图行 → raw 换算（rawRowOf / getSelectedRawRows）——与

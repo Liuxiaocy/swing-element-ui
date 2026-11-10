@@ -1302,7 +1302,8 @@ class AstTableCore extends JComponent {
      * cancel；{@code commit=false}：直接 cancel。编辑器不让出控制权时强制 removeEditor
      * （JDK {@code JTable.restoreSortingEditingRow} 同款兜底）。
      *
-     * @param commit true 先尝试提交（removeRows/setSort/setPage/setPageSize/setFilter/clearFilter 路径）；false 只取消（setRows/clearRows 整换数据）
+     * @param commit true 先尝试提交（removeRows/setSort/setPage/setPageSize/setFilter/clearFilter/
+     *                展开箭头两路/拖拽重排/门面 addRow·addRows 路径）；false 只取消（setRows/clearRows 整换数据）
      */
     void closeEditSession(boolean commit) {
         if (!table.isEditing()) return;
@@ -1316,14 +1317,19 @@ class AstTableCore extends JComponent {
      * 按叶子列排序（表头点击循环的落点；门面 setSort 委托本方法）。
      * 走 {@code src.sort} + 桥 {@code syncFromSource}；切换排序清空选择（旧语义）。
      * 进行中的单元格编辑先收口（stop 优先提交落原 raw 行、随换位保持；Wave2 A1——
-     * 表头点击的内核直达路径自此同门面一致收口）。
+     * 表头点击的内核直达路径自此同门面一致收口）。leafCol 界校验前置（Wave3 ① 1.4：
+     * 原校验在 {@code src.sort} 内——收口之后，非法调用会先提交再抛；现与 setFilter 先例
+     * 对齐，先校验后收口——越界不动编辑会话）。
      *
      * @param leafCol 叶子列索引
      * @param dir     排序方向，不能为 null
      * @throws IllegalArgumentException 如果 dir 为 null
+     * @throws IndexOutOfBoundsException 如果 leafCol 越界
      */
     void setSort(int leafCol, AstTableModel.SortDir dir) {
         if (dir == null) throw new IllegalArgumentException("dir must not be null");
+        if (leafCol < 0 || leafCol >= src.leafCount())   // Wave3 ① 1.4：先校验（消息同 src.sort 旧口径）
+            throw new IndexOutOfBoundsException("leafCol " + leafCol);
         closeEditSession(true);   // Wave2 A1：表头点击路径收口（门面 setSort 经此汇入单点收口——
                                   // 755d549 起门面侧无独立关闭）；stop 优先按正确 raw 提交
         src.sort(leafCol, dir);
@@ -1566,11 +1572,17 @@ class AstTableCore extends JComponent {
      */
     boolean expandable() { return !src.isTreeMode() && (expandTextFn != null || expandRenderer != null); }
 
-    /** 切换指定表格视图行的展开状态。 */
+    /**
+     * 切换指定表格视图行的展开状态。
+     * 进行中的单元格编辑先收口（Wave3 ①：展开插详情行会置换其后的视图行号——stop 优先提交
+     * 按当前正确 raw 落格、随详情行插入保持；提交被拒则 cancel）。chevron 点击在
+     * {@code MOUSE_PRESSED} 管线被吞（BasicTableUI 不可达），编辑会话不经 UI 收口——体首补口。
+     */
     void toggleExpandedAtViewRow(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return;
         int mr = table.convertRowIndexToModel(viewRow);
         if (mr < 0 || bridge.isExpandedRow(mr)) return;
+        closeEditSession(true);   // Wave3 ①：先校验（无效行/详情行 no-op 不动编辑会话）后收口
         src.toggleExpanded(bridge.rawRowOf(mr));
         refresh();
     }
@@ -1593,11 +1605,14 @@ class AstTableCore extends JComponent {
 
     /** 切换指定表格视图行的树形展开状态（写 {@code treeExpanded}，与 C7 集合无涉）。
      *  收展重建视图后恢复焦点行（父行视图位次稳定：子层插拔在其后）——鼠标 chevron 点击
-     *  与键盘 RIGHT/LEFT 共用本方法，选择语义一致（审查 Minor ③：点击不清选中）。 */
+     *  与键盘 RIGHT/LEFT 共用本方法，选择语义一致（审查 Minor ③：点击不清选中）。
+     *  进行中的单元格编辑先收口（Wave3 ①：子层插拔置换其后的视图行号——stop 优先提交
+     *  按当前正确 raw 落格、随展开保持；提交被拒则 cancel）。 */
     void toggleTreeExpandedAtViewRow(int viewRow) {
         if (viewRow < 0 || viewRow >= table.getRowCount()) return;
         int mr = table.convertRowIndexToModel(viewRow);
         if (mr < 0 || bridge.isExpandedRow(mr)) return;
+        closeEditSession(true);   // Wave3 ①：先校验（无效行/详情行 no-op 不动编辑会话）后收口
         src.toggleTreeExpanded(bridge.rawRowOf(mr));
         refresh();
         if (viewRow < table.getRowCount()) setSelectedRow(viewRow);
@@ -1772,6 +1787,11 @@ class AstTableCore extends JComponent {
      * @param toRaw   目标 raw 位
      */
     private void moveRowForDrag(int fromRaw, int toRaw) {
+        closeEditSession(true);   // Wave3 ①：拖拽落位是结构变更（视图行随平移换人）——stop 优先
+                                  // （提交按当前 raw 落格，随后经下方 remapKernelStateForRemoval 随
+                                  // 行平移到新 raw，同 removeRows 论证）；stop 被拒（NUMBER 非法输入
+                                  // ——press 期 BasicTableUI 的 stop 已被拒、手势候选先于 UI 记录仍
+                                  // 激活）则 cancel 兜底
         src.moveRow(fromRaw, toRaw);
         // 批次A② 2.3：改调泛化 remap（自建置换映射传入，替换拖拽专用 remapKernelRawState）。
         // rawMoveMap 是纯置换（无 -1 哨兵）→ 删行语义的丢弃分支不可达，对编辑覆盖层/脏行/
