@@ -590,11 +590,14 @@ public final class DataPages {
 
         // ---- Excel 粘贴导入（同表）：聚焦后 Ctrl+V → TSV 矩形事务写入 → onPasted 聚合回调 ----
         final JLabel pasteEcho = lbl(AstMessages.get("demo.table.paste-hint"));
-        edit.setPasteListener(new AstTable.PasteListener() {
+        final AstTable.PasteListener onPaste = new AstTable.PasteListener() {
             public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
                 pasteEcho.setText(AstMessages.getFmt("demo.table.pasted", rowCount, colCount, firstRow, lastRow));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        edit.putClientProperty("demo.a5.pasteEcho", onPaste);
+        edit.addPasteListener(onPaste);
         AstButton makeTsv = new AstButton(AstMessages.get("demo.table.make-tsv"), AstButton.Type.PRIMARY, false);
         makeTsv.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -650,12 +653,15 @@ public final class DataPages {
         advTbl.addRow("LOT-3101", "加工中");
         advTbl.addRow("LOT-3102", "待检");
         advTbl.setPreferredSize(new Dimension(260, 110));
-        advTbl.setRowDoubleClickListener(new java.util.function.Consumer<Integer>() {
+        final java.util.function.Consumer<Integer> onRowDbl = new java.util.function.Consumer<Integer>() {
             public void accept(Integer row) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + "行 " + row);
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        advTbl.putClientProperty("demo.a5.rowDbl", onRowDbl);
+        advTbl.addRowDoubleClickListener(onRowDbl);
         advTbl.setRowContextMenuProvider(new java.util.function.Function<Integer, AstContextMenu>() {
             public AstContextMenu apply(Integer row) {
                 AstContextMenu m = new AstContextMenu();
@@ -982,7 +988,7 @@ public final class DataPages {
             public JComponent get() { return collapseCompareUnit(); }
         }));
 
-        // ---- setChangeListener 展开回显（demo 补齐批 3）：Consumer<int[]> 接收
+        // ---- addChangeListener 展开回显（demo 补齐批 3）：Consumer<int[]> 接收
         //     当前全部展开项索引（非增量事件），展开/收起均以全量数组通知。
         final AstCollapse watched = collapseDemo(false, 300);
         watched.addItem(AstMessages.get("demo.collapse.shift-a"), lbl(AstMessages.get("demo.collapse.shift-a-body")));
@@ -990,11 +996,14 @@ public final class DataPages {
         watched.addItem(AstMessages.get("demo.collapse.handover"), lbl(AstMessages.get("demo.collapse.handover-body")));
         watched.expand(0);
         final JLabel colEcho = lbl(AstMessages.get("demo.collapse.echo-init"));
-        watched.setChangeListener(new java.util.function.Consumer<int[]>() {
+        final java.util.function.Consumer<int[]> onCollapse = new java.util.function.Consumer<int[]>() {
             public void accept(int[] open) {
                 colEcho.setText(AstMessages.getFmt("demo.collapse.echo", Arrays.toString(open)));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        watched.putClientProperty("demo.a5.collapseEcho", onCollapse);
+        watched.addChangeListener(onCollapse);
         p.add(section(AstMessages.get("demo.collapse.change-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.collapse.change-tip"),
                     row(null, watched, colEcho))
@@ -1191,12 +1200,15 @@ public final class DataPages {
         advRoot.addChild(advG1);
         AstTree advTree = new AstTree(advRoot);
         advTree.setPreferredSize(new Dimension(240, 130));
-        advTree.setNodeDoubleClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
+        final java.util.function.Consumer<AstTree.TreeNode> onNodeDbl = new java.util.function.Consumer<AstTree.TreeNode>() {
             public void accept(AstTree.TreeNode n) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + n.label);
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        advTree.putClientProperty("demo.a5.nodeDbl", onNodeDbl);
+        advTree.addNodeDoubleClickListener(onNodeDbl);
         advTree.setNodeContextMenuProvider(new java.util.function.Function<AstTree.TreeNode, AstContextMenu>() {
             public AstContextMenu apply(AstTree.TreeNode n) {
                 AstContextMenu m = new AstContextMenu();

@@ -378,15 +378,18 @@ public final class InputPages {
     /** 搜索框页（AstSearchInput）：基础交互回显 + 无按钮模式。 */
     private static JComponent demoSearchInput() {
         JPanel p = vstack();
-        // 基础：搜索图标 + 输入 + 搜索按钮，回车/按钮触发 setSearchListener 回显
+        // 基础：搜索图标 + 输入 + 搜索按钮，回车/按钮触发 addSearchListener 回显
         final AstSearchInput search = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
         search.setColumns(22);
         final JLabel echo = lbl(AstMessages.get("demo.search.echo-init"));
-        search.setSearchListener(new java.util.function.Consumer<String>() {
+        final java.util.function.Consumer<String> onSearch = new java.util.function.Consumer<String>() {
             public void accept(String keyword) {
                 echo.setText(AstMessages.getFmt("demo.search.echo", keyword));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        search.putClientProperty("demo.a5.searchEcho", onSearch);
+        search.addSearchListener(onSearch);
         p.add(section(AstMessages.get("demo.search.section"),
                 row(null, search, echo),
                 row(null, lblWrap(AstMessages.get("demo.search.hint")))
@@ -404,11 +407,14 @@ public final class InputPages {
         AstSearchInput advSi = new AstSearchInput();
         advSi.setLiveSearchEnabled(true);
         advSi.setPreferredSize(new Dimension(240, advSi.getPreferredSize().height));
-        advSi.setSearchListener(new java.util.function.Consumer<String>() {
+        final java.util.function.Consumer<String> onLiveSearch = new java.util.function.Consumer<String>() {
             public void accept(String text) {
                 advEcho.setText(AstMessages.get("demo.advint.echo-prefix") + text);
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        advSi.putClientProperty("demo.a5.liveSearchEcho", onLiveSearch);
+        advSi.addSearchListener(onLiveSearch);
         JPanel advRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         advRow.setOpaque(false);
         advRow.add(advSi);
@@ -515,12 +521,15 @@ public final class InputPages {
         p.add(ShowcaseSections.themeCompare("AstInputNumber", new Supplier<JComponent>() {
             public JComponent get() { return inputNumberCompareUnit(); }
         }));
-        // setValueListener 值变化监听：步进/提交即时回显
+        // addValueListener 值变化监听：步进/提交即时回显
         final AstInputNumber liveNum = new AstInputNumber(0, 100, 1, 10);
         final JLabel numEcho = lbl(AstMessages.get("demo.input-number.echo-init"));
-        liveNum.setValueListener(new java.util.function.Consumer<Double>() {
+        final java.util.function.Consumer<Double> onNumValue = new java.util.function.Consumer<Double>() {
             public void accept(Double v) { numEcho.setText(AstMessages.getFmt("demo.input-number.echo", v)); }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        liveNum.putClientProperty("demo.a5.numEcho", onNumValue);
+        liveNum.addValueListener(onNumValue);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input-number.tip"),
                 row(null, liveNum, numEcho)));
         // ---- 高级交互（2026-10-23 二期）提示节 ----
@@ -910,12 +919,15 @@ public final class InputPages {
             public JComponent get() { return rateCompareUnit(); }
         }));
 
-        // ---- setValueListener 评分回显 ----
+        // ---- addValueListener 评分回显 ----
         final AstRate liveRate = new AstRate(5, true, 0f);
         final JLabel rateEcho = lbl(AstMessages.get("demo.rate.echo-init"));
-        liveRate.setValueListener(new java.util.function.Consumer<Float>() {
+        final java.util.function.Consumer<Float> onRateValue = new java.util.function.Consumer<Float>() {
             public void accept(Float v) { rateEcho.setText(AstMessages.getFmt("demo.rate.echo", v)); }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        liveRate.putClientProperty("demo.a5.rateEcho", onRateValue);
+        liveRate.addValueListener(onRateValue);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.rate.tip"),
                 row(null, liveRate, rateEcho)));
         // ---- 高级交互（2026-10-23 二期）提示节 ----
@@ -952,9 +964,12 @@ public final class InputPages {
         }));
         final JLabel dateEcho = lbl(AstMessages.get("demo.date-picker.not-selected"));
         AstDatePicker liveDp = new AstDatePicker();
-        liveDp.setDateChangeListener(new java.util.function.Consumer<LocalDate>() {
+        final java.util.function.Consumer<LocalDate> onDate = new java.util.function.Consumer<LocalDate>() {
             public void accept(LocalDate d) { dateEcho.setText(AstMessages.getFmt("demo.date-picker.selected", d)); }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        liveDp.putClientProperty("demo.a5.dateEcho", onDate);
+        liveDp.addDateChangeListener(onDate);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.date-picker.tip"),
                 row(null, liveDp, dateEcho)));
 
@@ -1016,15 +1031,18 @@ public final class InputPages {
                 }
             }
         });
-        // setTimeChangeListener 时间变化监听：点选列块后即时回显
+        // addTimeChangeListener 时间变化监听：点选列块后即时回显
         final AstTimePicker liveTp = new AstTimePicker(true);
         final JLabel tpEcho = lbl(AstMessages.get("demo.time-picker.not-selected"));
-        liveTp.setTimeChangeListener(new java.util.function.Consumer<int[]>() {
+        final java.util.function.Consumer<int[]> onTime = new java.util.function.Consumer<int[]>() {
             public void accept(int[] hms) {
                 tpEcho.setText(AstMessages.getFmt("demo.time-picker.selected",
                         String.format("%02d:%02d:%02d", hms[0], hms[1], hms[2])));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        liveTp.putClientProperty("demo.a5.timeEcho", onTime);
+        liveTp.addTimeChangeListener(onTime);
         p.add(section(AstMessages.get("demo.time-picker.range-section"),
                 row(null, shiftTp, tpRangeOn, lbl(AstMessages.get("demo.time-picker.range-hint"))),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.tip"),
@@ -1056,14 +1074,17 @@ public final class InputPages {
             public JComponent get() { return calendarCompareUnit(); }
         }));
 
-        // ---- setDateListener 点选回显：int[] = {年, 月(0 起), 日} ----
+        // ---- addDateListener 点选回显：int[] = {年, 月(0 起), 日} ----
         final JLabel calEcho = lbl(AstMessages.get("demo.calendar.not-picked"));
-        cal.setDateListener(new java.util.function.Consumer<int[]>() {
+        final java.util.function.Consumer<int[]> onCalDate = new java.util.function.Consumer<int[]>() {
             public void accept(int[] ymd) {
                 calEcho.setText(AstMessages.getFmt("demo.calendar.picked",
                         String.format("%d-%02d-%02d", ymd[0], ymd[1] + 1, ymd[2])));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        cal.putClientProperty("demo.a5.calEcho", onCalDate);
+        cal.addDateListener(onCalDate);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.calendar.tip"),
                 row(null, calEcho)));
         return p;
@@ -1106,7 +1127,7 @@ public final class InputPages {
         final AstCascader multiCas = new AstCascader(cascaderSampleOptions(), 3);
         multiCas.setMultiple(true);
         final JLabel casEcho = lbl(AstMessages.get("demo.cascader.not-checked"));
-        multiCas.setSelectionListener(new java.util.function.Consumer<List<String>>() {
+        final java.util.function.Consumer<List<String>> onPath = new java.util.function.Consumer<List<String>>() {
             public void accept(List<String> path) {
                 StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < path.size(); i++) {
@@ -1115,7 +1136,10 @@ public final class InputPages {
                 }
                 casEcho.setText(AstMessages.getFmt("demo.cascader.path", sb.toString()));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        multiCas.putClientProperty("demo.a5.casEcho", onPath);
+        multiCas.addSelectionListener(onPath);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.cascader.tip"),
                 row(null, multiCas, casEcho)));
         return p;
@@ -1163,13 +1187,16 @@ public final class InputPages {
         fts.setFilterable(true);
         fts.setPlaceholder(AstMessages.get("demo.tree-select.placeholder"));
         final JLabel tsEcho = lbl(AstMessages.get("demo.tree-select.none"));
-        fts.setSelectionListener(new Consumer<String>() {
+        final Consumer<String> onTreePath = new Consumer<String>() {
             public void accept(String path) {
                 tsEcho.setText(path.isEmpty()
                         ? AstMessages.get("demo.tree-select.none")
                         : AstMessages.getFmt("demo.tree-select.selected", path));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        fts.putClientProperty("demo.a5.treeSelectEcho", onTreePath);
+        fts.addSelectionListener(onTreePath);
         p.add(section(AstMessages.get("demo.tree-select.filter-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.tree-select.hint"),
                         row(null, fts, tsEcho))
@@ -1214,15 +1241,19 @@ public final class InputPages {
             public JComponent get() { return transferCompareUnit(); }
         }));
 
-        // ---- setChangeListener 穿梭结果回显：回调只做轻量文本拼接 ----
+        // ---- addChangeListener 穿梭结果回显：回调只做轻量文本拼接 ----
         final AstTransfer liveTr = new AstTransfer(transferSampleItems());
         liveTr.setTitles(AstMessages.get("demo.transfer.title-todo"), AstMessages.get("demo.transfer.title-done"));
         final JLabel trEcho = lbl(AstMessages.getFmt("demo.transfer.selected-count", 0));
-        liveTr.setChangeListener(new java.util.function.Consumer<List<AstTransfer.Item>>() {
+        final java.util.function.Consumer<List<AstTransfer.Item>> onTransfer =
+                new java.util.function.Consumer<List<AstTransfer.Item>>() {
             public void accept(List<AstTransfer.Item> items) {
                 trEcho.setText(AstMessages.getFmt("demo.transfer.selected-count", items.size()));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        liveTr.putClientProperty("demo.a5.transferEcho", onTransfer);
+        liveTr.addChangeListener(onTransfer);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.transfer.tip"),
                 row(null, liveTr, trEcho)));
         // ---- 高级交互（2026-10-23 二期）：面板级三态全选头 ----------
@@ -1389,7 +1420,7 @@ public final class InputPages {
         log.addRow("LOT-2609-116", "OK", timeFmt.format(new java.util.Date()));
         log.addRow("LOT-2609-117", "NG", timeFmt.format(new java.util.Date()));
         // 回车提交回调（EDT）：解析「条码|判定」，无「|」按待检入账
-        scan.setScanListener(new java.util.function.Consumer<String>() {
+        final java.util.function.Consumer<String> onScan = new java.util.function.Consumer<String>() {
             public void accept(String code) {
                 String lot = code;
                 String verdict = AstMessages.get("demo.scanfield.pending");
@@ -1400,7 +1431,10 @@ public final class InputPages {
                 }
                 log.addRow(lot, verdict, timeFmt.format(new java.util.Date()));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        scan.putClientProperty("demo.a5.scanLog", onScan);
+        scan.addScanListener(onScan);
         p.add(row(null, scan));
         p.add(row(null, fixed(log, 860, 130)));
         p.add(row(null, lbl(AstMessages.get("demo.scanfield.dedup-hint"))));

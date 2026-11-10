@@ -318,10 +318,13 @@ public final class OtherPages {
         final JPanel preview = new JPanel();
         preview.setPreferredSize(new java.awt.Dimension(80, 40));
         preview.setBackground(cp.getColor());
-        cp.setColorListener(new java.util.function.Consumer<java.awt.Color>() {
+        final java.util.function.Consumer<java.awt.Color> onColor = new java.util.function.Consumer<java.awt.Color>() {
             /** 预览联动。 */
             public void accept(java.awt.Color c) { preview.setBackground(c); }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        cp.putClientProperty("demo.a5.colorPreview", onColor);
+        cp.addColorListener(onColor);
         p.add(section(AstMessages.get("demo.colorpicker.section"),
                 row(null, cp, preview, lbl(AstMessages.get("demo.colorpicker.hint")))
         ));
@@ -598,12 +601,15 @@ public final class OtherPages {
         root.addChild(line2);
         AstTree tree = new AstTree(root);
         tree.setPreferredSize(new Dimension(260, 180));
-        tree.setNodeDoubleClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
+        final java.util.function.Consumer<AstTree.TreeNode> onNodeDbl = new java.util.function.Consumer<AstTree.TreeNode>() {
             public void accept(AstTree.TreeNode n) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + n.label);
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        tree.putClientProperty("demo.a5.nodeDbl", onNodeDbl);
+        tree.addNodeDoubleClickListener(onNodeDbl);
         tree.setNodeContextMenuProvider(new java.util.function.Function<AstTree.TreeNode, AstContextMenu>() {
             public AstContextMenu apply(AstTree.TreeNode n) {
                 AstContextMenu m = new AstContextMenu();
@@ -620,12 +626,15 @@ public final class OtherPages {
         tbl.addRow("LOT-2102", "待检");
         tbl.addRow("LOT-2103", "完工");
         tbl.setPreferredSize(new Dimension(280, 140));
-        tbl.setRowDoubleClickListener(new java.util.function.Consumer<Integer>() {
+        final java.util.function.Consumer<Integer> onRowDbl = new java.util.function.Consumer<Integer>() {
             public void accept(Integer row) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + "行 " + row);
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        tbl.putClientProperty("demo.a5.rowDbl", onRowDbl);
+        tbl.addRowDoubleClickListener(onRowDbl);
         tbl.setRowContextMenuProvider(new java.util.function.Function<Integer, AstContextMenu>() {
             public AstContextMenu apply(Integer row) {
                 AstContextMenu m = new AstContextMenu();
@@ -649,11 +658,14 @@ public final class OtherPages {
         AstSearchInput si = new AstSearchInput();
         si.setLiveSearchEnabled(true);
         si.setPreferredSize(new Dimension(240, si.getPreferredSize().height));
-        si.setSearchListener(new java.util.function.Consumer<String>() {
+        final java.util.function.Consumer<String> onLiveSearch = new java.util.function.Consumer<String>() {
             public void accept(String text) {
                 echo.setText(AstMessages.get("demo.advint.echo-prefix") + text);
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        si.putClientProperty("demo.a5.liveSearchEcho", onLiveSearch);
+        si.addSearchListener(onLiveSearch);
         JPanel delayRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
         delayRow.setOpaque(false);
         delayRow.add(menu);

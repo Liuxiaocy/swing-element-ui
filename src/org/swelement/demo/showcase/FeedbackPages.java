@@ -253,7 +253,7 @@ public final class FeedbackPages {
         panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, AstMessages.get("demo.alarm.tool-life"), now - 1800_000L);
         panel.addAlarm(AstAlarmPanel.AlarmLevel.INFO, AstMessages.get("demo.alarm.stocked"), now - 600_000L);
         final JLabel echo = lbl(" ");
-        panel.setAlarmListener(new AstAlarmPanel.AlarmListener() {
+        final AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {
             public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }
             public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) {
                 echo.setText(AstMessages.getFmt("demo.alarm.acked", alarmId));
@@ -261,7 +261,10 @@ public final class FeedbackPages {
             public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) {
                 echo.setText(AstMessages.getFmt("demo.alarm.removed", alarmId));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        panel.putClientProperty("demo.a5.alarmEcho", onAlarm);
+        panel.addAlarmListener(onAlarm);
         final long[] lastId = {0};
         AstButton addBtn = new AstButton(AstMessages.get("demo.alarm.add"));
         addBtn.addActionListener(new java.awt.event.ActionListener() {

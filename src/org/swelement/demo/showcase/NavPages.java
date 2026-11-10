@@ -500,9 +500,12 @@ public final class NavPages {
         AstBreadcrumb bc = new AstBreadcrumb(new ArrayList<String>(Arrays.asList(
                 AstMessages.get("demo.breadcrumb.home"), AstMessages.get("demo.menu.v-components"), "AstBreadcrumb")));
         bc.setSeparator("/");
-        bc.setItemClickListener(new java.util.function.Consumer<Integer>() {
+        final java.util.function.Consumer<Integer> onItemClick = new java.util.function.Consumer<Integer>() {
             public void accept(Integer idx) { echo.setText(AstMessages.getFmt("demo.breadcrumb.echo", idx)); }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        bc.putClientProperty("demo.a5.breadcrumbEcho", onItemClick);
+        bc.addItemClickListener(onItemClick);
         p.add(section(AstMessages.get("demo.breadcrumb.section"),
                 row(null, bc, echo)
         ));
