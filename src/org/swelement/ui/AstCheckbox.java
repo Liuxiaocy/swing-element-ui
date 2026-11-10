@@ -438,9 +438,9 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
                 : "perf2-lazy：首次 setSelected 后应为 4（HOVER+fill+check+SELECTED）, got "
                   + registeredAnimators(c.anim);
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "checkbox text on fill");
-        // 实心 primary 选中填充上的白色对勾 ≈2.78:1（WCAG 1.4.11 既有裁定豁免：
-        // 实心语义控件家族与 AstSwitch 同口径；选中状态另有填充面积变化承载）
-        assertContrast(Color.WHITE, theme().getPrimary(), "checkbox check on fill (graphic)", 2.5f);
+        // 白对勾对比度：选中底自 Wave3 ⑥ N3 起为 checkedInk() 派生墨（非原生 primary），
+        // 真实绘制对（白对勾 on 选中底 ≥4.5）在下方双主题矩阵断言；旧「白 on 原生 primary
+        // 2.5f 豁免」断言测的已非绘制对，随豁免废除一并移除
 
         // ===== P4.2：按钮样式（setButtonStyle）=====
         AstCheckbox bc = new AstCheckbox("选项");

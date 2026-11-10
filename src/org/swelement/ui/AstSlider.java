@@ -295,7 +295,7 @@ public class AstSlider extends AstInteractiveComponent {
 
     /**
      * 已选轨道填充 ink（Wave3 ⑥ N5 重派生，1.4.11 ≥3:1）：N5 后未选轨道是中灰派生墨
-     * （light ≈#8F9094 / dark ≈#626364），单一 primary 色无法同时对中灰轨道与白色圆点
+     * （light ≈#939599 / dark ≈#636364，trackBg 实值），单一 primary 色无法同时对中灰轨道与白色圆点
      * ≥3（亮暗两侧窗口均空），故填充与滑块描边拆为两个 ink：
      * <ul>
      *   <li><b>本方法（填充）</b>：对未选轨道（唯一相邻面，填充铺在轨道槽内不贴页面底）

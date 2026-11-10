@@ -515,8 +515,9 @@ public class AstSplitButton extends AstInteractiveComponent {
             g2.fill(leftRounded(0, 0, sx, h, RADIUS));
             g2.setClip(oldClip);
 
-            // 中间 1px 分隔线（上下内缩）
-            g2.setColor(theme().getBorderBase());
+            // 中间 1px 分隔线（上下内缩；W3-T4 评审：controlBorder token——
+            // borderBase 原值 light 对 fillBlank 仅 1.33:1 不达 1.4.11）
+            g2.setColor(theme().getControlBorder());
             g2.drawLine(sx - 1, 4, sx - 1, h - 5);
 
             // 主区文字（水平垂直居中）
@@ -536,8 +537,9 @@ public class AstSplitButton extends AstInteractiveComponent {
             AstIcon.paintIcon(gi, AstIcon.Type.CARET_DOWN, caretColor(), iconSize, 0f);
             gi.dispose();
 
-            // 胶囊描边
-            g2.setColor(theme().getBorderBase());
+            // 胶囊描边（W3-T4 评审：controlBorder token——borderBase 原值 light 对
+            // fillBlank 仅 1.33:1 不达 1.4.11；AstSegmented 外框同口径）
+            g2.setColor(theme().getControlBorder());
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 2, h - 2, RADIUS * 2f - 1, RADIUS * 2f - 1));
 
             // 焦点环（primary 派生 ink，随 focus 动画淡入至全不透明）
@@ -715,7 +717,7 @@ public class AstSplitButton extends AstInteractiveComponent {
             }
         }
 
-        // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点环（对绘制实际使用的色断言）----
+        // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点环 + 胶囊外框/分隔线（对绘制实际使用的色断言）----
         // 焦点环是本组件唯一的焦点指示（胶囊描边不随焦点变化）→ 满环须 ≥3.0。
         // 胶囊底面为 fillBlank。
         String savedSbRingTheme = theme().getName();
@@ -726,6 +728,10 @@ public class AstSplitButton extends AstInteractiveComponent {
                         org.swelement.core.ElementTheme.ensureContrast(
                                 theme().getPrimary(), theme().getFillBlank(), 3.0f),
                         theme().getFillBlank(), tn + " AstSplitButton 焦点环 on 胶囊底", 3.0f);
+                // W3-T4 评审（普查 N1 同组漏列）：胶囊外框与段分隔线 = controlBorder token，
+                // 对胶囊底面（fillBlank）≥3:1（AstSegmented frameInk 同口径）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " AstSplitButton 外框/分隔线 on 胶囊底 (1.4.11)", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSbRingTheme);
