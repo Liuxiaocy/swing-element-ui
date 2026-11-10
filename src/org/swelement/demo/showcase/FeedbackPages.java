@@ -1020,10 +1020,13 @@ public final class FeedbackPages {
         stopTypewriterDemoTimer();
         final AstTypewriter tw = new AstTypewriter();
         final JLabel echo = lbl(AstMessages.get("demo.typewriter.echo-streaming"));
-        tw.addCompletionListener(new Runnable() {
+        final Runnable onDone = new Runnable() {
             /** 完成回调（complete() 状态迁移时触发一次）：状态行回显终态。 */
             public void run() { echo.setText(AstMessages.get("demo.typewriter.echo-done")); }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        tw.putClientProperty("demo.a5.typewriter", onDone);
+        tw.addCompletionListener(onDone);
         // 预置分片：中英混排 + \n 强制分行（流式上屏的折行口径演示素材）
         final String[] chunks = {
                 "Typewriter 流式打字机：LLM 回复分片逐段上屏，",
@@ -1064,10 +1067,13 @@ public final class FeedbackPages {
         // 功能ⓧ3（2026-11-07）：typeAll 逐字打印——interval 步进等宽节奏（与分片流式对照）
         final AstTypewriter tw2 = new AstTypewriter();
         final JLabel echo2 = lbl(AstMessages.get("demo.typewriter.echo-streaming"));
-        tw2.addCompletionListener(new Runnable() {
+        final Runnable onDone2 = new Runnable() {
             /** 完成回调：typeAll 完稿自动 complete()（同分片路径）。 */
             public void run() { echo2.setText(AstMessages.get("demo.typewriter.echo-done")); }
-        });
+        };
+        // A5 弱引用纪律：同上，挂各自事件源强持（tw2 与 tw 实例不同，同名 key 无冲突）
+        tw2.putClientProperty("demo.a5.typewriter", onDone2);
+        tw2.addCompletionListener(onDone2);
         final Runnable[] typeStart = new Runnable[1];
         typeStart[0] = new Runnable() {
             /** 逐字重播：typeAll(全文, 40ms/字)——自动流式 + 完稿 complete。 */

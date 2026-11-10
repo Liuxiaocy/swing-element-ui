@@ -263,7 +263,8 @@ public final class ShowcaseKit {
             "AstDatePicker withValue = new AstDatePicker(LocalDate.now().plusDays(7)); // sample: skip（LocalDate 非组件 API）\n" +
             "dp.setEnabled(false);                    // 禁用\n" +
             "dp.setDateRange(LocalDate.now(), LocalDate.now().plusDays(30)); // sample: skip（同上）\n" +
-            "// 选择变化监听为弱引用多播：先存引用再注册——实际工程存为页面/控制器字段（生命周期随面板）；\n" +
+            "// 选择变化监听为弱引用多播：先存引用再注册，方法内局部变量在方法返回后同样失效——\n" +
+            "// 实际工程存为页面/控制器字段（生命周期随面板）；\n" +
             "// 匿名类直接内联进注册参数且无外部强引用，会被 GC 后静默失效\n" +
             "java.util.function.Consumer<LocalDate> onDate = new java.util.function.Consumer<LocalDate>() {\n" +
             "    public void accept(LocalDate d) { /* 选中日期回调 */ }\n" +

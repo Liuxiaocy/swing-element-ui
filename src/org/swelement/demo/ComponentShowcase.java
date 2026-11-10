@@ -398,6 +398,42 @@ public class ComponentShowcase {
     /** 当前菜单里 可导航键 → {父项索引, 子项索引}（buildMenu 时同步重建）。 */
     private static final Map<String, int[]> navPositions = new LinkedHashMap<String, int[]>();
 
+    /**
+     * 语言切换后整体重建 chrome + 当前示例（批二十四 V2：组件经基类钩自动刷新，
+     * showcase 宿主自身的 demo 文案在构建期取值——监听器里重建才能换语言）。
+     * <p>静态字段强持（宿主应用级生命周期，进程存续期唯一窗口）：AstMessages 监听表为
+     * 弱引用（WeakListenerList），匿名实例直接内联进注册参数则无外部强引用，GC 后静默
+     * 失效——页面级监听不得照搬此形态（showcase 每次进页重建面板，静态表会把旧面板树
+     * 钉住泄漏，页面级用 client property 挂事件源，详 InputPages.demoMentions）。</p>
+     */
+    private static final AstMessages.LocaleChangeListener LOCALE_REBUILD = new AstMessages.LocaleChangeListener() {
+        public void onLocaleChanged(java.util.Locale oldL, java.util.Locale newL) {
+            if (ShowcaseSections.isCapturing()) return;   // 快照捕获期禁切换重建
+            SwingUtilities.invokeLater(new Runnable() { public void run() {
+                if (frame == null) return;
+                frame.setContentPane(buildRoot());
+                frame.validate();
+                frame.repaint();
+            }});
+        }
+    };
+
+    /**
+     * 主题切换后整体重建 chrome + 当前示例，保证所有自绘文本立即随主题。
+     * 静态字段强持理由同 {@link #LOCALE_REBUILD}（ThemeManager 监听表同为弱引用）。
+     */
+    private static final ThemeManager.ThemeChangeListener THEME_REBUILD = new ThemeManager.ThemeChangeListener() {
+        public void onThemeChanged(Theme oldTheme, Theme newTheme) {
+            if (ShowcaseSections.isCapturing()) return; // 快照捕获期间的临时明暗切换不得整体重建（防重建风暴）
+            SwingUtilities.invokeLater(new Runnable() { public void run() {
+                if (frame == null) return;
+                frame.setContentPane(buildRoot());
+                frame.validate();
+                frame.repaint();
+            }});
+        }
+    };
+
     // ==================== 入口 ====================
 
     public static void main(String[] args) {
@@ -432,31 +468,10 @@ public class ComponentShowcase {
         });
         searchTimer.start();
 
-        // 语言切换后整体重建 chrome + 当前示例（批二十四 V2：组件经基类钩自动刷新，
-        // showcase 宿主自身的 demo 文案在构建期取值——监听器里重建才能换语言）
-        AstMessages.addLocaleChangeListener(new AstMessages.LocaleChangeListener() {
-            public void onLocaleChanged(java.util.Locale oldL, java.util.Locale newL) {
-                if (ShowcaseSections.isCapturing()) return;   // 快照捕获期禁切换重建
-                SwingUtilities.invokeLater(new Runnable() { public void run() {
-                    if (frame == null) return;
-                    frame.setContentPane(buildRoot());
-                    frame.validate();
-                    frame.repaint();
-                }});
-            }
-        });
-        // 主题切换后整体重建 chrome + 当前示例，保证所有自绘文本立即随主题
-        ThemeManager.addThemeChangeListener(new ThemeManager.ThemeChangeListener() {
-            public void onThemeChanged(Theme oldTheme, Theme newTheme) {
-                if (ShowcaseSections.isCapturing()) return; // 快照捕获期间的临时明暗切换不得整体重建（防重建风暴）
-                SwingUtilities.invokeLater(new Runnable() { public void run() {
-                    if (frame == null) return;
-                    frame.setContentPane(buildRoot());
-                    frame.validate();
-                    frame.repaint();
-                }});
-            }
-        });
+        // 语言/主题切换后整体重建 chrome + 当前示例：两监听表均为弱引用，注册静态字段
+        // 强持的实例（内联匿名无外部强引用会被 GC 后静默失效；持有理由与页面级差异详字段注释）
+        AstMessages.addLocaleChangeListener(LOCALE_REBUILD);
+        ThemeManager.addThemeChangeListener(THEME_REBUILD);
     }
 
     // ==================== 骨架搭建 ====================
