@@ -24,7 +24,8 @@
                                           # （PASS=0/FAIL=1；类不在清单 → exit 2）
     python tools/run-checks.py --limit 3 --json
                                           # 结构化输出：stdout 仅最终 JSON 数组
-                                          # [{idx,cmd,status,elapsed_ms}]，进度行进 stderr
+                                          # [{idx,cmd,status,elapsed_ms,retries}]，进度行进 stderr
+                                          #（retries=实际重试次数，Wave5 ①；0=一次通过未重试）
                                           #（--junit --json 为单元素数组，cmd=JUnitCore
                                           # 命令；--all --json 的 idx 跨段连续——junit/disc
                                           # 段起始偏移 = 前段累计长度，P2-2.3）
@@ -83,7 +84,15 @@ def parse_bat_commands():
     cmds = []
     for line in lines:
         s = line.strip()
-        if '"%JAVAC%"' not in s and '"%JRUN%"' not in s:
+        if s.startswith(":"):
+            break  # 标签行=主流程结束后的子例程区（:chk 等，Wave5 ①），其 %JRUN%/%1
+            # 属子例程体，不是清单命令——不 break 会把字面 %1 当类名解析成必败命令
+        if s.startswith("call :chk "):
+            # Wave5 ①：统一模式自检在 bat 侧改走 :chk 子例程（失败重试一次）；
+            # 此处展开回等价 java 命令，py 侧重试由 run_one 承担——双入口行为对齐
+            cmds.append([JAVA, "-ea", "-cp", "out"] + s.split()[2:])
+            continue
+        if '"%JRUN%"' not in s and '"%JAVAC%"' not in s:
             continue
         s = s.split("||")[0].split(">")[0].strip()
         s = s.replace("\\", "/")
