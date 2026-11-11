@@ -2,11 +2,16 @@ import org.swelement.core.Animator;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.ui.AstAlert;
 import org.swelement.ui.AstCard;
+import org.swelement.ui.AstCarousel;
 import org.swelement.ui.AstDescriptions;
 import org.swelement.ui.AstDivider;
+import org.swelement.ui.AstForm;
 import org.swelement.ui.AstSection;
 import org.swelement.ui.AstSteps;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
 import org.swelement.ui.AstTimeline;
+import org.swelement.ui.AstTransfer;
 import org.swelement.ui.AstAvatar;
 import org.swelement.ui.AstAvatarGroup;
 import org.swelement.ui.AstBadge;
@@ -22,9 +27,11 @@ import org.swelement.ui.AstTag;
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -32,7 +39,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 视觉回归基线比对（批三十六建、批五十七扩至 13、批六十四扩至 18 并修空渲染）——
+ * 视觉回归基线比对（批三十六建、批五十七扩至 13、批六十四扩至 18 并修空渲染、
+ * Wave5 ⑤扩至 22——Transfer/Carousel/Table 合计行/AstForm 四边角场景）——
  * README 已知限制「视觉回归基线备案项」的条件落地：
  * 离屏渲染一组<b>静态</b>组件（无动画通道——动画帧时序不可基线化）与基线 PNG 逐像素
  * 比对，超阈值即失败。
@@ -118,6 +126,23 @@ public class VisualBaselineCheck {
                 desc.addItem("状态", "进行中");
                 desc.addItem("优先级", "高");
                 items.add(new Item("descriptions", desc));
+                // Wave5 ⑤扩容：Wave4 C1-C4 边角视觉的基线看守（均静态无动画通道；
+                // Carousel autoplay 默认关、构造后静止——确定性两跑零漂移后才入基线）
+                items.add(new Item("transfer", new AstTransfer(java.util.Arrays.asList(
+                        new AstTransfer.Item("k1", "选项甲"), new AstTransfer.Item("k2", "选项乙"),
+                        new AstTransfer.Item("k3", "选项丙"), new AstTransfer.Item("k4", "选项丁")))));
+                items.add(new Item("carousel", new AstCarousel(buildCarouselSlides())));
+                AstTable sumTable = new AstTable(new AstTableColumn[]{
+                        new AstTableColumn("科目", 110), new AstTableColumn("数值", 90)});
+                sumTable.addRow("一月", 120);
+                sumTable.addRow("二月", 80);
+                sumTable.addRow("三月", 200);
+                sumTable.setSummary(1, null);   // 默认求和——C4 合计线随基线
+                items.add(new Item("table-summary", sumTable));
+                AstForm form = new AstForm();   // C3 路径：裸 JTextField 经 addField 入表（兜底边框 controlBorder）
+                form.addField("名称", new javax.swing.JTextField());
+                form.addField("数量", new javax.swing.JTextField());
+                items.add(new Item("ast-form", form));
                 if (!BASELINE_DIR.exists() && !ref) {
                     System.out.println("baseline missing: run with --refresh first");
                     rc[0] = 2;
@@ -214,6 +239,31 @@ public class VisualBaselineCheck {
                 new AstTimeline.Item("08:00", "开机点检", AstTimeline.Type.SUCCESS),
                 new AstTimeline.Item("10:30", "首件送检", AstTimeline.Type.PRIMARY),
                 new AstTimeline.Item("16:00", "换线预警", AstTimeline.Type.WARNING)));
+    }
+
+    /** Wave5 ⑤扩容：3 张文字幻灯片（主题色底 + slideTitleFont 白字大标题——仿库内自检
+     *  夹具 makeSlides 形态，基线只需确定性文字面；autoplay 默认关，构造即静止）。 */
+    static java.util.List<AstCarousel.SlidePainter> buildCarouselSlides() {
+        final Color[] bgs = {ThemeManager.getCurrent().getPrimary(),
+                ThemeManager.getCurrent().getSuccess(), ThemeManager.getCurrent().getWarning()};
+        final String[] titles = {"产能总览", "设备状态", "告警趋势"};
+        java.util.List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
+        for (int i = 0; i < titles.length; i++) {
+            final Color bg = bgs[i];
+            final String title = titles[i];
+            slides.add(new AstCarousel.SlidePainter() {
+                public void paint(Graphics2D g, int w, int h) {
+                    g.setColor(bg);
+                    g.fillRect(0, 0, w, h);
+                    g.setColor(Color.WHITE);
+                    g.setFont(AstCarousel.slideTitleFont());
+                    FontMetrics fm = g.getFontMetrics();
+                    g.drawString(title, (w - fm.stringWidth(title)) / 2,
+                            (h - fm.getHeight()) / 2 + fm.getAscent());
+                }
+            });
+        }
+        return slides;
     }
 
     /** 离屏渲染（setSize + 深布局——validate 需挂窗 peer、单层 doLayout 不落嵌套子 bounds，本会话实证）。 */
