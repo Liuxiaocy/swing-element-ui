@@ -1133,11 +1133,6 @@ class AstTableCore extends JComponent {
     Component getViewportView() { return scroll.getViewport().getView(); }
 
     /**
-     * 断言用：当前滚动视口背景（Wave5 ④受益方钉——themeSync 首行所设值的可观测口）。
-     */
-    Color viewportBackground() { return scroll.getViewport().getBackground(); }
-
-    /**
      * 获取滚动视口当前背景色（门面四主题断言用：主题切换后不滞留旧色）。
      *
      * @return 视口背景色

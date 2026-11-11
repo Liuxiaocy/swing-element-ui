@@ -5475,7 +5475,7 @@ System.out.println("AstTable self-check OK");
                 host.remove(tbl);                         // 出层：removeNotify 摘除主题广播
                 ThemeManager.setCurrent("element-dark");  // missed（无补发时 viewport 停留 light）
                 host.add(tbl);                            // 重新入层：addNotify 补发 → themeSync
-                assert tbl.core.viewportBackground().getRGB() == tbl.core.fillBlank().getRGB()
+                assert tbl.core.scrollViewportBackground().getRGB() == tbl.core.fillBlank().getRGB()
                         : "re-add 后 viewport 底色应随补发刷新为当前主题 fillBlank";
             } finally {
                 pinHostFrame.dispose();
