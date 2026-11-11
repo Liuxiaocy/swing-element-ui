@@ -57,6 +57,7 @@ public abstract class AstAbstractComponent extends JComponent
         this.anim = new AnimationManager(this);
         setOpaque(false);
         ThemeManager.ensureDefaultTheme();
+        this.lastThemeSeen = ThemeManager.getCurrent();
         ThemeManager.addThemeChangeListener(this);
         org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);   // 批二十四 V2：语言切换自动刷新广播
         initComponent();
@@ -93,6 +94,7 @@ public abstract class AstAbstractComponent extends JComponent
      */
     @Override
     public final void onThemeChanged(Theme oldTheme, Theme newTheme) {
+        lastThemeSeen = newTheme;
         onThemeUpdated(oldTheme, newTheme);
     }
 
@@ -380,6 +382,12 @@ public abstract class AstAbstractComponent extends JComponent
         if (disposed) return;   // A1：dispose 终态不重挂全局广播（防死而复生半僵态）
         ThemeManager.addThemeChangeListener(this);
         org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);
+        Theme cur = ThemeManager.getCurrent();
+        if (cur != lastThemeSeen) {          // 出层期间主题确实变了（身份比较：同名同实例）
+            Theme missed = lastThemeSeen;
+            lastThemeSeen = cur;
+            onThemeUpdated(missed, cur);     // 补发一次（old≠new 保证）
+        }
     }
 
     /**
@@ -411,6 +419,11 @@ public abstract class AstAbstractComponent extends JComponent
 
     /** dispose 终态标记（addNotify 重挂拦截）。 */
     private boolean disposed;
+
+    /** 最近一次经主题回调看到的主题实例（Wave5 ④补发判据）。出层期间（removeNotify
+     *  已摘除广播）的主题切换收不到 onThemeUpdated；重新入层时据此补发一次，
+     *  根治子类 onThemeUpdated 派生缓存（29 件）的陈旧窗口。 */
+    private Theme lastThemeSeen;
 
     /**
      * 明确销毁（业务终局，幂等）：注销全局广播监听（主题/语言）+ 停全部动画 + 置终态，
@@ -465,13 +478,14 @@ public abstract class AstAbstractComponent extends JComponent
         final java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent> compRef =
                 new java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent>();
         final javax.swing.JFrame[] frameHolder = new javax.swing.JFrame[1];
-        final int[] themeHits = {0};
+        final java.util.List<String> themeLog = new java.util.ArrayList<>();
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             AstInteractiveComponent comp = new AstInteractiveComponent() {
                 @Override protected void selfCheck() { }
+                /** 记录每次主题回调的 old->new 对（Wave5 ④：补发契约可观测）。 */
                 @Override protected void onThemeUpdated(org.swelement.core.theme.Theme o,
                                                        org.swelement.core.theme.Theme n) {
-                    themeHits[0]++;
+                    themeLog.add(o.getName() + "->" + n.getName());
                 }
             };
             javax.swing.JFrame frame = new javax.swing.JFrame("removeNotify self-check");
@@ -498,7 +512,7 @@ public abstract class AstAbstractComponent extends JComponent
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             ThemeManager.setCurrent(otherTheme);
         }});
-        assert themeHits[0] == 1 : "入层后应收到主题变更通知, got " + themeHits[0];
+        assert themeLog.size() == 1 : "入层后应收到主题变更通知, got " + themeLog.size();
 
         // remove：注册必须保留（原 dispose 语义会清空）
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -510,17 +524,22 @@ public abstract class AstAbstractComponent extends JComponent
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             ThemeManager.setCurrent(initialTheme);
         }});
-        assert themeHits[0] == 1 : "出层后不得再收主题变更通知（removeNotify 摘除生效）, got " + themeHits[0];
+        assert themeLog.size() == 1 : "出层后不得再收主题变更通知（removeNotify 摘除生效）, got " + themeLog.size();
 
         // re-add：hover 仍可播放
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             frameHolder[0].getContentPane().add(compRef.get());
             frameHolder[0].revalidate();
         }});
+        // Wave5 ④：出层期间 missed 的主题切换，重新入层时补发一次（old=dark→new=light，
+        // old≠new 保证）——修复 29 件 onThemeUpdated 派生缓存件的陈旧窗口
+        assert themeLog.size() == 2 : "re-add 应补发出层期间错过的主题切换, got " + themeLog.size();
+        assert themeLog.get(1).equals(otherTheme + "->" + initialTheme)
+                : "补发参数应为 (missed, current), got " + themeLog.get(1);
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             ThemeManager.setCurrent(otherTheme);
         }});
-        assert themeHits[0] == 2 : "re-add 后主题通知必须恢复（JTabbedPane 切页/动态表单重挂场景）, got " + themeHits[0];
+        assert themeLog.size() == 3 : "re-add 后主题通知必须恢复（JTabbedPane 切页/动态表单重挂场景）, got " + themeLog.size();
         comp.anim.start(AnimationManager.HOVER);
         assert comp.anim.get(AnimationManager.HOVER).isRunning() : "re-add 后 hover 动画应可播放";
         comp.anim.stopAll();

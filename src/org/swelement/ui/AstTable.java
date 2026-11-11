@@ -5456,6 +5456,32 @@ System.out.println("AstTable self-check OK");
             assert tv.getSelectedRawRows().length == 0 : "I2 删后选中清空";
             tv.dispose();
         }
+
+        // Wave5 ④受益方钉：表出层期间切主题→重新入层，内核 viewport 底色应随补发刷新
+        //（宿主经 pack 变 displayable 而不显示——host.add/remove 即真实驱动
+        //  addNotify/removeNotify；纯 JPanel 宿主无 peer 不触发 notify，钉将无判别力）
+        {
+            String savedT = theme().getName();
+            javax.swing.JFrame pinHostFrame = new javax.swing.JFrame();
+            try {
+                javax.swing.JPanel host = new javax.swing.JPanel();
+                pinHostFrame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+                pinHostFrame.add(host);
+                pinHostFrame.pack();
+                AstTable tbl = new AstTable(new AstTableColumn[]{
+                        new AstTableColumn("列甲", 100), new AstTableColumn("列乙", 100)});
+                host.add(tbl);                            // 入层
+                ThemeManager.setCurrent("element-light"); // 常规回调路径先刷一遍
+                host.remove(tbl);                         // 出层：removeNotify 摘除主题广播
+                ThemeManager.setCurrent("element-dark");  // missed（无补发时 viewport 停留 light）
+                host.add(tbl);                            // 重新入层：addNotify 补发 → themeSync
+                assert tbl.core.viewportBackground().getRGB() == tbl.core.fillBlank().getRGB()
+                        : "re-add 后 viewport 底色应随补发刷新为当前主题 fillBlank";
+            } finally {
+                pinHostFrame.dispose();
+                ThemeManager.setCurrent(savedT);
+            }
+        }
     }
 
     /** 自检合成拖拽手势（门面）：按下 (x0,y0) → 拖到 (x1,y1) → 释放 + 点击（与真实 AWT 事件序一致）。 */
