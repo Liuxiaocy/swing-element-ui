@@ -162,19 +162,29 @@ def run_cmd(args, timeout=120, cwd=ROOT):
         return 127, "not found: " + args[0]
 
 
-def run_one(label, idx, total, args, records, timeout=120):
+def run_one(label, idx, total, args, records, timeout=120, retries=1):
     """执行单条自检命令的最小单元（single 与批量清单共用，P2-2.3）：
     进度行走 print（--json 时 stdout 已整体切到 stderr），records 非 None 时追加
-    --json 结构化结果 {idx, cmd, status, elapsed_ms}（records 构造唯一落点——
-    此前 single 与 run_check_list 两处重复）。返回 (rc, out, display)。"""
+    --json 结构化结果 {idx, cmd, status, elapsed_ms, retries}（records 构造唯一落点）。
+    Wave5 ①：失败时重试 retries 次（默认 1）——Robot 合成交互探针（edtAwait 3s/hover）
+    在满载门禁下偶发超时，一次复跑即绿（W4 合并前 3 轮实证）；两次均失败才算失败，
+    RETRY 行显式标注不吞真失败。返回 (rc, out, display)——rc/取值为末次尝试。"""
     display = " ".join(args[1:6])
     t0 = time.time()
     rc, out = run_cmd(args, timeout=timeout)
     status = "PASS" if rc == 0 else "FAIL"
     print("[%s %d/%d] %s  %s" % (label, idx, total, status, display), flush=True)
+    retried = 0
+    while rc != 0 and retried < retries:
+        retried += 1
+        print("[%s %d/%d] RETRY %s" % (label, idx, total, display), flush=True)
+        rc, out = run_cmd(args, timeout=timeout)
+        status = "PASS" if rc == 0 else "FAIL"
+        print("[%s %d/%d] %s  %s  (retry)" % (label, idx, total, status, display), flush=True)
     if records is not None:
         records.append({"idx": idx, "cmd": " ".join(args), "status": status,
-                        "elapsed_ms": int(round((time.time() - t0) * 1000))})
+                        "elapsed_ms": int(round((time.time() - t0) * 1000)),
+                        "retries": retried})
     return rc, out, display
 
 
