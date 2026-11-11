@@ -595,7 +595,7 @@ table.setRows(java.util.Arrays.asList(
 
 int idleRow = table.findRow(0, "IDLE");                    // 1（原始行号，排序后仍稳定）
 table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));
-table.setColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发
+table.addColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发（A5 弱引用多播——lambda 请保持外部引用）
         System.out.println(oldVal + " -&gt; " + newVal));
 table.scrollToRow(0);                                       // 定位回首行（含翻页）</code></pre>
 <p>---</p>
@@ -7474,7 +7474,7 @@ fastGun.setDuplicateWindowMs(0);      // 0 = 关闭去重（同码重复回调�
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstScanField(String placeholder)</code></td><td>构造：占位提示；构造即装 ENTER 提交绑定（包装层 WHEN_ANCESTOR 常驻）</td></tr>
-<tr><td><code>addScanListener(Consumer&lt;String&gt;)</code> / <code>removeScanListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销非空提交回调（A5 弱引用多播，注册序触发；EDT；收 trim 后码；add(null) 抛 IAE、remove(null) 无操作；旧单槽 setScanListener 传 null 仅清除回调，语义保留）</td></tr>
+<tr><td><code>addScanListener(Consumer&lt;String&gt;)</code> / <code>removeScanListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销非空提交回调（A5 弱引用多播，注册序触发；EDT；收 trim 后码；add(null) 抛 IAE、remove(null) 无操作；旧单槽 setScanListener 已弃用（传 null 仅清除回调，语义保留））</td></tr>
 <tr><td><code>setDuplicateWindowMs(long)</code></td><td>同码去重窗口（ms）：默认 500；0 = 关闭；负值抛 IllegalArgumentException（消息附值）</td></tr>
 <tr><td><code>setAutoRefocus(boolean)</code></td><td>提交/接受后清空并重聚焦内层文本域（默认 true）</td></tr>
 <tr><td><code>isPulseActive()</code></td><td>空码脉冲是否进行中（动画完成回调自动复位）</td></tr>
@@ -7676,7 +7676,7 @@ search.setLiveSearchEnabled(true);   // 键入停顿去抖后触发回调（默�
 <h2>方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
-<tr><td><code>addSearchListener(Consumer&lt;String&gt;)</code> / <code>removeSearchListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销搜索回调（A5 弱引用多播，注册序触发；回车/按钮触发，收当前输入文本；add(null) 抛 IAE、remove(null) 无操作；旧单槽 setSearchListener 传 null 仅清除回调，语义保留）</td></tr>
+<tr><td><code>addSearchListener(Consumer&lt;String&gt;)</code> / <code>removeSearchListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销搜索回调（A5 弱引用多播，注册序触发；回车/按钮触发，收当前输入文本；add(null) 抛 IAE、remove(null) 无操作；旧单槽 setSearchListener 已弃用（传 null 仅清除回调，语义保留））</td></tr>
 <tr><td><code>getText()</code> / <code>setText(String)</code></td><td>输入文本读写（代理内嵌输入框）</td></tr>
 <tr><td><code>isShowButton()</code> / <code>setShowButton(boolean)</code></td><td>按钮显隐</td></tr>
 <tr><td><code>setLiveSearchEnabled(boolean)</code> / <code>isLiveSearchEnabled()</code></td><td>实时搜索开关</td></tr>
@@ -8968,7 +8968,7 @@ AstTable table = new AstTable(model);                           // 先登记后�
 <tr><td><code>getDirtyRows()</code></td><td>全部脏行（升序；被筛选隐藏的脏行不出现）</td></tr>
 <tr><td><code>commitDirtyRows()</code></td><td>批量提交（逐格通知 → 清覆盖层；含被筛选隐藏的脏行）</td></tr>
 <tr><td><code>discardDirtyRows()</code></td><td>丢弃全部未提交编辑（值回模型原值）</td></tr>
-<tr><td><code>addPasteListener(PasteListener)</code> / <code>removePasteListener(PasteListener)</code></td><td>注册 / 注销粘贴聚合通知（编辑 V2：成功粘贴单次回调 <code>onPasted</code>；拒绝不回调；A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；旧单槽 setPasteListener 传 null 仅清除，语义保留）</td></tr>
+<tr><td><code>addPasteListener(PasteListener)</code> / <code>removePasteListener(PasteListener)</code></td><td>注册 / 注销粘贴聚合通知（编辑 V2：成功粘贴单次回调 <code>onPasted</code>；拒绝不回调；A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；旧单槽 setPasteListener 已弃用（传 null 仅清除，语义保留））</td></tr>
 </table>
 <h3>导出</h3>
 <table class="md-table">
