@@ -2258,8 +2258,9 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     // ===================== SummaryFooter（合计行，表格下方独立 JComponent）=====================
     /**
      * 表尾合计行 — 独立 {@link AstDisplayComponent}（非 JTable 行）。
-     * 有合计数据时可见；token 取色（fillBlank 底 / borderBase 顶部分隔 /
-     * textPrimary 文字，对比度断言把关），对齐与「合计」首列标签语义同 1.x FooterView。
+     * 有合计数据时可见；token 取色（fillBlank 底 / 上缘分隔线 borderBase 派生墨
+     * （Wave4 C4，headerSeparator 同款 ≥3:1）/ textPrimary 文字，对比度断言把关），
+     * 对齐与「合计」首列标签语义同 1.x FooterView。
      */
     private class SummaryFooter extends AstDisplayComponent {
         private int rowH = 32;
@@ -2293,7 +2294,12 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             Color bg = theme().getFillBlank();
             g2.setColor(bg);
             g2.fillRect(0, 0, w, h);
-            Color sep = ElementTheme.composite(theme().getBorderBase(), bg);
+            // Wave4 C4：上缘分隔线与内核 headerSeparator（Wave3 ⑥ B1）同角色——表尾底与
+            // 上方表体末行视觉相邻，分隔线实际承担合计区/表体区分（1.4.11 适用面）；
+            // borderBase 复合基调对 fillBlank 仅 1.33:1 不达，同款「派生 + 就地断言」。
+            Color sep = ElementTheme.ensureContrast(
+                    ElementTheme.composite(theme().getBorderBase(), bg), bg, 3.0f);
+            ElementTheme.assertContrast(sep, bg, "AstTable 合计行分隔线 vs 表尾底", 3.0f);
             g2.setColor(sep);
             g2.drawLine(0, 0, w, 0);
             Color ink = ElementTheme.composite(theme().getTextPrimary(), bg);
@@ -5308,7 +5314,10 @@ System.out.println("AstTable self-check OK");
             assert "2改".equals(y1.getValueAt(1, 1)) && y1.isRowDirty(1) && y1.canUndo()
                 : "B1① 隐藏前置列：提交落 b（编辑值不蒸发）, got " + y1.getValueAt(1, 1);
             y1.setColumnVisible("名", true);
-            assert "2改".equals(y1.getValueAt(1, 1)) && y1.getColumnCount() == 2
+            // T2 评审 Minor2：原 y1.getColumnCount() 恒叶子数（门面叶子口径）断言空转——
+            // 改内表视图口径（JTable 视图列数 + 门面可见性读）
+            assert "2改".equals(y1.getValueAt(1, 1)) && jy1.getColumnCount() == 2
+                    && y1.isColumnVisible("名")
                 : "B1① 恢复列后视图两列、值仍在";
 
             // ② 编辑「值」列 → 隐藏被编辑列自身：提交先落格、列暂离视图（数据/编辑覆盖层

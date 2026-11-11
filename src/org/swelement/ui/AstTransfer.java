@@ -358,7 +358,8 @@ public class AstTransfer extends AstContainerComponent {
     /**
      * S-6 圆角语义统一：1px 圆角线框（控件档——半径 4px（radiusBase，arc=直径 8））。
      * 替代原直角 {@code LineBorder}，与输入家族外观一致；
-     * 描边色绘制时实时取主题 borderBase（主题切换免重建）。
+     * 描边色绘制时实时取主题 controlBorder（Wave4 C1 随族——注释原称「与输入家族一致」
+     * 却取 borderBase，现改控件边框墨唯一取色口，1.4.11 ≥3:1；主题切换免重建）。
      */
     private final class RoundedLineBorder extends AbstractBorder {
         @Override public Insets getBorderInsets(Component c) { return new Insets(1, 1, 1, 1); }
@@ -368,7 +369,7 @@ public class AstTransfer extends AstContainerComponent {
         @Override public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(theme().getBorderBase());
+            g2.setColor(theme().getControlBorder());   // Wave4 C1：borderBase → controlBorder（随输入族）
             g2.setStroke(new BasicStroke(1f));
             float r = radius();
             g2.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1f, h - 1f, r * 2f, r * 2f));
@@ -876,6 +877,18 @@ public class AstTransfer extends AstContainerComponent {
         try { rb.paintBorder(rbOwner, rbg, 0, 0, 40, 20); } finally { rbg.dispose(); }
         assert ((rbi.getRGB(0, 0) >>> 24) & 0xFF) < 8 : "Transfer 圆角框角点应无像素（圆角）";
         assert ((rbi.getRGB(0, 10) >>> 24) & 0xFF) > 200 : "Transfer 圆角框左缘中点应有描边";
+        // Wave4 C1 像素钉：描边色 == controlBorder（撤修回 borderBase 即红——1.33:1 不达 1.4.11）
+        {
+            int p = rbi.getRGB(0, 10);
+            Color got = new Color((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
+            Color expect = theme().getControlBorder();
+            int dd = Math.abs(got.getRed() - expect.getRed())
+                    + Math.abs(got.getGreen() - expect.getGreen())
+                    + Math.abs(got.getBlue() - expect.getBlue());
+            assert dd <= 40 : "Transfer 圆角框描边应为 controlBorder, got " + got + " expect≈" + expect;
+            assert !got.equals(new Color(theme().getBorderBase().getRGB()))
+                    : "Transfer 圆角框描边不得为 borderBase（C1 修复前形态）";
+        }
 
         // S-12 行高统一：选项行两档 32/28（large/default+small），不再有 24 档
         assert TIER_ROW_H[0] == 32 && TIER_ROW_H[1] == 28 && TIER_ROW_H[2] == 28

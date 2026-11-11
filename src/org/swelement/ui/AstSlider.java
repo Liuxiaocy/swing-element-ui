@@ -372,7 +372,9 @@ public class AstSlider extends AstInteractiveComponent {
      * 兜底，派生值与 Wave3 逐位一致。</p>
      *
      * @param t 求值主题
-     * @return 对该主题未选轨道 ≥3.0:1 的已选轨道填充 ink
+     * @return 已选轨道填充 ink——对内置两主题未选轨道 ≥3.0:1（light 分支兜底后对任意主题
+     *         恒达标）；极端自定义主题（dark 分支）见循环兜底——ensureContrast 40 步上限内
+     *         取最接近者
      */
     private static Color deriveTrackInk(Theme t) {
         Color primary = t.getPrimary();

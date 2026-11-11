@@ -9,7 +9,9 @@ import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
+import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
@@ -1234,7 +1236,11 @@ public class AstForm extends AstContainerComponent {
             anim.go("error", anim.getProgress("error"), 0f);
             if (input instanceof FormInvalidMarker) ((FormInvalidMarker) input).setInvalid(false);
             if (input instanceof JTextField) {
-                ((JTextField) input).setBorder(BorderFactory.createLineBorder(theme().getBorderBase(), 1));
+                // Wave4 C3（现场核查：路径可达——validateForm 失败即 showError 置线框，
+                // 撤错/清错/reset 经此恢复，自检 3.6 节即走此路）：裸 JTextField 兜底恢复
+                // 边框随族——borderBase（对白底 1.33:1 不达）→ controlBorder 控件边框墨
+                // （1.4.11 ≥3:1，与输入族同取色口）。错显态仍 danger（错误信号语义）。
+                ((JTextField) input).setBorder(BorderFactory.createLineBorder(theme().getControlBorder(), 1));
             }
         }
 
@@ -1603,7 +1609,19 @@ public class AstForm extends AstContainerComponent {
                           + f0.errorLabel.getHeight();
                 assert f0.errorLabel.getWidth() > 20
                         : "错误行必须有宽度，实际=" + f0.errorLabel.getWidth();
-                f0.clearError();   // 收起，别留下运行中的动画
+                // Wave4 C3 钉：裸 JTextField 兜底边框对（错显 danger → 撤错恢复 controlBorder）
+                {
+                    JTextField tf = (JTextField) f0.input;
+                    Border eb = tf.getBorder();
+                    assert eb instanceof LineBorder
+                            && theme().getDanger().equals(((LineBorder) eb).getLineColor())
+                            : "裸 JTextField 错显兜底边框应为 danger 线框, got " + eb;
+                    f0.clearError();   // 收起，别留下运行中的动画
+                    Border rb = tf.getBorder();
+                    assert rb instanceof LineBorder
+                            && theme().getControlBorder().equals(((LineBorder) rb).getLineColor())
+                            : "裸 JTextField 撤错兜底边框应为 controlBorder（C3 随族）, got " + rb;
+                }
             } catch (Throwable t) { e2[0] = t; }
         }}); } catch (Throwable t) { e2[0] = t; }
         // 无论断言成败都必须 dispose：留下可见窗口会让 AWT 事件线程（非 daemon）一直存活，

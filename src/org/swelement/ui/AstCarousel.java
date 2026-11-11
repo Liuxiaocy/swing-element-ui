@@ -461,8 +461,9 @@ public class AstCarousel extends AstInteractiveComponent {
         Color bgc = theme().getFillBlank();
         g2.setColor(new Color(bgc.getRed(), bgc.getGreen(), bgc.getBlue(), alpha));
         g2.fillOval(x, y, w, h);
-        // 细描边保证浅色幻灯片上白底圆可见
-        Color bc = theme().getBorderBase();
+        // 细描边保证浅色幻灯片上白底圆可见——描边自述承载可见性（1.4.11 适用面），
+        // Wave4 C2 随族：borderBase（light 对白底 1.33:1 不达）→ controlBorder 控件边框墨
+        Color bc = theme().getControlBorder();
         g2.setColor(new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), alpha));
         g2.setStroke(new BasicStroke(1f));
         g2.drawOval(x, y, w, h);
@@ -619,6 +620,10 @@ public class AstCarousel extends AstInteractiveComponent {
                 // S-1：箭头底（textPrimary 半透明 scrim）vs 箭头墨（fillBlank）——满叠不透明口径 ≥3.0
                 assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
                         tn + " carousel 箭头底/墨（非文字 3.0）", 3.0f);
+                // Wave4 C2：箭头圆盘描边（自述承载圆盘可见性，1.4.11 适用面）——
+                // 控件边框墨 token 对圆盘底（fillBlank）≥3.0（修复前 borderBase 1.33:1）
+                assertContrast(theme().getControlBorder(), theme().getFillBlank(),
+                        tn + " carousel 箭头圆盘描边 on 圆盘底 (1.4.11)", 3.0f);
                 // S-1 light 零变化证据：element-light 下 textPrimary==#303133、fillBlank==白
                 //（即箭头底/墨与旧硬编码 #303133/Color.WHITE 逐位一致）
                 if ("element-light".equals(tn)) {

@@ -72,6 +72,10 @@ Color textColor = ElementTheme.pickTextColorForBg(bgColor);
 **豁免**（对照 Wave3 普查 E 族先例裁定）：纯装饰图形（表格行分隔线、图表网格/轴、
 浮层边框、容器装饰边等——识别由内容/布局/阴影承载）与 inactive 组件（禁用态，
 WCAG 明示豁免；库内按「淡出仍可辨」处理，如 AstTriStateCheckBox 禁用描边 borderBase）。
+按钮样式 Checkbox/Radio 选中实心态属 §1.5 家族既有例外（W3-T4 裁定保留，防未来评审误判）。
+邻外侧口径（Wave4 ⑨/C5 裁定，Button hover 边框豁免依据）：控件边界对比按**相邻外侧**
+（页面/卡片底）判定；对内侧装饰性淡染底（如 hover 淡染）不构成操作边界缺失
+（hover 底本身是对页底的装饰性淡染，边框对页面底恒 ≥3:1）。
 
 **取色口义务（禁止直用中性三档做适用面图形）**：borderBase/Light/Lighter 对浅色底仅
 1.33/1.24/1.16:1，深色底 2.18/1.83/1.53:1——一律不达 3:1。新组件的适用面图形必须走：

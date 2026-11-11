@@ -243,7 +243,8 @@ public class AstProgress extends AstDisplayComponent {
      * 兜底后对任意主题恒 ≥3:1）。两内置主题不触发兜底，派生值与 Wave3 逐位一致。</p>
      *
      * @param t 求值主题
-     * @return 对该主题轨道 ≥3.0:1 的填充条 ink
+     * @return 填充条 ink——对内置两主题轨道 ≥3.0:1（light 分支兜底后对任意主题恒达标）；
+     *         极端自定义主题（dark 分支）见循环兜底——ensureContrast 40 步上限内取最接近者
      */
     private static Color deriveBarInk(Theme t) {
         Color primary = t.getPrimary();
