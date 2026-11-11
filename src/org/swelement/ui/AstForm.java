@@ -1226,8 +1226,19 @@ public class AstForm extends AstContainerComponent {
             anim.go("shake", 0f, 1f);
             if (input instanceof FormInvalidMarker) ((FormInvalidMarker) input).setInvalid(true);
             if (input instanceof JTextField) {
-                ((JTextField) input).setBorder(BorderFactory.createLineBorder(theme().getDanger(), 1));
+                // Wave4 E4a（T3 评审裁定=修）：错显线框随输入族 invalidInk 口径（AstDatePicker
+                // 先例）——原生 danger 对 fillBlank 2.90:1 临界不达 1.4.11 ≥3:1，派生墨达标
+                ((JTextField) input).setBorder(BorderFactory.createLineBorder(invalidInk(), 1));
             }
+        }
+
+        /**
+         * 错显边框 ink（Wave4 E4a，输入族 invalidInk 同口径——AstDatePicker 先例）：danger
+         * 派生到对 fillBlank ≥3.0:1（原生 danger light 2.90:1 临界不达标；dark 原色达标原样返回）。
+         */
+        private Color invalidInk() {
+            return org.swelement.core.ElementTheme.ensureContrastMemo(
+                    theme().getDanger(), theme().getFillBlank(), 3.0f);
         }
 
         /** 清除校验错误：触发展开收起动画，恢复输入组件边框。 */
@@ -1239,7 +1250,7 @@ public class AstForm extends AstContainerComponent {
                 // Wave4 C3（现场核查：路径可达——validateForm 失败即 showError 置线框，
                 // 撤错/清错/reset 经此恢复，自检 3.6 节即走此路）：裸 JTextField 兜底恢复
                 // 边框随族——borderBase（对白底 1.33:1 不达）→ controlBorder 控件边框墨
-                // （1.4.11 ≥3:1，与输入族同取色口）。错显态仍 danger（错误信号语义）。
+                // （1.4.11 ≥3:1，与输入族同取色口）。错显态仍 danger 系派生墨（E4a，错误信号语义）。
                 ((JTextField) input).setBorder(BorderFactory.createLineBorder(theme().getControlBorder(), 1));
             }
         }
@@ -1609,13 +1620,15 @@ public class AstForm extends AstContainerComponent {
                           + f0.errorLabel.getHeight();
                 assert f0.errorLabel.getWidth() > 20
                         : "错误行必须有宽度，实际=" + f0.errorLabel.getWidth();
-                // Wave4 C3 钉：裸 JTextField 兜底边框对（错显 danger → 撤错恢复 controlBorder）
+                // Wave4 C3 钉：裸 JTextField 兜底边框对（错显 invalidInk 派生墨 → 撤错恢复 controlBorder）
                 {
                     JTextField tf = (JTextField) f0.input;
                     Border eb = tf.getBorder();
                     assert eb instanceof LineBorder
-                            && theme().getDanger().equals(((LineBorder) eb).getLineColor())
-                            : "裸 JTextField 错显兜底边框应为 danger 线框, got " + eb;
+                            && f0.invalidInk().equals(((LineBorder) eb).getLineColor())
+                            : "裸 JTextField 错显兜底边框应为 invalidInk 派生墨线框（E4a 随族）, got " + eb;
+                    assertContrast(f0.invalidInk(), theme().getFillBlank(),
+                            "裸 JTextField 错显线框 on fillBlank (1.4.11)", 3.0f);
                     f0.clearError();   // 收起，别留下运行中的动画
                     Border rb = tf.getBorder();
                     assert rb instanceof LineBorder

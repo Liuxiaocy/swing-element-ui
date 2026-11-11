@@ -635,7 +635,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
 
         // Wave3 终审 I1：按钮样式未选边框（绘制级像素钉，双主题）——顶边 1px 描边像素
         // 静止态=controlBorder、hover 终态=checkedInk（撤回 borderBase/primary 即红）；
-        // 选中态实心彩底为既有文字态家族例外，不在本钉范围
+        // 选中端另有 Wave4 E3c 一行钉（==原生 primary），见循环内
         String savedCbBtnTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
@@ -656,6 +656,15 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
                         : tn + " 按钮样式未选 hover 边框应收敛 checkedInk, got " + hoverBorder;
                 assertContrast(hoverBorder, theme().getFillBlank(),
                         tn + " 按钮样式未选 hover 边框 on fillBlank (1.4.11)", 3.0f);
+                // Wave4 E3c 选中端一行钉：fill=1 终态顶边像素==原生 primary——锁「选中端
+                // 并入原生 primary」裁定（选中实心彩底＝既有文字态家族例外，不随 I1 未选环
+                // controlBorder/checkedInk 派生口径，与改前逐位一致）
+                bb.setSelected(true);
+                bb.anim.setProgress("fill", 1f);
+                java.awt.image.BufferedImage bsel = paintToImage(bb);
+                Color selBorder = new Color(bsel.getRGB(bsel.getWidth() / 2, 0));
+                assert selBorder.getRGB() == theme().getPrimary().getRGB()
+                        : tn + " 按钮样式选中端顶边应并入原生 primary, got " + selBorder;
                 bb.anim.stopAll();
             }
         } finally {

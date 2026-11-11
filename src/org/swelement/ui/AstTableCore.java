@@ -6165,7 +6165,8 @@ class AstTableCore extends JComponent {
 
         // --- Wave3 终审 M7：COMBO 列单击起编（clickCountToStart=1）+拖拽的「stop 成功提交落位」钉 ---
         //     单击起编的按下同拍「记录拖拽候选 + 起编」（内核候选先于 UI），未做选择直接拖走——
-        //     落位时收口 stop 成功提交（提交落原 raw 0 格，随行平移到 raw 2）。纯鼠标全程可达的
+        //     落位时收口 stop 成功提交（提交记 raw 0——先于重排的顺序判别力在脏行断言：脏行
+        //     随行平移到 raw 2。事件 raw=0 本身无判别力，与「重排后提交且带陈旧下标」同观测）。纯鼠标全程可达的
         //     stop 成功提交路径（stop 被拒的 NUMBER 非法输入须键盘先行产生）。
         //     判别力：撤 moveRowForDrag 的 closeEditSession(true)（收口）即红——编辑器悬挂
         //     （isEditing 仍 true）、无提交通知、无脏行。
@@ -6189,7 +6190,8 @@ class AstTableCore extends JComponent {
             final Object[] m7New = {null};
             m7c.setCellEditListener(new CellEditListener() {
                 /**
-                 * 自检探针：M7 拖拽收口提交通知计数与参数（提交应发生在重排前——raw 0）。
+                 * 自检探针：M7 拖拽收口提交通知计数与参数（提交记 raw 0——先于重排的
+                 * 顺序判别力在脏行断言，见收口后注释）。
                  *
                  * @param rawRow 数据行 raw 下标
                  * @param leafCol 叶列下标
@@ -6228,15 +6230,18 @@ class AstTableCore extends JComponent {
             assert m7c.dragActiveForTest() : "M7：起编的按下同拍升级为拖拽（候选仍活）";
             m7t.dispatchEvent(new MouseEvent(m7t, MouseEvent.MOUSE_RELEASED, m7Now + 20,
                 m7Mods, m7x, 2 * rh7, 1, false));
-            // 收口-提交-落位三联：编辑器关、提交通知落重排前 raw 0、脏行/覆盖层随行平移到 raw 2
+            // 收口-提交-落位三联：编辑器关、提交通知记 raw 0、脏行/覆盖层随行平移到 raw 2。
+            // 提交先于重排的顺序判别力在末条脏行断言：事件 raw=0 与「重排后提交且未换算
+            // 下标」同观测，无判别力；唯有「提交已落账 → 脏行随行平移到 raw 2（raw 0 净）」
+            // 才能分辨两条路径
             assert !m7t.isEditing() : "M7：拖拽落位收口关闭编辑器（stop 成功）";
             assert m7Events[0] == 1 && m7Raw[0] == 0 && "早".equals(m7New[0])
-                : "M7：stop 提交落重排前 raw 0（1 次, 早）, got " + m7Events[0] + " 次 raw="
+                : "M7：stop 提交记 raw 0（1 次, 早；先于重排由脏行断言判别）, got " + m7Events[0] + " 次 raw="
                 + m7Raw[0] + " val=" + m7New[0];
             assert "r1".equals(m7m.getValueAtView(0, 0)) && "r0".equals(m7m.getValueAtView(2, 0))
                 : "M7：重排后 [r1,r2,r0]";
             assert m7c.isRawRowDirty(2) && !m7c.isRawRowDirty(0)
-                : "M7：提交覆盖层/脏行随行平移（raw0 → raw2）";
+                : "M7：提交覆盖层/脏行随行平移（raw0 → raw2）——顺序判别力在此断言";
         }
 
         // --- 四主题对比度矩阵（绘制同口径派生方法）---
