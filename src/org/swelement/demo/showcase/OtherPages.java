@@ -108,7 +108,6 @@ import org.swelement.ui.AstIcon;
 import org.swelement.ui.AstInput;
 import org.swelement.ui.AstInputNumber;
 import org.swelement.ui.AstLineChart;
-import org.swelement.ui.AstListPage;
 import org.swelement.ui.AstLoading;
 import org.swelement.ui.AstMenu;
 import org.swelement.ui.AstMessage;

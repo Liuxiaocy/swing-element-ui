@@ -7,7 +7,7 @@ package org.swelement.ui;
  *
  * <p>本类为薄别名：{@code extends org.swelement.composite.AstListPage}，全部槽位语义
  * （setFilter/setToolbar/setTable/setPagination）与 static {@code bind(table, pager, allRows,
- * pageSize)} 原签名原语义继承可用——既有调用零改动编译通过（demo 三处实景即兼容基线）。
+ * pageSize)} 原签名原语义继承可用——既有调用零改动编译通过（demo 实景已于 Wave5 迁至新址，兼容基线现为空）。
  * 下个大版本删除，请尽早换用新址。</p>
  *
  * @see org.swelement.composite.AstListPage
