@@ -172,6 +172,9 @@ public abstract class AstChart extends AstDisplayComponent {
     private double dragAnchorOffset;
     /** DRAG_WINDOW：按下时窗宽（归一化），拖动中保持不变。 */
     private double dragWindowSpan;
+    /** 左键按下点（组件坐标）：W6 批次 B 点击手势仲裁的拖拽判据——release 与按下点距离
+     *  &lt;4px 才视为 plain click 派发 {@link ChartClickEvent}（brush/zoom 拖拽自然超阈）。 */
+    private Point clickPressPoint;
 
     // ==================== 框选刷选 Brush（V5 T8） ====================
 
@@ -278,8 +281,12 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
-    /** hover 命中描述：类目/系列索引 + tooltip 内容。 */
-    protected static final class HoverInfo {
+    /**
+     * hover 命中描述：类目/系列索引 + tooltip 内容。
+     * <p>W6 批次 B 提 public（2026-11-12）——{@code setTooltipFormatter} 的 Function 入参
+     * 类型已是公开 API 面，嵌套类型可见性随之对齐。
+     */
+    public static final class HoverInfo {
         public final int category;
         public final int series;
         public final String tipTitle;
@@ -341,15 +348,26 @@ public abstract class AstChart extends AstDisplayComponent {
                 scheduleTipHide(); // 宽限期：期内重入面板平滑飞向新位置（不马上消失）
             }
             public void mousePressed(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) clickPressPoint = e.getPoint(); // 点击起点（拖拽判据，W6 批次 B）
                 if (onBrushPressed(e.getPoint())) return; // brush 拖拽优先于 zoom band 命中（spec §6.1）
                 if (onZoomPressed(e.getPoint())) return;  // zoomBand 优先：抑制图例点击
                 onLegendClick(e.getPoint());
             }
-        public void mouseReleased(MouseEvent e) {
-            onBrushReleased(e.getPoint());
-            dragMode = DragMode.NONE;
-        }
-    });
+            public void mouseReleased(MouseEvent e) {
+                boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                        && clickPressPoint != null
+                        && clickPressPoint.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                boolean wasBrushDrag = dragMode != DragMode.NONE;          // 仲裁先于复位（zoom 手柄/整窗拖拽不派发；onBrushPressed 只置 brushDrag 不置 dragMode——brush 拖拽由距离判据排除）
+                clickPressPoint = null;
+                onBrushReleased(e.getPoint());
+                dragMode = DragMode.NONE;
+                if (!plainClick || wasBrushDrag) return;
+                if (zoomBand != null && zoomBand.contains(e.getPoint())) return;      // zoomBand 区不派发
+                for (Rectangle r : legendItemRects) if (r.contains(e.getPoint())) return; // 图例区不派发
+                HoverInfo hit = locateHover(e.getX(), e.getY());
+                if (hit != null) fireChartClick(hit.category, hit.series, e);
+            }
+        });
         // 不在构造期 setPreferredSize 固定值（spec §9.5）：固定值会让 isPreferredSizeSet()
         // 恒为 true，使 getPreferredSize 的自治计算失效；兜底 480×320 移入覆写的无父分支。
     }
@@ -763,6 +781,41 @@ public abstract class AstChart extends AstDisplayComponent {
      * @param l 监听器
      */
     public void removeBrushListener(BrushListener l) { brushListeners.remove(l); }
+
+    // ==================== 统一点击回调（W6 批次 B，T1 基建） ====================
+
+    /** 图表点击事件（W6 批次 B）：命中几何语义取自 locateHover，MouseEvent 原件随附。 */
+    public static final class ChartClickEvent {
+        private final int category; private final int series;
+        private final java.awt.event.MouseEvent event;
+        ChartClickEvent(int category, int series, java.awt.event.MouseEvent event) {
+            this.category = category; this.series = series; this.event = event;
+        }
+        /** 命中类目下标（与 hover/tooltip 同口径）。 */
+        public int getCategory() { return category; }
+        /** 命中系列下标。 */
+        public int getSeries() { return series; }
+        /** 原始鼠标事件（修饰键/坐标/点击位置可查）。 */
+        public java.awt.event.MouseEvent getMouseEvent() { return event; }
+    }
+
+    /** 图表点击监听（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    public interface ChartClickListener { void chartClicked(ChartClickEvent e); }
+
+    private final org.swelement.core.WeakListenerList<ChartClickListener> chartClickListeners =
+            new org.swelement.core.WeakListenerList<ChartClickListener>();
+
+    /** 注册图表点击监听（弱引用多播；命中类目/系列见 {@link ChartClickEvent}）。 */
+    public void addChartClickListener(ChartClickListener l) { chartClickListeners.add(l); }
+
+    /** 注销图表点击监听。 */
+    public void removeChartClickListener(ChartClickListener l) { chartClickListeners.remove(l); }
+
+    /** 点击派发（mouseReleased 左键无拖拽且 locateHover 命中时；内部）。 */
+    private void fireChartClick(int category, int series, java.awt.event.MouseEvent e) {
+        ChartClickEvent ev = new ChartClickEvent(category, series, e);
+        for (ChartClickListener l : chartClickListeners.snapshot()) l.chartClicked(ev);
+    }
 
     /** 选区命中回调入口（子类/基类交互态共用；监听器快照遍历，回调中增删安全）。 */
     protected void fireBrushSelected(List<Integer> indices, List<double[]> points) {
@@ -4004,6 +4057,112 @@ public abstract class AstChart extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme12);
             org.swelement.core.Animator.setAnimationsEnabled(prevAnim12);
         }
+        // ⑬ W6 批次 B 基建钉（T1）：统一点击回调——ChartClickEvent(category,series) 派发 +
+        //     手势仲裁（拖拽/右键/图例区不派发）+ A5 弱引用多播。真窗（Wave5 T1 教训：
+        //     JFrame+pack 宿主，裸 JPanel 不触发 notify）+ java.awt.Robot 原生点击
+        //     （AstTableCore 真窗自检先例形态）；命中点用网格探针定位（4px 步进扫
+        //     locateHover，不写死坐标）。headless / Robot 不可用环境跳过（打印说明）。
+        if (!GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot13 = null;
+            try {
+                robot13 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstChart click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robot13 != null) {
+                boolean animPrev13 = org.swelement.core.Animator.isAnimationsEnabled();
+                JFrame probeFrame = null;
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // enter/tween 直接落终值——几何确定
+                    robot13.setAutoDelay(40);
+                    final java.util.List<ChartClickEvent> hits = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<ChartClickEvent>());
+                    AstChart probeChart = new AstBarChart(sample()); // 两系列三类目（② 同数据形态）
+                    probeChart.setSize(480, 320);
+                    probeFrame = selfCheckHostFrame(probeChart);
+                    for (int i = 0; i < 20 && !probeChart.isShowing(); i++) pumpEdt();
+                    assert probeChart.isShowing() : "⑬ 宿主窗应完成显示";
+                    robot13.waitForIdle();
+                    for (int i = 0; i < 5; i++) { pumpEdt(); nap(20); } // 首轮屏上 paint 沉降（几何同源）
+                    // 网格探针：命中点 + 同点 locateHover 语义 oracle + 图例矩形快照（沉降后一次取齐）
+                    java.awt.Point hitPt = probeChart.selfCheckProbeHoverPoint();
+                    assert hitPt != null : "⑬ 网格探针应找到 locateHover 命中点";
+                    final HoverInfo expect = probeChart.locateHover(hitPt.x, hitPt.y);
+                    assert expect != null && expect.series >= 0
+                            : "⑬ 探针点应为图元命中（series>=0 的柱矩形）";
+                    assert !probeChart.legendItemRects.isEmpty() : "⑬ 前置：图例矩形已就绪";
+                    final Rectangle legendRect = new Rectangle(probeChart.legendItemRects.get(0));
+                    final ChartClickListener[] held = { new ChartClickListener() {
+                        public void chartClicked(ChartClickEvent e) { hits.add(e); }
+                    } };
+                    probeChart.addChartClickListener(held[0]); // 强持有（held 保命——A5）
+                    java.lang.ref.WeakReference<ChartClickListener> weak13 =
+                            new java.lang.ref.WeakReference<ChartClickListener>(held[0]);
+
+                    // 正钉：命中点左键单击 → 恰派发一次，category/series 与 locateHover 同口径
+                    assert selfCheckRobotClick(robot13, probeChart, hitPt.x, hitPt.y,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑬ 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits.size() < 1; i++) { pumpEdt(); nap(20); }
+                    assert hits.size() == 1 : "⑬ 正钉：命中点击应恰派发一次, got " + hits.size();
+                    ChartClickEvent ev13 = hits.get(0);
+                    assert ev13.getCategory() == expect.category && ev13.getSeries() == expect.series
+                            : "⑬ 正钉：派发 category/series 应与 locateHover 同口径, got ("
+                              + ev13.getCategory() + "," + ev13.getSeries() + ") exp ("
+                              + expect.category + "," + expect.series + ")";
+                    assert ev13.getMouseEvent() != null
+                            && ev13.getMouseEvent().getButton() == MouseEvent.BUTTON1
+                            : "⑬ 正钉：事件应随附 BUTTON1 原件";
+
+                    // 反钉 1：图例区左键点击 → hits 不增（图例走系列显隐，不进点击回调）
+                    assert selfCheckRobotClick(robot13, probeChart, legendRect.x + 2, legendRect.y + 2,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑬ 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) pumpEdt();
+                    assert hits.size() == 1 : "⑬ 反钉1：图例区点击不应派发, got " + hits.size();
+                    probeChart.getChartData().getSeries().get(0).setVisible(true); // 还原图例点击造成的隐藏
+
+                    // 反钉 2：右键（BUTTON3）命中点点击 → hits 不增
+                    assert selfCheckRobotClick(robot13, probeChart, hitPt.x, hitPt.y,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑬ 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) pumpEdt();
+                    assert hits.size() == 1 : "⑬ 反钉2：右键点击不应派发, got " + hits.size();
+
+                    // 反钉 3：press 后拖出 40px 再 release（拖拽手势）→ hits 不增。
+                    //     拖拽方向按命中点在组件内的余量取（release 恒落在组件内，事件不外泄）
+                    int dragDx = hitPt.x + 40 < probeChart.getWidth() - 4 ? 40 : -40;
+                    assert selfCheckRobotClick(robot13, probeChart, hitPt.x, hitPt.y,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx, 0)
+                            : "⑬ 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) pumpEdt();
+                    assert hits.size() == 1 : "⑬ 反钉3：拖拽释放不应派发, got " + hits.size();
+
+                    // 反钉 4：held 置 null + System.gc()（A5 弱引用钉）→ 点击不再派发
+                    held[0] = null;
+                    boolean collected13 = weak13.get() == null;
+                    for (int i = 0; i < 50 && !collected13; i++) {
+                        System.gc();
+                        collected13 = weak13.get() == null;
+                        if (!collected13) nap(20);
+                    }
+                    assert collected13 : "⑬ 反钉4 前置：held 置 null + System.gc() 后监听器应被回收（A5）";
+                    assert selfCheckRobotClick(robot13, probeChart, hitPt.x, hitPt.y,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑬ 反钉4 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) pumpEdt();
+                    assert hits.size() == 1
+                            : "⑬ 反钉4：监听器 GC 后点击不应派发（A5 弱引用）, got " + hits.size();
+                } finally {
+                    if (probeFrame != null) {
+                        selfCheckParkCursor(robot13, probeFrame); // 光标停左下角——防残留位注入后续真窗探针（见 helper javadoc）
+                        probeFrame.dispose();
+                    }
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev13);
+                }
+            }
+        }
+
         System.out.println("AstChart static layer surface: " + staticLayerSurfaceName());
 
         System.out.println("AstChart self-check OK");
@@ -4046,6 +4205,162 @@ public abstract class AstChart extends AstDisplayComponent {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, stamp, mods, x1, y1, 1, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_DRAGGED, stamp, mods, x2, y2, 1, false));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, stamp, mods, x2, y2, 1, false));
+    }
+
+    // ==================== W6-T1 点击钉共用（自检） ====================
+
+    /** W6-T1 自检共用：host 入 JFrame+pack+setVisible（Wave5 T1 教训：裸 JPanel 不触发
+     *  addNotify/removeNotify）。alwaysOnTop 保证 Robot 原生点击不被他窗遮挡（门禁防
+     *  flake）。返回 frame——调用方 finally dispose。 */
+    static JFrame selfCheckHostFrame(AstChart chart) {
+        JFrame f = new JFrame();
+        f.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        f.setAlwaysOnTop(true);
+        JPanel host = new JPanel(new BorderLayout());
+        host.add(chart, BorderLayout.CENTER);
+        f.setContentPane(host);
+        f.setLocation(60, 60);
+        f.pack();
+        f.setVisible(true);
+        return f;
+    }
+
+    /** W6-T1 自检共用：泵一拍 EDT 事件（AstTableCore 真窗自检先例形态）。 */
+    static void pumpEdt() {
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); }
+        catch (Throwable ignored) { }
+    }
+
+    /** W6-T1 自检共用：静默小睡（轮询等待用）。 */
+    static void nap(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /**
+     * W6-T1 自检共用：网格探针（4px 步进全组件扫描）找 locateHover 非空命中点——优先
+     * series&gt;=0 的图元命中（柱/点），兜底任意命中点（饼/雷达 series 恒 -1）。
+     * 须在组件已绘制（lastPlot/lastBars 就绪）后调用。
+     *
+     * @return 组件坐标命中点；无命中返回 null
+     */
+    Point selfCheckProbeHoverPoint() {
+        Point fallback = null;
+        for (int y = 0; y < getHeight(); y += 4) {
+            for (int x = 0; x < getWidth(); x += 4) {
+                HoverInfo info = locateHover(x, y);
+                if (info == null) continue;
+                if (info.series >= 0) return new Point(x, y);
+                if (fallback == null) fallback = new Point(x, y);
+            }
+        }
+        return fallback;
+    }
+
+    /**
+     * W6-T1 自检共用：Robot 原生鼠标点击 chart 的组件坐标 (cx,cy)——mouseMove → press →
+     * （dragDx/dragDy 非 0 时拖动）→ release → waitForIdle（事件已全部派发）。坐标换算 =
+     * getLocationOnScreen + 组件内偏移（窗须可见）。
+     *
+     * @return true=已执行；false=robot/窗不可用（调用方跳过）
+     */
+    static boolean selfCheckRobotClick(java.awt.Robot robot, AstChart chart, int cx, int cy,
+                                       int buttonMask, int dragDx, int dragDy) {
+        if (robot == null || !chart.isShowing()) return false;
+        Point loc = chart.getLocationOnScreen();
+        robot.mouseMove(loc.x + cx, loc.y + cy);
+        robot.waitForIdle();
+        robot.mousePress(buttonMask);
+        if (dragDx != 0 || dragDy != 0) {
+            robot.mouseMove(loc.x + cx + dragDx, loc.y + cy + dragDy);
+            robot.waitForIdle();
+        }
+        robot.mouseRelease(buttonMask);
+        robot.waitForIdle();
+        return true;
+    }
+
+    /**
+     * W6-T1 自检共用：探针收尾把物理光标停到屏幕左下角（任务栏带，无 Swing 探针窗）。
+     * Robot 探针移动过真实光标——残留位置若落在后续真窗探针的默认窗位（实测 (280,155)
+     * 恰在 AstDescriptions 停驻弹层探针窗的条目区），会注入真实鼠标事件取消其合成
+     * dwell，造成门禁级联 flake（超时 + 失败路径窗未 dispose 挂死 JVM）。每个 Robot
+     * 探针 finally 必须调用。
+     */
+    static void selfCheckParkCursor(java.awt.Robot robot, Window w) {
+        try {
+            GraphicsConfiguration gc = w != null ? w.getGraphicsConfiguration() : null;
+            if (gc == null) {
+                gc = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                        .getDefaultScreenDevice().getDefaultConfiguration();
+            }
+            Rectangle b = gc.getBounds();
+            robot.mouseMove(b.x + 4, b.y + b.height - 4);
+            robot.waitForIdle();
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * W6-T1 子类受益抽查共用钉：真窗 + Robot 左键单击网格探针命中点 → 断言点击回调与
+     * locateHover 同口径（category/series/事件原件 BUTTON1）。断言失败照常抛
+     * AssertionError（钉不可静默）；headless / Robot 不可用 / 无命中点环境返回 null
+     * （调用方按环境守卫跳过）。host 布局会重排组件尺寸——finally 恢复原尺寸与 hover 态。
+     *
+     * @return 派发到的 ChartClickEvent；环境不可用时 null
+     */
+    ChartClickEvent selfCheckClickPin() {
+        if (GraphicsEnvironment.isHeadless()) return null;
+        java.awt.Robot robot;
+        try { robot = new java.awt.Robot(); } catch (java.awt.AWTException e) { return null; }
+        boolean prev = org.swelement.core.Animator.isAnimationsEnabled();
+        Dimension preSize = getSize();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            robot.setAutoDelay(40);
+            JFrame frame = selfCheckHostFrame(this);
+            ChartClickEvent out = null;
+            try {
+                for (int i = 0; i < 20 && !isShowing(); i++) pumpEdt();
+                assert isShowing() : "click pin 宿主窗应完成显示";
+                robot.waitForIdle();
+                for (int i = 0; i < 5; i++) { pumpEdt(); nap(20); } // 首轮屏上 paint 沉降
+                Point hitPt = selfCheckProbeHoverPoint();
+                if (hitPt == null) return null;
+                final HoverInfo expect = locateHover(hitPt.x, hitPt.y);
+                final java.util.List<ChartClickEvent> hits =
+                        java.util.Collections.synchronizedList(new java.util.ArrayList<ChartClickEvent>());
+                final ChartClickListener held = new ChartClickListener() {
+                    public void chartClicked(ChartClickEvent e) { hits.add(e); }
+                };
+                addChartClickListener(held); // 强持有（held 保命——A5）
+                try {
+                    assert selfCheckRobotClick(robot, this, hitPt.x, hitPt.y,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "click pin Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits.size() < 1; i++) { pumpEdt(); nap(20); }
+                    assert hits.size() == 1 : "click pin 命中点击应恰派发一次, got " + hits.size();
+                    ChartClickEvent ev = hits.get(0);
+                    assert expect != null
+                            && ev.getCategory() == expect.category && ev.getSeries() == expect.series
+                            : "click pin 派发应与 locateHover 同口径, got ("
+                              + ev.getCategory() + "," + ev.getSeries() + ")";
+                    assert ev.getMouseEvent() != null
+                            && ev.getMouseEvent().getButton() == MouseEvent.BUTTON1
+                            : "click pin 事件应随附 BUTTON1 原件";
+                    out = ev;
+                } finally {
+                    removeChartClickListener(held);
+                }
+            } finally {
+                selfCheckParkCursor(robot, frame); // 光标停左下角——防残留位注入后续真窗探针（见 helper javadoc）
+                frame.dispose();
+                hoverCategory = -1; // 真鼠标事件 hover 残留清理（后续探针不受污染）
+                hoverSeries = -1;
+            }
+            return out;
+        } finally {
+            if (preSize.width > 0 && preSize.height > 0) setSize(preSize); // host 布局重排后复原
+            org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
     }
 
     /** 离屏渲染。 */

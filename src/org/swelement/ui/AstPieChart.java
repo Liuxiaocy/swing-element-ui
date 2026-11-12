@@ -756,6 +756,20 @@ public class AstPieChart extends AstChart {
             compressByY(side);
             assert side.get(1)[4] - side.get(0)[4] >= fmRowHeight()
                     : "同侧标签应被压缩到最小行距";
+
+            // ⑪ W6 批次 B 受益钉（T1）：基类统一点击回调零改动覆盖饼图——真窗 + Robot
+            //     命中点单击派发 (category=命中扇区, series 恒 -1)，与 locateHover 同口径
+            //     （网格探针形态复用基类 ⑬；正钉+四反钉全量已在基类 ⑬ 覆盖，此处为
+            //     扇区语义抽查 + 零改动回归）
+            ChartClickEvent pieClick = pie.selfCheckClickPin();
+            assert pieClick != null || java.awt.GraphicsEnvironment.isHeadless()
+                    : "⑪ 非交互环境外点击钉应执行";
+            if (pieClick != null) {
+                assert pieClick.getSeries() == -1
+                        : "⑪ 饼图点击 series 应恒 -1（扇区语义，与 hover 同口径）";
+                assert pieClick.getCategory() >= 0 && pieClick.getCategory() < 3
+                        : "⑪ 饼图点击 category 应为命中扇区下标, got " + pieClick.getCategory();
+            }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

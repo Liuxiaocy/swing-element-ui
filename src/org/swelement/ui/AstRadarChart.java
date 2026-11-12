@@ -529,6 +529,20 @@ public class AstRadarChart extends AstChart {
             // 主题颜色无关）——暗色主题复跑同一断言（token 派生色不破）。
             assertLabelsOutsideGrid("element-light");
             assertLabelsOutsideGrid("element-dark");
+
+            // ⑩ W6 批次 B 受益钉（T1）：基类统一点击回调零改动覆盖雷达——真窗 + Robot
+            //     命中点单击派发 (category=命中维度, series 恒 -1)，与 locateHover 同口径
+            //     （网格探针形态复用基类 ⑬；正钉+四反钉全量已在基类 ⑬ 覆盖，此处为
+            //     维度语义抽查 + 零改动回归——雷达 locateHover 既有实现即命中）
+            ChartClickEvent radarClick = radar.selfCheckClickPin();
+            assert radarClick != null || GraphicsEnvironment.isHeadless()
+                    : "⑩ 非交互环境外点击钉应执行";
+            if (radarClick != null) {
+                assert radarClick.getSeries() == -1
+                        : "⑩ 雷达点击 series 应恒 -1（维度语义，与 hover 同口径）";
+                assert radarClick.getCategory() >= 0 && radarClick.getCategory() < 4
+                        : "⑩ 雷达点击 category 应为命中维度下标, got " + radarClick.getCategory();
+            }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
