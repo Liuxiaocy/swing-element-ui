@@ -180,6 +180,8 @@ public class AstHandoverLog extends AstContainerComponent {
     private final JPanel entryPanel = new JPanel();
     /** 未完成计数标签。 */
     private final JLabel openCountLabel = new JLabel();
+    /** 滚动宿主（addEntry 滚动到底用；W7-T2）。 */
+    private final JScrollPane scrollPane;
 
     /**
      * 构造交接班日志。
@@ -206,6 +208,7 @@ public class AstHandoverLog extends AstContainerComponent {
         sp.setBorder(null);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
+        scrollPane = sp;
         card.setContent(sp);
         setLayout(new BorderLayout());
         add(card, BorderLayout.CENTER);
@@ -320,6 +323,39 @@ public class AstHandoverLog extends AstContainerComponent {
             if (e.confirmedBy == null) n++;
         }
         return n;
+    }
+
+    /**
+     * 追加一条交接记录（W7-T2 增量口）：null/重复实例 IAE（setEntries 同口径）；
+     * 记录入列后交接区<b>滚动到底</b>——新记录即时可见（无显示视口时为 no-op）。
+     * 程序灌入不触发 onConfirmed（确认流转回调专属）。
+     *
+     * @param e 记录
+     * @return this（链式）
+     * @throws IllegalArgumentException e 为 null 或与面板内记录同实例
+     */
+    public AstHandoverLog addEntry(HandoverEntry e) {
+        if (e == null) throw new IllegalArgumentException("entry must not be null");
+        if (entries.contains(e)) {
+            throw new IllegalArgumentException("duplicate entry (same instance): " + e.getFromShift());
+        }
+        entries.add(e);
+        renderBody();
+        scrollEntriesToBottom();
+        return this;
+    }
+
+    /**
+     * 交接区滚动到底：renderBody 的 revalidate 尚待处理时视口/视区尺寸是旧值，
+     * 直接滚会被旧尺寸钳错位置——先对滚动宿主做同步布局（未显示时 validate 为
+     * no-op），再把视口位置钉到底缘。
+     */
+    private void scrollEntriesToBottom() {
+        scrollPane.validate();   // 待布局先行（ScrollPane 是 validate root，renderBody 已使其失效）
+        javax.swing.JViewport vp = scrollPane.getViewport();
+        java.awt.Dimension vs = vp.getViewSize();
+        java.awt.Rectangle vr = vp.getViewRect();
+        vp.setViewPosition(new java.awt.Point(vr.x, Math.max(0, vs.height - vr.height)));
     }
 
     /**
@@ -471,6 +507,18 @@ public class AstHandoverLog extends AstContainerComponent {
         return null;
     }
 
+    /** 自检辅助：子树内查找文本含指定班次的标签（W7-T2 条目入列可见断言）。 */
+    private static boolean findEntryShift(Component c, String shift) {
+        if (c instanceof JLabel && ((JLabel) c).getText() != null
+                && ((JLabel) c).getText().contains(shift)) return true;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                if (findEntryShift(child, shift)) return true;
+            }
+        }
+        return false;
+    }
+
     /** 自检辅助：统计子孙中指定类实例数。 */
     private static int countDescendants(Component c, Class<? extends Component> type) {
         int n = 0;
@@ -604,6 +652,49 @@ public class AstHandoverLog extends AstContainerComponent {
         log.setEntries();
         assert findDescendant(log.todoPanel, AstEmpty.class) != null : "待办空态";
         assert findDescendant(log.entryPanel, AstEmpty.class) != null : "交接空态";
+
+        // ---- ④b W7-T2（2026-11-12）addEntry：条目入列 + 滚动到底（真实视口断言）----
+        AstHandoverLog hlog = new AstHandoverLog("增量交接");
+        threw = false;
+        try { hlog.addEntry(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addEntry(null) 应 IAE";
+        HandoverEntry h1 = new HandoverEntry("早班 A").toShift("中班 B");
+        hlog.addEntry(h1);
+        assert hlog.getEntryCount() == 1 && hlog.getPendingEntryCount() == 1 : "条目入列";
+        threw = false;
+        try { hlog.addEntry(h1); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "重复实例 addEntry 应 IAE（setEntries 同口径）";
+        javax.swing.JFrame hframe = new javax.swing.JFrame("Handover W7 SC");
+        hframe.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        try {
+            hframe.getContentPane().setLayout(new java.awt.BorderLayout());
+            hframe.getContentPane().add(hlog, java.awt.BorderLayout.CENTER);
+            hframe.setSize(360, 220);
+            hframe.setVisible(true);
+            // 灌满溢出视口（前置：滚动断言才有意义）
+            java.util.List<HandoverEntry> many = new ArrayList<HandoverEntry>();
+            for (int i = 0; i < 12; i++) many.add(new HandoverEntry("班次 " + i));
+            hlog.setEntries(many.toArray(new HandoverEntry[0]));
+            hframe.validate();
+            javax.swing.JScrollPane hsp = (javax.swing.JScrollPane)
+                    javax.swing.SwingUtilities.getAncestorOfClass(
+                            javax.swing.JScrollPane.class, hlog.entryPanel);
+            javax.swing.JViewport hvp = hsp.getViewport();
+            assert hvp.getViewSize().height > hvp.getViewRect().height
+                    : "前置：记录须溢出视口";
+            // addEntry 后视口应滚到底（新记录即时可见）
+            hlog.addEntry(new HandoverEntry("夜班 Z"));
+            java.awt.Rectangle hv = hvp.getViewRect();
+            java.awt.Dimension hvs = hvp.getViewSize();
+            assert hv.y + hv.height >= hvs.height - 2
+                    : "addEntry 后视口应滚到底, y=" + hv.y + " viewH=" + hv.height
+                      + " contentH=" + hvs.height;
+            assert hlog.getEntryCount() == 13 : "追加后 13 条";
+            // 条目入列可见：末行班次文本在场
+            assert findEntryShift(hlog.entryPanel, "夜班 Z") : "新记录行应渲染入列";
+        } finally {
+            hframe.dispose();
+        }
 
         // ---- ⑤ 双主题烟雾 ----
         String savedTheme = theme().getName();

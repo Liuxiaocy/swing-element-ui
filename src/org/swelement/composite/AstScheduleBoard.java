@@ -249,6 +249,29 @@ public class AstScheduleBoard extends AstContainerComponent {
     public int getOrderCount() { return orders.size(); }
 
     /**
+     * 追加一张工单（W7-T2 增量口）：校验与 {@link #setOrders} 同源（null / 槽位不在
+     * 面板列内 IAE）；重复实例静默丢弃（一格镜像双计是身份语义冲突——setOrders 同口径）；
+     * 与格内已有工单同产线同槽位时竖排堆叠（冲突布局语义与 setOrders 装配一致——
+     * 同走 renderRows 全量行重建）；新产线即时派生新行、统计头同步刷新；既有选中保持。
+     *
+     * @param o 工单
+     * @return this（链式）
+     * @throws IllegalArgumentException o 为 null 或槽位不在面板列内
+     */
+    public AstScheduleBoard addOrder(WorkOrder o) {
+        if (o == null) throw new IllegalArgumentException("order must not be null");
+        if (!slots.contains(o.slot)) {
+            throw new IllegalArgumentException("slot not on board: '" + o.slot
+                    + "' (order " + o.orderNo + ")");
+        }
+        if (orders.contains(o)) return this;   // 重复实例静默丢弃（setOrders 同口径）
+        orders.add(o);
+        syncSummary();
+        renderRows();
+        return this;
+    }
+
+    /**
      * 按状态计数。
      *
      * @param s 状态，null 抛 IllegalArgumentException
@@ -781,6 +804,56 @@ public class AstScheduleBoard extends AstContainerComponent {
         assert board.getSelected() == null : "面板外实例 = 清除选中（javadoc 口径）";
         board.setSelected(null);
         assert board.getSelected() == null : "null 清除选中";
+
+        // ---- ⑦b W7-T2（2026-11-12）addOrder：追加入板 + 冲突同格竖排（与 setOrders 布局一致）----
+        AstScheduleBoard ab = new AstScheduleBoard("增量排产", "早班", "中班");
+        WorkOrder s1 = new WorkOrder("WO-A1", "L1", "早班", 100);
+        WorkOrder s2 = new WorkOrder("WO-A2", "L1", "中班", 80);
+        WorkOrder s3 = new WorkOrder("WO-A3", "L1", "早班", 60);   // 与 s1 同产线同槽位（冲突）
+        ab.setOrders(s1, s2);
+        assert ab.getOrderCount() == 2 : "前置两单";
+        ab.addOrder(s3);
+        assert ab.getOrderCount() == 3 : "addOrder 后计数+1, got " + ab.getOrderCount();
+        assert ab.getLineCount() == 1 : "同产线不派生新行";
+        assert countDescendants(ab.rowsPanel, AstTag.class) == 3
+                : "三单各一状态 tag（冲突单同样可见）, got "
+                + countDescendants(ab.rowsPanel, AstTag.class);
+        // 冲突格内两卡竖排（L1 行第 2 格 = 早班格）：与 setOrders 装配相同数据的布局一致
+        java.awt.Container l1Row = (java.awt.Container) ab.rowsPanel.getComponent(1);
+        java.awt.Container earlyCell = (java.awt.Container) l1Row.getComponent(1);
+        assert earlyCell.getComponentCount() == 2
+                : "冲突格应竖排两卡, got " + earlyCell.getComponentCount();
+        AstScheduleBoard ref = new AstScheduleBoard("参照", "早班", "中班");
+        ref.setOrders(s1, s2, s3);
+        java.awt.Container refRow = (java.awt.Container) ref.rowsPanel.getComponent(1);
+        assert ((java.awt.Container) refRow.getComponent(1)).getComponentCount()
+                == earlyCell.getComponentCount() : "addOrder 冲突布局应与 setOrders 一致";
+        assert ((java.awt.Container) l1Row.getComponent(2)).getComponentCount() == 1
+                : "非冲突格（中班）应单卡";
+        // 单号可见（工单入板）
+        boolean sawA1 = false, sawA3 = false;
+        for (JLabel l : collectLabels(ab.rowsPanel)) {
+            if ("WO-A1".equals(l.getText())) sawA1 = true;
+            if ("WO-A3".equals(l.getText())) sawA3 = true;
+        }
+        assert sawA1 && sawA3 : "两冲突单单号均应可见";
+        // 新产线派生行 + 既有选中保持 + 统计刷新
+        ab.setSelected(s1);
+        ab.addOrder(new WorkOrder("WO-A4", "L2", "早班", 10));
+        assert ab.getLineCount() == 2 && ab.getOrderCount() == 4 : "新产线应派生新行";
+        assert ab.getSelected() == s1 : "addOrder 不得清除既有选中";
+        assert ab.getCountByStatus(OrderStatus.PLANNED) == 4 : "统计随 addOrder 刷新";
+        // 重复实例静默丢弃（setOrders 同口径）
+        ab.addOrder(s3);
+        assert ab.getOrderCount() == 4 : "重复实例应静默丢弃";
+        // IAE：null / 槽位不在面板列（与 setOrders 同源）
+        threw = false;
+        try { ab.addOrder(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addOrder(null) 应 IAE";
+        threw = false;
+        try { ab.addOrder(new WorkOrder("WO-X", "L1", "白班", 1)); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "槽位不在面板列内应 IAE";
 
         // ---- ⑧ 空态 + 双主题烟雾 ----
         board.setOrders();

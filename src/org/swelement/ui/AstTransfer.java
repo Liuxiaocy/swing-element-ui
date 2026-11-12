@@ -129,14 +129,7 @@ public class AstTransfer extends AstContainerComponent {
      * @throws IllegalArgumentException 如果 items 或其中任一 Item 为 null
      */
     public AstTransfer(List<Item> items) {
-        if (items == null) throw new IllegalArgumentException("items must not be null");
-        for (Item it : items) {
-            if (it == null) throw new IllegalArgumentException("item must not be null");
-            if (allItems.containsKey(it.key)) {
-                throw new IllegalArgumentException("duplicate item key: " + it.key);   // 批二十一复审：静默覆盖致 getSelected 丢项
-            }
-            allItems.put(it.key, it);
-        }
+        allItems.putAll(assembleItems(items));
         setFont(theme().getFontSmall()); // S-9：容器字体走主题（原 LAF 字体）；单元格/搜索/计数本就显式 small 档
         cellFont = theme().getFontSmall();
         applyTier();
@@ -145,6 +138,23 @@ public class AstTransfer extends AstContainerComponent {
         add(buildCenterPanel(), BorderLayout.CENTER);
         add(buildRightPanel(), BorderLayout.EAST);
         refreshModels();
+    }
+
+    /**
+     * 数据装配（构造与 {@link #setData} 同源防漂移）：null 列表/null 项/重复 key 抛
+     * IAE（重复 key 静默覆盖致 getSelected 丢项——批二十一复审口径），装配序返回。
+     */
+    private static java.util.LinkedHashMap<String, Item> assembleItems(List<Item> items) {
+        if (items == null) throw new IllegalArgumentException("items must not be null");
+        java.util.LinkedHashMap<String, Item> out = new java.util.LinkedHashMap<String, Item>();
+        for (Item it : items) {
+            if (it == null) throw new IllegalArgumentException("item must not be null");
+            if (out.containsKey(it.key)) {
+                throw new IllegalArgumentException("duplicate item key: " + it.key);
+            }
+            out.put(it.key, it);
+        }
+        return out;
     }
 
     /** A5：注册转移变化监听（多播，注册序触发）。null 抛 IAE。 */
@@ -186,6 +196,26 @@ public class AstTransfer extends AstContainerComponent {
      * 是否启用顶部过滤框（默认 false）。
      */
     public boolean isFilterable() { return filterable; }
+
+    /**
+     * 程序灌入新数据集（W7-T2 增量口）：整体替换备选集合并重建两端列表模型
+     * （校验与构造装配<b>同源</b>——null 列表/null 项/重复 key 抛 IAE；先装配后替换，
+     * 校验失败时旧数据原样保持）。程序灌入≠用户操作：已选（右侧）、左右临时勾选
+     * 一并清空，<b>不触发</b> changeListener（与 AndonBoard.addCall 同口径——数据装载
+     * 不冒充用户选择）；过滤条件保留（refreshModels 按既有过滤重放）。
+     *
+     * @param items 新数据项列表，不能为 null，也不能包含 null 元素或重复 key
+     * @throws IllegalArgumentException items 为 null、含 null 元素或含重复 key
+     */
+    public void setData(List<Item> items) {
+        java.util.LinkedHashMap<String, Item> fresh = assembleItems(items);
+        allItems.clear();
+        allItems.putAll(fresh);
+        rightKeys.clear();
+        leftChecked.clear();
+        rightChecked.clear();
+        refreshModels();
+    }
 
     /**
      * 预设已选数据项（右面板数据）。
@@ -1139,6 +1169,50 @@ public class AstTransfer extends AstContainerComponent {
         org.swelement.core.theme.ThemeManager.setCurrent(savedXferDarkTheme);
         if (xferDarkErr[0] != null) throw new RuntimeException(xferDarkErr[0]);
         assert savedXferDarkTheme.equals(theme().getName()) : "AstTransfer dark 分支后主题现场应恢复";
+
+        // ---- W7-T2（2026-11-12）setData：程序灌入重置两端模型（选中清空、不触发 change）----
+        List<Item> d7a = new ArrayList<Item>();
+        d7a.add(new Item("1", "苹果"));
+        d7a.add(new Item("2", "香蕉"));
+        d7a.add(new Item("3", "橙子"));
+        AstTransfer t7 = new AstTransfer(d7a);
+        t7.setSelectedKeys(java.util.Arrays.asList("2"));
+        t7.leftChecked.add("1");   // 预置临时勾选痕迹
+        final int[] fired7 = {0};
+        t7.setChangeListener(new Consumer<List<Item>>() { public void accept(List<Item> sel) { fired7[0]++; }});
+        List<Item> d7b = new ArrayList<Item>();
+        d7b.add(new Item("x", "甲"));
+        d7b.add(new Item("y", "乙"));
+        t7.setData(d7b);
+        assert t7.rightModel.size() == 0 : "setData 后已选端应清空";
+        assert t7.leftModel.size() == 2 : "新集应全落待选端, got " + t7.leftModel.size();
+        assert t7.leftModel.get(0).equals("x") && t7.leftModel.get(1).equals("y")
+                : "待选端内容与序应==新集";
+        assert !t7.leftModel.contains("1") && !t7.rightModel.contains("2")
+                : "旧数据不得残留";
+        assert t7.getSelectedKeys().isEmpty() : "选中键应清空（getSelectedKeys 空）";
+        assert t7.leftChecked.isEmpty() : "临时勾选应清空";
+        assert fired7[0] == 0 : "程序灌入不得触发 changeListener, got " + fired7[0];
+        // 旧 key 随旧数据退役（setData 后 setSelectedKeys 旧键被忽略）
+        t7.setSelectedKeys(java.util.Arrays.asList("1"));
+        assert t7.getSelectedKeys().isEmpty() : "旧 key 应随旧数据退役";
+        // IAE 家族（与构造装配同源：null 列表 / null 项 / 重复 key）——先装配后替换，失败不半灌
+        threw = false;
+        try { t7.setData(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setData(null) 应 IAE";
+        threw = false;
+        List<Item> d7bad = new ArrayList<Item>();
+        d7bad.add(new Item("ok", "好"));
+        d7bad.add(null);
+        try { t7.setData(d7bad); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setData 含 null 项应 IAE";
+        assert t7.leftModel.size() == 2 : "校验失败的 setData 不得半灌（原子替换）";
+        threw = false;
+        List<Item> d7dup = new ArrayList<Item>();
+        d7dup.add(new Item("dup", "甲"));
+        d7dup.add(new Item("dup", "乙"));
+        try { t7.setData(d7dup); } catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("dup"); }
+        assert threw : "setData 重复 key 应 IAE 附 key";
 
         System.out.println("AstTransfer self-check OK");
     }

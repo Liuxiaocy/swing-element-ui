@@ -455,6 +455,63 @@ public class AstFilterBar extends AstContainerComponent {
     }
 
     /**
+     * 运行时替换 SELECT 字段选项（W7-T2 增量口）：按标签定位字段——未命中或非
+     * SELECT 字段抛 IAE；选项校验与 {@link FilterFieldSpec#options} 同源
+     * （null/空/含 null 元素 IAE）。<b>单字段重建</b>（只换该字段的控件实例与复位值，
+     * 其余字段控件不动、不重排整 bar）。值的语义：
+     * <ul>
+     *   <li>旧默认值不在新集 → 随旧选项退役（复位值回落空态——运行时替换非构造期契约）；</li>
+     *   <li>当前选中值在新集内 → 静默保留（值未变，不触发 onParamsChanged）；</li>
+     *   <li>当前选中值不在新集 → 回落首项并触发 onParamsChanged <b>恰一次</b>
+     *       （程序灌入路径的唯一一次通知——值实际变了）。</li>
+     * </ul>
+     *
+     * @param label   字段标签（collectParams 的键）
+     * @param options 新选项列表（非 null、非空、不含 null 元素）
+     * @throws IllegalArgumentException label 为 null/未命中、字段非 SELECT，
+     *                                  或 options 为 null/空/含 null 元素
+     */
+    public void setOptions(String label, List<String> options) {
+        if (label == null) throw new IllegalArgumentException("label must not be null");
+        FilterFieldSpec spec = null;
+        for (FilterFieldSpec s : specs) {
+            if (s.getLabel().equals(label)) { spec = s; break; }
+        }
+        if (spec == null) throw new IllegalArgumentException("no filter field: " + label);
+        if (spec.getType() != FilterFieldSpec.Type.SELECT) {
+            throw new IllegalArgumentException("setOptions only applies to SELECT field: " + label);
+        }
+        spec.options(options);   // null/空/含 null 元素 → IAE（与 builder 同源）
+        String cur = (String) ((AstSelect) controls.get(label)).getSelectedValue();
+        // 旧默认值随旧选项退役（defaultValue 不在新集 → 复位值回落空态）
+        if (spec.getDefaultValue() != null
+                && !spec.getOptions().contains(String.valueOf(spec.getDefaultValue()))) {
+            spec.defaultValue(null);
+        }
+        ControlBuilt built = createControl(spec);   // 与构造装配同源（含 B2 监听接线）
+        Component old = controls.get(label);
+        Container unit = old.getParent();   // 构造装配的「标签+控件」单元（WEST 标签 + CENTER 控件）
+        unit.remove(old);
+        unit.add(built.control, BorderLayout.CENTER);
+        unit.revalidate();
+        unit.repaint();
+        controls.put(label, built.control);
+        resetValues.put(label, built.resetValue);
+        // 值回填：在集内同值静默（mutating 抑制程序写值通知）；不在 → 回落首项 + 显式触发恰一次
+        boolean fallback = cur != null && !spec.getOptions().contains(cur);
+        mutating = true;
+        try {
+            if (cur != null) {
+                ((AstSelect) built.control).setSelectedValue(
+                        fallback ? spec.getOptions().get(0) : cur);
+            }
+        } finally {
+            mutating = false;
+        }
+        if (fallback) fireParamsChanged();
+    }
+
+    /**
      * 设置查询回调：查询按钮点击、TEXT/NUMBER 回车、{@link #reset()} 完成后触发。
      *
      * @param r 回调（null = 清除）
@@ -699,6 +756,60 @@ public class AstFilterBar extends AstContainerComponent {
             err[0] = t;
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- ⑨ W7-T2（2026-11-12）setOptions：单字段重建 + 回落触发恰一次 ----
+        final AstFilterBar obar = new AstFilterBar(
+                new FilterFieldSpec("关键字", FilterFieldSpec.Type.TEXT).defaultValue("kw"),
+                new FilterFieldSpec("状态", FilterFieldSpec.Type.SELECT)
+                        .options(java.util.Arrays.asList("启用", "停用")).defaultValue("停用"));
+        final int[] oq = {0};
+        final int[] oc = {0};
+        obar.setOnQuery(new Runnable() { public void run() { oq[0]++; }});
+        obar.setOnParamsChanged(new Runnable() { public void run() { oc[0]++; }});
+        Component textCtl = controlOf(obar, "关键字");
+        Component selCtl = controlOf(obar, "状态");
+        assert "停用".equals(((AstSelect) selCtl).getSelectedValue()) : "前置：默认值已选";
+        // ① 当前值在新集内 → 静默保留（不触发 onParamsChanged）
+        obar.setOptions("状态", java.util.Arrays.asList("全部", "启用", "停用"));
+        Component newSel = controlOf(obar, "状态");
+        assert newSel != selCtl : "SELECT 控件应重建（新实例）";
+        assert controlOf(obar, "关键字") == textCtl : "其他字段控件不得重建（单字段重建）";
+        assert countInstances(obar, AstSelect.class) == 1 : "整 bar 不重建";
+        assert "停用".equals(((AstSelect) newSel).getSelectedValue()) : "当前值在新集内应保留";
+        assert ((AstSelect) newSel).findOption("全部") != null
+                && ((AstSelect) newSel).findOption("启用") != null
+                && ((AstSelect) newSel).findOption("停用") != null : "SELECT 选项应==新集";
+        assert oc[0] == 0 : "当前值保留时不应触发 onParamsChanged, got " + oc[0];
+        // reset 语义：默认仍在集内 → 复位回默认
+        obar.reset();
+        assert "停用".equals(((AstSelect) controlOf(obar, "状态")).getSelectedValue())
+                : "reset 应回仍有效默认";
+        // ② 当前值不在新集 → 回落首项 + onParamsChanged 恰一次（变异抽查靶：误触/漏触即红）
+        int oFall = oc[0];
+        int oqBase = oq[0];   // reset 已按契约触发过 onQuery，基线在 reset 后取
+        obar.setOptions("状态", java.util.Arrays.asList("甲", "乙"));
+        assert "甲".equals(((AstSelect) controlOf(obar, "状态")).getSelectedValue())
+                : "当前值不在新集应回落首项, got "
+                + ((AstSelect) controlOf(obar, "状态")).getSelectedValue();
+        assert oc[0] - oFall == 1 : "回落应触发 onParamsChanged 恰一次, got +" + (oc[0] - oFall);
+        assert oq[0] == oqBase : "setOptions 不应触发 onQuery, got +" + (oq[0] - oqBase);
+        // ③ 旧默认随旧选项退役：reset 后 SELECT 空态（collectParams 无该键）
+        obar.reset();
+        assert !obar.collectParams().containsKey("状态") : "退役默认 reset 应回空态";
+        // ④ IAE 家族：label 未命中/null、options null/空/含 null（builder 同口径）、非 SELECT 字段
+        boolean othrew = false;
+        try { obar.setOptions("鬼字段", java.util.Arrays.asList("a")); } catch (IllegalArgumentException e) { othrew = true; }
+        assert othrew : "label 未命中应 IAE"; othrew = false;
+        try { obar.setOptions(null, java.util.Arrays.asList("a")); } catch (IllegalArgumentException e) { othrew = true; }
+        assert othrew : "null label 应 IAE"; othrew = false;
+        try { obar.setOptions("状态", null); } catch (IllegalArgumentException e) { othrew = true; }
+        assert othrew : "null options 应 IAE（builder 同口径）"; othrew = false;
+        try { obar.setOptions("状态", new ArrayList<String>()); } catch (IllegalArgumentException e) { othrew = true; }
+        assert othrew : "空 options 应 IAE（builder 同口径）"; othrew = false;
+        try { obar.setOptions("状态", java.util.Arrays.asList("a", null)); } catch (IllegalArgumentException e) { othrew = true; }
+        assert othrew : "含 null 元素应 IAE（builder 同口径）"; othrew = false;
+        try { obar.setOptions("关键字", java.util.Arrays.asList("a")); } catch (IllegalArgumentException e) { othrew = true; }
+        assert othrew : "非 SELECT 字段应 IAE";
 
         System.out.println("AstFilterBar self-check OK");
     }

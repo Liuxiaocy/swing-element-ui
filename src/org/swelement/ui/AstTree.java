@@ -357,6 +357,61 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    // --- W7-T2（2026-11-12）：运行时增量口 ---
+
+    /**
+     * 追加子节点（W7-T2 增量口）：模型变更触发扁平行重建与重绘——运行时增删不必再
+     * {@code setRoot(同根)} 绕路。展开/选中态存于节点自身字段，全树按节点身份保留：
+     * 既有节点展开态下新子即时可见；折叠父下追加不增可见行（展开后一并可见）。
+     * 结构写点与 setRoot 同一纪律：勾选派生态缓存失效重算（invalidateCheckCache）。
+     *
+     * @param parent 父节点，不能为 null
+     * @param child  子节点，不能为 null
+     * @throws IllegalArgumentException parent 或 child 为 null
+     */
+    public void appendChild(TreeNode parent, TreeNode child) {
+        if (parent == null || child == null) {
+            throw new IllegalArgumentException("parent/child cannot be null");
+        }
+        parent.addChild(child);
+        invalidateCheckCache();
+        rebuildFlatRows();
+        revalidate(); repaint();
+    }
+
+    /**
+     * 移除节点（含其子树）（W7-T2 增量口）：从父节点 children 中移除并重建重绘；
+     * 兄弟节点的展开/选中态按节点身份保留。被移除子树的运行时登记一并清理
+     * （展开/选中复位、勾选 {@code checkedNodes}、自定义色 {@code nodeColors}、
+     * 在途懒装载 {@code loadingNodes}）——防悬空键：移出的节点重挂他处不带旧运行时状态。
+     *
+     * @param n 要移除的节点，不能为 null
+     * @throws IllegalArgumentException n 为 null、n 是根节点，或 n 不在本树内
+     */
+    public void removeNode(TreeNode n) {
+        if (n == null) throw new IllegalArgumentException("node cannot be null");
+        if (n == root) throw new IllegalArgumentException("cannot remove root");
+        TreeNode parent = parentOf(n, root);
+        if (parent == null) {
+            throw new IllegalArgumentException("node not in this tree: " + n.label);
+        }
+        parent.getChildren().remove(n);
+        cleanupDetached(n);
+        invalidateCheckCache();
+        rebuildFlatRows();
+        revalidate(); repaint();
+    }
+
+    /** 清理脱离子树的运行时状态：展开/选中复位、勾选/自定义色/在途装载登记出表。 */
+    private void cleanupDetached(TreeNode n) {
+        n.setExpanded(false);
+        n.setSelected(false);
+        checkedNodes.remove(n);
+        nodeColors.remove(n);
+        loadingNodes.remove(n);
+        for (TreeNode c : n.getChildren()) cleanupDetached(c);
+    }
+
     /**
      * 设置节点点击监听器。
      * 点击节点标签区域时回调。
@@ -2435,6 +2490,74 @@ public class AstTree extends AstInteractiveComponent {
                 } catch (Throwable t) { a5Err[0] = t; }
             }}); } catch (Throwable t) { a5Err[0] = t; }
             if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
+
+        // ===== W7-T2（2026-11-12）运行时增量口 appendChild / removeNode =====
+        {
+            // 结构：R(自动展开) > A(展开: A1,A2) + B(折叠: B1) → flat=5（B 折叠 B1 不可见）
+            TreeNode w7r = new TreeNode("W7R");
+            TreeNode w7a = new TreeNode("W7A");
+            TreeNode w7a1 = new TreeNode("W7A1");
+            TreeNode w7a2 = new TreeNode("W7A2");
+            w7a.addChild(w7a1); w7a.addChild(w7a2);
+            w7a.setExpanded(true);
+            TreeNode w7b = new TreeNode("W7B");
+            w7b.addChild(new TreeNode("W7B1"));
+            w7r.addChild(w7a); w7r.addChild(w7b);
+            AstTree w7t = new AstTree(w7r);
+            assert w7t.flatRows.size() == 5
+                    : "W7 前置 flat=5（B 折叠 B1 不可见）, actual=" + w7t.flatRows.size();
+            // ① appendChild：展开父下追加 → 行数+1、新子按深度落位（变异抽查靶：删 rebuildFlatRows 即红）
+            TreeNode w7a3 = new TreeNode("W7A3");
+            w7t.appendChild(w7a, w7a3);
+            assert w7t.flatRows.size() == 6
+                    : "appendChild 后可见行应 +1, actual=" + w7t.flatRows.size();
+            assert w7t.flatRows.get(4).node == w7a3 && w7t.flatRows.get(4).depth == 2
+                    : "新子应紧随 A2 之后、深度 2";
+            // 折叠父下追加 → 不增可见行；展开后一并可见
+            w7t.appendChild(w7b, new TreeNode("W7B2"));
+            assert w7t.flatRows.size() == 6 : "折叠父下追加不应增可见行";
+            w7t.expandNode(w7b);
+            assert w7t.flatRows.size() == 8
+                    : "展开 B 后两子可见, actual=" + w7t.flatRows.size();
+            // ② 展开态按节点身份保留：先展开某节点→remove 其兄弟→仍展开；remove 后行减
+            w7t.removeNode(w7a);
+            assert w7b.isExpanded() : "removeNode 兄弟子树后 B 展开态应保留（按节点身份）";
+            assert w7t.flatRows.size() == 4
+                    : "remove A 子树后 flat=4（R,B,B1,B2）, actual=" + w7t.flatRows.size();
+            assert !w7a.isExpanded() : "被移除子树根展开态应清理（重挂不复活）";
+            // ③ 悬空键清理：勾选/自定义色随被移除子树出登记（重挂不复活）
+            TreeNode c7r = new TreeNode("C7R");
+            TreeNode c7p = new TreeNode("C7P");
+            TreeNode c7c = new TreeNode("C7C");
+            c7p.addChild(c7c);
+            c7r.addChild(c7p);
+            c7p.setExpanded(true);
+            AstTree c7t = new AstTree(c7r);
+            c7t.setCheckable(true);
+            c7t.setNodeChecked(c7c, true);
+            c7t.setNodeColor(c7c, new Color(0x11, 0x22, 0x33));
+            c7t.removeNode(c7p);
+            c7t.appendChild(c7r, c7p);
+            c7t.rebuildFlatRows();
+            assert c7t.checkStateOf(c7c) == AstTree.CheckState.UNCHECKED
+                    : "被移除子树勾选登记应清理（重挂不复活）";
+            assert c7t.getNodeColor(c7c) == null : "被移除子树自定义色应清理";
+            // ④ IAE 家族：appendChild null 参 ×2 / removeNode null/根/树外
+            w7t.removeNode(w7b.getChildren().get(1));   // 撤 B2 → 行减
+            assert w7t.flatRows.size() == 3
+                    : "remove B2 后 flat=3, actual=" + w7t.flatRows.size();
+            boolean w7threw = false;
+            try { w7t.appendChild(null, new TreeNode("x")); } catch (IllegalArgumentException e) { w7threw = true; }
+            assert w7threw : "appendChild(null,·) 应 IAE"; w7threw = false;
+            try { w7t.appendChild(w7r, null); } catch (IllegalArgumentException e) { w7threw = true; }
+            assert w7threw : "appendChild(·,null) 应 IAE"; w7threw = false;
+            try { w7t.removeNode(null); } catch (IllegalArgumentException e) { w7threw = true; }
+            assert w7threw : "removeNode(null) 应 IAE"; w7threw = false;
+            try { w7t.removeNode(w7r); } catch (IllegalArgumentException e) { w7threw = true; }
+            assert w7threw : "removeNode(根) 应 IAE"; w7threw = false;
+            try { w7t.removeNode(new TreeNode("游离")); } catch (IllegalArgumentException e) { w7threw = true; }
+            assert w7threw : "removeNode(树外节点) 应 IAE";
         }
 
         System.out.println("AstTree self-check OK");

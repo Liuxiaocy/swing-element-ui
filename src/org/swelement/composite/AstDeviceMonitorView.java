@@ -190,6 +190,26 @@ public class AstDeviceMonitorView extends AstContainerComponent {
     public int getDeviceCount() { return cards.size(); }
 
     /**
+     * 移除一张设备卡（W7-T2 增量口）：按 id 定位规格并走 {@code setDevices} 同一装配路径
+     * （specs 出表 + rebuild 整墙重建——与 addDevice/setDevices 同一结构写点纪律；监控墙
+     * N 小，重建成本可忽略，见 addDevice javadoc）。故障计数随 rebuild 重算；移到 0 卡
+     * 回空态；id 随之释放（同 id 可再 addDevice）。未命中或 null id 静默 no-op
+     * （与 setStatus/updateMetric 的实时通道静默口径一致——数据源抖动不炸 UI）。
+     *
+     * @param id 设备 id（{@link DeviceSpec} 构造第一参）
+     */
+    public void removeDevice(String id) {
+        if (id == null) return;
+        DeviceSpec match = null;
+        for (DeviceSpec s : specs) {
+            if (s.id.equals(id)) { match = s; break; }
+        }
+        if (match == null) return;   // 未命中 no-op
+        specs.remove(match);
+        rebuild();
+    }
+
+    /**
      * 实时单点更新：定位卡内指标行/Statistic 就地更新（<b>不重建卡</b>）。单指标卡
      * 走 {@link AstStatistic#setValue}（既有 400ms 滚动；禁动画立即落终值）；多指标卡
      * 自绘行直接落值重绘（无滚动，见类 javadoc 裁定）。命中带 trend 的指标时新值
@@ -1365,6 +1385,32 @@ public class AstDeviceMonitorView extends AstContainerComponent {
         wall.setSize(wall.getPreferredSize());
         wall.doLayout();
         render(wall);
+
+        // ---- ⑫ W7-T2 removeDevice：单卡移除 + 故障计数扣减 + 空态回落 + id 释放 + 未命中 no-op ----
+        AstDeviceMonitorView rm = new AstDeviceMonitorView(2);
+        rm.addDevice(new DeviceSpec("RM-1", "留卡").metric("a", 1, ""))
+          .addDevice(new DeviceSpec("RM-2", "撤卡").status(DeviceStatus.FAULT).metric("a", 1, ""));
+        assert rm.getDeviceCount() == 2 && rm.getFaultCount() == 1 : "前置：2 卡 1 故障";
+        rm.removeDevice("RM-2");
+        assert rm.getDeviceCount() == 1 : "removeDevice 后设备数应减, got " + rm.getDeviceCount();
+        assert countInstances(rm, AstCard.class) == 1 : "树内卡应只剩 1（撤卡出树）";
+        assert rm.byId.containsKey("RM-1") && !rm.byId.containsKey("RM-2") : "寻址表同步";
+        assert rm.getFaultCount() == 0 : "撤 FAULT 卡后故障计数应扣减为 0";
+        assert rm.grid.isVisible() && !rm.empty.isVisible() : "仍有卡不回空态";
+        // id 释放：同 id 撤后可再装配（specs 同步移除不残留重复键）
+        rm.addDevice(new DeviceSpec("RM-2", "再入卡").metric("a", 1, ""));
+        assert rm.getDeviceCount() == 2 : "removeDevice 后同 id 应可再装配";
+        // 移到 0 卡回空态
+        rm.removeDevice("RM-1");
+        rm.removeDevice("RM-2");
+        assert rm.getDeviceCount() == 0 && !rm.grid.isVisible() && rm.empty.isVisible()
+                : "移到 0 卡应回空态";
+        // 未命中/null id：静默 no-op（与 setStatus/updateMetric 实时通道同口径）
+        rm.addDevice(new DeviceSpec("RM-3", "三卡").metric("a", 1, ""));
+        int rmBefore = rm.getDeviceCount();
+        rm.removeDevice("ghost");
+        rm.removeDevice(null);
+        assert rm.getDeviceCount() == rmBefore : "未命中/null 应 no-op";
     }
 
     // ==================== 自检辅助 ====================

@@ -201,6 +201,25 @@ public class AstAndonBoard extends AstContainerComponent {
     public int getCallCount() { return calls.size(); }
 
     /**
+     * 追加一条呼叫（W7-T2 增量口）：null IAE 与 setCalls 同源；重复实例静默丢弃
+     * （一行镜像双计是身份语义冲突——setCalls 同口径）。统计头同步、新行按当前过滤
+     * 视图入列。程序灌入≠状态迁移——<b>不触发</b> onCallChanged（该回调为流转矩阵
+     * 专属；与 Transfer.setData 同口径）。
+     *
+     * @param c 呼叫
+     * @return this（链式）
+     * @throws IllegalArgumentException c 为 null
+     */
+    public AstAndonBoard addCall(AndonCall c) {
+        if (c == null) throw new IllegalArgumentException("call must not be null");
+        if (calls.contains(c)) return this;   // 重复实例静默丢弃（setCalls 同口径）
+        calls.add(c);
+        syncSummary();
+        renderRows();
+        return this;
+    }
+
+    /**
      * 按状态计数（全量口径）。
      *
      * @param s 状态，null 抛 IllegalArgumentException
@@ -654,6 +673,40 @@ public class AstAndonBoard extends AstContainerComponent {
         assert threw : "statusFilter 含 null 应 IAE（审查 A7）";
         board.statusFilter((CallStatus[]) null);
         board.setCurrentUser(null);
+
+        // ---- ⑤c W7-T2（2026-11-12）addCall：追加入列 + onCallChanged 不触发 ----
+        AstAndonBoard inc = new AstAndonBoard("增量安灯");
+        AndonCall i1 = new AndonCall(CallType.EQUIPMENT, "T1").line("L1");
+        AndonCall i2 = new AndonCall(CallType.QUALITY, "T2").line("L1");
+        inc.setCalls(i1);
+        final int[] incChanged = {0};
+        inc.setOnCallChanged(new CallListener() {
+            public void onCallChanged(AndonCall call, CallStatus f, CallStatus t) { incChanged[0]++; }
+        });
+        inc.addCall(i2);
+        assert inc.getCallCount() == 2 : "addCall 后计数+1, got " + inc.getCallCount();
+        assert inc.getStatus(i2) == CallStatus.OPEN : "新呼叫 OPEN";
+        assert countDescendants(inc.rowsPanel, AstTag.class) == 4
+                : "两行各双 tag（新呼叫入列）, got "
+                + countDescendants(inc.rowsPanel, AstTag.class);
+        assert inc.getCountByStatus(CallStatus.OPEN) == 2 : "统计随 addCall 刷新";
+        // 变异抽查靶：addCall 误触 onCallChanged → 本断言红（程序灌入≠状态迁移）
+        assert incChanged[0] == 0 : "addCall 不得触发 onCallChanged, got " + incChanged[0];
+        // 重复实例静默丢弃（setCalls 同口径）且仍不触发
+        inc.addCall(i2);
+        assert inc.getCallCount() == 2 && incChanged[0] == 0 : "重复实例静默丢弃且不触发";
+        threw = false;
+        try { inc.addCall(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addCall(null) 应 IAE";
+        // 过滤视图联动：数据入列、可见性按过滤口径
+        inc.statusFilter(CallStatus.RESPONDING);
+        AndonCall i3 = new AndonCall(CallType.HELP, "T3");
+        inc.addCall(i3);
+        assert inc.getCallCount() == 3 : "过滤态 addCall 数据仍入列";
+        assert countDescendants(inc.rowsPanel, AstTag.class) == 0
+                : "OPEN 呼叫在 RESPONDING 过滤视图下不可见";
+        inc.statusFilter((CallStatus[]) null);
+        assert countDescendants(inc.rowsPanel, AstTag.class) == 6 : "清过滤后三行各双 tag";
 
         // ---- ⑥ 双主题烟雾 ----
         String savedTheme = theme().getName();
