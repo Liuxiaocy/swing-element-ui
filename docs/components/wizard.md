@@ -67,8 +67,10 @@ lambda 可用）。错误行持续展示至**下一步成功或回退**时收起
 CardLayout 按索引切换，与步骤条同步。切换时内容卡 AccessibleName 设为当前步
 标题（最小语义，屏幕阅读器可感知当前步）。
 
-V1 边界：步骤点击跳转（AstSteps.setStepClickListener）未接入——线性导航为
-V1 语义。
+步骤点击跳转（AstSteps.addStepClickListener，A5 弱引用多播口；旧单槽
+setStepClickListener 已弃用）已随 W6 批次 B 交付（release+无拖拽判据，见
+Steps 组件页「点击事件」节）——向导可注册步序回调实现受控跳转，线性导航
+仅为其默认形态。
 
 ## 自检与门禁
 
