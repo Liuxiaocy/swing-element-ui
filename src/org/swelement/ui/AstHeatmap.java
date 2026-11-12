@@ -91,6 +91,34 @@ public class AstHeatmap extends AstDisplayComponent {
     public HeatmapData getData() { return data; }
 
     /**
+     * 单格增量设值（W7 批次 B·实时数据流）：值矩阵单格落模型（HeatmapData 不可变 →
+     * 深拷贝改格后整阵替换）并重绘——色阶按新 min/max 重归一（连续色阶语义）。
+     * NaN = 置空格（模型空格语义：不画不命中）；±∞ 抛 IAE（模型 finite 口径）。
+     * 不走 {@link #setData} 的 fade 入场重放（增量更新不重入动画——AstSparkline
+     * appendValue 绕开 tween 同款裁定）。
+     *
+     * @param row 行（0 起，模型行界）
+     * @param col 列（0 起，模型列界）
+     * @param v   新值（有限或 NaN=空格）
+     * @throws IllegalArgumentException v 为 ±∞
+     * @throws IndexOutOfBoundsException 行列越界（消息附 row/col 与矩阵尺寸）
+     */
+    public void setValue(int row, int col, double v) {
+        if (row < 0 || row >= data.getRowCount() || col < 0 || col >= data.getColCount()) {
+            throw new IndexOutOfBoundsException("cell index out of bounds: row=" + row
+                    + " col=" + col + " (" + data.getRowCount() + "x" + data.getColCount() + ")");
+        }
+        if (Double.isInfinite(v)) {
+            throw new IllegalArgumentException("value must be finite: " + v);
+        }
+        double[][] next = data.getValues();
+        next[row][col] = v;
+        this.data = new HeatmapData(data.getRowNames(), data.getColNames(), next);
+        if (row == hoverRow && col == hoverCol) hideTip(); // 悬停格值变——旧 tooltip 文本作废
+        repaint();
+    }
+
+    /**
      * 当前色阶（构造/setColorScale 原样返回）。
      */
     public ColorScale getColorScale() { return scale; }
@@ -490,6 +518,33 @@ public class AstHeatmap extends AstDisplayComponent {
 
             // ⑤ 文字对比度（表头/标注实际绘制色）
             assertContrast(labelTextColor(), theme().getFillBlank(), "heatmap 表头", 4.5f);
+
+            // ⑤b 增量口（W7 批次 B·实时数据流）：setValue 单格落模型（不可变模型 → 深拷贝
+            //     改格整阵替换）+ 重绘；越界 IOOBE；±∞ IAE（模型 finite 口径）；NaN=置空格。
+            hm.setValue(1, 1, 5.0);
+            java.lang.Double gotV = hm.getData().getValue(1, 1);
+            assert gotV != null && gotV == 5.0 : "setValue 后模型取值口应为 5.0, got " + gotV;
+            java.lang.Double kept = hm.getData().getValue(0, 1);
+            assert kept != null && kept == 0.5 : "他格不得被牵连, got " + kept;
+            boolean threwHm = false;
+            try { hm.setValue(-1, 0, 1); } catch (IndexOutOfBoundsException e) { threwHm = true; }
+            assert threwHm : "行越界 setValue 应抛 IOOBE";
+            threwHm = false;
+            try { hm.setValue(0, 3, 1); } catch (IndexOutOfBoundsException e) { threwHm = true; }
+            assert threwHm : "列越界 setValue 应抛 IOOBE";
+            threwHm = false;
+            try { hm.setValue(0, 0, Double.POSITIVE_INFINITY); } catch (IllegalArgumentException e) {
+                threwHm = e.getMessage() != null && e.getMessage().contains("must be finite");
+            }
+            assert threwHm : "±∞ setValue 应抛 IAE（模型 finite 口径）";
+            hm.setValue(0, 0, Double.NaN);
+            assert hm.getData().getValue(0, 0) == null : "NaN setValue 应置空格（模型空格语义）";
+            // 增量后渲染不抛 + (1,1)=5.0 为新全局 max → 红端色像素在位
+            BufferedImage imgHm2 = render(hm);
+            int cw2 = hm.cellWForTest(hm.lastGrid), ch2 = hm.cellHForTest(hm.lastGrid);
+            assert colorNear(imgHm2, hm.lastGrid.x + (cw2 + CELL_GAP) + cw2 / 2,
+                    hm.lastGrid.y + (ch2 + CELL_GAP) + ch2 / 2, new Color(0xF56C6C), 40)
+                    : "(1,1)=5.0 新全局 max 应为红端色";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(true);
         }

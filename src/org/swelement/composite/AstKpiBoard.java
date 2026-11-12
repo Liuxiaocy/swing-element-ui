@@ -78,6 +78,10 @@ import java.util.Locale;
  * 滚动通道自动）；{@code setLiveSource(null, 0)} / 组件 removeNotify 停表，重挂 addNotify
  * 恢复（AstIcon 自旋生命周期先例）；valueText 卡经 Format 直显不受实时值影响（数值卡通道）。</p>
  *
+ * <p><b>W7 单卡增量（批次 B 实时数据流）</b>：{@link #updateKpi(String, double)} 按 title
+ * 单卡推送新值（拉模式实时通道的推模式补充）——走 Statistic 既有 count 滚动、从当前显示值
+ * 起步，他卡不受牵连，未命中 title 静默 no-op。</p>
+ *
  * <p><b>V1 边界（留档）</b>：无 loader 通道（内存整组 setKpis + 实时通道已覆盖刷新场景）；
  * setKpis 重建即新组件，不重放旧卡动画（spec 列为可选参数，批三评估）；同一 spec
  * 重复 addKpi 会装配等价副本（spec 无身份语义）。</p>
@@ -147,6 +151,26 @@ public class AstKpiBoard extends AstContainerComponent {
 
     /** 当前卡片数（装配序规格数）。 */
     public int getKpiCount() { return specs.size(); }
+
+    /**
+     * 单卡增量更新（W7 批次 B·实时数据流）：按 title 定位卡（specs/cards 装配序平行，
+     * 首个命中），调卡片既有 {@link AstStatistic#setValue}——count 滚动通道从<b>当前显示
+     * 值</b>起步（AstStatistic 既有语义：tweenFromValue=displayed，非 0 起步），他卡不受
+     * 牵连；未命中 title（含 null）静默 no-op。valueText 卡显示不受影响（FixedTextFormat
+     * 直显，与 {@link #tickLive} 实时通道同口径——数值卡专用）。
+     *
+     * @param title 卡片标题（{@link KpiCardSpec} 构造标题；未命中 no-op）
+     * @param v     新目标值（走既有 400ms 数值滚动；禁动画立即落终值）
+     */
+    public void updateKpi(String title, double v) {
+        if (title == null) return;
+        for (int i = 0; i < cards.size() && i < specs.size(); i++) {
+            if (title.equals(specs.get(i).title)) {
+                cards.get(i).statistic.setValue(v);
+                return;
+            }
+        }
+    }
 
     /** 清旧卡 → 逐规格装配 → 等高统一 → 空态/栅格可见性切换。 */
     private void rebuild() {
@@ -996,6 +1020,44 @@ public class AstKpiBoard extends AstContainerComponent {
         board.setSize(board.getPreferredSize());
         board.doLayout();
         render(board);
+
+        // ---- ⑫ 增量口（W7 批次 B·实时数据流）：updateKpi 单卡从当前显示值起步 ----
+        boolean prevU = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            AstKpiBoard ub = new AstKpiBoard(2);
+            ub.addKpi(new KpiCardSpec("产量").value(100));
+            ub.addKpi(new KpiCardSpec("良率").value(99.2));
+            AstStatistic sa = statisticOf(ub.cards.get(0));
+            AstStatistic sb = statisticOf(ub.cards.get(1));
+            // 开动画后 updateKpi：目标卡从当前显示值 100 起步（progress=0 首帧，displayed==起点，
+            // EDT 岛内无时钟帧插入——确定性）；他卡通道不得重启（progress 停 1、显示值不变）
+            org.swelement.core.Animator.setAnimationsEnabled(true);
+            ub.updateKpi("产量", 88.0);
+            assert sa.getValue() == 88.0 : "目标卡目标值应为 88";
+            assert sa.getDisplayed() == 100.0
+                    : "目标卡应从当前显示值 100 起步, got " + sa.getDisplayed();
+            assert sa.getAnimationProgress("count") == 0f : "目标卡 count 通道应从 0 起步";
+            assert sb.getValue() == 99.2 && sb.getDisplayed() == 99.2 : "他卡值不得被牵连";
+            assert sb.getAnimationProgress("count") == 1f : "他卡动画不得重启（progress 应停 1）";
+            // 禁动画直落终值
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            ub.updateKpi("产量", 90.0);
+            assert statisticOf(ub.cards.get(0)).getDisplayed() == 90.0
+                    : "禁动画 updateKpi 应直落终值";
+            // 未命中 title：no-op（卡数与各卡值不变）
+            ub.updateKpi("不存在", 1);
+            ub.updateKpi(null, 1);
+            assert ub.getKpiCount() == 2 : "未命中不得增删卡";
+            assert statisticOf(ub.cards.get(0)).getValue() == 90.0
+                    && statisticOf(ub.cards.get(1)).getValue() == 99.2
+                    : "未命中 title 应 no-op（各卡值不变）";
+            ub.setSize(ub.getPreferredSize());
+            ub.doLayout();
+            render(ub); // 增量路径渲染不抛
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevU);
+        }
     }
 
     /** 自检辅助：卡内 Statistic（多参 setContent 时包堆叠容器，BFS 取）。 */

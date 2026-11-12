@@ -278,6 +278,29 @@ public class AstToolLifeView extends AstContainerComponent {
         this.onReplaced = l;
     }
 
+    /**
+     * 单刀增量用量更新（W7 批次 B·实时数据流）：模型经 {@link ToolItem#usage} 全量域校验
+     * （REPLACED 不可变 / 域 0..寿命×2）+ 增量防倒退（used &lt; 当前累计 → IAE，类注释
+     * 申报口径）→ 视图刷新（{@link #setTools} 同款 syncSummary+renderRows 路径——统计头、
+     * 行内分钟文案、寿命比进度条与状态 tag 随寿命比重新派生）。
+     *
+     * @param t    刀具（面板内实例）
+     * @param used 新累计加工分钟
+     * @return true 更新成功；面板外 / null 入参 no-op false
+     * @throws IllegalArgumentException used 倒退、超域（&gt; 寿命×2）或刀具已换（消息附值）
+     */
+    public boolean updateUsage(ToolItem t, int used) {
+        if (t == null || !tools.contains(t)) return false;
+        if (used < t.getUsedMinutes()) {
+            throw new IllegalArgumentException("usage must not regress: " + t.getCode()
+                    + " used " + used + " < current " + t.getUsedMinutes());
+        }
+        t.usage(used, t.getLifeMinutes()); // 域校验 + 状态重派生（REPLACED 拒绝）
+        syncSummary();
+        renderRows();
+        return true;
+    }
+
     /** 语言切换：统计头与行区按新语言重建（批二十四口径）。 */
     @Override
     protected void onLocaleUpdated(java.util.Locale oldLocale, java.util.Locale newLocale) {
@@ -407,6 +430,17 @@ public class AstToolLifeView extends AstContainerComponent {
         return null;
     }
 
+    /** 自检辅助：按容器子序收集指定类子孙（行序视图断言用）。 */
+    private static <T extends Component> void collectDescendants(Component c, Class<T> type,
+                                                                 java.util.List<T> out) {
+        if (type.isInstance(c)) out.add(type.cast(c));
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                collectDescendants(child, type, out);
+            }
+        }
+    }
+
     /**
      * 自检（批四十九）：ToolItem IAE 家族 / 状态派生三档（79.9% ACTIVE、80% WARNING、
      * 100% EXPIRED）/ setTools 去重 / 统计计数 / usage 增量域与已换拒绝 / replace 流转
@@ -500,6 +534,50 @@ public class AstToolLifeView extends AstContainerComponent {
         try { a.usage(100, 500); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "已换刀具不可变（usage IAE）";
         assert view.getCountByStatus(ToolStatus.REPLACED) == 3 : "已换计数";
+
+        // ---- ③b 增量口（W7 批次 B·实时数据流）：updateUsage 单刀用量更新 + 状态迁移
+        //      getCountByStatus 同步 + 视图行刷新（寿命比进度条随新用量重建） ----
+        AstToolLifeView uv = new AstToolLifeView("增量");
+        ToolItem ua = new ToolItem("U01", "钻头", 399, 500);   // 79.8% ACTIVE
+        ToolItem ub2 = new ToolItem("U02", "铰刀", 100, 500);  // 20% ACTIVE
+        uv.setTools(ua, ub2);
+        java.util.List<AstProgress> bars0 = new ArrayList<AstProgress>();
+        collectDescendants(uv.rowsPanel, AstProgress.class, bars0);
+        assert bars0.size() == 2 && bars0.get(0).getValue() == 80
+                : "前置：ua 行寿命条应为 80%, got " + bars0.get(0).getValue();
+        assert uv.getCountByStatus(ToolStatus.ACTIVE) == 2 : "前置：两刀均 ACTIVE";
+        assert uv.updateUsage(ua, 450) : "面板内刀具应更新成功";   // → 90% WARNING
+        assert ua.getUsedMinutes() == 450 : "模型 used 应更新";
+        assert ua.getStatus() == ToolStatus.WARNING : "状态应随寿命比重新派生为 WARNING";
+        assert uv.getCountByStatus(ToolStatus.ACTIVE) == 1
+                && uv.getCountByStatus(ToolStatus.WARNING) == 1
+                : "getCountByStatus 应与模型/视图同步";
+        java.util.List<AstProgress> bars1 = new ArrayList<AstProgress>();
+        collectDescendants(uv.rowsPanel, AstProgress.class, bars1);
+        assert bars1.size() == 2 : "两刀行各一条寿命条";
+        assert bars1.get(0).getValue() == 90
+                : "ua 行寿命条应刷新为 90%（视图刷新）, got " + bars1.get(0).getValue();
+        assert bars1.get(1).getValue() == 20 : "ub2 行寿命条应保持 20%";
+        // 倒退 IAE（防倒退申报）/ 越域 IAE（域校验同 usage）/ 面板外·null no-op false
+        threw = false;
+        try { uv.updateUsage(ua, 400); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "used 倒退应 IAE（防倒退申报）";
+        threw = false;
+        try { uv.updateUsage(ua, 1001); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "used 超寿命×2 应 IAE（域校验同 usage）";
+        assert !uv.updateUsage(new ToolItem("U9", null, 100), 10) : "面板外刀具应 no-op false";
+        assert !uv.updateUsage(null, 10) : "null 刀具应 no-op false";
+        // 已换刀具 IAE（REPLACED 不可变）+ REPLACED 计数同步
+        uv.replace(ua);
+        threw = false;
+        try { uv.updateUsage(ua, 460); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "已换刀具应 IAE（REPLACED 不可变）";
+        assert uv.getCountByStatus(ToolStatus.REPLACED) == 1 : "REPLACED 计数应同步";
+        uv.setSize(560, 300);
+        java.awt.image.BufferedImage ubi = new java.awt.image.BufferedImage(
+                560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D ug = ubi.createGraphics();
+        try { uv.paint(ug); } finally { ug.dispose(); }   // 增量路径渲染不抛
 
         // ---- ④ 空态 + 双主题烟雾 ----
         view.setTools();

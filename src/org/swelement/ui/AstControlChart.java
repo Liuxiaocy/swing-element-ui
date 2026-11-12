@@ -122,6 +122,8 @@ public class AstControlChart extends AstChart {
 
     /** 单值样本（唯一数据入口缓存；全有限）。 */
     private double[] samples;
+    /** 滚动窗口上限（appendSample 超窗滑出；默认 500）。 */
+    private int maxSamples = 500;
     /** I-MR 控制限 {CL, UCL, LCL}（样本 ≥2 时非 null）。 */
     private double[] limits;
     /** σ̂（样本 ≥2 时有效；悬停判异归因用）。 */
@@ -235,6 +237,70 @@ public class AstControlChart extends AstChart {
     /** 当前单值样本副本（未设置过为 null）。 */
     public double[] getSamples() {
         return samples == null ? null : samples.clone();
+    }
+
+    /**
+     * 追加单样本（W7 批次 B·实时数据流；SPC 在线采样）：追加 + 超
+     * {@link #setMaxSamples} 滑出首部 + 控制限按窗口重算（rebuild 全路径——窗口有界
+     * O(窗口) 可接受）。子组模式（{@link #setSubgroupSize} ≥2）且样本不足以成一个满组
+     * （&lt;n）时<b>静默积累不 rebuild</b>——SpcStatistics.xbarChart 对 N&lt;n 抛 IAE 是
+     * setSamples 的整批构造期防御语义，append 是运行时逐步累积语义（样本累积、控制限
+     * 保持空、图不画），满组后 rebuild 生效。
+     *
+     * @param v 新样本（有限值）
+     * @throws IllegalArgumentException v 非有限值（消息附值）
+     */
+    public void appendSample(double v) {
+        if (!Double.isFinite(v)) throw new IllegalArgumentException("sample must be finite: " + v);
+        java.util.List<Double> next = new java.util.ArrayList<Double>(
+            (samples == null ? 0 : samples.length) + 1);
+        if (samples != null) {
+            int src = samples.length >= maxSamples ? 1 : 0;   // 超窗丢首部
+            for (int i = src; i < samples.length; i++) next.add(samples[i]);
+        }
+        next.add(v);
+        samples = new double[next.size()];
+        for (int i = 0; i < next.size(); i++) samples[i] = next.get(i);
+        if (!isSubgroup() || samples.length >= subgroupSize) {
+            rebuild();   // 子组短样本静默积累，满组才 rebuild（见方法注释）
+        }
+        repaint();
+    }
+
+    /**
+     * 设置滚动窗口上限（appendSample 超窗滑出；默认 500）。现有超窗部分即刻滑出
+     * （保尾部）并重算。
+     *
+     * @param n 窗口上限（≥1）
+     * @throws IllegalArgumentException n &lt; 1
+     */
+    public void setMaxSamples(int n) {
+        if (n < 1) throw new IllegalArgumentException("maxSamples must be >= 1: " + n);
+        this.maxSamples = n;
+        if (samples != null && samples.length > maxSamples) {
+            samples = java.util.Arrays.copyOfRange(samples, samples.length - maxSamples,
+                    samples.length);
+            if (!isSubgroup() || samples.length >= subgroupSize) {
+                rebuild();   // 滑出后仍不足成组（子组模式）时静默积累（appendSample 同口径）
+            }
+        }
+    }
+
+    /** 当前滚动窗口上限（默认 500）。 */
+    public int getMaxSamples() { return maxSamples; }
+
+    /**
+     * 陷阱封闭（W7 批次 B，审计缺陷#9）：本组件不走类目数据模型——基类 appendData 会致
+     * 控制限缓存失真（ChartData 直改绕过 rebuild，控制限/判异停留在旧窗口），禁止误用。
+     *
+     * @param category 类目名（未使用）
+     * @param values   系列值（未使用）
+     * @throws UnsupportedOperationException 恒抛——指引使用 {@link #appendSample(double)}
+     */
+    @Override
+    public void appendData(String category, double... values) {
+        throw new UnsupportedOperationException(
+            "AstControlChart 不走类目数据模型（appendData 会致控制限缓存失真）——请用 appendSample(double)");
     }
 
     /**
@@ -2168,6 +2234,73 @@ public class AstControlChart extends AstChart {
             plain13.setSize(480, 320);
             plain13.setSamples(SUBGROUPS_5X4);
             assert samePixels(base13, render(plain13)) : "默认 I 模式应与从未切子组实例逐像素一致";
+
+            // ⑬ 增量口（W7 批次 B·实时数据流）：appendSample 追加 + 控制限按窗口重算 +
+            //     超窗滑出；appendData 陷阱封闭（UOE 指引 appendSample）；setMaxSamples
+            //     IAE/即刻滑出；子组模式短样本静默积累（xbarChart 对 N<n 抛 IAE——满组才 rebuild）。
+            AstControlChart chart14 = new AstControlChart();
+            chart14.setSize(480, 320);
+            chart14.setSamples(new double[]{10, 11, 10, 12, 11});
+            chart14.appendSample(13);
+            double[] win1 = {10, 11, 10, 12, 11, 13};
+            double[] got1 = chart14.getSamples();
+            assert got1.length == 6 && got1[5] == 13d : "appendSample 应追加（未超窗不滑出）";
+            double[] lim14 = chart14.getControlLimits();
+            double[] exp14 = SpcStatistics.imrLimits(win1);
+            for (int i = 0; i < 3; i++) {
+                assert Math.abs(lim14[i] - exp14[i]) < 1e-12 : "控制限应按追加后窗口重算";
+            }
+            render(chart14); // 增量路径渲染不抛
+            // 超窗滑出：小窗口钉（默认 500 过重——setMaxSamples(5) 即刻滑出 + 后续 append 恒 5）
+            chart14.setMaxSamples(5);
+            double[] got14b = chart14.getSamples();
+            assert got14b.length == 5 : "setMaxSamples 即刻滑出应留尾 5, got " + got14b.length;
+            assert got14b[0] == 11d && got14b[4] == 13d : "滑出应保尾部窗口";
+            chart14.appendSample(14);
+            got14b = chart14.getSamples();
+            assert got14b.length == 5 : "超窗 append 应滑出首部（length 恒 maxSamples）, got " + got14b.length;
+            assert got14b[0] == 10d && got14b[4] == 14d : "滑出后窗口应为 {10,12,11,13,14} 前移一位";
+            double[] exp14b = SpcStatistics.imrLimits(new double[]{10, 12, 11, 13, 14});
+            double[] lim14b = chart14.getControlLimits();
+            for (int i = 0; i < 3; i++) {
+                assert Math.abs(lim14b[i] - exp14b[i]) < 1e-12 : "滑出后控制限应按新窗口重算";
+            }
+            // setMaxSamples(0) → IAE；appendSample(NaN) → IAE 且样本不变
+            threw = false;
+            try { chart14.setMaxSamples(0); } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("maxSamples must be >= 1");
+            }
+            assert threw : "setMaxSamples(0) 应抛 IAE";
+            threw = false;
+            try { chart14.appendSample(Double.NaN); } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("sample must be finite");
+            }
+            assert threw : "appendSample(NaN) 应抛 IAE 且消息含 sample must be finite";
+            assert chart14.getSamples().length == 5 : "IAE 后样本不得变化";
+            // appendData 陷阱封闭（审计缺陷#9）：UOE 指引 appendSample
+            boolean threwUoe3 = false;
+            try { chart14.appendData("x", 1.0); } catch (UnsupportedOperationException e) {
+                threwUoe3 = e.getMessage() != null && e.getMessage().contains("appendSample");
+            }
+            assert threwUoe3 : "appendData 应抛 UOE 且消息指引 appendSample";
+            // 子组模式短样本：静默积累不 rebuild（满组才重算——控制限空、渲染不抛）
+            AstControlChart chart15 = new AstControlChart();
+            chart15.setSize(480, 320);
+            chart15.setSubgroupSize(4);
+            chart15.appendSample(10);
+            chart15.appendSample(12);
+            chart15.appendSample(11);
+            assert chart15.getSamples().length == 3 : "子组短样本应静默积累";
+            assert chart15.getControlLimits() == null : "满组前控制限应为空（不 rebuild）";
+            render(chart15); // 短样本态渲染不抛（无 ChartData 早退）
+            chart15.appendSample(13);
+            SpcStatistics.XbarRStats xs15 = SpcStatistics.xbarChart(new double[]{10, 12, 11, 13}, 4);
+            double[] lim15 = chart15.getControlLimits();
+            assert lim15 != null && Math.abs(lim15[0] - xs15.xbarCL) < 1e-12
+                    && Math.abs(lim15[1] - xs15.xbarUCL) < 1e-12
+                    && Math.abs(lim15[2] - xs15.xbarLCL) < 1e-12
+                    : "满组后控制限应就绪（X̄ 口径）, got " + java.util.Arrays.toString(lim15);
+            assert chart15.getChartData().getCategories().size() == 1 : "满组后类目应为 1 个子组";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

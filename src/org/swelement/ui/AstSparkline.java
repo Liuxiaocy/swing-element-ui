@@ -35,6 +35,9 @@ public class AstSparkline extends AstDisplayComponent {
     private SparklineType type = SparklineType.LINE;
     private Color color; // null = 主题 primary
 
+    /** 滚动窗口上限（appendValue 超窗滑出；默认 200）。 */
+    private int maxPoints = 200;
+
     /**
      * 构造迷你图：注册 tween 过渡通道并装载初始值序列。
      *
@@ -69,6 +72,44 @@ public class AstSparkline extends AstDisplayComponent {
      * 值序列副本（内部数组防御性拷贝，调用方改写不影响组件）。
      */
     public double[] getValues() { return Arrays.copyOf(values, values.length); }
+
+    /**
+     * 追加单值（W7 批次 B·实时数据流；实时滚动窗口：超 {@link #setMaxPoints} 滑出首部；
+     * 不启 tween 通道——滚动本身即连续性，插值反致整线抖动）。非有限值跳过（setValues 同口径）。
+     *
+     * @param v 新值（NaN/±∞ 跳过不追加）
+     */
+    public void appendValue(double v) {
+        if (!Double.isNaN(v) && !Double.isInfinite(v)) {   // 非有限值跳过（setValues 同口径）
+            double[] next = new double[values.length >= maxPoints ? maxPoints : values.length + 1];
+            int src = values.length >= maxPoints ? 1 : 0;   // 超窗丢首部
+            System.arraycopy(values, src, next, 0, next.length - 1);
+            next[next.length - 1] = v;
+            this.tweenFrom = null;   // 关键：清插值起点——displayed() 直读 values，无 tween 通道
+            this.values = next;
+            repaint();
+        }
+    }
+
+    /**
+     * 设置滚动窗口上限（appendValue 超窗滑出；默认 200）。现有超窗部分即刻滑出（保尾部）。
+     *
+     * @param n 窗口上限（≥1）
+     * @throws IllegalArgumentException n &lt; 1
+     */
+    public void setMaxPoints(int n) {
+        if (n < 1) throw new IllegalArgumentException("maxPoints must be >= 1: " + n);
+        this.maxPoints = n;
+        // 现有超窗部分即刻滑出
+        if (values.length > maxPoints) {
+            this.tweenFrom = null;
+            this.values = Arrays.copyOfRange(values, values.length - maxPoints, values.length);
+            repaint();
+        }
+    }
+
+    /** 当前滚动窗口上限（默认 200）。 */
+    public int getMaxPoints() { return maxPoints; }
 
     /**
      * 设置绘制形态（折线/柱状）并重绘。
@@ -113,6 +154,9 @@ public class AstSparkline extends AstDisplayComponent {
         }
         return out;
     }
+
+    /** 自检辅助：当前显示值（displayed() 直读/插值语义探针——无 tween 通道断言用）。 */
+    double[] displayedForTest() { return displayed(); }
 
     /**
      * 固定首选尺寸 80×24。
@@ -219,6 +263,56 @@ public class AstSparkline extends AstDisplayComponent {
         boolean threw = false;
         try { sp.setType(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setType(null) 应抛异常";
+
+        // ⑤ 增量口（W7 批次 B·实时数据流）：appendValue 尾部追加 + 超窗滑出 + 不启 tween
+        //    通道（滚动即连续性——displayed() 直读 values）+ setMaxPoints IAE/即刻滑出。
+        boolean prevW7 = org.swelement.core.Animator.isAnimationsEnabled();
+        try {
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            AstSparkline ap = new AstSparkline(1, 3, 2);
+            ap.appendValue(9.0);
+            double[] vals = ap.getValues();
+            assert vals.length == 4 && vals[vals.length - 1] == 9.0 : "尾部应为新值";
+            assert !ap.anim.get("tween").isRunning() : "append 不得启动 tween 通道";
+            assert java.util.Arrays.equals(ap.displayedForTest(), vals)
+                    : "append 后显示值应直读 values（无插值起点）";
+            // 非有限值跳过（setValues 同口径）
+            ap.appendValue(Double.NaN);
+            ap.appendValue(Double.POSITIVE_INFINITY);
+            assert ap.getValues().length == 4 : "NaN/∞ 应跳过不追加";
+            // 超窗滑出：预填 maxPoints 个再 append → length 恒 maxPoints、首部滑出
+            double[] fill = new double[200];
+            for (int i = 0; i < 200; i++) fill[i] = i;
+            AstSparkline ap2 = new AstSparkline(fill);
+            ap2.appendValue(999);
+            double[] w2 = ap2.getValues();
+            assert w2.length == 200 : "超窗应滑出（length 恒 maxPoints=200）, got " + w2.length;
+            assert w2[0] == 1d && w2[199] == 999d : "首部应滑出、尾部为新值";
+            // setMaxPoints：<1 IAE；即刻滑出保尾部
+            threw = false;
+            try { ap2.setMaxPoints(0); } catch (IllegalArgumentException e) {
+                threw = e.getMessage() != null && e.getMessage().contains("maxPoints must be >= 1");
+            }
+            assert threw : "setMaxPoints(0) 应抛 IAE";
+            ap2.setMaxPoints(50);
+            double[] w3 = ap2.getValues();
+            assert w3.length == 50 && w3[49] == 999d : "setMaxPoints 即刻滑出应保尾部 50";
+
+            // 无 tween 钉（变异敏感形态）：tween 在途（开动画 setValues 刚重启、progress≈0、
+            // tweenFrom=旧显示值非空）时 append——显示值应立即直读新 values；若未清 tweenFrom
+            // 则显示值停在旧序列插值起点（红）
+            org.swelement.core.Animator.setAnimationsEnabled(true);
+            AstSparkline ap3 = new AstSparkline(1, 3, 2);
+            ap3.setValues(4, 5, 6);   // tweenFrom={1,3,2}（非空）、tween 通道在途
+            ap3.appendValue(7);
+            double[] vals3 = ap3.getValues();
+            assert vals3.length == 4 && vals3[3] == 7d : "在途 append 尾部应为新值";
+            assert java.util.Arrays.equals(ap3.displayedForTest(), vals3)
+                    : "tween 在途时 append 显示值也应直读 values（无 tween 通道参与）";
+            render(ap3); // 在途 append 渲染不抛
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(prevW7);
+        }
 
         System.out.println("AstSparkline self-check OK");
     }

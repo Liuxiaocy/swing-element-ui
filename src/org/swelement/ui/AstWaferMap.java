@@ -187,6 +187,34 @@ public class AstWaferMap extends AstDisplayComponent {
      */
     public WaferMapData getWaferData() { return data; }
 
+    /**
+     * 单 die 增量改码（W7 批次 B·实时数据流）：die 码矩阵单格落模型（WaferMapData 不可变
+     * → 深拷贝改格后整阵替换），走 {@link #setWaferData} 同一路径——比对尺寸守卫/取消悬停/
+     * 重绘复用；类别计数为读时派生（本组件无缓存图例），数据替换即完成等效重分桶。
+     *
+     * @param row  行（0 起，模型行界）
+     * @param col  列（0 起，模型列界）
+     * @param code 新 die 码（≥ {@link WaferMapData#NONE}；NONE = 摘除该 die）
+     * @throws IllegalArgumentException 未装数据或 code &lt; -1（消息附值）
+     * @throws IndexOutOfBoundsException 行列越界（消息附 r/c）
+     */
+    public void setDieCode(int row, int col, int code) {
+        if (data == null) {
+            throw new IllegalArgumentException("no wafer data (call setWaferData first)");
+        }
+        if (row < 0 || row >= data.getRows() || col < 0 || col >= data.getCols()) {
+            throw new IndexOutOfBoundsException("die index out of bounds: r=" + row + " c=" + col
+                    + " (rows=" + data.getRows() + " cols=" + data.getCols() + ")");
+        }
+        if (code < WaferMapData.NONE) {
+            throw new IllegalArgumentException("die code must be >= " + WaferMapData.NONE
+                    + " (NONE): r=" + row + " c=" + col + " value=" + code);
+        }
+        int[][] next = data.codesCopy();
+        next[row][col] = code;
+        setWaferData(new WaferMapData(data.getRows(), data.getCols(), next));
+    }
+
     // ==================== 比对模式（V2 首项） ====================
 
     /**
@@ -634,6 +662,15 @@ public class AstWaferMap extends AstDisplayComponent {
         return Math.abs(((rgb >> 16) & 0xFF) - expected.getRed()) <= tol
                 && Math.abs(((rgb >> 8) & 0xFF) - expected.getGreen()) <= tol
                 && Math.abs((rgb & 0xFF) - expected.getBlue()) <= tol;
+    }
+
+    /** 自检辅助：按码统计 die 数（类别计数口——本组件无缓存图例，消费方按读时派生）。 */
+    private static int countDieCode(WaferMapData d, int code) {
+        int n = 0;
+        for (int r = 0; r < d.getRows(); r++)
+            for (int c = 0; c < d.getCols(); c++)
+                if (d.getCode(r, c) == code) n++;
+        return n;
     }
 
     /**
@@ -1115,6 +1152,53 @@ public class AstWaferMap extends AstDisplayComponent {
             }});
         } catch (Throwable t) { errPop[0] = t; }
         if (errPop[0] != null) throw new RuntimeException(errPop[0]);
+
+        // ==================== ⑺ W7 批次 B 增量口：setDieCode 单 die 落模型 + 计数迁移 ====================
+        // 模型不可变（WaferMapData final）→ 深拷贝改格整阵替换走 setWaferData 同一路径
+        // （比对尺寸守卫/cancelHover/repaint 复用）；类别计数为读时派生（本组件无缓存图例）——
+        // 旧类 -1 新类 +1 由模型码矩阵计数钉住。
+        {
+            AstWaferMap pinW7 = new AstWaferMap();
+            boolean threwW7 = false;
+            try { pinW7.setDieCode(0, 0, 1); } catch (IllegalArgumentException e) { threwW7 = true; }
+            assert threwW7 : "未装数据 setDieCode 应抛 IAE";
+            int[][] w7Codes = {
+                    {-1, 1, 1, 1, -1},
+                    { 1, 2, 1, 7,  1},
+                    { 1, 1, 1, 2,  1},
+                    { 1, 3, 1, 1,  1},
+                    {-1, 1, 1, 1, -1}
+            };
+            pinW7.setWaferData(new WaferMapData(5, 5, w7Codes));
+            int passBefore = countDieCode(pinW7.getWaferData(), 1);
+            int failBefore = countDieCode(pinW7.getWaferData(), 2);
+            pinW7.setDieCode(2, 2, 2);   // 圆心 die PASS → FAIL
+            assert pinW7.getWaferData().getCode(2, 2) == 2 : "setDieCode 后模型码应为 2";
+            assert countDieCode(pinW7.getWaferData(), 1) == passBefore - 1
+                    : "旧类计数应 -1（PASS）";
+            assert countDieCode(pinW7.getWaferData(), 2) == failBefore + 1
+                    : "新类计数应 +1（FAIL）";
+            // NONE 写入合法（die 摘除）；非法码 IAE；越界 IOOBE
+            pinW7.setDieCode(1, 1, WaferMapData.NONE);
+            assert pinW7.getWaferData().getCode(1, 1) == WaferMapData.NONE : "setDieCode NONE 应合法";
+            threwW7 = false;
+            try { pinW7.setDieCode(0, 0, -2); } catch (IllegalArgumentException e) { threwW7 = true; }
+            assert threwW7 : "码 < -1 应抛 IAE";
+            threwW7 = false;
+            try { pinW7.setDieCode(-1, 0, 1); } catch (IndexOutOfBoundsException e) { threwW7 = true; }
+            assert threwW7 : "行越界 setDieCode 应抛 IOOBE";
+            threwW7 = false;
+            try { pinW7.setDieCode(0, 5, 1); } catch (IndexOutOfBoundsException e) { threwW7 = true; }
+            assert threwW7 : "列越界 setDieCode 应抛 IOOBE";
+            // 渲染不抛 + 圆心像素随新码换色（FAIL 墨）
+            pinW7.setSize(SZ, SZ);
+            java.awt.image.BufferedImage w7Img = new java.awt.image.BufferedImage(
+                    SZ, SZ, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D w7g = w7Img.createGraphics();
+            try { pinW7.paint(w7g); } finally { w7g.dispose(); }
+            assert pixelClose(w7Img.getRGB(ccx, ccy), pinW7.categoryColor(2), 10)
+                    : "圆心 die 换码后应为 FAIL 墨迹";
+        }
 
         // ==================== ⑹ W6 批次 B 点击钉（T2） ====================
         // die 点击回调：正钉（die 中心 Robot 左键单击 → 恰派发一次，(row,col) 与 dieAt 同口径）；
