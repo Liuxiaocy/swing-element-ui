@@ -245,6 +245,10 @@ public final class ChartPages {
         // 10 系列子类（Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control）零改动受益
         reg(CAT_CHART, "ChartClick", AstMessages.get("demo.component.chart-click"), AstMessages.get("demo.keywords.chart-click"),
                 new Supplier<JComponent>() { public JComponent get() { return demoChartClick(); } });
+        // W7 批次 B（T3）：实时监控实景集中演示页——javax.swing.Timer 500ms 推
+        // Sparkline appendValue（随机游走）+ ControlChart appendSample（在线采样）
+        reg(CAT_CHART, "LiveMonitor", AstMessages.get("demo.component.live-monitor"), AstMessages.get("demo.keywords.live-monitor"),
+                new Supplier<JComponent>() { public JComponent get() { return demoLiveMonitor(); } });
     }
 
     /** 12 个月标签（复用 calendar.month.short：zh「1月」/ en「1M」）。 */
@@ -670,10 +674,27 @@ public final class ChartPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         heat.putClientProperty("demo.a5.heatCellClick", onCellClick);
         heat.addCellClickListener(onCellClick);
+        // ---- 单格增量更新（W7 批次 B）：setValue(行, 列, 值)——随机改一格；偶发 NaN
+        //      演示空格语义（置空不画不命中），色阶按新极值重归一 ----
+        final JLabel setEcho = lbl(" ");
+        final AstButton setCell = new AstButton(AstMessages.get("demo.chart.heatmap.live-btn"));
+        final java.util.Random rnd = new java.util.Random(20261113L);
+        setCell.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                int r = rnd.nextInt(3), c = rnd.nextInt(4);   // 样本矩阵 3 行 × 4 列
+                double v = rnd.nextDouble() < 0.12
+                        ? Double.NaN                          // 偶发置空格（模型空格语义）
+                        : Math.round((1 + rnd.nextDouble() * 17) * 10.0) / 10.0;
+                heat.setValue(r, c, v);
+                setEcho.setText(AstMessages.getFmt("demo.chart.heatmap.live-echo",
+                        Integer.valueOf(r), Integer.valueOf(c), Double.valueOf(v)));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.heatmap.section")));
         p.add(row(null, fixed(heat, CHART_W, 240)));
-        p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstHeatmap", heat), lbl(AstMessages.get("demo.chart.log-scale")), logScale, cellEcho));
+        p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstHeatmap", heat),
+                lbl(AstMessages.get("demo.chart.log-scale")), logScale, setCell, cellEcho, setEcho));
         p.add(chartCompare("AstHeatmap", new Supplier<JComponent>() {
             public JComponent get() { return newHeatmap(); }
         }, 440, 200));
@@ -829,6 +850,65 @@ public final class ChartPages {
                 lbl(AstMessages.get("demo.chart.click.tip"))));
         return p;
     }
+    // ---- W7 批次 B（T3）：实时监控实景集中演示页——javax.swing.Timer（500ms）推
+    //      Sparkline appendValue（节拍随机游走，setMaxPoints(60) 滚动）+ ControlChart
+    //      appendSample（关键外径在线采样，setMaxSamples(120)，控制限随窗口重算）。
+    //      持有链：Kit.liveMonitorTimer（静态字段）→ ActionListener → spark/cc——全链
+    //      强持有（javax.swing.Timer 本就强持监听器，无 A5 弱引用面）；进页停旧 +
+    //      离页全局熄火（ComponentShowcase.navigate/buildSection 两路）防泄漏。
+    private static JComponent demoLiveMonitor() {
+        stopLiveMonitorTimer();   // 页面重建（主题切换等）进入：上一实例的推送定时器必须停
+        final AstSparkline spark = new AstSparkline(45.2, 45.6, 44.9, 45.3, 45.1, 44.8, 45.4);
+        spark.setMaxPoints(60);   // 滚动窗口：超 60 点首部滑出（保尾部）
+        spark.setPreferredSize(new Dimension(300, 64));
+        final AstControlChart cc = new AstControlChart();
+        cc.setTitle(AstMessages.get("demo.live-monitor.dim"));
+        cc.setAxisNames(null, "mm");
+        // 装配期基线 20 样本（12.72 附近微噪声）：控制限就绪，进场即可见判异语境
+        double[] base = new double[20];
+        for (int i = 0; i < base.length; i++) base[i] = 12.72 + Math.sin(i / 3.0) * 0.012;
+        cc.setSamples(base);
+        cc.setMaxSamples(120);    // 滚动窗口：超 120 样本首部滑出 + 控制限按窗口重算
+        final JLabel tickEcho = lbl(AstMessages.getFmt("demo.live-monitor.tick", 0));
+        final java.util.Random rnd = new java.util.Random(20261113L);   // 固定种子：推送序列可复现
+        final double[] takt = {45.2};   // 节拍随机游走状态
+        final double[] dim = {12.72};   // 关键外径随机游走状态
+        final int[] pushed = {0};
+        // Timer 的 ActionListener 持有 spark/cc 引用（页面级强持有——brief 口径）：
+        // 监听器被静态 Timer 强持 → 组件全生命周期可达，停表即整链可回收
+        final java.awt.event.ActionListener push = new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                takt[0] = Math.round((takt[0] + (rnd.nextDouble() - 0.5) * 1.6) * 10.0) / 10.0;
+                dim[0] = Math.round((dim[0] + (rnd.nextDouble() - 0.5) * 0.06) * 1000.0) / 1000.0;
+                spark.appendValue(takt[0]);      // 实时滚动：超 maxPoints 滑出首部，不启 tween
+                cc.appendSample(dim[0]);         // SPC 在线采样：控制限按窗口重算
+                pushed[0]++;
+                tickEcho.setText(AstMessages.getFmt("demo.live-monitor.tick", Integer.valueOf(pushed[0])));
+            }
+        };
+        liveMonitorTimer = new javax.swing.Timer(500, push);
+        liveMonitorTimer.start();   // 进页即推（监控实景）
+        // 「暂停」开关：选中 = 停表；取消选中 = 重建 Timer 续推（随机游走状态不重置）
+        final AstSwitch pause = new AstSwitch();
+        pause.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (pause.isSelected()) {
+                    stopLiveMonitorTimer();
+                } else if (liveMonitorTimer == null) {
+                    liveMonitorTimer = new javax.swing.Timer(500, push);
+                    liveMonitorTimer.start();
+                }
+            }
+        });
+        JPanel p = vstack();
+        p.add(caption(AstMessages.get("demo.live-monitor.section")));
+        p.add(row(null, lbl(AstMessages.get("demo.live-monitor.takt")), fixed(spark, 300, 64)));
+        p.add(row(null, fixed(cc, CHART_W, 300)));
+        p.add(row(AstMessages.get("demo.common.ops"),
+                lbl(AstMessages.get("demo.live-monitor.pause")), pause, tickEcho,
+                lbl(AstMessages.get("demo.live-monitor.hint"))));
+        return p;
+    }
     // ---- MES 图表扩展批（SPC 控制图 / 帕累托 / 晶圆图 / 甘特；开关接线沿用退役 demo 惯例） ----
 
     private static JComponent demoControlChart() {
@@ -940,11 +1020,30 @@ public final class ChartPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         wafer.putClientProperty("demo.a5.waferDieClick", onDieClick);
         wafer.addDieClickListener(onDieClick);
+        // ---- 单 die 增量改码（W7 批次 B）：setDieCode(行, 列, 码)——随机挑一枚圆内 die
+        //      在 良品(1)/缺陷(2)/边缘(3) 间改码；图例计数为读时派生，数据替换即重分桶 ----
+        final JLabel setEcho = lbl(" ");
+        final AstButton setDie = new AstButton(AstMessages.get("demo.chart.wafer.live-btn"));
+        final java.util.Random rnd = new java.util.Random(20261113L);
+        setDie.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                int r = 0, c = 0;
+                do {   // 随机重挑直到命中圆内 die（NONE = 圆外，不参与演示）
+                    r = rnd.nextInt(wafer.getWaferData().getRows());
+                    c = rnd.nextInt(wafer.getWaferData().getCols());
+                } while (wafer.getWaferData().getCode(r, c) == WaferMapData.NONE);
+                int code = 1 + rnd.nextInt(3);   // 1 良品 / 2 缺陷 / 3 边缘
+                wafer.setDieCode(r, c, code);
+                setEcho.setText(AstMessages.getFmt("demo.chart.wafer.live-echo",
+                        Integer.valueOf(r), Integer.valueOf(c), Integer.valueOf(code)));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.wafer.section")));
         p.add(row(null, fixed(wafer, 340, 320)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstWaferMap", wafer),
-                lbl(AstMessages.get("demo.chart.wafer.compare")), compare, lbl(AstMessages.get("demo.chart.wafer.hint")), dieEcho));
+                lbl(AstMessages.get("demo.chart.wafer.compare")), compare,
+                lbl(AstMessages.get("demo.chart.wafer.hint")), setDie, dieEcho, setEcho));
         p.add(chartCompare("AstWaferMap", new Supplier<JComponent>() {
             public JComponent get() { return newWaferComponent(); }
         }, 320, 300));

@@ -1253,8 +1253,34 @@ public final class InputPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
         liveTr.putClientProperty("demo.a5.transferEcho", onTransfer);
         liveTr.addChangeListener(onTransfer);
+        // ---- 程序灌入（W7 批次 B）：异步 setData(新集)——AsyncTasks 后台取数（600ms 模拟
+        //      服务端延迟）→ EDT 原子替换备选集合：已选（右端）与左右临时勾选一并清空，
+        //      不触发 changeListener（灌入≠用户选择；对照上方勾选/穿梭的计数回显）----
+        final AstButton reloadBtn = new AstButton(AstMessages.get("demo.transfer.reload-btn"));
+        final JLabel reloadEcho = lbl(" ");
+        reloadBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                reloadEcho.setText("...");
+                AsyncTasks.run(new AsyncTasks.BackgroundTask<java.util.List<AstTransfer.Item>>() {
+                    public java.util.List<AstTransfer.Item> run() throws Exception {
+                        Thread.sleep(600);   // 模拟服务端取数延迟
+                        java.util.List<AstTransfer.Item> fresh = new java.util.ArrayList<AstTransfer.Item>();
+                        for (int i = 0; i < 7; i++) {   // 新集 7 项（key 全新——旧已选随旧数据退役）
+                            fresh.add(new AstTransfer.Item("n" + i, "JOB-" + (2600 + i)));
+                        }
+                        return fresh;
+                    }
+                }, new AsyncTasks.SuccessCallback<java.util.List<AstTransfer.Item>>() {
+                    public void onSuccess(java.util.List<AstTransfer.Item> fresh) {
+                        liveTr.setData(fresh);   // 原子替换：校验失败旧数据保持（null/重复 key IAE）
+                        reloadEcho.setText(AstMessages.getFmt("demo.transfer.reload-echo",
+                                Integer.valueOf(fresh.size())));
+                    }
+                });
+            }
+        });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.transfer.tip"),
-                row(null, liveTr, trEcho)));
+                row(null, liveTr, trEcho, reloadBtn, reloadEcho)));
         // ---- 高级交互（2026-10-23 二期）：面板级三态全选头 ----------
         java.util.List<AstTransfer.Item> advItems = new java.util.ArrayList<AstTransfer.Item>();
         advItems.add(new AstTransfer.Item("a1", "CNC-500"));

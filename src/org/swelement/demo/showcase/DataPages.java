@@ -1199,15 +1199,36 @@ public final class DataPages {
         AstTree.TreeNode basic = new AstTree.TreeNode(AstMessages.get("demo.tree.basic"));
         basic.addChild(new AstTree.TreeNode("AstButton"));
         basic.addChild(new AstTree.TreeNode("AstTag"));
-        AstTree.TreeNode data = new AstTree.TreeNode(AstMessages.get("demo.tree.data"));
+        final AstTree.TreeNode data = new AstTree.TreeNode(AstMessages.get("demo.tree.data"));
         data.addChild(new AstTree.TreeNode("AstTable"));
         data.addChild(new AstTree.TreeNode("AstTree"));
         root.addChild(basic);
         root.addChild(data);
-        AstTree tree = new AstTree(root);
+        final AstTree tree = new AstTree(root);
         tree.expandAll();
+        // ---- 运行时增量增删（W7 批次 B）：appendChild(父, 子)/removeNode(节点)——模型变更
+        //      直接触发扁平行重建，不必再 setRoot(同根) 绕路；兄弟节点的展开/选中态按
+        //      节点身份保留（栈式进出：先增的后删）----
+        final java.util.List<AstTree.TreeNode> addedNodes = new java.util.ArrayList<AstTree.TreeNode>();
+        final AstButton addBtn = new AstButton(AstMessages.get("demo.tree.add-btn"));
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstTree.TreeNode n = new AstTree.TreeNode("AstChart-" + (addedNodes.size() + 1));
+                tree.appendChild(data, n);   // 展开父下新子即时可见
+                addedNodes.add(n);
+            }
+        });
+        final AstButton removeBtn = new AstButton(AstMessages.get("demo.tree.remove-btn"));
+        removeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!addedNodes.isEmpty()) {
+                    tree.removeNode(addedNodes.remove(addedNodes.size() - 1));   // 含子树移除
+                }
+            }
+        });
         p.add(section(AstMessages.get("demo.tree.section"),
-                row(null, fixed(tree, 280, 220))
+                row(null, fixed(tree, 280, 220)),
+                row(AstMessages.get("demo.common.ops"), addBtn, removeBtn)
         ));
 
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----

@@ -89,3 +89,25 @@ transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）
 ## 高级交互（2026-10-23）
 
 - **面板全选头**：`setSelectAllEnabled(true)`（默认 false）——两面板标题栏三态全选框（无选/半选/全选）：点击全选/清空**当前可见项**（与搜索过滤共存，过滤时只作用于过滤结果）。
+
+## 程序灌入 setData（W7 批次 B）
+
+`setData(List<Item> items)` 程序灌入新数据集（异步取数回灌 / 远端刷新）：
+
+- 整体替换备选集合并重建两端列表模型；校验与构造装配**同源**（null 列表 / null 项 /
+  重复 key 抛 IAE；**先装配后替换**——校验失败时旧数据原样保持，不半灌）；
+- 程序灌入 ≠ 用户操作：已选（右侧）、左右临时勾选一并清空，**不触发** changeListener
+  （与 AndonBoard.addCall 同口径——数据装载不冒充用户选择）；过滤条件保留（按既有
+  过滤重放）。
+
+```java
+import java.util.Arrays;
+import java.util.List;
+import org.swelement.ui.AstTransfer;
+
+AstTransfer tr = new AstTransfer(Arrays.<AstTransfer.Item>asList(
+        new AstTransfer.Item("k0", "需求评审"), new AstTransfer.Item("k1", "接口联调")));
+List<AstTransfer.Item> fresh = Arrays.<AstTransfer.Item>asList(
+        new AstTransfer.Item("n0", "JOB-2601"), new AstTransfer.Item("n1", "JOB-2602"));
+tr.setData(fresh);   // 原子替换：已选/勾选清空，change 回调不触发
+```

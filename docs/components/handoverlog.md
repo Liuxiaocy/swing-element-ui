@@ -46,3 +46,20 @@ int open = log.getOpenTodoCount();
 ## 自检
 
 `java -ea -cp out org.swelement.composite.AstHandoverLog`——构造/Item·Entry IAE 与 carried 归一/两段装配/待办完成（API + 勾选同路 + 二次拒绝 + 池外拒绝 + 回调序列）/未完成计数/carried≥2 警示单 tag/交接确认（合法 + 三路拒绝 + 默认接班人 + 计数刷新）/双段空态/双主题渲染烟雾。
+
+## 增量更新（W7 批次 B）
+
+`addEntry(HandoverEntry e)` 追加一条交接记录：
+
+- null / 重复实例 IAE（setEntries 同口径）；记录入列后交接区**滚动到底**——新记录即时
+  可见（无显示视口时为 no-op）；
+- 程序灌入不触发 onConfirmed（确认流转回调专属）。
+
+```java
+import org.swelement.composite.AstHandoverLog;
+
+AstHandoverLog log = new AstHandoverLog("一号产线交接班");
+log.addEntry(new AstHandoverLog.HandoverEntry("夜班 C")
+        .toShift("早班 A").from("王五").to("张三").time("22:00")
+        .note("夜班巡检 2 次"));   // 入列滚动到底；onConfirmed 不触发
+```

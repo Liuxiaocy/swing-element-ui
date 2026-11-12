@@ -9,7 +9,7 @@
 |---|---|
 | `setChartData(ChartData)` / `getChartData()` | 整表替换（原样返回，可能 null）。触发监听链（tween + repaint 恰好一次） |
 | `setSeriesVisible(int idx, boolean)` / `isSeriesVisible(int)`（批二） | 数据层 `Series.setVisible` 的组件门面；渲染/命中/图例全链按可见性过滤。越界 IAE；无数据 IAE |
-| `appendData(String category, double... values)`（批三） | 转发 `ChartData.append`：类目 + 各系列对位值，增量尾部追加（免整表重建）+ 超窗裁剪（`setWindowSize(max)`）。值数 ≠ 系列数 IAE；无数据 IAE |
+| `appendData(String category, double... values)`（批三） | 转发 `ChartData.append`：类目 + 各系列对位值，增量尾部追加（免整表重建）+ 超窗裁剪（`setWindowSize(max)`）。值数 ≠ 系列数 IAE；无数据 IAE。**例外（W7 批次 B）**：`AstControlChart` 覆写为恒抛 `UnsupportedOperationException`——该组件不走类目数据模型（直改 ChartData 绕过 rebuild 会致控制限缓存失真），请用 `appendSample(double)`（见控制图页） |
 
 **ChartData 侧对偶 API**：`addSeries` / `removeSeries` / `append(category,
 values...)` / `setWindowSize`（实时流保留最新 N 点）——图内通道与门面通道同源。

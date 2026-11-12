@@ -473,15 +473,18 @@ public static void main(String[] args) {
 <p>---</p>
 <h2>4.1 AstForm 基础</h2>
 <pre><code>AstForm form = new AstForm();
-form.addField("设备编号", new AstInput("WO-2609-021"));
-form.addField("产线", new AstSelect&lt;&gt;());
-form.addRule("设备编号", AstForm.ValidationRule.required());
-form.addRule("设备编号", AstForm.ValidationRule.regex("WO-\d{4}-\d{3}", "格式：WO-XXXX-XXX"));</code></pre>
+form.addField("设备编号", new AstInput("WO-2609-021"),
+        new AstForm.RequiredRule(),
+        new AstForm.RegexRule("WO-\d{4}-\d{3}", "格式：WO-XXXX-XXX"));
+form.addField("产线", new AstSelect&lt;&gt;());</code></pre>
 <h2>4.2 异步校验</h2>
-<pre><code>form.addAsyncRule("设备编号", value -&gt; {
-    // 后台线程——查数据库 / 调 API
-    return !dao.exists(value);   // false = 校验失败（编号已存在）
-});
+<pre><code>form.addField("设备编号", new AstInput("WO-2609-021"), new AstForm.AsyncRule(
+        new AstForm.AsyncRule.Checker() {
+            public String check(String value, String fieldLabel) {
+                // 后台线程——查数据库 / 调 API
+                return dao.exists(value) ? "编号已存在" : null;   // null = 校验通过
+            }
+        }));
 form.validateFormAsync(result -&gt; {
     if (result) submit();
 });</code></pre>
@@ -616,8 +619,8 @@ table.scrollToRow(0);                                       // 定位回首行�
 <p>---</p>
 <h2>6.1 基础图表</h2>
 <pre><code>ChartData data = new ChartData();
-data.addCategory("1月", "2月", "3月");
-data.addSeries("产量", 120, 150, 180);
+data.setCategories(java.util.Arrays.asList("1月", "2月", "3月"));
+data.addSeries(new org.swelement.chart.Series("产量", 120, 150, 180));
 AstBarChart chart = new AstBarChart();
 chart.setChartData(data);</code></pre>
 <h2>6.2 交互能力</h2>
@@ -678,11 +681,11 @@ chart.appendData("t2", 3.5);               // 实时流追加（ChartData.append
 <tr><td>安灯看板</td><td><code>AstAndonBoard</code></td><td><code>raiseAlert(AlertLevel.RED, "OP40 停线")</code></td></tr>
 <tr><td>设备点检</td><td><code>AstChecklistCard</code></td><td><code>addItem("润滑正常")</code></td></tr>
 <tr><td>来料检验</td><td><code>AstIqcCard</code></td><td><code>setInfo(batchNo, supplier)</code></td></tr>
-<tr><td>批次追溯</td><td><code>AstTraceabilityView</code></td><td><code>setTraceChain(steps)</code></td></tr>
-<tr><td>刀具寿命</td><td><code>AstToolLifeView</code></td><td><code>addTool(toolItem)</code></td></tr>
+<tr><td>批次追溯</td><td><code>AstTraceabilityView</code></td><td><code>setTrace(lotNode)</code></td></tr>
+<tr><td>刀具寿命</td><td><code>AstToolLifeView</code></td><td><code>setTools(tools)</code></td></tr>
 <tr><td>SPC 分析</td><td><code>AstSpcAnalysisPage</code></td><td><code>setData(values)</code></td></tr>
 <tr><td>工单报工</td><td><code>AstWorkOrderReportPage</code></td><td><code>setWorkOrder(wo)</code></td></tr>
-<tr><td>工作台壳</td><td><code>AstShellPage</code></td><td><code>addPage("监控", monitorPanel)</code></td></tr>
+<tr><td>工作台壳</td><td><code>AstShellPage</code></td><td><code>setNav(new AstShellPage.NavItem("mon", "监控", monitorPanel))</code></td></tr>
 </table>
 <h2>典型搭配</h2>
 <pre><code>AstShellPage（工作台壳）
@@ -2000,7 +2003,14 @@ board.statusFilter((AstAndonBoard.CallStatus[]) null);          // 清过滤（�
 <li>无分页（实时少量场景，纵向滚动）；无内建发起表单（业务写入）；升级为手动 API（无自动超时升级）。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstAndonBoard</code>——构造/AndonCall IAE/setCalls 统计计数/行装配与按钮显隐/流转矩阵合法三路（回调序列断言）+ 非法六路拒绝（含面板外/响应人空）/响应人落位/过滤视图往返/空态/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstAndonBoard</code>——构造/AndonCall IAE/setCalls 统计计数/行装配与按钮显隐/流转矩阵合法三路（回调序列断言）+ 非法六路拒绝（含面板外/响应人空）/响应人落位/过滤视图往返/空态/双主题渲染烟雾。</p><h2>增量更新（W7 批次 B）</h2>
+<p><code>addCall(AndonCall c)</code> 追加一条呼叫：null IAE 与 setCalls 同源；重复实例静默丢弃（一行镜像双计是身份语义冲突）；统计头同步、新行按当前过滤视图入列；<b>程序灌入 ≠ 状态迁移——不触发 onCallChanged</b>（该回调为流转矩阵专属；与 Transfer.setData 同口径）。</p>
+<pre><code>import org.swelement.composite.AstAndonBoard;
+
+AstAndonBoard board = new AstAndonBoard("一号产线安灯");
+board.addCall(new AstAndonBoard.AndonCall(AstAndonBoard.CallType.MATERIAL, "T7")
+        .line("L1").reporter("李四").time("14:45"));   // 入列+统计刷新；onCallChanged 不触发</code></pre>
+</div>
 <div class="page" id="page_components_approvalview"><h1>ApprovalView 审批视图</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）：<strong>审批视图</strong>——新场景件（批十六），工厂高频的报工/变更/放行审批三合一：状态徽标 + 记录时间线 + 操作区。聚合既有件：壳 = AstCard（头部状态徽标 AstTag）、记录 = AstTimeline（动作→节点色映射）、操作区 = AstTextArea 意见 + 同意/驳回双钮。</p>
 <h2>快速开始</h2>
@@ -3722,6 +3732,7 @@ chart.getViolations();        // Nelson 1-4 判异点索引（升序）</code></
 <tr><td><code>setShowMr(boolean)</code> / <code>isShowMr()</code></td><td>I-MR 联图开关（默认 false——关闭时渲染与单图逐像素一致；开启后主图下方追加 MR 副图，见下节）</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
 <tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
+<tr><td><code>appendSample(double)</code> / <code>setMaxSamples(int)</code> / <code>getMaxSamples()</code></td><td>SPC 在线采样滚动窗口（W7 批次 B）——超窗滑出（默认 500）+ 控制限按窗口重算；子组模式短样本静默积累满组才 rebuild；非有限值 IAE；<b>appendData 恒抛 UOE</b>（不走类目模型——直改 ChartData 致控制限缓存失真，指引 appendSample）</td></tr>
 </table>
 <h2>判异口径（Nelson 1-4）</h2>
 <table class="md-table">
@@ -3905,7 +3916,16 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中样本 #" + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre><h2>增量更新（W7 批次 B）</h2>
+<p><code>appendSample(double)</code> + 滚动窗口 <code>setMaxSamples(int)</code>（默认 500，附 <code>getMaxSamples()</code>）：追加单样本 + 超窗滑出首部 + 控制限按窗口重算（rebuild 全路径，窗口有界 O(窗口) 可接受）；非有限值抛 IAE。子组模式（setSubgroupSize ≥2）样本不足以成满组时<b>静默积累不 rebuild</b>——控制限保持空、图不画，满组后 rebuild 生效。<b>陷阱封闭</b>：基类 <code>appendData(String, double...)</code> 在本组件覆写为恒抛 <code>UnsupportedOperationException</code>——直改 ChartData 绕过 rebuild 会致控制限/判异停留在旧窗口（审计缺陷#9），消息指引 <code>appendSample(double)</code>。</p>
+<pre><code>import org.swelement.ui.AstControlChart;
+
+AstControlChart cc = new AstControlChart();
+cc.setSamples(new double[]{12.70, 12.72, 12.69, 12.71, 12.73});
+cc.setMaxSamples(120);      // 滚动窗口 120 样本：超窗滑出 + 控制限按窗口重算
+cc.appendSample(12.72);     // SPC 在线采样
+// cc.appendData("x", 1.0); // 恒抛 UOE——请改用 appendSample(double)</code></pre>
+</div>
 <div class="page" id="page_components_crudpage"><h1>CrudPage 增删改查页</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：在四槽列表页 <code>AstListPage</code></p>
 <p>（布局本职：filter / toolbar / table / pagination）之上向上生长的**三通道 CRUD</p>
@@ -4109,6 +4129,7 @@ Map&lt;String, Object&gt; snapshot = page.currentFilterParams();   // 最近查�
 <tr><td><code>reset()</code></td><td>重置为 defaultValue（无则清空）并触发收集回调</td></tr>
 <tr><td><code>setOnQuery(Runnable)</code></td><td>查询按钮 / TEXT 回车触发</td></tr>
 <tr><td><code>setOnParamsChanged(Runnable)</code></td><td>参数变化触发（SELECT 无选中监听 API，经查询按钮收集——既定边界）</td></tr>
+<tr><td><code>setOptions(String, List&lt;String&gt;)</code></td><td>运行时替换 SELECT 字段选项（W7 批次 B）——单字段重建（其余字段控件不动）；当前值在集内静默保留、不在回落首项 + onParamsChanged 恰一次；改写共享 spec（跨板复用须各持副本）</td></tr>
 </table>
 <h3>AstListPage（四槽列表页，纯布局本职）</h3>
 <table class="md-table">
@@ -4126,7 +4147,17 @@ Map&lt;String, Object&gt; snapshot = page.currentFilterParams();   // 最近查�
 <p><code>setRefreshInterval(int seconds)</code>（仅 loader 模式）：周期到期自动 reload 当前页——设备监控/</p>
 <p>排产看板的"活数据"入口。<strong>可见性门控</strong>（perf-idle）：页面切走隐藏时到期跳过，回显自然恢复；</p>
 <p><code>dispose()</code> 终局停表；负值 IAE、0 关闭。在途与串台由既有世代号守卫；配合表格</p>
-<p><code>setRowFlashOnUpdate</code> 即得"变化行渐隐"的看板体验（demo 见表格页）。</p></div>
+<p><code>setRowFlashOnUpdate</code> 即得"变化行渐隐"的看板体验（demo 见表格页）。</p><h2>FilterBar setOptions 选项热替换（W7 批次 B）</h2>
+<p><code>setOptions(String label, List&lt;String&gt; options)</code> 运行时替换 SELECT 字段选项（数据源级联刷新场景）：按标签定位字段——未命中或非 SELECT 字段抛 IAE；选项校验与构造装配同源（null / 空 / 含 null 元素 IAE）；<b>单字段重建</b>——只换该字段的控件实例与复位值，其余字段控件不动、不重排整 bar；值语义：当前选中值在新集内 → 静默保留（不触发 onParamsChanged），不在 → 回落首项并触发 onParamsChanged <b>恰一次</b>（程序灌入路径的唯一一次通知——值实际变了）；旧默认值不在新集随旧选项退役（复位值回落空态）。注意：会改写共享 FilterFieldSpec 的选项集——同一 spec 对象跨多个 FilterBar 复用时须各持副本。</p>
+<pre><code>import java.util.Arrays;
+import org.swelement.composite.AstFilterBar;
+
+AstFilterBar bar = new AstFilterBar(
+        new AstFilterBar.FilterFieldSpec("类型", AstFilterBar.FilterFieldSpec.Type.SELECT)
+                .options(Arrays.asList("原料", "标准件", "辅材")));
+bar.setOptions("类型", Arrays.asList("标准件", "备件"));
+// 当前值「原料」不在新集 → 回落首项「标准件」+ onParamsChanged 恰一次</code></pre>
+</div>
 <div class="page" id="page_components_datepicker"><h1>DatePicker 日期选择器</h1>
 <p>当用户需要输入日期时使用，点击触发框弹出日历卡片，支持月份切换、今日高亮、选中日期；开启区间模式后可选择一段日期范围。</p>
 <h2>基本用法</h2>
@@ -4432,6 +4463,7 @@ wall.setStatus("OVEN-02", DeviceStatus.IDLE);</code></pre>
 <tr><td><code>setStatus(String deviceId, DeviceStatus s)</code></td><td>状态单点更新：仅卡头重绘，<code>getFaultCount()</code> 实时增减（同状态幂等）。静默忽略未知设备 / null id。IAE：s 为 null</td></tr>
 <tr><td><code>setOnDeviceClick(Consumer&lt;String&gt; cb)</code></td><td>整卡点击回调（view 级，所有卡生效；参数 = 被点设备 id）。存在时各卡手型光标可供性（后设回调同步已装配卡），null 清除</td></tr>
 <tr><td><code>getFaultCount()</code></td><td>FAULT 设备实时计数（顶部汇总徽标用；rebuild 重算 + setStatus 增减）</td></tr>
+<tr><td><code>removeDevice(String)</code></td><td>移除一张设备卡（W7 批次 B）——按 id 走 setDevices/addDevice 同一装配路径整墙重建；故障计数重算、0 卡回空态、id 释放可再装配；未命中/null 静默 no-op</td></tr>
 </table>
 <h2>V1 边界</h2>
 <ul>
@@ -4446,7 +4478,16 @@ wall.setStatus("OVEN-02", DeviceStatus.IDLE);</code></pre>
 <p>  组件不随 locale 切换自动刷新（AstMessages 既有契约）。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstDeviceMonitorView</code></p>
 <p>（Showcase 演示：「聚合组件 → 设备监控墙」，8 设备 3 列卡墙 + 四态徽标 +</p>
-<p>800ms 实时扰动 + FAULT 卡点击 toast）</p></div>
+<p>800ms 实时扰动 + FAULT 卡点击 toast）</p><h2>增量更新（W7 批次 B）</h2>
+<p><code>removeDevice(String id)</code> 移除一张设备卡：按 id 定位规格并走 setDevices/addDevice 同一装配路径（<b>整墙重建</b>语义——监控墙 N 小，重建成本可忽略）：故障计数随 rebuild 重算；移到 0 卡回空态；id 随之释放（同 id 可再 addDevice）；未命中或 null id 静默 no-op（与 setStatus/updateMetric 实时通道静默口径一致——数据源抖动不炸 UI）。</p>
+<pre><code>import org.swelement.composite.AstDeviceMonitorView;
+
+AstDeviceMonitorView wall = new AstDeviceMonitorView(3);
+wall.addDevice(new AstDeviceMonitorView.DeviceSpec("OVEN-02", "热处理炉")
+        .status(AstDeviceMonitorView.DeviceStatus.FAULT));
+wall.removeDevice("OVEN-02");   // 摘卡整墙重建：故障计数重算；移到 0 卡回空态
+wall.removeDevice("GHOST");     // 未命中静默 no-op</code></pre>
+</div>
 <div class="page" id="page_components_dialog"><h1>Dialog 对话框</h1>
 <p>模态对话框：<code>AstDialog</code> 是纯静态门面，在 owner 窗口的 GlassPane 上铺全屏遮罩并居中</p>
 <p>显示圆角卡片（标题栏 + 内容区 + 按钮栏），模态激活期拦截 owner 的全部交互。它不是</p>
@@ -4632,10 +4673,10 @@ frame.setSize(800, 600);
 frame.setVisible(true);
 
 JPanel filterPanel = new JPanel();
-JPanel settingsPanel = new JPanel();
+JPanel advancedPanel = new JPanel();
 
 AstDrawer.show(frame, AstDrawer.Direction.LEFT, "筛选条件", filterPanel);                // 默认尺寸
-AstDrawer.show(frame, AstDrawer.Direction.BOTTOM, "高级设置", settingsPanel, 200, null); // 垂直抽屉传高度</code></pre>
+AstDrawer.show(frame, AstDrawer.Direction.BOTTOM, "高级设置", advancedPanel, 200, null); // 垂直抽屉传高度</code></pre>
 <h2>尺寸与替换语义</h2>
 <ul>
 <li>size（水平 = 宽、垂直 = 高）传 -1 使用默认：水平 360、垂直 280；实际值被钳制在</li>
@@ -5537,7 +5578,15 @@ int open = log.getOpenTodoCount();</code></pre>
 <li>无内建新建交接表单（业务写入 setEntries/setTodos）；滚班由业务改 carried 后重灌（组件只展示警示）；无分页（纵向滚动）。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstHandoverLog</code>——构造/Item·Entry IAE 与 carried 归一/两段装配/待办完成（API + 勾选同路 + 二次拒绝 + 池外拒绝 + 回调序列）/未完成计数/carried≥2 警示单 tag/交接确认（合法 + 三路拒绝 + 默认接班人 + 计数刷新）/双段空态/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstHandoverLog</code>——构造/Item·Entry IAE 与 carried 归一/两段装配/待办完成（API + 勾选同路 + 二次拒绝 + 池外拒绝 + 回调序列）/未完成计数/carried≥2 警示单 tag/交接确认（合法 + 三路拒绝 + 默认接班人 + 计数刷新）/双段空态/双主题渲染烟雾。</p><h2>增量更新（W7 批次 B）</h2>
+<p><code>addEntry(HandoverEntry e)</code> 追加一条交接记录：null / 重复实例 IAE（setEntries 同口径）；记录入列后交接区<b>滚动到底</b>——新记录即时可见（无显示视口时为 no-op）；程序灌入不触发 onConfirmed（确认流转回调专属）。</p>
+<pre><code>import org.swelement.composite.AstHandoverLog;
+
+AstHandoverLog log = new AstHandoverLog("一号产线交接班");
+log.addEntry(new AstHandoverLog.HandoverEntry("夜班 C")
+        .toShift("早班 A").from("王五").to("张三").time("22:00")
+        .note("夜班巡检 2 次"));   // 入列滚动到底；onConfirmed 不触发</code></pre>
+</div>
 <div class="page" id="page_components_heatmap"><h1>Heatmap 热力图</h1>
 <p>类目网格热力图：行 × 列值矩阵，<code>ColorScale</code> 连续着色（色标由调用方传入，示例采用</p>
 <p><code>LinearColorScale.blueGreenRed()</code> 三段线性预设）；<code>Double.NaN</code> 表示空格——不画、不命中、不参与极值归一。右侧垂直渐变色条图例</p>
@@ -5571,6 +5620,7 @@ AstHeatmap heatmap = new AstHeatmap(data, LinearColorScale.blueGreenRed());</cod
 <tr><td><code>setColorScale(ColorScale)</code></td><td>更换色标（null 抛 IllegalArgumentException）</td></tr>
 <tr><td><code>setShowHeaders(boolean)</code> / <code>isShowHeaders()</code></td><td>行列标题显隐（默认 true）</td></tr>
 <tr><td><code>addCellClickListener(CellClickListener)</code> / <code>removeCellClickListener(...)</code></td><td>格子点击回调（W6 批次 B）——mouseReleased 左键无拖拽命中已绘制格回调 (行, 列, 值, MouseEvent)；空格/网格区外不派发；与 hover 同几何（cellAt 本波提 public 且按绘制节距换算——非整除尺寸下命中/绘制发散根治）；A5 弱引用多播</td></tr>
+<tr><td><code>setValue(int, int, double)</code></td><td>单格增量更新（W7 批次 B）——深拷贝改格整阵替换（HeatmapData 不可变）；色阶按新极值重归一；不走 setData 的 fade 重放；NaN=空格、±∞ IAE、越界 IOOBE；悬停格值变即时收 tooltip</td></tr>
 </table>
 <h2>色标扩展（V6）</h2>
 <p>色标由调用方传入，除线性预设外可换任意 <code>ColorScale</code> 实现：数据分布右偏（少数大值主导</p>
@@ -5608,7 +5658,19 @@ final AstHeatmap.CellClickListener onCell = new AstHeatmap.CellClickListener() {
         System.out.println("命中格子 [行 " + row + ", 列 " + col + "] = " + value);
     }
 };
-heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）</code></pre><h2>增量更新（W7 批次 B）</h2>
+<p><code>setValue(int row, int col, double v)</code> 单格增量更新（HeatmapData 不可变——深拷贝改格后整阵替换）：色阶按新 min/max 重归一（连续色阶语义）；<b>不走 setData 的 fade 入场重放</b>（增量更新不重入动画——Sparkline appendValue 绕开 tween 同款裁定）；NaN = 置空格（不画不命中）；±∞ 抛 IAE（模型 finite 口径）；行列越界 IOOBE（消息附 row/col 与矩阵尺寸）；悬停中的格子值变会即时收回旧 tooltip。</p>
+<pre><code>import java.util.Arrays;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.ui.AstHeatmap;
+
+HeatmapData d = new HeatmapData(Arrays.asList("周一", "周二"),
+        Arrays.asList("早班", "中班"), new double[][]{{3, 8}, {7, 2}});
+AstHeatmap heat = new AstHeatmap(d, LinearColorScale.blueGreenRed());
+heat.setValue(0, 1, 12.5);             // 单格 8 → 12.5：色阶按新极值重归一
+heat.setValue(1, 0, Double.NaN);       // NaN = 置空格（不画不命中）</code></pre>
+</div>
 <div class="page" id="page_components_icon"><h1>Icon 图标</h1>
 <p>矢量图标组件：112 种自绘线稿图标（线宽随尺寸缩放），实现 <code>javax.swing.Icon</code> 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。</p>
 <h2>基本用法</h2>
@@ -5930,6 +5992,7 @@ board.addKpi(new AstKpiBoard.KpiCardSpec("今日产量").value(12800).unit("件"
 <tr><td><code>AstKpiBoard(int columns)</code></td><td>列数 1..6（<code>MAX_COLUMNS = 6</code>，超出看板可读性的密度上限）。IAE 附实际值</td></tr>
 <tr><td><code>addKpi(KpiCardSpec spec)</code></td><td>追加一张卡（整墙重建后生效；KPI 墙 N 小，重建成本可忽略）。链式返回 this。IAE：null</td></tr>
 <tr><td><code>getKpiCount()</code></td><td>当前卡片数（装配序规格数）</td></tr>
+<tr><td><code>updateKpi(String, double)</code></td><td>单卡增量更新（W7 批次 B）——按 title 定位（首个命中）走卡片 Statistic setValue：count 从当前显示值起步（缺陷修复：此前只能 setKpis 整墙重建全部卡从 0 重滚）、他卡不动；未命中（含 null）静默 no-op</td></tr>
 </table>
 <p><code>value</code> / <code>valueText</code> 二选一、<strong>后设覆盖</strong>：<code>value()</code> 置空 valueText 标记、</p>
 <p><code>valueText()</code> 覆盖回文本模式。</p>
@@ -5981,7 +6044,15 @@ board.setKpis(next);   // 整组替换：旧卡出树、新卡重放 400ms 滚�
 </ul>
 <p>  文案不做，外部经 valueText / unit 自带）。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstKpiBoard</code></p>
-<p>（Showcase 演示：「聚合组件 → 指标墙」，4 列×3 卡 + 刷新数据 + 三卡点击 toast）</p></div>
+<p>（Showcase 演示：「聚合组件 → 指标墙」，4 列×3 卡 + 刷新数据 + 三卡点击 toast）</p><h2>增量更新（W7 批次 B）</h2>
+<p><code>updateKpi(String title, double v)</code> 单卡增量更新（推模式通道——setKpis 整组重建的轻量补充；<b>缺陷修复口径</b>：此前单卡改值只能 setKpis 整墙重建、全部卡 count 从 0 重滚）：按 title 定位卡（装配序首个命中），走卡片既有 <code>AstStatistic.setValue</code>——count 滚动从<b>当前显示值</b>起步（非 0），他卡不受牵连（动画不重启、无重建闪烁）；未命中 title（含 null）静默 no-op；valueText 卡显示不受影响（直显通道，数值卡专用）。</p>
+<pre><code>import org.swelement.composite.AstKpiBoard;
+
+AstKpiBoard board = new AstKpiBoard(4);
+board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(100));
+board.updateKpi("产量", 108.5);   // 从当前显示值 100 滚向 108.5，他卡不动
+board.updateKpi("不存在", 1);     // 未命中静默 no-op</code></pre>
+</div>
 <div class="page" id="page_components_linechart"><h1>LineChart 折线图</h1>
 <p>&gt; 📖 方法级 API 参考（基类全家族共用）：<a href="../api/chart.md">chart</a></p>
 <p>直线/平滑曲线/面积填充三态可叠加的折线图；空缺值（null）断线不跨连，</p>
@@ -7802,6 +7873,7 @@ board.complete(first);              // RUNNING→DONE（完成量落满位）</c
 <tr><td><code>updateProgress(o, done)</code></td><td>执行中增量汇报（域 IAE / 态拒绝）</td></tr>
 <tr><td><code>setSelected(o)</code> / <code>getSelected()</code></td><td>选中管理（面板外 = 清除）</td></tr>
 <tr><td><code>setOnOrderChanged(l)</code> / <code>setOnOrderClicked(l)</code></td><td>流转 / 点击回调（null 清除）</td></tr>
+<tr><td><code>addOrder(WorkOrder)</code></td><td>追加一张工单（W7 批次 B）——校验与 setOrders 同源（null/槽位不在面板列 IAE）；重复实例静默丢弃；同产线同槽位竖排堆叠（冲突布局与 setOrders 一致）；新产线派生新行、既有选中保持</td></tr>
 </table>
 <h2>WorkOrder schema（链式）</h2>
 <p><code>new WorkOrder(orderNo, line, slot, plannedQty)</code>——单号 / 产线 / 槽位 null 或</p>
@@ -7815,7 +7887,14 @@ board.complete(first);              // RUNNING→DONE（完成量落满位）</c
 <li><strong>无状态过滤视图</strong>（网格语义下过滤意义弱，安灯看板已有该形态）；</li>
 <li><strong>时段为文本槽位</strong>（非时间轴刻度——时间轴视图见图表族 AstGantt）。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.composite.AstScheduleBoard</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstScheduleBoard</code></p><h2>增量更新（W7 批次 B）</h2>
+<p><code>addOrder(WorkOrder o)</code> 追加一张工单：校验与 setOrders 同源（null / 槽位不在面板列内 IAE）；重复实例静默丢弃（一格镜像双计是身份语义冲突——setOrders 同口径）；与格内已有工单同产线同槽位时<b>竖排堆叠</b>（冲突布局语义与 setOrders 装配一致）；新产线即时派生新行、统计头同步刷新；既有选中保持。</p>
+<pre><code>import org.swelement.composite.AstScheduleBoard;
+
+AstScheduleBoard board = new AstScheduleBoard("十月上旬 · 一车间排产", "早班", "中班", "夜班");
+board.addOrder(new AstScheduleBoard.WorkOrder("WO-2601-006", "L2 二号线", "中班", 260)
+        .product("端盖法兰"));   // 空槽入位；同格再追加则竖排堆叠</code></pre>
+</div>
 <div class="page" id="page_components_scrollbarui"><h1>ScrollBarUI 主题化滚动条</h1>
 <p>JScrollPane 的主题化滚动条 UI 委托（B4 反馈修复 · 2026-11-02，源自 swing-project-hub 实战反馈 UP4 配方框架化）。深色主题下系统滚动条刺眼（浅灰白条）的根治方案——消费方不再需要自写约 60 行 <code>BasicScrollBarUI</code> 子类。</p>
 <ul>
@@ -8411,6 +8490,7 @@ sp.setColor(java.awt.Color.ORANGE);</code></pre>
 <tr><td><code>setValues(double...)</code> / <code>getValues()</code></td><td>设置/获取数据（变更 tween 过渡）</td></tr>
 <tr><td><code>setType(SparklineType)</code> / <code>getType()</code></td><td>类型 LINE / BAR（默认 LINE）</td></tr>
 <tr><td><code>setColor(Color)</code> / <code>getColor()</code></td><td>颜色（null = 跟随主题 primary）</td></tr>
+<tr><td><code>appendValue(double)</code> / <code>setMaxPoints(int)</code> / <code>getMaxPoints()</code></td><td>实时滚动窗口（W7 批次 B）——追加单值超窗滑出首部（默认 200，保尾部）；不启 tween（滚动即连续性，插值反致整线抖动）；NaN/±∞ 跳过；setMaxPoints 现有超窗即刻滑出，&lt;1 IAE</td></tr>
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstSparkline</code></p>
 <h2>嵌入 AstTable（趋势列）</h2>
@@ -8451,7 +8531,14 @@ table.setColumnRenderer("趋势", new DefaultTableCellRenderer() {
 <ul>
 <li><strong>行高</strong>：sparkline 建议 24~32px 高，趋势列所在表行高建议 ≥32——即尺寸档位取</li>
 </ul>
-<p>  <code>SIZE_DEFAULT</code>（行高 32）或 <code>SIZE_LARGE</code>（40），避免 <code>SIZE_SMALL</code>（28）。</p></div>
+<p>  <code>SIZE_DEFAULT</code>（行高 32）或 <code>SIZE_LARGE</code>（40），避免 <code>SIZE_SMALL</code>（28）。</p><h2>增量更新（W7 批次 B）</h2>
+<p><code>appendValue(double)</code> + 滚动窗口 <code>setMaxPoints(int)</code>（默认 200，附 <code>getMaxPoints()</code>）：追加单值，超窗首部滑出（保尾部）；<b>不启 tween 通道</b>——tweenFrom 清空、显示值直读新序列（滚动本身即连续性，插值反致整线抖动）；非有限值（NaN/±∞）静默跳过（setValues 同口径）；setMaxPoints 现有超窗部分即刻滑出（保尾部），n&lt;1 抛 IAE。</p>
+<pre><code>import org.swelement.ui.AstSparkline;
+
+AstSparkline sp = new AstSparkline(45.2, 45.6, 44.9, 45.3);
+sp.setMaxPoints(60);        // 滚动窗口 60 点：超窗首部滑出（保尾部）
+sp.appendValue(45.1);       // 追加单值，不启 tween；NaN/±∞ 跳过</code></pre>
+</div>
 <div class="page" id="page_components_spcanalysispage"><h1>SpcAnalysisPage SPC 质量分析工作台</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：「灌一批样本、看图、看判异归因、看</p>
 <p>过程能力」场景的一行级收敛。布局三区：顶控制条（AstSegmented 三段</p>
@@ -9660,6 +9747,7 @@ view.replace(t1);   // ACTIVE/WARNING/EXPIRED → REPLACED（回调）</code></p
 <tr><td><code>getStatus(t)</code></td><td>指定刀具状态（面板外 / null → null）</td></tr>
 <tr><td><code>replace(t)</code></td><td>换刀流转（成功回调；面板外/已换 false）</td></tr>
 <tr><td><code>setOnReplaced(l)</code></td><td>换刀回调（null 清除）</td></tr>
+<tr><td><code>updateUsage(ToolItem, int)</code></td><td>单刀增量用量更新（W7 批次 B）——防倒退（新值 &lt; 当前累计 IAE）；域校验/状态重派生复用 ToolItem.usage（REPLACED 拒绝）；视图刷新走 setTools 同款路径；面板外/null no-op false</td></tr>
 </table>
 <h2>V1 边界</h2>
 <ul>
@@ -9667,7 +9755,16 @@ view.replace(t1);   // ACTIVE/WARNING/EXPIRED → REPLACED（回调）</code></p
 <li><strong>行内仅换刀钮</strong>（寿命调整 / 报废原因不做）；</li>
 <li>无刀具分组 / 图形化寿命矩阵（矩阵视图可后续以图表族扩展）。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.composite.AstToolLifeView</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstToolLifeView</code></p><h2>增量更新（W7 批次 B）</h2>
+<p><code>updateUsage(ToolItem t, int used)</code> 单刀增量用量更新：<b>防倒退</b>——used &lt; 当前累计抛 IAE（类注释申报的增量口径）；域校验（0..寿命×2）与状态重派生（REPLACED 拒绝）复用模型 <code>ToolItem.usage</code>；视图刷新走 setTools 同款 syncSummary + renderRows 路径（统计头/行内分钟文案/寿命比进度条/状态 tag 全随寿命比重新派生）；面板外 / null 入参 no-op 返回 false。</p>
+<pre><code>import org.swelement.composite.AstToolLifeView;
+
+AstToolLifeView view = new AstToolLifeView("一号车间 · 刀具寿命");
+AstToolLifeView.ToolItem t1 = new AstToolLifeView.ToolItem("T01", "φ12 立铣刀", 460, 500);
+view.setTools(t1);
+view.updateUsage(t1, 475);       // 460 → 475（92% → 95%，状态随派生）
+// view.updateUsage(t1, 400);    // 倒退 → IAE（防倒退口径）</code></pre>
+</div>
 <div class="page" id="page_components_tooltip"><h1>Tooltip 提示</h1>
 <p>文字提示气泡：通过静态 <code>attach</code> 为任意 JComponent 绑定文案与方向 / 主题，悬停停驻</p>
 <p>300ms 后显示，移开 / 按下即隐藏。所有气泡共享一个全局弹层（避免每次 hover 创建</p>
@@ -9937,12 +10034,24 @@ transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）</
 <tr><td>setEmptyText / getEmptyText</td><td>空列表提示文案（空串不显示）</td><td>String t / —</td><td>void / String</td></tr>
 <tr><td>setSize</td><td>尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）</td><td>int tier 或 SizeTier tier</td><td>void</td></tr>
 <tr><td>centerColumnWidth</td><td>中列（按钮列）所需宽度</td><td>—</td><td>int</td></tr>
+<tr><td>setData</td><td>程序灌入新数据集（W7 批次 B）——先装配后原子替换（null/重复 key 校验失败旧数据保持不半灌）；已选与左右临时勾选清空、不触发 change 回调；过滤条件保留</td><td>List&lt;Item&gt; items</td><td>void</td></tr>
 </table>
 <p>数据项模型 <code>AstTransfer.Item</code>：<code>Item(String key, String label)</code>（key / label 均不可为 null），公开终态字段 <code>key</code>、<code>label</code>。</p>
 <h2>高级交互（2026-10-23）</h2>
 <ul>
 <li><strong>面板全选头</strong>：<code>setSelectAllEnabled(true)</code>（默认 false）——两面板标题栏三态全选框（无选/半选/全选）：点击全选/清空<strong>当前可见项</strong>（与搜索过滤共存，过滤时只作用于过滤结果）。</li>
-</ul></div>
+</ul><h2>程序灌入 setData（W7 批次 B）</h2>
+<p><code>setData(List&lt;Item&gt; items)</code> 程序灌入新数据集（异步取数回灌 / 远端刷新）：整体替换备选集合并重建两端列表模型；校验与构造装配<b>同源</b>（null 列表 / null 项 / 重复 key 抛 IAE；<b>先装配后替换</b>——校验失败时旧数据原样保持，不半灌）；程序灌入 ≠ 用户操作：已选（右侧）、左右临时勾选一并清空，<b>不触发</b> changeListener（与 AndonBoard.addCall 同口径——数据装载不冒充用户选择）；过滤条件保留（按既有过滤重放）。</p>
+<pre><code>import java.util.Arrays;
+import java.util.List;
+import org.swelement.ui.AstTransfer;
+
+AstTransfer tr = new AstTransfer(Arrays.&lt;AstTransfer.Item&gt;asList(
+        new AstTransfer.Item("k0", "需求评审"), new AstTransfer.Item("k1", "接口联调")));
+List&lt;AstTransfer.Item&gt; fresh = Arrays.&lt;AstTransfer.Item&gt;asList(
+        new AstTransfer.Item("n0", "JOB-2601"), new AstTransfer.Item("n1", "JOB-2602"));
+tr.setData(fresh);   // 原子替换：已选/勾选清空，change 回调不触发</code></pre>
+</div>
 <div class="page" id="page_components_tree"><h1>Tree 树形控件</h1>
 <p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>层级数据导航控件：按深度优先序扁平化渲染 <code>TreeNode</code> 模型，每行带层级缩进与展开箭头，支持展开/折叠动画、单选、三态复选与节点样式定制。</p>
@@ -10036,6 +10145,7 @@ tree.setNodeLabelFormatter(new java.util.function.Function&lt;Object, String&gt;
 <tr><td>setNodeStyler / setNodeLabelFormatter</td><td>语义类型 / 显示文案映射（传 null 清除）</td><td>Function kindOf / labelOf</td><td>void</td></tr>
 <tr><td>setSize</td><td>尺寸档位（int 越界抛 IAE）</td><td>int tier 或 SizeTier tier</td><td>void</td></tr>
 <tr><td>setShowGuideLines / isShowGuideLines</td><td>层级虚线连接线开关</td><td>boolean b</td><td>void / boolean</td></tr>
+<tr><td>appendChild / removeNode</td><td>运行时增量增删（W7 批次 B）——模型变更直接触发扁平行重建（不必 setRoot 同根绕路）；展开/选中态按节点身份保留；remove 清理被移子树运行时登记（勾选/自定义色/在途懒装载）</td><td>TreeNode parent, TreeNode child / TreeNode n</td><td>void</td></tr>
 </table>
 <p>节点模型 <code>AstTree.TreeNode</code>：公开字段 <code>label</code>、<code>userObject</code>；构造器 <code>TreeNode(String label)</code>（null 抛 IAE）；方法 <code>addChild</code>、<code>getChildren</code>、<code>hasChildren</code>、<code>isExpanded</code> / <code>setExpanded</code>、<code>isSelected</code> / <code>setSelected</code>。直接改动子节点列表不会刷新视图，重建走 <code>setRoot</code>。</p>
 <h2>高级交互（2026-10-23）</h2>
@@ -10065,7 +10175,19 @@ tree.setChildLoader(new AstTree.ChildLoader() {
 <li>装载完成懒标记自动清除、子节点增量 addChild；<strong>空/null 结果落成叶子</strong>（箭头收回）；</li>
 <li>同节点装载在途防重入；无供给器时懒节点展开回落叶子语义；</li>
 <li>回调受 <code>dispose()</code> 终局守卫（迟到结果不落弃用树）。</li>
-</ul></div>
+</ul><h2>运行时增量增删（W7 批次 B）</h2>
+<p><code>appendChild(TreeNode parent, TreeNode child)</code> / <code>removeNode(TreeNode n)</code>：模型变更直接触发扁平行重建与重绘。展开/选中态存于节点自身字段，全树<b>按节点身份保留</b>——既有节点展开态下新子即时可见，折叠父下追加不增可见行（展开后一并可见）；removeNode 移除节点（含其子树）并清理其运行时登记（展开/选中复位、勾选 checkedNodes、自定义色 nodeColors、在途懒装载 loadingNodes）——移出的节点重挂他处不带旧运行时状态；结构写点与 setRoot 同纪律失效勾选派生态缓存。IAE：appendChild 的 parent/child 为 null；removeNode 的节点为 null / 是根节点 / 不在本树内。</p>
+<pre><code>import org.swelement.ui.AstTree;
+
+AstTree.TreeNode root = new AstTree.TreeNode("车间");
+AstTree.TreeNode line1 = new AstTree.TreeNode("一期产线");
+root.addChild(line1);
+AstTree tree = new AstTree(root);
+tree.expandAll();
+AstTree.TreeNode fresh = new AstTree.TreeNode("CNC-500");
+tree.appendChild(line1, fresh);   // 展开父下新子即时可见
+tree.removeNode(fresh);           // 移除（含子树）；兄弟展开态按节点身份保留</code></pre>
+</div>
 <div class="page" id="page_components_treemap"><h1>Treemap 矩形树图</h1>
 <p>squarify 算法（Bruls/Huizing/van Wijk）矩形树图：当前根经布局铺满绘制区（四周 element 间距</p>
 <p>留白），叶子面积 ∝ 值（常规树纵横比 ≤ 2；极端悬殊值不抛异常但不保证比例）；叶色 = 色板按</p>
@@ -10466,6 +10588,7 @@ waferMap.setNotch(AstWaferMap.NotchType.NOTCH, AstWaferMap.Orientation.S);</code
 <tr><td><code>categoryLabel(int code)</code> / <code>categoryColor(int code)</code></td><td>类别标签（未注册码 → <code>code=N</code>）/ 填充色（默认类别按主题 token 派生非文本 3:1 墨，随主题切换重解析）</td></tr>
 <tr><td><code>isDieHover()</code></td><td>是否有 die 悬停气泡在显示（自检/测试用）</td></tr>
 <tr><td><code>addDieClickListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeDieClickListener(...)</code></td><td>die 点击回调（W6 批次 B）——左键无拖拽命中已绘制 die 回调 (行, 列)；圆外/NONE/未装数据不派发；与 hover 气泡同 dieAt；A5 弱引用多播</td></tr>
+<tr><td><code>setDieCode(int, int, int)</code></td><td>单 die 增量改码（W7 批次 B）——codesCopy 改格整阵替换走 setWaferData 同路径（比对守卫/取消悬停/重绘复用）；图例计数读时派生（数据替换即重分桶）；NONE=摘除；code &lt; -1 / 未装数据 IAE、越界 IOOBE</td></tr>
 </table>
 <h2>类别覆盖与恢复</h2>
 <p>默认三类别色按主题 token（success/danger/borderBase 系）经 <code>ensureContrast</code> 派生</p>
@@ -10540,7 +10663,17 @@ AstWaferMap map = new AstWaferMap();
 map.setWaferData(wafer);
 final java.util.function.BiConsumer&lt;Integer, Integer&gt; onDie = (row, col) -&gt;
         System.out.println("命中 die [行 " + row + ", 列 " + col + "]");
-map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）</code></pre><h2>增量更新（W7 批次 B）</h2>
+<p><code>setDieCode(int row, int col, int code)</code> 单 die 增量改码（WaferMapData 不可变——codesCopy 改格后整阵替换，走 setWaferData 同一路径）：类别计数为<b>读时派生</b>（组件无图例计数缓存），数据替换即完成等效重分桶；code ≥ <code>WaferMapData.NONE</code>（-1）：NONE = 摘除该 die；code &lt; -1 抛 IAE；未装数据（未 setWaferData）抛 IAE；行列越界 IOOBE（消息附 r/c）。</p>
+<pre><code>import org.swelement.chart.WaferMapData;
+import org.swelement.ui.AstWaferMap;
+
+AstWaferMap w = new AstWaferMap();
+w.setWaferData(new WaferMapData(4, 4, new int[][]{
+        {1, 1, 1, 1}, {1, 2, 1, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}}));
+w.setDieCode(1, 1, 1);                    // 缺陷 die 改良品：图例计数随数据重派生
+w.setDieCode(0, 0, WaferMapData.NONE);    // NONE = 摘除该 die</code></pre>
+</div>
 <div class="page" id="page_components_waterfallchart"><h1>WaterfallChart 瀑布图</h1>
 <p>增量分解图：取第一个可见系列的值为各项增量、类目名为各项名，running 累计画浮动柱</p>
 <p>（正项柱体 [run, run+v]、负项 [run+v, run]，负值合法是「减少」语义，不跳过）；</p>
@@ -10805,11 +10938,9 @@ page.addReport(new ReportEntry("08:15:20", "CNC-01", 96, 3, 1, "甲班"));  // �
         if (page) page.classList.add('active');
         if (link) link.classList.add('active');
     }
-    // 默认显示第一页
-    document.addEventListener('DOMContentLoaded', function() {
-        var first = document.querySelector('.nav-link');
-        if (first) showPage(first.dataset.page);
-    });
+    // 默认显示第一页（script 位于 body 末尾，DOM 已解析就绪——直接调用）
+    var first = document.querySelector('.nav-link');
+    if (first) showPage(first.dataset.page);
     </script>
 </body>
 </html>

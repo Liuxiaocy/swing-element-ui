@@ -149,3 +149,24 @@ final java.util.function.BiConsumer<Integer, Integer> onDie =
 };
 map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 增量更新（W7 批次 B）
+
+`setDieCode(int row, int col, int code)` 单 die 增量改码（WaferMapData 不可变——
+codesCopy 改格后整阵替换，走 `setWaferData` 同一路径：比对尺寸守卫 / 取消悬停 / 重绘
+复用）：
+
+- 类别计数为**读时派生**（组件无图例计数缓存），数据替换即完成等效重分桶；
+- code ≥ `WaferMapData.NONE`（-1）：NONE = 摘除该 die；`code < -1` 抛 IAE；未装数据
+  （未 setWaferData）抛 IAE；行列越界 IOOBE（消息附 r/c）。
+
+```java
+import org.swelement.chart.WaferMapData;
+import org.swelement.ui.AstWaferMap;
+
+AstWaferMap w = new AstWaferMap();
+w.setWaferData(new WaferMapData(4, 4, new int[][]{
+        {1, 1, 1, 1}, {1, 2, 1, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}}));
+w.setDieCode(1, 1, 1);                    // 缺陷 die 改良品：图例计数随数据重派生
+w.setDieCode(0, 0, WaferMapData.NONE);    // NONE = 摘除该 die
+```

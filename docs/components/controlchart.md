@@ -244,3 +244,29 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 增量更新（W7 批次 B）
+
+SPC 在线采样——`appendSample(double)` + 滚动窗口 `setMaxSamples(int)`；**基类
+`appendData` 在本组件恒抛 UOE（陷阱封闭）**：
+
+- `appendSample(double)`：追加单样本 + 超 `setMaxSamples` 滑出首部 + 控制限按窗口重算
+  （rebuild 全路径，窗口有界 O(窗口) 可接受）；非有限值抛 IAE（消息附值）。子组模式
+  （`setSubgroupSize` ≥2）样本不足以成满组（&lt;n）时**静默积累不 rebuild**——控制限
+  保持空、图不画，满组后 rebuild 生效（`setSamples` 是整批构造期防御语义，append 是
+  运行时逐步累积语义）。
+- `setMaxSamples(int)` / `getMaxSamples()`：滚动窗口上限（默认 500）；现有超窗即刻滑出
+  并重算；`n < 1` 抛 IAE。
+- **`appendData(String, double...)` 恒抛 `UnsupportedOperationException`**：本组件不走
+  类目数据模型——基类 appendData 直改 ChartData 绕过 rebuild，控制限/判异会停留在旧
+  窗口（审计缺陷#9 封闭）；异常消息指引使用 `appendSample(double)`。
+
+```java
+import org.swelement.ui.AstControlChart;
+
+AstControlChart cc = new AstControlChart();
+cc.setSamples(new double[]{12.70, 12.72, 12.69, 12.71, 12.73});
+cc.setMaxSamples(120);      // 滚动窗口 120 样本：超窗滑出 + 控制限按窗口重算
+cc.appendSample(12.72);     // SPC 在线采样（Timer 周期推送实景见 demo「实时监控实景」页）
+// cc.appendData("x", 1.0); // 恒抛 UOE——请改用 appendSample(double)
+```

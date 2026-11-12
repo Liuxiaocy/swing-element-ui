@@ -62,3 +62,21 @@ table.setColumnRenderer("趋势", new DefaultTableCellRenderer() {
   趋势列不要设为冻结列。
 - **行高**：sparkline 建议 24~32px 高，趋势列所在表行高建议 ≥32——即尺寸档位取
   `SIZE_DEFAULT`（行高 32）或 `SIZE_LARGE`（40），避免 `SIZE_SMALL`（28）。
+
+## 增量更新（W7 批次 B）
+
+实时数据流单值追加——`appendValue(double)` + 滚动窗口 `setMaxPoints(int)`：
+
+- `appendValue(double)`：追加单值，超 `setMaxPoints` 窗口首部滑出（保尾部）；**不启 tween
+  通道**（滚动本身即连续性，插值反致整线抖动——tweenFrom 清空，显示值直读新序列）；
+  非有限值（NaN/±∞）静默跳过（`setValues` 同口径）。
+- `setMaxPoints(int)` / `getMaxPoints()`：滚动窗口上限（默认 200）；现有超窗部分即刻
+  滑出（保尾部）；`n < 1` 抛 IAE。
+
+```java
+import org.swelement.ui.AstSparkline;
+
+AstSparkline sp = new AstSparkline(45.2, 45.6, 44.9, 45.3);
+sp.setMaxPoints(60);        // 滚动窗口 60 点：超窗首部滑出（保尾部）
+sp.appendValue(45.1);       // 追加单值，不启 tween；NaN/±∞ 跳过（监控实景见 demo「实时监控实景」页）
+```

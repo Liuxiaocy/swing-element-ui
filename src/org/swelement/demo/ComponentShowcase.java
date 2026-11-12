@@ -673,13 +673,14 @@ public class ComponentShowcase {
     /** 切换中央内容区到指定导航键。 */
     private static void navigate(String key) {
         // 离页全局熄火：循环演示定时器/Worker（设备监控 800ms / 追溯回显 150ms / 折线实时
-        // 100ms / 打字机流式 200ms / 聊天流式回复 300ms / ModelStatus 模拟推理 Worker）
+        // 100ms / 实时监控实景 500ms / 打字机流式 200ms / 聊天流式回复 300ms / ModelStatus 模拟推理 Worker）
         // 原本只「进页停旧」，离开页面后继续对已脱离层级的组件轮询且经 TimerQueue 强引用
         // 旧页面组件树不可 GC——导航切换时统一停表（null 安全，幂等；目标页构建时自行
         // 重建自身定时器）
         stopDeviceMonitorTimer();
         stopTraceEchoTimer();
         stopLineRealtimeTimer();
+        stopLiveMonitorTimer();
         stopTypewriterDemoTimer();
         stopChatStreamTimer();
         stopModelStatusWorker();
@@ -749,6 +750,7 @@ public class ComponentShowcase {
         // Carousel 自动轮播同理（审查 R1）：整页重建不停表则旧实例 Timer 泄漏累积；
         // AI 组件族 B5 三件同口径（打字机/聊天定时器 + ModelStatus Worker）
         stopLineRealtimeTimer();
+        stopLiveMonitorTimer();
         stopCarouselAutoplay();
         stopTypewriterDemoTimer();
         stopChatStreamTimer();

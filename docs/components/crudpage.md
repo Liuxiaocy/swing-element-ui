@@ -250,3 +250,28 @@ CrudPage 之下两个组合层基件不设独立文档页（按台账裁定，�
 排产看板的"活数据"入口。**可见性门控**（perf-idle）：页面切走隐藏时到期跳过，回显自然恢复；
 `dispose()` 终局停表；负值 IAE、0 关闭。在途与串台由既有世代号守卫；配合表格
 `setRowFlashOnUpdate` 即得"变化行渐隐"的看板体验（demo 见表格页）。
+
+## FilterBar setOptions 选项热替换（W7 批次 B）
+
+`setOptions(String label, List<String> options)` 运行时替换 SELECT 字段选项（数据源
+级联刷新场景）：
+
+- 按标签定位字段——未命中或非 SELECT 字段抛 IAE；选项校验与构造装配同源（null / 空 /
+  含 null 元素 IAE）；
+- **单字段重建**：只换该字段的控件实例与复位值，其余字段控件不动、不重排整 bar；
+- 值语义：当前选中值在新集内 → 静默保留（不触发 onParamsChanged）；不在 → 回落首项并
+  触发 onParamsChanged **恰一次**（程序灌入路径的唯一一次通知——值实际变了）；旧默认值
+  不在新集随旧选项退役（复位值回落空态）；
+- 注意：会改写共享 `FilterFieldSpec` 的选项集——同一 spec 对象跨多个 FilterBar 复用时
+  须各持副本。
+
+```java
+import java.util.Arrays;
+import org.swelement.composite.AstFilterBar;
+
+AstFilterBar bar = new AstFilterBar(
+        new AstFilterBar.FilterFieldSpec("类型", AstFilterBar.FilterFieldSpec.Type.SELECT)
+                .options(Arrays.asList("原料", "标准件", "辅材")));
+bar.setOptions("类型", Arrays.asList("标准件", "备件"));
+// 当前值「原料」不在新集 → 回落首项「标准件」+ onParamsChanged 恰一次
+```

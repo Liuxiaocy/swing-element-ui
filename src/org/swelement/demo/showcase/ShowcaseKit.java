@@ -868,6 +868,18 @@ public final class ShowcaseKit {
             lineRealtimeTimer = null;
         }
     }
+    /** 实时监控实景页（W7 批次 B T3）的存活定时器：500ms 推 sparkline.appendValue /
+     *  controlChart.appendSample。进页停旧 + 离页全局熄火（ComponentShowcase.navigate /
+     *  buildSection 两路），Timer → ActionListener → 组件全链强持有（javax.swing.Timer
+     *  本就强持监听器，无 A5 弱引用面）——停表即整链可回收。 */
+    public static javax.swing.Timer liveMonitorTimer;
+    /** 停掉实时监控实景定时器（暂停开关 / 页面重建 / 离页时调用；null 安全）。 */
+    public static void stopLiveMonitorTimer() {
+        if (liveMonitorTimer != null) {
+            liveMonitorTimer.stop();
+            liveMonitorTimer = null;
+        }
+    }
     /** 走马灯「自动轮播」演示的存活实例（审查 R1）：autoplay 开启时组件内部循环 Timer 由
      *  共享 TimerQueue 强引用，整页重建若不停表则旧实例累积且不可 GC（lineRealtimeTimer 同款）。 */
     public static AstCarousel autoplayCarousel;

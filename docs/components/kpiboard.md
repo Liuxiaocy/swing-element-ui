@@ -103,3 +103,22 @@ Showcase「聚合组件 → 指标墙」的「刷新数据」演示。
 
 自检：`java -ea -cp out org.swelement.composite.AstKpiBoard`
 （Showcase 演示：「聚合组件 → 指标墙」，4 列×3 卡 + 刷新数据 + 三卡点击 toast）
+
+## 增量更新（W7 批次 B）
+
+`updateKpi(String title, double v)` 单卡增量更新（推模式通道——`setKpis` 整组重建的
+轻量补充；**缺陷修复口径**：此前单卡改值只能 `setKpis` 整墙重建、全部卡 count 从 0
+重滚）：
+
+- 按 title 定位卡（specs/cards 装配序平行，首个命中），走卡片既有 `AstStatistic.setValue`
+  ——count 滚动从**当前显示值**起步（非 0），他卡不受牵连（动画不重启、无重建闪烁）；
+- 未命中 title（含 null）静默 no-op；valueText 卡显示不受影响（直显通道，数值卡专用）。
+
+```java
+import org.swelement.composite.AstKpiBoard;
+
+AstKpiBoard board = new AstKpiBoard(4);
+board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(100));
+board.updateKpi("产量", 108.5);   // 单卡推送：从当前显示值 100 滚向 108.5，他卡不动
+board.updateKpi("不存在", 1);     // 未命中静默 no-op
+```

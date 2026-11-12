@@ -96,3 +96,22 @@ wall.setStatus("OVEN-02", DeviceStatus.IDLE);
 自检：`java -ea -cp out org.swelement.composite.AstDeviceMonitorView`
 （Showcase 演示：「聚合组件 → 设备监控墙」，8 设备 3 列卡墙 + 四态徽标 +
 800ms 实时扰动 + FAULT 卡点击 toast）
+
+## 增量更新（W7 批次 B）
+
+`removeDevice(String id)` 移除一张设备卡：按 id 定位规格并走 `setDevices`/`addDevice`
+同一装配路径（**整墙重建**语义——监控墙 N 小，重建成本可忽略，见 addDevice javadoc）：
+
+- 故障计数随 rebuild 重算；移到 0 卡回空态；id 随之释放（同 id 可再 `addDevice`）；
+- 未命中或 null id 静默 no-op（与 setStatus/updateMetric 实时通道静默口径一致——
+  数据源抖动不炸 UI）。
+
+```java
+import org.swelement.composite.AstDeviceMonitorView;
+
+AstDeviceMonitorView wall = new AstDeviceMonitorView(3);
+wall.addDevice(new AstDeviceMonitorView.DeviceSpec("OVEN-02", "热处理炉")
+        .status(AstDeviceMonitorView.DeviceStatus.FAULT));
+wall.removeDevice("OVEN-02");   // 摘卡整墙重建：故障计数重算；移到 0 卡回空态
+wall.removeDevice("GHOST");     // 未命中静默 no-op
+```

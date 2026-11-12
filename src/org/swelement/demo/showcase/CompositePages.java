@@ -413,6 +413,37 @@ public final class CompositePages {
 
         page.setData(rows);
         fixed(page, 880, 470);
+        // ---- FilterBar 选项热替换（W7 批次 B）：独立小节——setOptions(标签, 新选项)单字段
+        //      重建；当前值在新集内静默保留（零通知），不在则回落首项 + onParamsChanged
+        //      恰一次（程序灌入路径唯一一次通知）。注意：setOptions 会改写共享
+        //      FilterFieldSpec 的选项集——同 spec 跨板复用须各持副本 ----
+        final AstFilterBar fbar = new AstFilterBar(
+                new AstFilterBar.FilterFieldSpec(colName, AstFilterBar.FilterFieldSpec.Type.TEXT),
+                new AstFilterBar.FilterFieldSpec(colType, AstFilterBar.FilterFieldSpec.Type.SELECT)
+                        .options(Arrays.asList(types)).defaultValue(types[1]));
+        final JLabel filterEcho = lbl(AstMessages.get("demo.crudpage.filter-echo-init"));
+        final int[] paramChanges = {0};
+        fbar.setOnParamsChanged(new Runnable() {
+            public void run() {   // 用户改选 or 灌入回落——两种值实际变化的路径共用本通道
+                paramChanges[0]++;
+                filterEcho.setText(AstMessages.getFmt("demo.crudpage.filter-echo",
+                        String.valueOf(fbar.collectParams().get(colType)), Integer.valueOf(paramChanges[0])));
+            }
+        });
+        final AstButton swapBtn = new AstButton(AstMessages.get("demo.crudpage.filter-swap"));
+        final boolean[] swapped = {false};
+        swapBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 交替两组：两项子集（通常不含当前值 → 回落首项+恰一次通知）↔ 全量
+                //（回落后的首项在集内 → 静默保留零通知）
+                List<String> opts = swapped[0] ? Arrays.asList(types)
+                        : Arrays.asList(types[0], types[3]);
+                fbar.setOptions(colType, opts);
+                swapped[0] = !swapped[0];
+                filterEcho.setText(AstMessages.getFmt("demo.crudpage.filter-echo",
+                        String.valueOf(fbar.collectParams().get(colType)), Integer.valueOf(paramChanges[0])));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.crudpage.section"),
                 row(null, lbl(AstMessages.get("demo.crudpage.memory-hint"))),
@@ -422,6 +453,10 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.crudpage.dirty-hint"))),
                 row(null, lbl(AstMessages.get("demo.crudpage.colpanel-hint"))),
                 row(AstMessages.get("demo.common.ops"), modeBtn, failBtn, colBtn, modeLbl, echo)
+        ));
+        p.add(section(AstMessages.get("demo.crudpage.filterbar-live"),
+                row(null, fbar),
+                row(AstMessages.get("demo.common.ops"), swapBtn, filterEcho)
         ));
         return p;
     }
@@ -696,6 +731,20 @@ public final class CompositePages {
                         new double[][]{state[1], state[2], state[3]}));   // 整组替换：清旧卡重建重放动画
             }
         });
+        // ---- 单卡增量更新（W7 批次 B）：updateKpi(标题, 值)——只推「产量」卡（对照上方
+        //      「刷新数据」整组重建：他卡不重滚、无重建闪烁），走 Statistic 既有 400ms
+        //      滚动且从当前显示值起步 ----
+        final String outputTitle = AstMessages.get("demo.kpiboard.kpi-output");
+        final AstButton pushBtn = new AstButton(AstMessages.get("demo.kpiboard.push"));
+        final JLabel pushEcho = lbl(" ");
+        pushBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                state[0][0] = round3(state[0][0] * (1 + (rnd.nextDouble() * 0.04 - 0.02)));   // 产量 ±2%
+                board.updateKpi(outputTitle, state[0][0]);   // 未命中 no-op；他卡动画不重启
+                pushEcho.setText(AstMessages.getFmt("demo.kpiboard.push-echo",
+                        outputTitle, Double.valueOf(state[0][0])));
+            }
+        });
         // 「实时更新」开关（V2-2 演示）：开 = setLiveSource 800ms 周期对 8 张数值卡 ±1%
         // 扰动（经 KpiValueSupplier 按标题取值，走 Statistic 既有 400ms 滚动）；关 =
         // setLiveSource(null, 0) 显式停表。页面重建自熄：换页/主题切换重建 demo 面板时旧
@@ -736,7 +785,7 @@ public final class CompositePages {
                 row(null, board),
                 row(null, lblWrap(AstMessages.get("demo.kpiboard.hint-badge"))),
                 row(null, lblWrap(AstMessages.get("demo.kpiboard.hint-live"))),
-                row(AstMessages.get("demo.common.ops"), refreshBtn,
+                row(AstMessages.get("demo.common.ops"), refreshBtn, pushBtn, pushEcho,
                         lbl(AstMessages.get("demo.kpiboard.live")), live)
         ));
         return p;
@@ -1042,13 +1091,25 @@ public final class CompositePages {
             }
         });
         fixed(wall, 880, 470);
+        // ---- 增量移除设备卡（W7 批次 B）：removeDevice(id)——按 id 摘卡（整墙重建语义，
+        //      故障计数随 rebuild 重算；未命中/再点静默 no-op——数据源抖动不炸 UI）----
+        final AstButton removeBtn = new AstButton(AstMessages.get("demo.devicemonitor.remove-btn"));
+        final JLabel removeEcho = lbl(" ");
+        removeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                wall.removeDevice("OVEN-02");   // 首点摘除故障炉；再点未命中静默 no-op
+                removeEcho.setText(AstMessages.getFmt("demo.devicemonitor.remove-echo",
+                        Integer.valueOf(wall.getDeviceCount())));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.devicemonitor.section"),
                 row(null, lblWrap(AstMessages.get("demo.devicemonitor.hint-status"))),
                 row(null, wall),
                 row(null, lblWrap(AstMessages.get("demo.devicemonitor.hint-metrics"))),
                 row(null, lblWrap(AstMessages.get("demo.devicemonitor.hint-live"))),
-                row(AstMessages.get("demo.common.ops"), lbl(AstMessages.get("demo.devicemonitor.live")), live)
+                row(AstMessages.get("demo.common.ops"), lbl(AstMessages.get("demo.devicemonitor.live")), live,
+                        removeBtn, removeEcho)
         ));
         return p;
     }
@@ -1556,7 +1617,20 @@ public final class CompositePages {
                         tool.getCode() + " · " + tool.getStation());
             }
         });
+        // ---- 单刀增量用量更新（W7 批次 B）：updateUsage(刀具, 新累计)——T01 每次推进
+        //      15 分钟（防倒退：新值 < 当前累计抛 IAE；统计头/行内寿命条随寿命比重派生）----
+        final AstButton pushBtn = new AstButton(AstMessages.get("demo.toollife.push"));
+        final JLabel pushEcho = lbl(" ");
+        pushBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int next = Math.min(t1.getUsedMinutes() + 15, t1.getLifeMinutes() * 2);   // 域上界钳制（寿命×2）
+                view.updateUsage(t1, next);   // 面板外/倒退/超域由组件 IAE 守卫（demo 不触发）
+                pushEcho.setText(AstMessages.getFmt("demo.toollife.push-echo",
+                        t1.getCode(), Integer.valueOf(next)));
+            }
+        });
         p.add(row(null, fixed(view, 760, 300)));
+        p.add(row(AstMessages.get("demo.common.ops"), pushBtn, pushEcho));
         p.add(row(null, lbl(AstMessages.get("demo.toollife.hint"))));
         return p;
     }
@@ -1589,7 +1663,22 @@ public final class CompositePages {
                 echo.setText(o.getOrderNo());
             }
         });
+        // ---- 追加工单（W7 批次 B）：addOrder(工单)——首点补上 L2 中班空槽（版位可视化），
+        //      再点同槽位竖排堆叠（冲突布局与 setOrders 装配一致）；新产线会即时派生新行 ----
+        final AstButton addBtn = new AstButton(AstMessages.get("demo.scheduleboard.add-btn"));
+        final JLabel addEcho = lbl(" ");
+        final int[] seq = {6};
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                board.addOrder(new AstScheduleBoard.WorkOrder(
+                        String.format("WO-2601-%03d", seq[0]++), "L2 二号线", "中班", 260)
+                        .product("端盖法兰"));
+                addEcho.setText(AstMessages.getFmt("demo.scheduleboard.add-echo",
+                        Integer.valueOf(board.getOrderCount())));
+            }
+        });
         p.add(row(null, fixed(board, 880, 360)));
+        p.add(row(AstMessages.get("demo.common.ops"), addBtn, addEcho));
         p.add(row(null, lbl(AstMessages.get("demo.scheduleboard.hint")), echo));
         return p;
     }
@@ -1646,10 +1735,28 @@ public final class CompositePages {
                         AstMessages.getFmt("demo.approval.echo", by));
             }
         });
+        // ---- 追加交接记录（W7 批次 B）：addEntry(记录)——入列后交接区滚动到底（新记录
+        //      即时可见）；程序灌入不触发 onConfirmed（确认流转回调专属）----
+        final AstButton addBtn = new AstButton(AstMessages.get("demo.handover.add-btn"));
+        final JLabel addEcho = lbl(" ");
+        final int[] seq = {1};
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                log.addEntry(new AstHandoverLog.HandoverEntry(AstMessages.get("demo.handover.shift-3"))
+                        .toShift(AstMessages.get("demo.handover.shift-1"))
+                        .from(AstMessages.get("demo.approval.actor-3"))
+                        .to(AstMessages.get("demo.approval.actor-1"))
+                        .time("22:0" + Math.min(seq[0]++, 9))
+                        .note(AstMessages.get("demo.handover.n1")));
+                addEcho.setText(AstMessages.getFmt("demo.handover.add-echo",
+                        Integer.valueOf(log.getEntryCount())));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.handover.section"),
                 row(null, lblWrap(AstMessages.get("demo.handover.hint"))),
-                row(null, fixed(log, 640, 380))
+                row(null, fixed(log, 640, 380)),
+                row(AstMessages.get("demo.common.ops"), addBtn, addEcho)
         ));
         return p;
     }
@@ -1682,6 +1789,18 @@ public final class CompositePages {
                         AstMessages.getFmt("demo.andon.echo", call.getStation(), to.name()));
             }
         });
+        // ---- 追加呼叫（W7 批次 B）：addCall(呼叫)——入列+统计头刷新；程序灌入不触发
+        //      onCallChanged（对照上方行内流转的 toast——本按钮点多少次都不弹）----
+        final AstButton addBtn = new AstButton(AstMessages.get("demo.andon.add-btn"));
+        final int[] seq = {1};
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                board.addCall(new AstAndonBoard.AndonCall(
+                        AstAndonBoard.CallType.MATERIAL, "T7").line("L1")
+                        .reporter(AstMessages.get("demo.approval.actor-2"))
+                        .time("14:4" + Math.min(seq[0]++, 9)));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.andon.section"),
                 row(null, lblWrap(AstMessages.get("demo.andon.hint"))),
@@ -1691,7 +1810,9 @@ public final class CompositePages {
                         } }),
                         trigger(AstMessages.get("demo.andon.filter-all"), new Runnable() { public void run() {
                             board.statusFilter((AstAndonBoard.CallStatus[]) null);
-                        } }))
+                        } })),
+                row(AstMessages.get("demo.common.ops"), addBtn,
+                        lbl(AstMessages.get("demo.andon.add-hint")))
         ));
         return p;
     }

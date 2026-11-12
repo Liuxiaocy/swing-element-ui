@@ -58,3 +58,23 @@ view.replace(t1);   // ACTIVE/WARNING/EXPIRED → REPLACED（回调）
 - 无刀具分组 / 图形化寿命矩阵（矩阵视图可后续以图表族扩展）。
 
 自检：`java -ea -cp out org.swelement.composite.AstToolLifeView`
+
+## 增量更新（W7 批次 B）
+
+`updateUsage(ToolItem t, int used)` 单刀增量用量更新：
+
+- **防倒退**：`used` &lt; 当前累计抛 IAE（类注释申报的增量口径）；域校验（0..寿命×2）与
+  状态重派生（REPLACED 拒绝）复用模型 `ToolItem.usage`；视图刷新走 `setTools` 同款
+  syncSummary + renderRows 路径（统计头 / 行内分钟文案 / 寿命比进度条 / 状态 tag 全随
+  寿命比重新派生）；
+- 面板外 / null 入参 no-op 返回 false。
+
+```java
+import org.swelement.composite.AstToolLifeView;
+
+AstToolLifeView view = new AstToolLifeView("一号车间 · 刀具寿命");
+AstToolLifeView.ToolItem t1 = new AstToolLifeView.ToolItem("T01", "φ12 立铣刀", 460, 500);
+view.setTools(t1);
+view.updateUsage(t1, 475);       // 460 → 475（92% → 95%，状态随寿命比重新派生）
+// view.updateUsage(t1, 400);    // 倒退 → IAE（防倒退口径）
+```

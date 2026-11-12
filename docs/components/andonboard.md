@@ -56,3 +56,19 @@ board.statusFilter((AstAndonBoard.CallStatus[]) null);          // 清过滤（�
 ## 自检
 
 `java -ea -cp out org.swelement.composite.AstAndonBoard`——构造/AndonCall IAE/setCalls 统计计数/行装配与按钮显隐/流转矩阵合法三路（回调序列断言）+ 非法六路拒绝（含面板外/响应人空）/响应人落位/过滤视图往返/空态/双主题渲染烟雾。
+
+## 增量更新（W7 批次 B）
+
+`addCall(AndonCall c)` 追加一条呼叫：
+
+- null IAE 与 setCalls 同源；重复实例静默丢弃（一行镜像双计是身份语义冲突）；
+- 统计头同步、新行按当前过滤视图入列；**程序灌入 ≠ 状态迁移——不触发 onCallChanged**
+  （该回调为流转矩阵专属；与 Transfer.setData 同口径）。
+
+```java
+import org.swelement.composite.AstAndonBoard;
+
+AstAndonBoard board = new AstAndonBoard("一号产线安灯");
+board.addCall(new AstAndonBoard.AndonCall(AstAndonBoard.CallType.MATERIAL, "T7")
+        .line("L1").reporter("李四").time("14:45"));   // 入列+统计刷新；onCallChanged 不触发
+```

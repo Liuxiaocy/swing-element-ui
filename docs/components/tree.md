@@ -155,3 +155,29 @@ tree.setChildLoader(new AstTree.ChildLoader() {
 - 装载完成懒标记自动清除、子节点增量 addChild；**空/null 结果落成叶子**（箭头收回）；
 - 同节点装载在途防重入；无供给器时懒节点展开回落叶子语义；
 - 回调受 `dispose()` 终局守卫（迟到结果不落弃用树）。
+
+## 运行时增量增删（W7 批次 B）
+
+`appendChild(TreeNode parent, TreeNode child)` / `removeNode(TreeNode n)`——模型变更
+直接触发扁平行重建与重绘，运行时增删不必再 `setRoot(同根)` 绕路：
+
+- 展开/选中态存于节点自身字段，全树**按节点身份保留**：既有节点展开态下新子即时可见，
+  折叠父下追加不增可见行（展开后一并可见）；移除兄弟不触碰其他节点状态；
+- `removeNode` 移除节点（含其子树）并清理其运行时登记（展开/选中复位、勾选
+  `checkedNodes`、自定义色 `nodeColors`、在途懒装载 `loadingNodes`）——移出的节点重挂
+  他处不带旧运行时状态；结构写点与 setRoot 同纪律失效勾选派生态缓存；
+- IAE：appendChild 的 parent / child 为 null；removeNode 的节点为 null / 是根节点 /
+  不在本树内。
+
+```java
+import org.swelement.ui.AstTree;
+
+AstTree.TreeNode root = new AstTree.TreeNode("车间");
+AstTree.TreeNode line1 = new AstTree.TreeNode("一期产线");
+root.addChild(line1);
+AstTree tree = new AstTree(root);
+tree.expandAll();
+AstTree.TreeNode fresh = new AstTree.TreeNode("CNC-500");
+tree.appendChild(line1, fresh);   // 展开父下新子即时可见
+tree.removeNode(fresh);           // 移除（含子树）；兄弟展开态按节点身份保留
+```

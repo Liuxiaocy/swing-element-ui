@@ -84,3 +84,20 @@ DONE=SUCCESS（已完成，文字淡化）/ DELAYED=DANGER（延误，卡描边 
 - **时段为文本槽位**（非时间轴刻度——时间轴视图见图表族 AstGantt）。
 
 自检：`java -ea -cp out org.swelement.composite.AstScheduleBoard`
+
+## 增量更新（W7 批次 B）
+
+`addOrder(WorkOrder o)` 追加一张工单：
+
+- 校验与 `setOrders` 同源（null / 槽位不在面板列内 IAE）；重复实例静默丢弃（一格镜像
+  双计是身份语义冲突——setOrders 同口径）；
+- 与格内已有工单同产线同槽位时**竖排堆叠**（冲突布局语义与 setOrders 装配一致）；新
+  产线即时派生新行、统计头同步刷新；既有选中保持。
+
+```java
+import org.swelement.composite.AstScheduleBoard;
+
+AstScheduleBoard board = new AstScheduleBoard("十月上旬 · 一车间排产", "早班", "中班", "夜班");
+board.addOrder(new AstScheduleBoard.WorkOrder("WO-2601-006", "L2 二号线", "中班", 260)
+        .product("端盖法兰"));   // 空槽入位；同格再追加则竖排堆叠
+```

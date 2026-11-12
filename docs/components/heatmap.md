@@ -98,3 +98,26 @@ final AstHeatmap.CellClickListener onCell = new AstHeatmap.CellClickListener() {
 };
 heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 增量更新（W7 批次 B）
+
+`setValue(int row, int col, double v)` 单格增量更新（HeatmapData 不可变——深拷贝改格
+后整阵替换）：
+
+- 色阶按新 min/max 重归一（连续色阶语义）；**不走 `setData` 的 fade 入场重放**
+  （增量更新不重入动画——Sparkline appendValue 绕开 tween 同款裁定）；
+- NaN = 置空格（不画不命中）；±∞ 抛 IAE（模型 finite 口径）；行列越界 IOOBE（消息附
+  row/col 与矩阵尺寸）；悬停中的格子值变会即时收回旧 tooltip。
+
+```java
+import java.util.Arrays;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.ui.AstHeatmap;
+
+HeatmapData d = new HeatmapData(Arrays.asList("周一", "周二"),
+        Arrays.asList("早班", "中班"), new double[][]{{3, 8}, {7, 2}});
+AstHeatmap heat = new AstHeatmap(d, LinearColorScale.blueGreenRed());
+heat.setValue(0, 1, 12.5);             // 单格 8 → 12.5：色阶按新极值重归一
+heat.setValue(1, 0, Double.NaN);       // NaN = 置空格（不画不命中）
+```
