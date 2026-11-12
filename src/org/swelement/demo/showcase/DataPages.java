@@ -1074,10 +1074,22 @@ public final class DataPages {
                         ? AstMessages.get("demo.carousel.autoplay-on") : AstMessages.get("demo.carousel.autoplay-off"));
             }
         });
+        // ---- 幻灯片点击回调（W6 批次 B）：addSlideClickListener——左键无拖拽且落点在
+        //      幻灯片主体（非箭头手势边带、非指示点带）时回调当前张序；既有手势语义优先 ----
+        final JLabel slideEcho = lbl(AstMessages.get("demo.carousel.click-echo-init"));
+        final java.util.function.Consumer<Integer> onSlideClick = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer slide) {
+                slideEcho.setText(AstMessages.getFmt("demo.carousel.click-echo", slide));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        car.putClientProperty("demo.a5.carouselSlideClick", onSlideClick);
+        car.addSlideClickListener(onSlideClick);
         p.add(section(AstMessages.get("demo.carousel.section"),
                 row(null, fixed(car, 560, 200)),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.carousel.tip"),
-                    row(null, autoplay, lbl(AstMessages.get("demo.carousel.autoplay-label")), carEcho))
+                    row(null, autoplay, lbl(AstMessages.get("demo.carousel.autoplay-label")), carEcho),
+                    row(null, slideEcho))
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照
@@ -1134,8 +1146,20 @@ public final class DataPages {
                 new AstTimeline.Item("2026-08-10", AstMessages.get("demo.timeline.perf"), AstTimeline.Type.INFO),
                 new AstTimeline.Item("2026-07-30", AstMessages.get("demo.timeline.leak"), AstTimeline.Type.DANGER));
         AstTimeline tl = new AstTimeline(items);
+        // ---- 条目点击回调（W6 批次 B）：addItemClickListener——左键无拖拽（<4px）且命中
+        //      项带时回调条目序（items 列表下标，与 hover 行命中同几何）；行间空隙不派发 ----
+        final JLabel tlEcho = lbl(AstMessages.get("demo.timeline.click-echo-init"));
+        final java.util.function.Consumer<Integer> onTlItemClick = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer index) {
+                tlEcho.setText(AstMessages.getFmt("demo.timeline.click-echo", index));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        tl.putClientProperty("demo.a5.timelineItemClick", onTlItemClick);
+        tl.addItemClickListener(onTlItemClick);
         p.add(section(AstMessages.get("demo.timeline.section"),
-                row(null, fixed(tl, 360, 240))
+                row(null, fixed(tl, 360, 240)),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.timeline.click-echo-init"), tlEcho)
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照

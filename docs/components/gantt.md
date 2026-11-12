@@ -100,3 +100,35 @@ gantt.resetCategories(); // 恢复默认派生色（标签回到空 → code=N �
 另按 V1 简化声明：时间轴刻度为值域均分（非墙钟对齐刻度），当前线时刻由业务显式给定。
 
 自检：`java -ea -cp out org.swelement.ui.AstGantt`（数据模型另见 `java -ea -cp out org.swelement.chart.GanttData`）
+
+## 点击事件（W6 批次 B）
+
+`addTaskClickListener(BiConsumer<Integer, Integer>)` / `removeTaskClickListener(...)`：
+mouseReleased 左键、无拖拽（press→release 距离 <4px——含 dragEnabled 开启下原地点击条身
+的不提交路径）且 `barAt` 命中条体时回调 `accept(行号, 行内条序)`；命中几何与 hover 气泡
+同源（msAt/xAt 同一比例尺——时间域缩放/组件变宽时坐标随域换算）。轨道空白处（行带内
+无条）不派发；**拖拽平移/单端调整后的 release 不派发**（拖拽手势 ≥4px 为仲裁例外——
+domain 平移不派发）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默
+失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.GanttBar;
+import org.swelement.chart.GanttData;
+import org.swelement.ui.AstGantt;
+
+import java.util.Arrays;
+import java.util.List;
+
+List<List<GanttBar>> rows = Arrays.asList(
+        Arrays.asList(new GanttBar(1_735_689_600_000L, 1_735_690_320_000L, "备料", 1)),
+        Arrays.asList(new GanttBar(1_735_690_320_000L, 1_735_691_760_000L, "加工", 2)));
+AstGantt gantt = new AstGantt();
+gantt.setGanttData(new GanttData(Arrays.asList("OP10", "OP20"), rows));
+final java.util.function.BiConsumer<Integer, Integer> onTask =
+        new java.util.function.BiConsumer<Integer, Integer>() {
+    public void accept(Integer row, Integer bar) {
+        System.out.println("命中任务条 [行 " + row + ", 条 " + bar + "]");
+    }
+};
+gantt.addTaskClickListener(onTask);   // onTask 须保持外部引用（A5 弱引用纪律）
+```

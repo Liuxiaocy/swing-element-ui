@@ -55,3 +55,34 @@ chart.setZoomEnabled(true); // dataZoom 缩放滑块
 | `getMinLow()` / `getMaxHigh()` | 全部 Candle 的最低 low / 最高 high（空数据返回 0） |
 
 自检：`java -ea -cp out org.swelement.ui.AstCandlestickChart`
+
+## 点击事件（W6 批次 B）
+
+`AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
+BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：
+`addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
+
+- 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元；zoomBand
+  缩放带命中优先（缩放手势不派发点击）。
+- 事件载荷：`ChartClickEvent#getCategory()` 命中日 K（类目）/ `getSeries()` 命中系列 /
+  `getMouseEvent()` 原始鼠标事件——与 hover/tooltip 命中几何同口径。
+- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+  `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
+import org.swelement.ui.AstCandlestickChart;
+import org.swelement.ui.AstChart;
+
+CandleData data = new CandleData(java.util.Arrays.asList("周一", "周二"));
+data.add(new Candle(100, 112, 96, 108));
+data.add(new Candle(108, 110, 98, 101));
+AstCandlestickChart chart = new AstCandlestickChart(data);
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中 K 线：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+```

@@ -31,3 +31,32 @@ chart.setTotalItem(4); // 末项为合计柱（绝对值）
 | `setTitle(String)` / `setLegendVisible(boolean)` | 同 AstChart 基类 |
 
 自检：`java -ea -cp out org.swelement.ui.AstWaterfallChart`
+
+## 点击事件（W6 批次 B）
+
+`AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
+BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：
+`addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
+
+- 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元。
+- 事件载荷：`ChartClickEvent#getCategory()` 命中类目（增减项/合计柱）/ `getSeries()` 命中
+  系列 / `getMouseEvent()` 原始鼠标事件——与 hover/tooltip 命中几何同口径。
+- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+  `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstWaterfallChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("一季度", "二季度", "全年"));
+data.addSeries(new Series("增减", 120, 80, 200));
+AstWaterfallChart chart = new AstWaterfallChart(data);
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中瀑布柱：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+```

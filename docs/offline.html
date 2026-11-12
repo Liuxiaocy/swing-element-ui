@@ -1845,6 +1845,7 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 <tr><td><code>getUnacknowledgedCount()</code> / <code>getAlarmCount()</code></td><td>未确认数（徽标同源）/ 全部条目数</td></tr>
 <tr><td><code>addAlarmListener(AlarmListener)</code> / <code>removeAlarmListener(AlarmListener)</code></td><td>注册 / 注销生命周期回调（onAdd/onAcknowledge/onRemove；A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；匿名监听器请保持外部引用；旧单槽 setAlarmListener 已弃用）</td></tr>
 <tr><td><code>isBreathing()</code></td><td>呼吸循环是否运行中（动画禁用时恒 false）</td></tr>
+<tr><td><code>addRowClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowClickListener(...)</code></td><td>行点击回调（W6 批次 B）——mouseReleased 左键无拖拽、命中条目行且不在行右缘「确认」按钮区时回调行序（与排序视图同空间）；确认区保留既有确认语义不派发；A5 弱引用多播</td></tr>
 </table>
 <p>线程口径：所有公开方法须在 EDT 上调用；回调在调用线程上触发。</p>
 <h2>V1 边界</h2>
@@ -1855,7 +1856,14 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 <li><strong>多面板联动聚合</strong>、<strong>呼吸节奏可配置</strong> 不做——V2；</li>
 <li>组件文案（"报警"/"未确认"/"无报警"/"确认"）本轮中文直写，i18n 迁移随后续批次（Ruling-1）。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstAlarmPanel</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstAlarmPanel</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addRowClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）、命中条目行且<b>不在行右缘「确认」按钮区</b>时回调行序（与排序视图同空间——行序 = 点击 y ÷ 行高，滚动偏移由视口换算天然包含）。确认按钮区保留既有 mousePressed 确认语义，不派发行点击。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstAlarmPanel;
+
+AstAlarmPanel panel = new AstAlarmPanel();
+final java.util.function.Consumer&lt;Integer&gt; onRow = row -&gt;
+        System.out.println("点击报警行 " + row);   // 行右缘「确认」区点击不派发
+panel.addRowClickListener(onRow);   // onRow 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_alert"><h1>Alert 提示</h1>
 <p>用于展示重要的提示信息。</p>
 <h2>基本用法</h2>
@@ -2345,6 +2353,7 @@ chart.setHorizontal(false); // true = 横向条形图</code></pre>
 <tr><td><code>setStacked(boolean)</code> / <code>isStacked()</code></td><td>堆叠模式（默认 false）</td></tr>
 <tr><td><code>setHorizontal(boolean)</code> / <code>isHorizontal()</code></td><td>横向条形（默认 false）</td></tr>
 <tr><td><code>addReferenceLine(double)</code> 四重载 / <code>clearReferenceLines()</code></td><td>参考线（AstChart 基类，见下节）</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>参考线</h2>
 <p>横向数据坐标参考线（SPC 控制限、目标线、告警阈值）：值自动并入值域（零基线语义保留，</p>
@@ -2386,7 +2395,19 @@ chart.setSecondaryAxisName("不良率%"); // 副轴名称（null = 不显示）<
 <p>（不崩，值域回全量可见）；副轴自定义值域与副轴参考线不做（<code>addReferenceLine</code> 仍只并入</p>
 <p>左主轴域）；Scatter/BoxPlot/Candlestick 等其余直角系图未接入（基类机制已就绪，</p>
 <p>备忘池按需追加）。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstBarChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstBarChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstBarChart;
+
+AstBarChart chart = new AstBarChart(new org.swelement.chart.ChartData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中柱：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_barcode"><h1>Barcode 条码</h1>
 <p>Code 128-B 一维码的生成与展示（批二十六）：设备铭牌、批次标签、追溯码——与</p>
 <p><a href="scanfield.md">ScanField</a>（扫码输入）<strong>一扫一显成对</strong>，扫码侧收码入账、条码侧</p>
@@ -2575,6 +2596,7 @@ AstBoxPlotChart chart = new AstBoxPlotChart(data);</code></pre>
 <tr><td><code>AstBoxPlotChart()</code> / <code>AstBoxPlotChart(BoxPlotData)</code></td><td>构造，可直接传入数据集（默认隐藏图例）</td></tr>
 <tr><td><code>setBoxPlotData(BoxPlotData)</code> / <code>getBoxPlotData()</code></td><td>设置数据集（挂监听，变更自动过渡动画；null = 清空并解挂监听）</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>BoxPlotData 数据集</h2>
 <table class="md-table">
@@ -2586,7 +2608,19 @@ AstBoxPlotChart chart = new AstBoxPlotChart(data);</code></pre>
 <tr><td><code>getMin()</code> / <code>getMax()</code></td><td>全域极值（含异常点；空数据返回 0）</td></tr>
 <tr><td><code>BoxItem.getMin()/getQ1()/getMedian()/getQ3()/getMax()/getOutliers()</code></td><td>五数与异常点不可变视图读回</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstBoxPlotChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstBoxPlotChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstBoxPlotChart;
+
+AstBoxPlotChart chart = new AstBoxPlotChart(new org.swelement.chart.BoxPlotData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中箱组 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_breadcrumb"><h1>Breadcrumb 面包屑</h1>
 <p>显示当前页面的路径，并支持回到任意上级页面。</p>
 <h2>基本用法</h2>
@@ -2811,6 +2845,7 @@ AstCalendarHeatmap calendar = new AstCalendarHeatmap(data, LinearColorScale.blue
 <tr><td><code>getMinDate()</code> / <code>getMaxDate()</code></td><td>日期范围（空数据返回 null）</td></tr>
 <tr><td><code>getMin()</code> / <code>getMax()</code></td><td>值域极值（空数据返回 0/0）</td></tr>
 <tr><td><code>size()</code> / <code>entries()</code></td><td>条目数 / 有序只读条目视图</td></tr>
+<tr><td><code>addCellClickListener(BiConsumer&lt;LocalDate, Integer&gt;)</code> / <code>removeCellClickListener(...)</code></td><td>日历格点击回调（W6 批次 B）——左键无拖拽单击已绘制日历格回调 (日期, 值)；无数据/零值日回调 0、有值日四舍五入；未来格/格间隙不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>CalendarHeatmap 方法</h2>
 <table class="md-table">
@@ -2819,7 +2854,14 @@ AstCalendarHeatmap calendar = new AstCalendarHeatmap(data, LinearColorScale.blue
 <tr><td><code>setData(CalendarHeatmapData)</code></td><td>设置数据（重放入场动画）</td></tr>
 <tr><td><code>setColorScale(ColorScale)</code></td><td>更换色标（null 抛 IllegalArgumentException）</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstCalendarHeatmap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.CalendarHeatmapData</code>）</p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstCalendarHeatmap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.CalendarHeatmapData</code>）</p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addCellClickListener(BiConsumer&lt;LocalDate, Integer&gt;)</code> / <code>removeCellClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）单击<b>已绘制</b>日历格时回调 <code>accept(日期, 值)</code>。值口径（模型 Double → 回调 Integer）：无数据/零值日回调 0（灰底格为一等公民，点击查值语义 = 该日计数缺省 0）；有值日四舍五入取整。未来日期格（相对数据最大日期，绘制侧不画）与格间隙/标签带不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstCalendarHeatmap;
+
+AstCalendarHeatmap calendar = new AstCalendarHeatmap(data, scale);
+final java.util.function.BiConsumer&lt;java.time.LocalDate, Integer&gt; onCell = (date, value) -&gt;
+        System.out.println("命中 " + date + " · 值 " + value);   // 7.4 → 7（四舍五入）
+calendar.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_candlestickchart"><h1>CandlestickChart K 线图</h1>
 <p>OHLC 阴阳烛金融图：影线 1px + 实体矩形（最小实体高 2px，十字星/平盘烛可见），</p>
 <p>烛宽 = 类目带宽 × 0.6（上限 16px）。涨跌色走主题 token——默认红涨绿跌</p>
@@ -2852,6 +2894,7 @@ chart.setZoomEnabled(true); // dataZoom 缩放滑块</code></pre>
 <tr><td><code>setColorMode(ColorMode)</code> / <code>getColorMode()</code></td><td>涨跌配色模式：<code>ColorMode.CHINA</code> 红涨绿跌（默认）/ <code>ColorMode.INTERNATIONAL</code> 绿涨红跌；null 回退 CHINA</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
 <tr><td><code>setZoomEnabled(boolean)</code> / <code>getZoom()</code></td><td>dataZoom 缩放滑块开关；编程式缩放经 <code>getZoom().setRange(start, end)</code>（归一化 [0,1]，与滑块联动）</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>Candle 数据模型</h2>
 <table class="md-table">
@@ -2868,7 +2911,19 @@ chart.setZoomEnabled(true); // dataZoom 缩放滑块</code></pre>
 <tr><td><code>getCategories()</code> / <code>getCandles()</code></td><td>不可变视图</td></tr>
 <tr><td><code>getMinLow()</code> / <code>getMaxHigh()</code></td><td>全部 Candle 的最低 low / 最高 high（空数据返回 0）</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstCandlestickChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstCandlestickChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。zoomBand 缩放带命中优先（缩放手势不派发点击）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstCandlestickChart;
+
+AstCandlestickChart chart = new AstCandlestickChart();
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中 K 线：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_card"><h1>Card 卡片</h1>
 <p>带标题栏、边框与阴影的信息卡片容器，用于信息展示和内容组织。</p>
 <h2>基本用法</h2>
@@ -3027,6 +3082,7 @@ AstCarousel carousel = new AstCarousel(slides);</code></pre>
 <tr><td>getSlideCount</td><td>幻灯片总数</td><td>—</td><td>int</td></tr>
 <tr><td>setAutoplay / isAutoplay</td><td>自动播放开关（3 秒间隔，悬停暂停）</td><td>boolean on</td><td>void / boolean</td></tr>
 <tr><td>slideTitleFont</td><td>幻灯片大标题字体（静态方法）</td><td>—</td><td>Font</td></tr>
+<tr><td>addSlideClickListener / removeSlideClickListener</td><td>注册 / 注销幻灯片点击监听（W6 批次 B）——mouseReleased 左键无拖拽且落点在幻灯片主体时回调当前张序；箭头手势边带与指示点带除外（既有翻页手势优先）；A5 弱引用多播</td><td>Consumer&lt;Integer&gt;</td><td>void</td></tr>
 </table>
 <p><code>SlidePainter</code> 为公开接口，唯一方法 <code>void paint(Graphics2D g, int w, int h)</code>：在 (w, h) 大小的矩形内自绘幻灯片内容，对比度由调用方保证。</p>
 <h2>高级交互（2026-10-23）</h2>
@@ -3034,7 +3090,14 @@ AstCarousel carousel = new AstCarousel(slides);</code></pre>
 <li><strong>方向键盘</strong>：←/→ 循环切换幻灯片。</li>
 <li><strong>指示点可点</strong>：点击底部指示点直达对应页（±8px 命中容差）。</li>
 <li><strong>滚轮</strong>：聚焦时上滚上一张/下滚下一张（<code>setWheelEnabled(false)</code> 关闭）。</li>
-</ul></div>
+</ul><h2>点击事件（W6 批次 B）</h2>
+<p><code>addSlideClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeSlideClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）且落点在幻灯片主体时回调当前张序；<b>箭头手势边带与指示点带除外</b>（既有翻页手势语义优先照旧，不派发点击）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstCarousel;
+
+AstCarousel carousel = new AstCarousel(slides);
+final java.util.function.Consumer&lt;Integer&gt; onSlide = slide -&gt;
+        System.out.println("点击幻灯片 " + slide);   // 箭头/指示点区点击不派发
+carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_cascader"><h1>Cascader 级联选择器</h1>
 <p>N 级层级选择组件（省→市→区、车间→产线→工位）：点击触发框弹出多列并排的选项面板，点击选中项驱动下一列展开。</p>
 <h2>基本用法</h2>
@@ -3658,6 +3721,7 @@ chart.getViolations();        // Nelson 1-4 判异点索引（升序）</code></
 <tr><td><code>getCapabilitySummary()</code></td><td><code>"σ̂=1.5864 Cp=1.05 Cpk=1.04"</code> 式摘要；未设规格限/样本 &lt;2/零变异为空串</td></tr>
 <tr><td><code>setShowMr(boolean)</code> / <code>isShowMr()</code></td><td>I-MR 联图开关（默认 false——关闭时渲染与单图逐像素一致；开启后主图下方追加 MR 副图，见下节）</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>判异口径（Nelson 1-4）</h2>
 <table class="md-table">
@@ -3829,7 +3893,19 @@ chart.setSubgroupSize(4);   // 切 X̄-R 联图；setSubgroupSize(0) 回 I 模�
 <ul>
 <li>不做：规格线自动绘制、CL 线持久化选择。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstControlChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstControlChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。Control 经 Line 系通道受益：<code>getCategory()</code> 命中样本序，系列槽区分主图与 MR 副图条带。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstControlChart;
+
+AstControlChart chart = new AstControlChart();
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中样本 #" + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_crudpage"><h1>CrudPage 增删改查页</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：在四槽列表页 <code>AstListPage</code></p>
 <p>（布局本职：filter / toolbar / table / pagination）之上向上生长的**三通道 CRUD</p>
@@ -5285,8 +5361,16 @@ AstFunnel funnel = new AstFunnel(data);</code></pre>
 <tr><td><code>AstFunnel(ChartData)</code></td><td>构造（null 抛 IllegalArgumentException）</td></tr>
 <tr><td><code>setData(ChartData)</code></td><td>设置数据集（挂监听，变更自动重放入场动画）</td></tr>
 <tr><td><code>getChartData()</code></td><td>取当前数据集</td></tr>
+<tr><td><code>addStageClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeStageClickListener(...)</code></td><td>段点击回调（W6 批次 B）——mouseReleased 左键无拖拽命中梯形段回调段序；段间空隙/组件区外不派发；命中几何与 hover 同源 lastLayers；A5 弱引用多播</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstFunnel</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstFunnel</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addStageClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeStageClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）且命中梯形段时回调段序；段间空隙/组件区外不派发；命中几何与 hover 同源 <code>lastLayers</code>。注意：负值重排后绘制段序与类目序不同（含负值数据时段按 |值| 重排），业务侧按类目语义对齐。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstFunnel;
+
+AstFunnel funnel = new AstFunnel(data);
+final java.util.function.Consumer&lt;Integer&gt; onStage = stage -&gt;
+        System.out.println("命中漏斗段 " + stage);
+funnel.addStageClickListener(onStage);   // onStage 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_gantt"><h1>Gantt 甘特图</h1>
 <p>设备排程/工单工序的甘特视图：左侧资源行标签列 + 顶部时间轴 + 状态色块条 +</p>
 <p>当前线 + 条悬停气泡 + <strong>拖拽调度</strong>（<code>setDragEnabled(true)</code> 开启——默认关闭保持只读；</p>
@@ -5323,6 +5407,7 @@ gantt.setNowLine(1_735_690_500_000L); // 当前线（danger 派生墨 1px）；n
 <tr><td><code>getRowCount()</code> / <code>getRowLabel(int r)</code></td><td>行数 / 行标签（可 null；越界抛 IndexOutOfBoundsException 附 r）</td></tr>
 <tr><td><code>getBarCount(int r)</code> / <code>getBar(int r, int b)</code></td><td>行内条数 / 取条（越界抛 IndexOutOfBoundsException 附 r/b）</td></tr>
 <tr><td><code>getTimeMin()</code> / <code>getTimeMax()</code></td><td>全部条极值（min 取条起点、max 取条终点）；<strong>无任何条时返回 0/0</strong></td></tr>
+<tr><td><code>addTaskClickListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeTaskClickListener(...)</code></td><td>任务条点击回调（W6 批次 B）——mouseReleased 左键无拖拽（&lt;4px）且 barAt 命中条体时回调 (行号, 行内条序)；拖拽平移/单端调整后的 release 不派发（≥4px 仲裁例外）；命中几何与 hover 同源；A5 弱引用多播</td></tr>
 </table>
 <h2>AstGantt 方法</h2>
 <table class="md-table">
@@ -5354,7 +5439,15 @@ gantt.resetCategories(); // 恢复默认派生色（标签回到空 → code=N �
 <p><strong>拖拽调度已兑现</strong>（2026-09-29，<code>setDragEnabled</code> 默认关闭 = 只读零变化）。仍不在范围</p>
 <p>（spec §1/§3 范围裁定）：<strong>缩放平移</strong>（时间轴 zoom/pan）、<strong>依赖箭头</strong>（工序间 FS/SS 连线）。</p>
 <p>另按 V1 简化声明：时间轴刻度为值域均分（非墙钟对齐刻度），当前线时刻由业务显式给定。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstGantt</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.GanttData</code>）</p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstGantt</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.GanttData</code>）</p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addTaskClickListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeTaskClickListener(...)</code>：mouseReleased 左键、无拖拽（press→release 距离 &lt;4px——含 dragEnabled 开启下原地点击条身的不提交路径）且 <code>barAt</code> 命中条体时回调 <code>accept(行号, 行内条序)</code>；命中几何与 hover 气泡同源（msAt/xAt 同一比例尺——时间域缩放/组件变宽时坐标随域换算）。轨道空白处不派发；<b>拖拽平移/单端调整后的 release 不派发</b>（拖拽手势 ≥4px 为仲裁例外）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstGantt;
+
+AstGantt gantt = new AstGantt();
+gantt.setGanttData(data);
+final java.util.function.BiConsumer&lt;Integer, Integer&gt; onTask = (row, bar) -&gt;
+        System.out.println("命中任务条 [行 " + row + ", 条 " + bar + "]");
+gantt.addTaskClickListener(onTask);   // onTask 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_gauge"><h1>Gauge 仪表盘</h1>
 <p>240° 弧形色带 + 指针 + 中心当前值大数字 + 刻度线与刻度数字的单值仪表盘；默认三段</p>
 <p>语义色（success/warning/danger，阈值可配），setColor 切换单色；值变更 400ms 滚动过渡。</p>
@@ -5469,6 +5562,7 @@ AstHeatmap heatmap = new AstHeatmap(data, LinearColorScale.blueGreenRed());</cod
 <tr><td><code>getValues()</code></td><td>值矩阵深拷贝</td></tr>
 <tr><td><code>getValue(int row, int col)</code></td><td>取值（NaN 返回 null = 空格；越界抛 IndexOutOfBoundsException）</td></tr>
 <tr><td><code>getMin()</code> / <code>getMax()</code></td><td>非空格值极值（全空格返回 0/0）</td></tr>
+<tr><td><code>addCellClickListener(CellClickListener)</code> / <code>removeCellClickListener(...)</code></td><td>格子点击回调（W6 批次 B）——mouseReleased 左键无拖拽命中已绘制格回调 (行, 列, 值, MouseEvent)；空格/网格区外不派发；与 hover 同几何（cellAt 本波提 public 且按绘制节距换算——非整除尺寸下命中/绘制发散根治）；A5 弱引用多播</td></tr>
 </table>
 <h2>Heatmap 方法</h2>
 <table class="md-table">
@@ -5504,7 +5598,17 @@ ColorScale qScale = new QuantileColorScale(
         new Color[]{new Color(0x409EFF), new Color(0x67C23A),
                     new Color(0xE6A23C), new Color(0xF56C6C)});
 AstHeatmap qHeatmap = new AstHeatmap(data, qScale);</code></pre>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstHeatmap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.HeatmapData</code>）</p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstHeatmap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.HeatmapData</code>）</p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addCellClickListener(CellClickListener)</code> / <code>removeCellClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）且命中已绘制格时回调 <code>cellClicked(row, col, value, mouseEvent)</code>——行/列命中与 hover 同几何（<code>cellAt</code>，本波提 public 且改按绘制节距换算：非整除尺寸下命中/绘制几何发散根治，hover 描边随正）；空格（NaN 槽位）与网格区外不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstHeatmap;
+
+AstHeatmap heatmap = new AstHeatmap(data, scale);
+final AstHeatmap.CellClickListener onCell = new AstHeatmap.CellClickListener() {
+    public void cellClicked(int row, int col, Double value, java.awt.event.MouseEvent e) {
+        System.out.println("命中格子 [行 " + row + ", 列 " + col + "] = " + value);
+    }
+};
+heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_icon"><h1>Icon 图标</h1>
 <p>矢量图标组件：112 种自绘线稿图标（线宽随尺寸缩放），实现 <code>javax.swing.Icon</code> 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。</p>
 <h2>基本用法</h2>
@@ -5903,6 +6007,7 @@ chart.setArea(true);   // true = 面积填充（系列色 15% alpha）</code></p
 <tr><td><code>setSmooth(boolean)</code> / <code>isSmooth()</code></td><td>平滑曲线（默认 false，直线）</td></tr>
 <tr><td><code>setArea(boolean)</code> / <code>isArea()</code></td><td>面积填充（默认 false）</td></tr>
 <tr><td><code>addReferenceLine(double)</code> 四重载 / <code>clearReferenceLines()</code></td><td>参考线（AstChart 基类，见下节）</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>参考线</h2>
 <p><code>addReferenceLine</code> 系列添加横向数据坐标参考线（SPC 控制限、目标线、告警阈值）：</p>
@@ -5978,7 +6083,19 @@ timer.start(); // 采样定时器/节拍由业务侧控制（V1 边界：库内�
 <p>append），不做内存预分配环形缓冲（规模以窗口上限兜底）。dataZoom 组合：窗口滑动时</p>
 <p>缩放窗口按类目数照常换算（跟随 count 平移）；需要<strong>锁定</strong>观察窗请先</p>
 <p><code>setZoomEnabled(false)</code>（V1 口径）。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstLineChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstLineChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstLineChart;
+
+AstLineChart chart = new AstLineChart(new org.swelement.chart.ChartData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中折点：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_loading"><h1>Loading 加载</h1>
 <p>全局加载遮罩：12 段弧线旋转指示器（Element UI 经典环形进度，约 1s 一圈）+ 可选文字</p>
 <p>提示。两种模式：WRAP 包裹任意 JComponent 并在其上铺遮罩；FULLSCREEN 作为 JFrame 的</p>
@@ -6603,7 +6720,18 @@ AstNotification.show(frame, AstNotification.NotificationType.INFO, "提示", "�
 <tr><td>show(owner, type, title, message, durationMs)</td><td>指定自动关闭时长（毫秒，≤0 用默认）</td><td>+ int</td><td>void</td></tr>
 <tr><td>show(owner, type, title, message, durationMs, pos)</td><td>指定位置</td><td>+ Position</td><td>void</td></tr>
 <tr><td>show(owner, type, title, message, durationMs, pos, onClose)</td><td>关闭（自动或手动）后回调</td><td>+ Runnable</td><td>void</td></tr>
-</table></div>
+<tr><td>show(owner, type, title, message, durationMs, pos, onClose, onClick)</td><td>全参入口（W6 批次 B 追加第 8 参 onClick）：mouseReleased 左键、无拖拽且点击卡片正文（关闭按钮区除外）→ 回调并关闭卡片；× / 自动超时 / dismissAll / owner 清算路径不触发 onClick（onClose 照常）；onClick 随卡片强引用持有，无 A5 失效问题</td><td>+ Runnable</td><td>void</td></tr>
+</table><h2>正文点击回调（onClick，W6 批次 B）</h2>
+<p><code>show</code> 追加第 8 参 <code>onClick</code>（全参入口，既有 4/5/6/7 参重载零改动——7 参 onClose 版委托至此）：mouseReleased 左键、无拖拽（&lt;4px）且点击卡片<b>正文</b>（关闭按钮区除外）→ 回调并关闭卡片；关闭按钮 × / 自动超时 / dismissAll / owner 清算路径<b>不触发</b> onClick（onClose 照常）。A5 说明：onClick 随通知卡片强引用持有至卡片关闭，无弱引用失效问题。</p>
+<pre><code>import org.swelement.ui.AstNotification;
+
+AstNotification.show(frame, AstNotification.NotificationType.INFO, "批次交接完成", "点击本卡片正文打开交接详情",
+        5000,                                  // 停留 5 秒（≤0 取默认）
+        AstNotification.Position.TOP_RIGHT,    // 角位
+        null,                                  // onClose（关闭开始回调，null = 无）
+        new Runnable() { public void run() {   // onClick：点正文触发并关闭卡片
+            System.out.println("打开交接详情（onClick）");
+        }});</code></pre></div>
 <div class="page" id="page_components_pagination"><h1>Pagination 分页</h1>
 <p>当数据量过多时，使用分页分解数据。</p>
 <h2>基本用法</h2>
@@ -6703,6 +6831,7 @@ chart.getCumulativePercents();     // 累积% 0-100（升序；合计 0 → 全 
 <tr><td><code>getCumulativePercents()</code></td><td>累积百分比副本（升序 0-100，长度 n；<code>cum_i = Σ_{j≤i} v_j / Σv × 100</code>）</td></tr>
 <tr><td><code>isParetoHover()</code></td><td>当前是否处于帕累托柱 hover 命中态</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code> / <code>addReferenceLine(...)</code></td><td>同 AstChart 基类（用户参考线值并入左轴值域并绘制，零基线保持）</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>排序稳定性</h2>
 <p>同值类目保持调用顺序（稳定降序）——报告里同类频次的呈现顺序与调用方传参一致：</p>
@@ -6730,7 +6859,19 @@ chart.addReferenceLine(30d, "抽检上限"); // 左轴频次 30 处虚线 + 右�
 <li>合计 0（全零值）为合法输入：累积% 全 0、累积线不画（线语义需非零分母），</li>
 </ul>
 <p>  80% 参考线仍画；空数据（未设置）时绘图区空。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstParetoChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstParetoChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstParetoChart;
+
+AstParetoChart chart = new AstParetoChart();
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中不良类别 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_piechart"><h1>PieChart 饼图</h1>
 <p>饼图/环形图。数据取第一个系列的值为各项值、类目名为各项名；扇区色按类目序</p>
 <p>取主题图表色板；图例为类目项，可逐项点击开关（至少保留一项）。</p>
@@ -6754,6 +6895,7 @@ chart.setDonutRatio(0.6f); // 环形内径占比（钳制 0~0.9，默认 0.6）<
 <tr><td><code>setLegendVisible(boolean)</code></td><td>图例显隐（图例为类目项，逐项开关）</td></tr>
 <tr><td><code>setDonut(boolean)</code> / <code>isDonut()</code></td><td>环形模式（默认 false）</td></tr>
 <tr><td><code>setDonutRatio(float)</code> / <code>getDonutRatio()</code></td><td>环形内径占比（钳制 0~0.9，默认 0.6）</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>引导线标签（默认关闭）</h2>
 <p><code>setLabelEnabled(true)</code> 后：饼半径收缩至原值的 0.72 腾出标签带，每个可见扇区沿角分线</p>
@@ -6771,7 +6913,19 @@ chart.setLabelLineLength(20);   // 可选：引导线延伸长度 px（钳制 6~
 <tr><td><code>setLabelEnabled(boolean)</code> / <code>isLabelEnabled()</code></td><td>开关引导线标签（默认 false）</td></tr>
 <tr><td><code>setLabelLineLength(int)</code> / <code>getLabelLineLength()</code></td><td>引导线延伸长度 px（钳制 6~40，默认 14）</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstPieChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstPieChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。Pie 特化口径：<code>getCategory()</code> 命中扇区序 / <code>getSeries()</code> 恒 -1（单系列）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstPieChart;
+
+AstPieChart chart = new AstPieChart(new org.swelement.chart.ChartData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中扇区：" + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_popconfirm"><h1>Popconfirm 气泡确认框</h1>
 <p>点击触发件弹出带【取消】【确定】两钮的小卡片，确认后才执行危险操作（表格行删除、</p>
 <p>废弃单据等）。比 <a href="dialog.md">Dialog</a> 轻（非模态、不打断上下文），比「点了就删」安全；</p>
@@ -7055,10 +7209,23 @@ radar.setMax(500); // 可选：全局锁定值域上界</code></pre>
 <tr><td><code>setChartData(ChartData)</code></td><td>设置数据（类目≥3，不足时绘制提示文字）</td></tr>
 <tr><td><code>setMax(double)</code> / <code>clearMax()</code></td><td>锁定/恢复各维值域上界（≤0/NaN/∞ 抛 IllegalArgumentException；默认取该维可见最大值向上 nice）</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstRadarChart</code></p>
 <h2>负值语义（V6 定案）</h2>
-<p>负值维度按 0 绘制（钳圆心）且 tooltip 显示 0——与饼图/漏斗的 clamp-0 策略同族；负值不参与值域计算。该语义自 V1 起即为本组件行为，V6 正式定案。</p></div>
+<p>负值维度按 0 绘制（钳圆心）且 tooltip 显示 0——与饼图/漏斗的 clamp-0 策略同族；负值不参与值域计算。该语义自 V1 起即为本组件行为，V6 正式定案。</p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstRadarChart;
+
+AstRadarChart radar = new AstRadarChart(new org.swelement.chart.ChartData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中维度 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+radar.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_radio"><h1>Radio 单选框</h1>
 <p>一组备选项中进行单选。</p>
 <h2>基本用法</h2>
@@ -7423,12 +7590,23 @@ AstSankey sankey = new AstSankey(data);</code></pre>
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstSankey(SankeyData)</code></td><td>构造（data null → IAE）</td></tr>
 <tr><td><code>setSankeyData(SankeyData)</code></td><td>换数据：清空 hover/tooltip，fade 渐入（null → IAE）</td></tr>
+<tr><td><code>addNodeClickListener(Consumer&lt;String&gt;)</code> / <code>addLinkClickListener(Consumer&lt;SankeyData.Link&gt;)</code>（各配 remove 对偶）</td><td>节点 / 连线点击回调（W6 批次 B）——左键无拖拽命中节点矩形回调节点名（节点命中优先）；未中节点而中缎带回调 Link（getSrc/getDst/getValue）；A5 弱引用多播</td></tr>
 </table>
 <p>布局为纯数学件可独立使用：<code>SankeyLayout.layout(data, width, height, nodeWidth, gap)</code></p>
 <p>返回 <code>Result</code>（<code>nodePosition</code>/<code>nodeHeight</code>/<code>columnOf</code>/<code>linkSegments()</code>；width/height/nodeWidth</p>
 <p>非有限或 ≤0、gap 非有限或 &amp;lt;0 → IAE）。</p>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstSankey</code>（数据模型与布局另见</p>
-<p><code>java -ea -cp out org.swelement.chart.SankeyData</code>、<code>java -ea -cp out org.swelement.chart.SankeyLayout</code>）</p></div>
+<p><code>java -ea -cp out org.swelement.chart.SankeyData</code>、<code>java -ea -cp out org.swelement.chart.SankeyLayout</code>）</p><h2>点击事件（W6 批次 B）</h2>
+<p>双监听器注册：<code>addNodeClickListener(Consumer&lt;String&gt;)</code> / <code>addLinkClickListener(Consumer&lt;SankeyData.Link&gt;)</code>（各配 remove 对偶）。mouseReleased 左键、无拖拽（&lt;4px）时——命中节点矩形回调节点名（<code>hitNode</code>，节点命中优先于连线）；未命中节点而命中缎带回调 <code>SankeyData.Link</code> 实例（<code>getSrc()/getDst()/getValue()</code> 可查）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstSankey;
+
+AstSankey sankey = new AstSankey(data);
+final java.util.function.Consumer&lt;String&gt; onNode = node -&gt;
+        System.out.println("命中节点：" + node);
+sankey.addNodeClickListener(onNode);   // onNode 须保持外部引用（A5 弱引用纪律）
+final java.util.function.Consumer&lt;org.swelement.chart.SankeyData.Link&gt; onLink = link -&gt;
+        System.out.println("命中连线：" + link.getSrc() + " → " + link.getDst());
+sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_scanfield"><h1>ScanField 扫码输入框</h1>
 <p>扫码枪（键盘仿真：快速字符流 + Enter 结尾）的车间级输入框（P2-E）：连续作业</p>
 <p><strong>零额外点击</strong>、同码误扫<strong>去重</strong>、空码<strong>视觉反馈</strong>——批次绑定、工位报工的核心交互。</p>
@@ -7516,6 +7694,7 @@ scatter.setAxisNames("广告投入", "销量");   // 轴名称（AstChart 基类
 <tr><td><code>setAxisNames(String x, String y)</code></td><td>轴名称，继承 AstChart 基类（null = 该轴不显示；Y 名旋转 90° 绘制）</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
 <tr><td><code>addReferenceLine(double)</code> 四重载 / <code>clearReferenceLines()</code></td><td>参考线（AstChart 基类，见下节）</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
 <h2>双 Y 轴</h2>
 <p>量纲差异大的两列 y 值（如产量 + 良率%）可分挂左右两根值轴：<code>setSeriesAxis(series, 1)</code></p>
@@ -7550,7 +7729,19 @@ data.addXYSeries(new XYSeries("A", new double[]{10, 20}, new double[]{25, 40}, n
 AstScatterChart scatter = new AstScatterChart();
 scatter.setXYData(data);
 scatter.addReferenceLine(28d, "告警上限"); // 一行接入：值并入 y 域，默认 danger 虚线</code></pre>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstScatterChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstScatterChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。Scatter 特化口径：<code>getCategory()</code> = 点在系列内的索引 / <code>getSeries()</code> = XYSeries 全量绝对索引。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstScatterChart;
+
+AstScatterChart scatter = new AstScatterChart(new org.swelement.chart.XYChartData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中点：系列内序 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_scheduleboard"><h1>ScheduleBoard 排产看板</h1>
 <p>产线 × 时段的工单排布网格（批二十八，新场景）：统计头（四状态计数）+ 产线行</p>
 <p>（行名 + 行负载 + 时段槽位列，槽内工单卡：状态 tag / 单号 / 产品 / 数量进度）+</p>
@@ -8576,11 +8767,19 @@ steps.setCurrent(2);
 <tr><td>getStepIcon</td><td>获取某步图标（未设置返回 null）</td><td>int idx</td><td>AstIcon.Type</td></tr>
 <tr><td>setSimple</td><td>设置简洁风格</td><td>boolean b</td><td>void</td></tr>
 <tr><td>isSimple</td><td>是否为简洁风格</td><td>—</td><td>boolean</td></tr>
+<tr><td>addStepClickListener / removeStepClickListener</td><td>注册 / 注销步骤点击监听（W6 批次 B 行为升级：点击派发升级为 mouseReleased 左键+无拖拽判据——统一手势仲裁口径；命中检测同 legacy 口径节点圆/标签带）；旧 setStepClickListener 已弃用；A5 弱引用多播</td><td>Consumer&lt;Integer&gt;</td><td>void</td></tr>
 </table>
 <h2>高级交互（2026-10-23）</h2>
 <ul>
 <li><strong>方向键盘</strong>：←/→ 移动 current（钳首尾不环绕）；组件可聚焦。</li>
-</ul></div>
+</ul><h2>点击事件（W6 批次 B 行为升级）</h2>
+<p><code>addStepClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeStepClickListener(...)</code>：本波将点击派发升级为 mouseReleased 左键 + 无拖拽（press→release 位移 &lt;4px）判据——与全族点击回调统一手势仲裁口径；命中检测同 legacy 口径（节点圆/标签带），回调步序。旧单槽 <code>setStepClickListener</code> 已弃用（二次注册覆盖、无法多播；null 抛 IAE 语义原样保留）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstSteps;
+
+AstSteps steps = new AstSteps(java.util.Arrays.asList("填写信息", "确认订单", "支付", "完成"));
+final java.util.function.Consumer&lt;Integer&gt; onStep = step -&gt;
+        System.out.println("点击第 " + (step + 1) + " 步");
+steps.addStepClickListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_styledlabel"><h1>StyledLabel 富文本标签</h1>
 <p>对单行文本的任意区间应用前景色 / 背景色 / 粗体 / 下划线样式（WebLaF WebStyledLabel 风格），</p>
 <p>按区间分段渲染；无样式区间使用主题默认色。</p>
@@ -8613,8 +8812,18 @@ label.clearStyleRanges();                                      // 清除全部�
 <tr><td><code>clearStyleRanges()</code></td><td>清除全部区间样式</td></tr>
 <tr><td><code>getStyleRangeCount()</code></td><td>已添加的样式区间数</td></tr>
 <tr><td><code>StyleRange.builder().fg(c).bg(c).bold().underline().build()</code></td><td>不可变样式对象（fg/bg 可空）</td></tr>
+<tr><td><code>getCharIndexAt(Point)</code> / <code>addRangeClickListener(BiConsumer&lt;Integer, StyleRange&gt;)</code> / <code>removeRangeClickListener(...)</code></td><td>组件坐标 → 命中字符下标（本波提 public，与 paint 分段绘制同源；外/末端/空文本 -1）/ 范围点击回调（W6 批次 B）——左键无拖拽且命中字符落在 addStyleRange 登记区间内回调 (字符序, 范围对象)；默认区间不派发；A5 弱引用多播</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstStyledLabel</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstStyledLabel</code></p><h2>范围点击事件（W6 批次 B）</h2>
+<p>双 API 面：<code>getCharIndexAt(Point)</code>（本波提 public）：组件坐标 → 命中字符下标（0-based；左内边距外/文本末端外/空文本返回 -1）——与 paint 分段绘制同源，单行组件 y 不参与判定。<code>addRangeClickListener(BiConsumer&lt;Integer, StyleRange&gt;)</code> / <code>removeRangeClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）且命中字符落在 <code>addStyleRange</code> 登记的样式区间内（重叠后添加者胜出）时回调 <code>(字符序, 该范围对象)</code>；范围外普通文字（默认区间）不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstStyledLabel;
+
+AstStyledLabel label = new AstStyledLabel("查看《操作规程》全文");
+label.addStyleRange(2, 6, AstStyledLabel.StyleRange.builder().underline().build());
+int idx = label.getCharIndexAt(new java.awt.Point(60, 8));   // 命中字符下标（外/空文本 -1）
+final java.util.function.BiConsumer&lt;Integer, AstStyledLabel.StyleRange&gt; onRange =
+        (charIdx, style) -&gt; System.out.println("点击链接区字符 " + charIdx);
+label.addRangeClickListener(onRange);   // onRange 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_switch"><h1>Switch 开关</h1>
 <p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>表示两种相互对立的状态间的切换。</p>
@@ -9195,7 +9404,16 @@ tabs.removeTab(2);                        // 程序化关闭（与点 × 等价�
 <tr><td>getMode</td><td>获取当前排列方向</td><td>—</td><td>int</td></tr>
 <tr><td>isVertical</td><td>是否为竖向（侧栏）模式</td><td>—</td><td>boolean</td></tr>
 <tr><td>setSidebarWidth</td><td>设置竖向侧栏宽度（≤0 抛 IllegalArgumentException）</td><td>int w</td><td>void</td></tr>
-</table></div>
+<tr><td>addTabClickListener / removeTabClickListener</td><td>注册 / 注销 tab 点击监听（W6 批次 B）——mouseReleased 左键无拖拽且命中表头标签时回调页序，含重复点当前页（@tab-click 口径）；× 关闭区/禁用标签/组件禁用不派发；A5 弱引用多播</td><td>Consumer&lt;Integer&gt;</td><td>void</td></tr>
+</table><h2>点击事件（W6 批次 B）</h2>
+<p><code>addTabClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeTabClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）且命中表头标签时回调页序——<b>含重复点当前页</b>（@tab-click 口径，与 <code>setSelectedIndex</code> 的同序忽略解耦）；× 关闭区 / 禁用标签 / 组件禁用不派发（既有语义优先）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstTabs;
+
+AstTabs tabs = new AstTabs();
+tabs.addTab("用户管理", panel1);
+final java.util.function.Consumer&lt;Integer&gt; onTab = tab -&gt;
+        System.out.println("点击页签 " + tab);   // 含重复点当前页；×/禁用不派发
+tabs.addTabClickListener(onTab);   // onTab 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_tag"><h1>Tag 标记</h1>
 <p>用于标记和选择。</p>
 <h2>基本用法</h2>
@@ -9343,7 +9561,15 @@ AstTimeline timeline = new AstTimeline(items);</code></pre>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>getIcon</td><td>获取该条目的图标（未设置返回 null）</td><td>—</td><td>AstIcon.Type</td></tr>
-</table></div>
+<tr><td>addItemClickListener / removeItemClickListener</td><td>注册 / 注销条目点击监听（W6 批次 B）——mouseReleased 左键无拖拽（&lt;4px）且 hitItem 命中项带时回调条目序（items 下标，与 hover 行命中同几何）；行间空隙不派发；A5 弱引用多播</td><td>Consumer&lt;Integer&gt;</td><td>void</td></tr>
+</table><h2>点击事件（W6 批次 B）</h2>
+<p><code>addItemClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeItemClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）且 <code>hitItem</code> 命中项带时回调条目序（items 列表下标，与 hover 行命中同几何）；行间空隙不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstTimeline;
+
+AstTimeline timeline = new AstTimeline(items);
+final java.util.function.Consumer&lt;Integer&gt; onItem = index -&gt;
+        System.out.println("命中条目 " + index);
+timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_timepicker"><h1>TimePicker 时间选择器</h1>
 <p>当用户需要输入时间（时/分/秒）时使用，点击触发框弹出三列可滚动选择面板。</p>
 <h2>基本用法</h2>
@@ -9878,9 +10104,17 @@ AstTreemap treemap = new AstTreemap(tree);</code></pre>
 <tr><td><code>setRoot(TreemapNode)</code></td><td>换根：清空下钻栈与 hover/tooltip，fade 渐入（null → IAE）</td></tr>
 <tr><td><code>drillDown(int... path)</code></td><td>下钻：相对当前根的 children 下标链（如 <code>drillDown(0, 2)</code>）；空路径/负数/越界/中间穿过叶子 → IAE（状态不变）</td></tr>
 <tr><td><code>drillUp()</code></td><td>上钻一级（栈恢复）；空栈 no-op</td></tr>
+<tr><td><code>addLeafClickListener(Consumer&lt;String[]&gt;)</code> / <code>removeLeafClickListener(...)</code></td><td>叶子点击回调（W6 批次 B）——左键无拖拽命中叶子矩形回调路径名链（相对当前根，下钻后链变短）；与 press 下钻并存（同时下钻并派发）；块间隙/留白不派发；A5 弱引用多播</td></tr>
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstTreemap</code>（数据模型与布局另见</p>
-<p><code>java -ea -cp out org.swelement.chart.TreemapNode</code>、<code>java -ea -cp out org.swelement.chart.Squarify</code>）</p></div>
+<p><code>java -ea -cp out org.swelement.chart.TreemapNode</code>、<code>java -ea -cp out org.swelement.chart.Squarify</code>）</p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addLeafClickListener(Consumer&lt;String[]&gt;)</code> / <code>removeLeafClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）单击命中叶子矩形时回调 <code>accept(路径名链)</code>——链 = 从<b>当前根</b>到被点叶子的名称序列（与 hover tooltip 同源，如 <code>["华东","上海"]</code>）；<b>下钻后链变短</b>（根变为华东后点上海回调 <code>["上海"]</code>）。当前根本身为叶子时为单名链 <code>[叶子名]</code>。与既有 press 下钻语义并存：点击叶子会同时下钻并派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstTreemap;
+
+AstTreemap treemap = new AstTreemap(tree);
+final java.util.function.Consumer&lt;String[]&gt; onLeaf = chain -&gt;
+        System.out.println("命中叶子路径：" + java.util.Arrays.toString(chain));
+treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_treeselect"><h1>TreeSelect 树形选择</h1>
 <p>下拉弹层内嵌树形控件的层级选择组件（部门树 / 分类树 / 区域树）：触发框显示选中路径或占位文案，点击展开弹层，点选树节点后自动收起；可开启弹层顶部搜索框实时过滤。</p>
 <h2>基本用法</h2>
@@ -10217,6 +10451,7 @@ waferMap.setNotch(AstWaferMap.NotchType.NOTCH, AstWaferMap.Orientation.S);</code
 <tr><td><code>getRows()</code> / <code>getCols()</code></td><td>行数/列数</td></tr>
 <tr><td><code>getCode(int r, int c)</code></td><td>取 die 码（-1 = 无 die；越界抛 IndexOutOfBoundsException，消息附 r/c）</td></tr>
 <tr><td><code>codesCopy()</code></td><td>码矩阵深拷贝（独立副本，外部改动互不影响）</td></tr>
+<tr><td><code>addDieClickListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeDieClickListener(...)</code></td><td>die 点击回调（W6 批次 B）——左键无拖拽命中已绘制 die 回调 (行, 列)；圆外/NONE/未装数据不派发；与 hover 气泡同 dieAt；A5 弱引用多播</td></tr>
 </table>
 <h2>AstWaferMap 方法</h2>
 <table class="md-table">
@@ -10298,7 +10533,15 @@ waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
 <p>仍不在 V1 范围（spec §4）：连续值 ColorScale 模式、双 map 同屏、差分统计（新增/修复计数</p>
 <p>角标）、业务语义差分（新增失效 vs 修复需类别语义）、比对模式下 die 点击选择、die 点击</p>
 <p>选中/多选、defect 点叠加、Edge exclusion 环参数、SVG 导出。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstWaferMap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.WaferMapData</code>）</p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstWaferMap</code>（数据模型另见 <code>java -ea -cp out org.swelement.chart.WaferMapData</code>）</p><h2>点击事件（W6 批次 B）</h2>
+<p><code>addDieClickListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeDieClickListener(...)</code>：mouseReleased 左键、无拖拽（&lt;4px）单击命中已绘制 die 时回调 <code>accept(row, col)</code>；命中几何与 hover 气泡同 <code>dieAt</code>——圆外 / NONE / 未装数据不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstWaferMap;
+
+AstWaferMap map = new AstWaferMap();
+map.setWaferData(wafer);
+final java.util.function.BiConsumer&lt;Integer, Integer&gt; onDie = (row, col) -&gt;
+        System.out.println("命中 die [行 " + row + ", 列 " + col + "]");
+map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_waterfallchart"><h1>WaterfallChart 瀑布图</h1>
 <p>增量分解图：取第一个可见系列的值为各项增量、类目名为各项名，running 累计画浮动柱</p>
 <p>（正项柱体 [run, run+v]、负项 [run+v, run]，负值合法是「减少」语义，不跳过）；</p>
@@ -10324,8 +10567,21 @@ chart.setTotalItem(4); // 末项为合计柱（绝对值）</code></pre>
 <tr><td><code>setColorMode(ColorMode)</code> / <code>getColorMode()</code></td><td>增/减配色模式：<code>ColorMode.CHINA</code> 增=danger、减=success（默认）/ <code>ColorMode.INTERNATIONAL</code> 反之；null 回退 CHINA</td></tr>
 <tr><td><code>setChartData(ChartData)</code> / <code>getChartData()</code></td><td>同 AstChart 基类（第一可见系列为增量值）</td></tr>
 <tr><td><code>setTitle(String)</code> / <code>setLegendVisible(boolean)</code></td><td>同 AstChart 基类</td></tr>
+<tr><td><code>addChartClickListener(ChartClickListener)</code> / <code>removeChartClickListener(...)</code></td><td>图表点击回调（AstChart 基类，W6 批次 B）——mouseReleased 左键无拖拽命中图元回调 (类目, 系列, MouseEvent)，与 hover 同口径；brush/zoomBand/图例区优先不派发；A5 弱引用多播</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstWaterfallChart</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstWaterfallChart</code></p><h2>点击事件（W6 批次 B）</h2>
+<p><code>AstChart</code> 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：<code>addChartClickListener(AstChart.ChartClickListener)</code> / <code>removeChartClickListener(...)</code>。</p>
+<p>派发时机：mouseReleased 左键、无拖拽（press→release 位移 &lt;4px）且命中图元；brush 框选、zoomBand 缩放带、图例区命中优先（既有交互态不派发点击）。事件载荷：<code>ChartClickEvent#getCategory()</code> 命中类目 / <code>getSeries()</code> 命中系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<pre><code>import org.swelement.ui.AstChart;
+import org.swelement.ui.AstWaterfallChart;
+
+AstWaterfallChart chart = new AstWaterfallChart(new org.swelement.chart.ChartData());
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中瀑布柱：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
 <div class="page" id="page_components_watermark"><h1>Watermark 水印</h1>
 <p>在任意内容之上平铺旋转文字水印（批三十二）：打印防泄密、追溯截图带工号、预览件</p>
 <p>版权标注。<strong>包装式容器</strong>——原位替换任意内容组件即得水印版；水印画在子层之后</p>

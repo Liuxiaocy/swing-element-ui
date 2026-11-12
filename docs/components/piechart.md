@@ -51,3 +51,34 @@ chart.setLabelLineLength(20);   // 可选：引导线延伸长度 px（钳制 6~
 | `setLabelLineLength(int)` / `getLabelLineLength()` | 引导线延伸长度 px（钳制 6~40，默认 14） |
 
 自检：`java -ea -cp out org.swelement.ui.AstPieChart`
+
+## 点击事件（W6 批次 B）
+
+`AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
+BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：
+`addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
+
+- 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元；图例区命中
+  优先（图例点击显隐语义不派发图表点击）。
+- 事件载荷（Pie 特化口径）：`getCategory()` 命中扇区序 / `getSeries()` 恒 -1（饼图单系列）/
+  `getMouseEvent()` 原始鼠标事件——与 hover/tooltip 命中几何同口径。
+- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+  `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstPieChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("直接访问", "邮件营销", "搜索引擎"));
+data.addSeries(new Series("访问来源", 335, 310, 234));
+AstPieChart chart = new AstPieChart();
+chart.setChartData(data);
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中扇区：" + e.getCategory());   // 系列槽恒 -1（单系列）
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+```

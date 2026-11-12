@@ -39,3 +39,34 @@ label.clearStyleRanges();                                      // 清除全部�
 | `StyleRange.builder().fg(c).bg(c).bold().underline().build()` | 不可变样式对象（fg/bg 可空） |
 
 自检：`java -ea -cp out org.swelement.ui.AstStyledLabel`
+
+## 范围点击事件（W6 批次 B）
+
+双 API 面：
+
+- `getCharIndexAt(Point)`（本波提 public）：组件坐标 → 命中字符下标（0-based；左内边距外/
+  文本末端外/空文本返回 -1）——包装分段几何（`computeRuns`/`fontFor`），与 paint 分段绘制
+  同源，单行组件 y 不参与判定。
+- `addRangeClickListener(BiConsumer<Integer, StyleRange>)` / `removeRangeClickListener(...)`：
+  mouseReleased 左键、无拖拽（<4px）且命中字符落在 `addStyleRange` 登记的样式区间内
+  （重叠后添加者胜出）时回调 `(字符序, 该范围对象)`；范围外普通文字（默认区间）不派发。
+
+A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+`putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.core.theme.ThemeManager;
+import org.swelement.ui.AstStyledLabel;
+
+AstStyledLabel label = new AstStyledLabel("查看《操作规程》全文");
+label.addStyleRange(2, 6, AstStyledLabel.StyleRange.builder()
+        .fg(ThemeManager.getCurrent().getLink()).underline().build());   // 区间 [2,8) 链接样式
+int idx = label.getCharIndexAt(new java.awt.Point(60, 8));   // 命中字符下标（外/空文本 -1）
+final java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange> onRange =
+        new java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange>() {
+    public void accept(Integer charIdx, AstStyledLabel.StyleRange style) {
+        System.out.println("点击链接区字符 " + charIdx);   // 默认区间字符不派发
+    }
+};
+label.addRangeClickListener(onRange);   // onRange 须保持外部引用（A5 弱引用纪律）
+```

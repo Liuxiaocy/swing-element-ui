@@ -123,3 +123,29 @@ AstCarousel carousel = new AstCarousel(slides);
 - **方向键盘**：←/→ 循环切换幻灯片。
 - **指示点可点**：点击底部指示点直达对应页（±8px 命中容差）。
 - **滚轮**：聚焦时上滚上一张/下滚下一张（`setWheelEnabled(false)` 关闭）。
+
+## 点击事件（W6 批次 B）
+
+`addSlideClickListener(Consumer<Integer>)` / `removeSlideClickListener(...)`：mouseReleased
+左键、无拖拽（<4px）且落点在幻灯片主体时回调当前张序；**箭头手势边带与指示点带除外**
+（既有翻页手势语义优先照旧，不派发点击）。A5 持有纪律：弱引用多播——匿名 lambda 无
+外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.ui.AstCarousel;
+import java.awt.Color;
+import java.awt.Graphics2D;
+
+java.util.List<AstCarousel.SlidePainter> slides = new java.util.ArrayList<AstCarousel.SlidePainter>();
+slides.add(new AstCarousel.SlidePainter() { public void paint(Graphics2D g, int w, int h) {
+    g.setColor(new Color(0x409EFF));
+    g.fillRect(0, 0, w, h);
+} });
+AstCarousel carousel = new AstCarousel(slides);
+final java.util.function.Consumer<Integer> onSlide = new java.util.function.Consumer<Integer>() {
+    public void accept(Integer slide) {
+        System.out.println("点击幻灯片 " + slide);   // 箭头/指示点区点击不派发
+    }
+};
+carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）
+```

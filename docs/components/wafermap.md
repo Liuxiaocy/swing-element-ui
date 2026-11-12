@@ -125,3 +125,27 @@ waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
 选中/多选、defect 点叠加、Edge exclusion 环参数、SVG 导出。
 
 自检：`java -ea -cp out org.swelement.ui.AstWaferMap`（数据模型另见 `java -ea -cp out org.swelement.chart.WaferMapData`）
+
+## 点击事件（W6 批次 B）
+
+`addDieClickListener(BiConsumer<Integer, Integer>)` / `removeDieClickListener(...)`：
+mouseReleased 左键、无拖拽（<4px）单击命中已绘制 die 时回调 `accept(row, col)`；命中几何
+与 hover 气泡同 `dieAt`——圆外 / NONE / 未装数据不派发。A5 持有纪律：弱引用多播——匿名
+lambda 无外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.WaferMapData;
+import org.swelement.ui.AstWaferMap;
+
+WaferMapData wafer = new WaferMapData(3, 3, new int[][]{
+        {-1, 1, -1}, {1, 2, 1}, {-1, 1, -1}});
+AstWaferMap map = new AstWaferMap();
+map.setWaferData(wafer);
+final java.util.function.BiConsumer<Integer, Integer> onDie =
+        new java.util.function.BiConsumer<Integer, Integer>() {
+    public void accept(Integer row, Integer col) {
+        System.out.println("命中 die [行 " + row + ", 列 " + col + "]");
+    }
+};
+map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）
+```

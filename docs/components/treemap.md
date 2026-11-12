@@ -41,3 +41,30 @@ AstTreemap treemap = new AstTreemap(tree);
 
 自检：`java -ea -cp out org.swelement.ui.AstTreemap`（数据模型与布局另见
 `java -ea -cp out org.swelement.chart.TreemapNode`、`java -ea -cp out org.swelement.chart.Squarify`）
+
+## 点击事件（W6 批次 B）
+
+`addLeafClickListener(Consumer<String[]>)` / `removeLeafClickListener(...)`：mouseReleased
+左键、无拖拽（<4px）单击命中叶子矩形时回调 `accept(路径名链)`——链 = 从**当前根**到被点
+叶子的名称序列（与 hover tooltip 路径名链同源，如 `["华东","上海"]`）；**下钻后链变短**
+（根变为华东后点上海回调 `["上海"]`）。当前根本身为叶子时为单名链 `[叶子名]`。与既有
+press 下钻语义并存：点击叶子会同时下钻并派发（路径链在改根前的 press 期解析快照）。
+块间隙与四周留白不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后
+静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import java.util.Arrays;
+import org.swelement.chart.TreemapNode;
+import org.swelement.ui.AstTreemap;
+
+TreemapNode tree = TreemapNode.group("销售", Arrays.asList(
+        TreemapNode.group("华东", Arrays.asList(TreemapNode.leaf("上海", 120))),
+        TreemapNode.leaf("华南", 60)));
+AstTreemap treemap = new AstTreemap(tree);
+final java.util.function.Consumer<String[]> onLeaf = new java.util.function.Consumer<String[]>() {
+    public void accept(String[] chain) {
+        System.out.println("命中叶子路径：" + Arrays.toString(chain));   // 根级点上海 → [销售, 华东, 上海]
+    }
+};
+treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）
+```

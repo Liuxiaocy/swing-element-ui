@@ -413,8 +413,20 @@ public final class NavPages {
         h.addTab(AstMessages.get("demo.tabs.user"), lbl(AstMessages.get("demo.tabs.user-body")));
         h.addTab(AstMessages.get("demo.tabs.role"), lbl(AstMessages.get("demo.tabs.role-body")));
         h.addTab(AstMessages.get("demo.tabs.log"), lbl(AstMessages.get("demo.tabs.log-body")));
+        // ---- tab 点击回调（W6 批次 B）：addTabClickListener——mouseReleased 左键无拖拽且
+        //      命中表头标签时回调页序，含重复点当前页（@tab-click 口径）；×/禁用不派发 ----
+        final JLabel tabClickEcho = lbl(AstMessages.get("demo.tabs.click-echo-init"));
+        final java.util.function.Consumer<Integer> onTabClick = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer tab) {
+                tabClickEcho.setText(AstMessages.getFmt("demo.tabs.click-echo", tab));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        h.putClientProperty("demo.a5.tabsClick", onTabClick);
+        h.addTabClickListener(onTabClick);
         p.add(section(AstMessages.get("demo.tabs.h-section"),
-                row(null, fixed(h, 480, 160))
+                row(null, fixed(h, 480, 160)),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tabs.click-echo-init"), tabClickEcho)
         ));
         AstTabs v = new AstTabs();
         v.setMode(AstTabs.MODE_VERTICAL);
@@ -646,8 +658,21 @@ public final class NavPages {
         AstSteps s = new AstSteps(Arrays.asList(AstMessages.get("demo.steps.register"), AstMessages.get("demo.steps.profile"),
                 AstMessages.get("demo.steps.verify"), AstMessages.get("wizard.finish")));
         s.setCurrent(1);
+        // ---- 步骤点击回调（W6 批次 B 行为升级）：addStepClickListener——点击派发升级为
+        //      mouseReleased 左键 + 无拖拽（<4px）判据（统一手势仲裁口径），命中节点圆/标签带
+        //      时回调步序；含当前步。旧 setStepClickListener 单槽口已弃用（真实触发自本波起）----
+        final JLabel stepClickEcho = lbl(AstMessages.get("demo.steps.click-echo-init"));
+        final java.util.function.Consumer<Integer> onStepClick = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer step) {
+                stepClickEcho.setText(AstMessages.getFmt("demo.steps.click-echo", step));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        s.putClientProperty("demo.a5.stepsClick", onStepClick);
+        s.addStepClickListener(onStepClick);
         p.add(section(AstMessages.get("demo.steps.section"),
-                row(null, s)
+                row(null, s),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.steps.click-echo-init"), stepClickEcho)
         ));
         AstSteps simple = new AstSteps(Arrays.asList(AstMessages.get("demo.steps.place-order"), AstMessages.get("demo.steps.pay"),
                 AstMessages.get("demo.steps.ship"), AstMessages.get("demo.steps.receive")));

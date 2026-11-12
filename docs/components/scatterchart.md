@@ -77,3 +77,35 @@ scatter.addReferenceLine(28d, "告警上限"); // 一行接入：值并入 y 域
 ```
 
 自检：`java -ea -cp out org.swelement.ui.AstScatterChart`
+
+## 点击事件（W6 批次 B）
+
+`AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
+BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：
+`addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
+
+- 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元；brush 框选
+  （setBrushEnabled 开启时）优先，拖选路径不派发点击。
+- 事件载荷（Scatter 特化口径）：`getCategory()` = 命中点在系列内的索引 /
+  `getSeries()` = XYSeries 全量绝对索引 / `getMouseEvent()` 原始鼠标事件——与 hover/tooltip
+  命中几何同口径。
+- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+  `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstScatterChart;
+
+XYChartData data = new XYChartData();
+data.addXYSeries(new XYSeries("A", new double[]{10, 20}, new double[]{25, 40}));
+AstScatterChart scatter = new AstScatterChart();
+scatter.setXYData(data);
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中点：系列内序 " + e.getCategory() + " · 系列绝对序 " + e.getSeries());
+    }
+};
+scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+```

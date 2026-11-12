@@ -71,3 +71,27 @@ AstTimeline timeline = new AstTimeline(items);
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | getIcon | 获取该条目的图标（未设置返回 null） | — | AstIcon.Type |
+
+## 点击事件（W6 批次 B）
+
+`addItemClickListener(Consumer<Integer>)` / `removeItemClickListener(...)`：mouseReleased
+左键、无拖拽（<4px）且 `hitItem` 命中项带时回调条目序（items 列表下标，与 hover 行命中
+同几何）；行间空隙不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后
+静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.ui.AstTimeline;
+import java.util.Arrays;
+import java.util.List;
+
+List<AstTimeline.Item> items = Arrays.asList(
+        new AstTimeline.Item("2026-08-01", "项目启动", AstTimeline.Type.PRIMARY),
+        new AstTimeline.Item("2026-08-10", "P1 完成", AstTimeline.Type.SUCCESS));
+AstTimeline timeline = new AstTimeline(items);
+final java.util.function.Consumer<Integer> onItem = new java.util.function.Consumer<Integer>() {
+    public void accept(Integer index) {
+        System.out.println("命中条目 " + index + "：" + items.get(index).title);
+    }
+};
+timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）
+```

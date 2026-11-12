@@ -16,7 +16,7 @@ AstSteps steps = new AstSteps(Arrays.asList("填写信息", "确认订单", "支
 // 设置当前进行中的步骤
 steps.setCurrent(2);
 
-// 监听步骤点击（A5 接线修复：点击节点圆/标签带真实触发，接收步骤索引）
+// 监听步骤点击（W6 批次 B 行为升级：release+无拖拽判据统一手势仲裁口径，接收步骤索引）
 java.util.function.Consumer<Integer> onStep = idx -> System.out.println("点击第 " + (idx + 1) + " 步");   // 强引用持有（弱引用多播）
 steps.addStepClickListener(onStep);
 ```
@@ -150,3 +150,26 @@ steps.setCurrent(2);
 ## 高级交互（2026-10-23）
 
 - **方向键盘**：←/→ 移动 current（钳首尾不环绕）；组件可聚焦。
+
+## 点击事件（W6 批次 B 行为升级）
+
+`addStepClickListener(Consumer<Integer>)` / `removeStepClickListener(...)`（A5 弱引用多播）：
+本波将点击派发升级为 mouseReleased 左键 + 无拖拽（press→release 位移 <4px）判据——
+与全族点击回调统一手势仲裁口径；命中检测同 legacy 口径（节点圆/标签带），回调步序。
+旧单槽 `setStepClickListener` 已弃用（二次注册覆盖、无法多播；null 抛 IAE 语义原样保留）。
+A5 持有纪律：匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+`putClientProperty` 挂事件源保持引用。
+
+```java
+import java.util.Arrays;
+import org.swelement.ui.AstSteps;
+
+AstSteps steps = new AstSteps(Arrays.asList("填写信息", "确认订单", "支付", "完成"));
+steps.setCurrent(1);
+final java.util.function.Consumer<Integer> onStep = new java.util.function.Consumer<Integer>() {
+    public void accept(Integer step) {
+        System.out.println("点击第 " + (step + 1) + " 步");
+    }
+};
+steps.addStepClickListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）
+```

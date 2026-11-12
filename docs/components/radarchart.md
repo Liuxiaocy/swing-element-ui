@@ -33,3 +33,35 @@ radar.setMax(500); // 可选：全局锁定值域上界
 ## 负值语义（V6 定案）
 
 负值维度按 0 绘制（钳圆心）且 tooltip 显示 0——与饼图/漏斗的 clamp-0 策略同族；负值不参与值域计算。该语义自 V1 起即为本组件行为，V6 正式定案。
+
+## 点击事件（W6 批次 B）
+
+`AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
+BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：
+`addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
+
+- 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元；图例区命中
+  优先（图例点击显隐语义不派发图表点击）。
+- 事件载荷：`ChartClickEvent#getCategory()` 命中维度（类目）/ `getSeries()` 命中系列 /
+  `getMouseEvent()` 原始鼠标事件——与 hover/tooltip 命中几何同口径。
+- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+  `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstRadarChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("产品", "价格", "服务", "速度"));
+data.addSeries(new Series("A", 420, 300, 380, 350));
+AstRadarChart radar = new AstRadarChart();
+radar.setChartData(data);
+radar.setMax(500);
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中维度 " + e.getCategory() + " · 系列 " + e.getSeries());
+    }
+};
+radar.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+```

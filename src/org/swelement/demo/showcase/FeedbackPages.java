@@ -290,8 +290,20 @@ public final class FeedbackPages {
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.alarm.section")));
         p.add(row(null, fixed(panel, 420, 300)));
+        // ---- 行点击回调（W6 批次 B）：addRowClickListener——mouseReleased 左键、无拖拽、
+        //      命中条目行且不在行右缘「确认」按钮区时回调行序（确认区保留既有确认语义不派发）----
+        final JLabel rowClickEcho = lbl(AstMessages.get("demo.alarm.click-echo-init"));
+        final java.util.function.Consumer<Integer> onRowClick = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer row) {
+                rowClickEcho.setText(AstMessages.getFmt("demo.alarm.click-echo", row));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        panel.putClientProperty("demo.a5.alarmRowClick", onRowClick);
+        panel.addRowClickListener(onRowClick);
         p.add(row(AstMessages.get("demo.common.ops"), addBtn, removeBtn, ackAllBtn, echo,
                 lbl(AstMessages.get("demo.alarm.row-hint"))));
+        p.add(row(null, rowClickEcho));
         return p;
     }
     private static JComponent demoResult() {
@@ -397,6 +409,18 @@ public final class FeedbackPages {
                     trigger(AstMessages.get("demo.notification.pop-error"), new Runnable() { public void run() {
                     if (frame != null) AstNotification.show(frame, AstNotification.NotificationType.ERROR,
                     AstMessages.get("demo.notification.build-fail"), AstMessages.get("demo.notification.build-fail-desc"));
+                    }}),
+                    // ---- 正文点击回调（W6 批次 B）：show 第 8 参 onClick——mouseReleased 左键、
+                    //      无拖拽且点击卡片正文（关闭按钮区除外）→ 回调并关闭卡片；×/超时/
+                    //      dismissAll/owner 清算路径不触发（onClose 照常）----
+                    trigger(AstMessages.get("demo.notification.click-pop"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstNotification.show(frame, AstNotification.NotificationType.INFO,
+                    AstMessages.get("demo.notification.click-title"), AstMessages.get("demo.notification.click-desc"),
+                    5000, AstNotification.Position.TOP_RIGHT, null, new Runnable() { public void run() {
+                        AstMessage.show(frame, AstMessage.MessageType.SUCCESS,
+                                AstMessages.get("demo.notification.click-opened"));
+                    }});
                     }}))
         ));
         // ---- 四角 Position（demo 补齐批 3）：show 六参重载末段指定弹出角落；

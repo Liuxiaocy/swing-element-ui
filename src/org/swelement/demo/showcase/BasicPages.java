@@ -426,9 +426,25 @@ public final class BasicPages {
                 .fg(ThemeManager.getCurrent().getDanger()).bold().build());
         l2.addStyleRange(11, 9, AstStyledLabel.StyleRange.builder()
                 .bg(ThemeManager.getCurrent().getWarning()).build());
+
+        // ---- 范围点击回调（W6 批次 B）：addRangeClickListener——mouseReleased 左键、无拖拽
+        //      且命中字符落在 addStyleRange 登记的样式区间内（重叠后添加者胜出）时回调
+        //      (字符序, 该范围对象)；默认区间普通文字不派发。命中几何走 getCharIndexAt
+        //      （本波提公开，与 paint 分段绘制同源）----
+        final JLabel rangeEcho = lbl(AstMessages.get("demo.styled-label.click-echo-init"));
+        final java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange> onRangeClick =
+                new java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange>() {
+            public void accept(Integer charIdx, AstStyledLabel.StyleRange style) {
+                rangeEcho.setText(AstMessages.getFmt("demo.styled-label.click-echo", charIdx));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        l1.putClientProperty("demo.a5.styledLabelRangeClick", onRangeClick);
+        l1.addRangeClickListener(onRangeClick);
         p.add(section(AstMessages.get("demo.styled-label.section"),
                 row(null, l1),
-                row(null, l2)
+                row(null, l2),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.styled-label.click-echo-init"), rangeEcho)
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照

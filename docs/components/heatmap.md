@@ -70,3 +70,31 @@ AstHeatmap qHeatmap = new AstHeatmap(data, qScale);
 ```
 
 自检：`java -ea -cp out org.swelement.ui.AstHeatmap`（数据模型另见 `java -ea -cp out org.swelement.chart.HeatmapData`）
+
+## 点击事件（W6 批次 B）
+
+`addCellClickListener(CellClickListener)` / `removeCellClickListener(...)`：mouseReleased
+左键、无拖拽（<4px）且命中已绘制格时回调 `cellClicked(row, col, value, mouseEvent)`——
+行/列命中与 hover 同几何（`cellAt`，本波提 public 且改按绘制节距换算：非整除尺寸下
+命中/绘制几何发散根治，hover 描边随正）；空格（NaN 槽位）与网格区外不派发。
+A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+`putClientProperty` 挂事件源保持引用。
+
+```java
+import java.util.Arrays;
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.ui.AstHeatmap;
+
+HeatmapData data = new HeatmapData(
+        Arrays.asList("周一", "周二"),
+        Arrays.asList("上午", "下午"),
+        new double[][]{{3, 8}, {7, 2}});
+AstHeatmap heatmap = new AstHeatmap(data, LinearColorScale.blueGreenRed());
+final AstHeatmap.CellClickListener onCell = new AstHeatmap.CellClickListener() {
+    public void cellClicked(int row, int col, Double value, java.awt.event.MouseEvent e) {
+        System.out.println("命中格子 [行 " + row + ", 列 " + col + "] = " + value);
+    }
+};
+heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）
+```

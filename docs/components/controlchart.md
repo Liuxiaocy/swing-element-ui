@@ -217,3 +217,30 @@ chart.setSubgroupSize(4);   // 切 X̄-R 联图；setSubgroupSize(0) 回 I 模�
 - 不做：规格线自动绘制、CL 线持久化选择。
 
 自检：`java -ea -cp out org.swelement.ui.AstControlChart`
+
+## 点击事件（W6 批次 B）
+
+`AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
+BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族，Control 经 Line 系通道）。注册/注销：
+`addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
+
+- 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元。
+- 事件载荷：`ChartClickEvent#getCategory()` 命中样本序 / `getSeries()` 系列槽区分主图与
+  MR 副图条带（与 hover 同口径）/ `getMouseEvent()` 原始鼠标事件——悬停失控点归因、
+  点击下钻统计明细两不误。
+- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
+  `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.ui.AstChart;
+import org.swelement.ui.AstControlChart;
+
+AstControlChart chart = new AstControlChart();
+chart.setSamples(new double[]{9.98, 10.02, 10.01, 9.99, 10.03});
+final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
+    public void chartClicked(AstChart.ChartClickEvent e) {
+        System.out.println("命中样本 #" + (e.getCategory() + 1) + " · 系列槽 " + e.getSeries());
+    }
+};
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+```

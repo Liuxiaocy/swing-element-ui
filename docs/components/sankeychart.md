@@ -43,3 +43,36 @@ AstSankey sankey = new AstSankey(data);
 
 自检：`java -ea -cp out org.swelement.ui.AstSankey`（数据模型与布局另见
 `java -ea -cp out org.swelement.chart.SankeyData`、`java -ea -cp out org.swelement.chart.SankeyLayout`）
+
+## 点击事件（W6 批次 B）
+
+双监听器注册：`addNodeClickListener(Consumer<String>)` / `addLinkClickListener(Consumer<SankeyData.Link>)`
+（各配 remove 对偶）。mouseReleased 左键、无拖拽（<4px）时——命中节点矩形回调节点名
+（`hitNode`，节点命中优先于连线：重叠容差带内先判节点）；未命中节点而命中缎带回调
+`SankeyData.Link` 实例（`getSrc()/getDst()/getValue()` 可查，连中点取样在缎带 y 带内源/
+目标端线性插值）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，
+请以页面字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.chart.SankeyData;
+import org.swelement.ui.AstSankey;
+
+SankeyData data = new SankeyData();
+data.addNode("煤炭"); data.addNode("电网"); data.addNode("用户");
+data.addLink("煤炭", "电网", 300);
+data.addLink("电网", "用户", 300);
+AstSankey sankey = new AstSankey(data);
+final java.util.function.Consumer<String> onNode = new java.util.function.Consumer<String>() {
+    public void accept(String node) {
+        System.out.println("命中节点：" + node);
+    }
+};
+sankey.addNodeClickListener(onNode);   // onNode 须保持外部引用（A5 弱引用纪律）
+final java.util.function.Consumer<SankeyData.Link> onLink =
+        new java.util.function.Consumer<SankeyData.Link>() {
+    public void accept(SankeyData.Link link) {
+        System.out.println("命中连线：" + link.getSrc() + " → " + link.getDst());
+    }
+};
+sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）
+```

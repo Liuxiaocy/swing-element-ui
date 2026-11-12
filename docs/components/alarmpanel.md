@@ -102,3 +102,25 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 - 组件文案（"报警"/"未确认"/"无报警"/"确认"）本轮中文直写，i18n 迁移随后续批次（Ruling-1）。
 
 自检：`java -ea -cp out org.swelement.ui.AstAlarmPanel`
+
+## 点击事件（W6 批次 B）
+
+`addRowClickListener(Consumer<Integer>)` / `removeRowClickListener(...)`：mouseReleased
+左键、无拖拽（<4px）、命中条目行且**不在行右缘「确认」按钮区**时回调行序（与排序视图
+同空间——行序 = 点击 y ÷ 行高，事件坐标即视图坐标，滚动偏移由视口换算天然包含）。
+确认按钮区保留既有 mousePressed 确认语义，不派发行点击。A5 持有纪律：弱引用多播——
+匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源
+保持引用。
+
+```java
+import org.swelement.ui.AstAlarmPanel;
+
+AstAlarmPanel panel = new AstAlarmPanel();
+panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, "3号机温度超限", System.currentTimeMillis());
+final java.util.function.Consumer<Integer> onRow = new java.util.function.Consumer<Integer>() {
+    public void accept(Integer row) {
+        System.out.println("点击报警行 " + row);   // 行右缘「确认」区点击不派发
+    }
+};
+panel.addRowClickListener(onRow);   // onRow 须保持外部引用（A5 弱引用纪律）
+```

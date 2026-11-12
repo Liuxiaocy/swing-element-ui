@@ -71,3 +71,24 @@ AstNotification.show(frame, AstNotification.NotificationType.INFO, "提示", "�
 | show(owner, type, title, message, durationMs) | 指定自动关闭时长（毫秒，≤0 用默认） | + int | void |
 | show(owner, type, title, message, durationMs, pos) | 指定位置 | + Position | void |
 | show(owner, type, title, message, durationMs, pos, onClose) | 关闭（自动或手动）后回调 | + Runnable | void |
+
+## 正文点击回调（onClick，W6 批次 B）
+
+`show` 追加第 8 参 `onClick`（全参入口，既有 4/5/6/7 参重载零改动——7 参 onClose 版委托
+至此）：mouseReleased 左键、无拖拽（<4px）且点击卡片**正文**（关闭按钮区除外）→ 回调
+并关闭卡片；关闭按钮 × / 自动超时 / dismissAll / owner 清算路径**不触发** onClick
+（onClose 照常）。A5 说明：onClick 随通知卡片强引用持有至卡片关闭，无弱引用失效问题。
+
+```java
+import javax.swing.JFrame;
+import org.swelement.ui.AstNotification;
+
+JFrame frame = new JFrame();
+AstNotification.show(frame, AstNotification.NotificationType.INFO, "批次交接完成", "点击本卡片正文打开交接详情",
+        5000,                                  // 停留 5 秒（≤0 取默认）
+        AstNotification.Position.TOP_RIGHT,    // 角位
+        null,                                  // onClose（关闭开始回调，null = 无）
+        new Runnable() { public void run() {   // onClick：点正文触发并关闭卡片（×/超时不触发）
+            System.out.println("打开交接详情（onClick）");
+        }});
+```
