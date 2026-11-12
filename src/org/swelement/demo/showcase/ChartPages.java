@@ -242,7 +242,7 @@ public final class ChartPages {
         reg(CAT_CHART, "AstGantt", AstMessages.get("demo.component.gantt"), AstMessages.get("demo.keywords.gantt"),
                 new Supplier<JComponent>() { public JComponent get() { return demoGantt(); } });
         // W6 批次 B（T5）：图表点击回调集中演示页——基类 addChartClickListener 一处注册，
-        // 9 系列子类（Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control）零改动受益
+        // 10 系列子类（Bar/Line/Pie/Scatter/Radar/BoxPlot/Candlestick/Waterfall/Pareto/Control）零改动受益
         reg(CAT_CHART, "ChartClick", AstMessages.get("demo.component.chart-click"), AstMessages.get("demo.keywords.chart-click"),
                 new Supplier<JComponent>() { public JComponent get() { return demoChartClick(); } });
     }
@@ -814,7 +814,7 @@ public final class ChartPages {
         };
         line.putClientProperty("demo.a5.chartClickLine", onLineClick);
         line.addChartClickListener(onLineClick);
-        // 饼图第三实景：命中语义 = 扇区类目（series 恒 0）——基类事件对不同图元几何通用
+        // 饼图第三实景：命中语义 = 扇区类目（series 恒 -1）——基类事件对不同图元几何通用
         final AstChart.ChartClickListener onPieClick = new AstChart.ChartClickListener() {
             public void chartClicked(AstChart.ChartClickEvent e) {
                 echo.setText(AstMessages.getFmt("demo.chart.click.echo", e.getCategory(), e.getSeries()));

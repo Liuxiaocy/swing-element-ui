@@ -88,7 +88,7 @@ V1 边界：横向条形图（`setHorizontal`）不支持副轴——横向模�
 ## 点击事件（W6 批次 B）
 
 `AstChart` 基类统一点击回调——本组件零改动受益（基类一处覆盖 Bar/Line/Pie/Scatter/Radar/
-BoxPlot/Candlestick/Waterfall/Pareto/Control 九系列图族）。注册/注销：
+BoxPlot/Candlestick/Waterfall/Pareto/Control 十系列图族）。注册/注销：
 `addChartClickListener(AstChart.ChartClickListener)` / `removeChartClickListener(...)`。
 
 - 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元；brush 框选、

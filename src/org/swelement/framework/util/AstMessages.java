@@ -912,8 +912,8 @@ public final class AstMessages {
         // W6 批次 B 点击回调族 demo 键（2026-11-12；三包 + DEFAULTS 四源同步）
         DEFAULTS.put("demo.component.chart-click", "图表点击回调");
         DEFAULTS.put("demo.keywords.chart-click", "chart click 图表 点击 回调 图元 类目 系列");
-        DEFAULTS.put("demo.chart.click.section", "图表点击回调（AstChart 基类 addChartClickListener · 九系列图通用）");
-        DEFAULTS.put("demo.chart.click.tip", "左键无拖拽单击图元命中即回调（类目/系列与 hover 同口径）；brush 框选、图例区、拖拽不派发——9 系列子类零改动共用基类注册");
+        DEFAULTS.put("demo.chart.click.section", "图表点击回调（AstChart 基类 addChartClickListener · 十系列图通用）");
+        DEFAULTS.put("demo.chart.click.tip", "左键无拖拽单击图元命中即回调（类目/系列与 hover 同口径）；brush 框选、图例区、拖拽不派发——10 系列子类零改动共用基类注册");
         DEFAULTS.put("demo.chart.click.echo-init", "点击任一图元查看命中");
         DEFAULTS.put("demo.chart.click.echo", "类目 {0} · 系列 {1}");
         DEFAULTS.put("demo.chart.click.cell-echo-init", "单击格子查看命中（空格/网格区外不派发）");
