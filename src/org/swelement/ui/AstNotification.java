@@ -152,9 +152,7 @@ public class AstNotification {
         show(owner, type, title, message, durationMs, pos, null);
     }
     /**
-     * 显示通知（全参入口，其余重载委托此）：非 EDT 自动转 EDT；同 owner 可见数达上限
-     * （O8.1）时入 per-owner FIFO 队列，任一可见项关闭后弹出队首；owner 关闭即清算全部
-     * 关联通知（强引用泄漏修复）。
+     * 显示通知（7 参——onClose 关闭回调版；W6 批次 B 起委托 8 参全参实现）。
      *
      * @param owner      宿主窗口（null / 非 RootPaneContainer 抛 IAE）
      * @param type       通知类型（null 抛 IAE）
@@ -167,13 +165,39 @@ public class AstNotification {
      */
     public static void show(final Window owner, final NotificationType type, final String title, final String message,
                             final int durationMs, final Position pos, final Runnable onClose) {
+        show(owner, type, title, message, durationMs, pos, onClose, null);
+    }
+
+    /**
+     * 显示通知（W6 批次 B 追加 onClick 参——全参入口，其余重载经 7 参版委托至此）：
+     * 非 EDT 自动转 EDT；同 owner 可见数达上限（O8.1）时入 per-owner FIFO 队列，任一
+     * 可见项关闭后弹出队首；owner 关闭即清算全部关联通知（强引用泄漏修复）。
+     * <p>onClick 语义（ElNotification.onClick）：mouseReleased 左键、无拖拽（&lt;4px）
+     * 且点击卡片正文（关闭按钮区除外）→ 回调并关闭卡片；关闭按钮 × / 自动超时 /
+     * dismissAll / owner 清算路径<b>不触发</b> onClick（onClose 照常）。</p>
+     * <p>注：brief/spec 字面「追加 7 参 overload」与既有 7 参 onClose 版（第 7 参同为
+     * {@code Runnable}）同签名冲突——Java 不允许；按审计 :701 两选项中的「show 增加
+     * onClick 参数」落位为第 8 参（既有 4/5/6/7 参签名零改动）。</p>
+     *
+     * @param owner      宿主窗口（null / 非 RootPaneContainer 抛 IAE）
+     * @param type       通知类型（null 抛 IAE）
+     * @param title      标题
+     * @param message    正文
+     * @param durationMs 停留时长（ms；≤0 取默认，实际下限 500）
+     * @param pos        出现角位
+     * @param onClose    关闭开始回调（淡出动画启动前同步触发；owner 被 dispose 的清算路径不触发）（null = 无）
+     * @param onClick    正文点击回调（null = 无；见方法 javadoc 语义）
+     * @throws IllegalArgumentException owner/type 为 null 或 owner 不实现 RootPaneContainer
+     */
+    public static void show(final Window owner, final NotificationType type, final String title, final String message,
+                            final int durationMs, final Position pos, final Runnable onClose, final Runnable onClick) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (!(owner instanceof RootPaneContainer)) throw new IllegalArgumentException("owner must be RootPaneContainer");
         final int dur = durationMs <= 0 ? DEFAULT_DURATION : Math.max(500, durationMs);
         if (!SwingUtilities.isEventDispatchThread()) {
             SwingUtilities.invokeLater(new Runnable() { public void run() {
-                show(owner, type, title, message, dur, pos, onClose);
+                show(owner, type, title, message, dur, pos, onClose, onClick);
             }});
             return;
         }
@@ -186,7 +210,7 @@ public class AstNotification {
         if (cur != null && cur.size() >= maxVisible) {
             ArrayDeque<Pending> q = pendingPerOwner.get(owner);
             if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
-            q.addLast(new Pending(owner, type, title, message, dur, pos, onClose));
+            q.addLast(new Pending(owner, type, title, message, dur, pos, onClose, onClick));
             return;
         }
         final NotificationCard card = new NotificationCard(type, pos, title, message);
@@ -197,6 +221,7 @@ public class AstNotification {
         popup.getContent().add(card, BorderLayout.CENTER);
         popup.setPreferredSize(card.getPreferredSize());
         card.onClose = onClose;
+        card.onClick = onClick;
 
         List<Entry> open = openPerOwner.get(owner);
         if (open == null) { open = new ArrayList<Entry>(); openPerOwner.put(owner, open); }
@@ -281,13 +306,14 @@ public class AstNotification {
         final int durationMs;
         final Position pos;
         final Runnable onClose;
+        final Runnable onClick;   // W6 批次 B：正文点击回调随队列快照透传
         Pending(Window owner, NotificationType type, String title, String message,
-                int durationMs, Position pos, Runnable onClose) {
+                int durationMs, Position pos, Runnable onClose, Runnable onClick) {
             this.owner = owner; this.type = type; this.title = title; this.message = message;
-            this.durationMs = durationMs; this.pos = pos; this.onClose = onClose;
+            this.durationMs = durationMs; this.pos = pos; this.onClose = onClose; this.onClick = onClick;
         }
         void showNow() {
-            AstNotification.show(owner, type, title, message, durationMs, pos, onClose);
+            AstNotification.show(owner, type, title, message, durationMs, pos, onClose, onClick);
         }
     }
 
@@ -509,6 +535,10 @@ public class AstNotification {
         final String title;
         final String message;
         Runnable onClose;
+        /** 正文点击回调（W6 批次 B，show 8 参注入；null = 无——release 左键无拖拽且非关闭按钮区触发+关卡）。 */
+        Runnable onClick;
+        /** 正文点击起点（拖拽判据，W6 批次 B）。 */
+        private java.awt.Point clickPress;
         private boolean hoverClose;
         private Rectangle closeRect;
         /** 头部关闭件（评审批 D：自绘 × → 统一 AstCloseButton 20px）。
@@ -537,7 +567,20 @@ public class AstNotification {
             anim.register("in", theme().getAnimBase(), Easing::easeOut);
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) {
-                    if (closeRect != null && closeRect.contains(e.getPoint())) hideCard(NotificationCard.this);
+                    if (closeRect != null && closeRect.contains(e.getPoint())) { hideCard(NotificationCard.this); return; }
+                    if (e.getButton() == MouseEvent.BUTTON1) clickPress = e.getPoint();   // 正文点击起点（拖拽判据，W6 批次 B）
+                }
+                // W6 批次 B：正文点击回调——mouseReleased 左键、无拖拽（<4px）、非关闭按钮区
+                //（AstCloseButton 子组件槽位）→ onClick.run() + 关卡；关闭按钮/超时不经此路径。
+                @Override public void mouseReleased(MouseEvent e) {
+                    boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                            && clickPress != null
+                            && clickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                    clickPress = null;
+                    if (!plainClick || onClick == null) return;
+                    if (closeBtn != null && closeBtn.getBounds().contains(e.getPoint())) return;   // × 区不回调
+                    onClick.run();
+                    hideCard(NotificationCard.this);   // 点击后关卡
                 }
                 @Override public void mouseMoved(MouseEvent e) {
                     boolean h = closeRect != null && closeRect.contains(e.getPoint());
@@ -1133,6 +1176,98 @@ public class AstNotification {
         }}); } catch (Throwable ignore) { }
         if (derr[0] != null) throw new RuntimeException(derr[0]);
         disposeAllForTest();
+
+        // ---- W6 批次 B onClick 钉（T4）：正文点击回调（show 追加 onClick 参——既有
+        //      4/5/6/7 参签名零改动）。正钉：show 带 onClick → Robot 点击卡片正文 →
+        //      断言 run 且卡片已关；关闭按钮反钉：点 × → 不 run（关闭语义照旧）；
+        //      超时反钉：durationMs 钳 500 自然到期 → 不 run；拖拽反钉：正文 press 后
+        //      拖 40px release → 不 run 且卡片仍在。卡片为短暂存续窗体——durationMs 取
+        //      8000 防超时先于点击；Robot helper 含 waitForIdle，须在主线程调用（EDT 内
+        //      调用死锁）——EDT 操作走 invokeAndWait、点击/轮询留主线程。
+        //      headless / Robot 不可用环境跳过（打印说明）。----
+        if (!GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot9 = null;
+            try {
+                robot9 = new java.awt.Robot();
+            } catch (java.awt.AWTException ex) {
+                System.out.println("AstNotification click pin skipped: Robot unavailable (" + ex + ")");
+            }
+            if (robot9 != null) {
+                final java.awt.Robot rb9 = robot9;
+                robot9.setAutoDelay(40);
+                final javax.swing.JFrame[] of9 = {null};
+                final int[] runs9 = {0, 0, 0, 0};
+                try {
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        javax.swing.JFrame f = new JFrame("onClick-bench");
+                        f.setSize(300, 300);
+                        f.setLocation(60, 60);
+                        f.setVisible(true);
+                        of9[0] = f;
+                    }});
+                    final Window fw9 = of9[0];
+                    // 正钉：8 参 show 带 onClick（durationMs=8000 防超时先于点击）
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        AstNotification.show(fw9, NotificationType.SUCCESS, "点击正钉", "正文点击回调", 8000,
+                                Position.TOP_RIGHT, null, new Runnable() { public void run() { runs9[0]++; }});
+                    }});
+                    AwaitUtil.edtAwait(() -> openCount(fw9) == 1, 3000, "onClick pin card shown");
+                    final NotificationCard card9 = openPerOwner.get(fw9).get(0).card;
+                    Dimension csz9 = card9.getSize();
+                    assert AstHeatmap.selfCheckMatrixRobotClick(rb9, card9, csz9.width / 2, csz9.height / 2 + 8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "正钉 Robot 点击应执行";
+                    AwaitUtil.edtAwait(() -> runs9[0] == 1 && openCount(fw9) == 0, 3000, "onClick fired and card closed");
+                    assert runs9[0] == 1 : "正钉：正文点击应 run 一次, got " + runs9[0];
+                    assert openCount(fw9) == 0 : "正钉：点击后卡片应关闭, got " + openCount(fw9);
+                    // 关闭按钮反钉：点 × 子组件中心 → onClick 不 run（关闭语义照旧）
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        AstNotification.show(fw9, NotificationType.INFO, "关闭反钉", "m", 8000,
+                                Position.TOP_RIGHT, null, new Runnable() { public void run() { runs9[1]++; }});
+                    }});
+                    AwaitUtil.edtAwait(() -> openCount(fw9) == 1, 3000, "close-pin card shown");
+                    final NotificationCard card9b = openPerOwner.get(fw9).get(0).card;
+                    Rectangle cb9 = card9b.closeBtn.getBounds();   // × 子组件槽位（doLayout 定位）
+                    assert AstHeatmap.selfCheckMatrixRobotClick(rb9, card9b,
+                            cb9.x + cb9.width / 2, cb9.y + cb9.height / 2,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "关闭按钮反钉 Robot 点击应执行";
+                    AwaitUtil.edtAwait(() -> openCount(fw9) == 0, 3000, "close-pin card closed via ×");
+                    assert runs9[1] == 0 : "关闭按钮反钉：点 × 不得触发 onClick, got " + runs9[1];
+                    // 超时反钉：durationMs=1（钳 500）自然到期 → onClick 不 run
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        AstNotification.show(fw9, NotificationType.INFO, "超时反钉", "m", 1,
+                                Position.TOP_RIGHT, null, new Runnable() { public void run() { runs9[2]++; }});
+                    }});
+                    AwaitUtil.edtAwait(() -> openCount(fw9) == 0, 3000, "timeout-pin card auto-closed");
+                    for (int i = 0; i < 15; i++) { AstChart.pumpEdt(); AstChart.nap(20); }   // 关闭动画余量（禁裸 sleep，pump+nap 先例）
+                    assert runs9[2] == 0 : "超时反钉：自然到期不得触发 onClick, got " + runs9[2];
+                    // 拖拽反钉：正文 press 后拖出 40px release → 不 run 且卡片仍在
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        AstNotification.show(fw9, NotificationType.INFO, "拖拽反钉", "m", 8000,
+                                Position.TOP_RIGHT, null, new Runnable() { public void run() { runs9[3]++; }});
+                    }});
+                    AwaitUtil.edtAwait(() -> openCount(fw9) == 1, 3000, "drag-pin card shown");
+                    final NotificationCard card9d = openPerOwner.get(fw9).get(0).card;
+                    Dimension dsz9 = card9d.getSize();
+                    assert AstHeatmap.selfCheckMatrixRobotClick(rb9, card9d, dsz9.width / 2, dsz9.height / 2 + 8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 40, 0)
+                            : "拖拽反钉 Robot 拖拽应执行";
+                    for (int i = 0; i < 15; i++) { AstChart.pumpEdt(); AstChart.nap(20); }   // 事件沉降
+                    assert runs9[3] == 0 : "拖拽反钉：拖拽释放不得触发 onClick, got " + runs9[3];
+                    assert openCount(fw9) == 1 : "拖拽反钉：拖拽后卡片应仍在, got " + openCount(fw9);
+                } catch (Throwable t) {
+                    throw new RuntimeException(t);
+                } finally {
+                    try { AstChart.selfCheckParkCursor(rb9, of9[0]); } catch (Throwable ignore) { }   // 停泊纪律（AstChart ⑬）
+                    try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        disposeAllForTest();
+                        if (of9[0] != null) { try { of9[0].dispose(); } catch (Throwable ignore) { } }
+                    }}); } catch (Throwable ignore) { }
+                    disposeAllForTest();
+                }
+            }
+        }
 
         System.out.println("AstNotification self-check OK");
     }

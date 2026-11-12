@@ -160,12 +160,32 @@ public class AstStyledLabel extends AstDisplayComponent {
     public AstStyledLabel() { }
 
     /**
-     * 初始化：组件字体对齐主题基准（paint 基线与字体度量一致性依赖它）。
+     * 初始化：组件字体对齐主题基准（paint 基线与字体度量一致性依赖它）；
+     * W6 批次 B 起挂范围点击手势（press 记点 + release 左键无拖拽派发——见
+     * {@link #addRangeClickListener}）。
      */
     @Override
     protected void initComponent() {
         super.initComponent();
         setFont(theme().getFontBase()); // 组件字体 = 主题基准（paint 基线 / FM 一致性依赖它）
+        addMouseListener(new java.awt.event.MouseAdapter() {
+            private java.awt.Point press;
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (e.getButton() == java.awt.event.MouseEvent.BUTTON1) press = e.getPoint();   // 点击起点（拖拽判据，W6 批次 B）
+            }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                boolean plainClick = e.getButton() == java.awt.event.MouseEvent.BUTTON1
+                        && press != null
+                        && press.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                press = null;
+                if (!plainClick) return;
+                int idx = getCharIndexAt(e.getPoint());
+                if (idx < 0) return;
+                StyleRange style = styleRangeAt(idx);
+                if (style == null) return;   // 默认区间（范围外普通文字）不派发
+                fireRangeClick(idx, style);
+            }
+        });
     }
 
     /**
@@ -219,6 +239,75 @@ public class AstStyledLabel extends AstDisplayComponent {
     public void clearStyleRanges() {
         ranges.clear();
         repaint();
+    }
+
+    // ==================== 字符定位 + 范围点击（W6 批次 B，T4） ====================
+
+    /**
+     * 组件坐标 → 字符下标（W6 批次 B 提公开，审计 P1）：包装包私有
+     * {@link #computeRuns()}/{@link #fontFor(Font, StyleRange)} 分段几何——自
+     * {@link #PAD_X} 起按段字体度量累加分段宽度，段内逐字符 {@code charWidth} 精定位
+     * （与 paint 分段绘制同源）。单行组件，y 不参与判定。
+     *
+     * @param p 组件坐标点（null 返回 -1）
+     * @return 命中字符下标（0-based）；左内边距外 / 文本末端外 / 空文本返回 -1
+     */
+    public int getCharIndexAt(java.awt.Point p) {
+        if (p == null) return -1;
+        List<Run> runs = computeRuns();
+        float x = PAD_X;
+        for (Run run : runs) {
+            FontMetrics fm = getFontMetrics(fontFor(getBaseFont(), run.style));
+            int runW = fm.stringWidth(run.text);
+            if (p.x < x + runW) {
+                if (p.x < x) return -1;   // 段起点左侧（首段=左内边距外）不命中
+                for (int k = 0; k < run.text.length(); k++) {
+                    int cw = fm.charWidth(run.text.charAt(k));
+                    if (p.x < x + cw) return run.start + k;
+                    x += cw;
+                }
+                return run.start + run.length - 1;   // 段尾舍入兜底（段宽与逐字符累加的 ±1px 差）
+            }
+            x += runW;
+        }
+        return -1;
+    }
+
+    /** 字符下标 → 覆盖该字符的样式区间（后添加覆盖先添加；null = 默认区间）。 */
+    private StyleRange styleRangeAt(int charIdx) {
+        for (Run run : computeRuns()) {
+            if (charIdx >= run.start && charIdx < run.start + run.length) return run.style;
+        }
+        return null;
+    }
+
+    /** 范围点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, StyleRange>> rangeClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, StyleRange>>();
+
+    /**
+     * 注册范围点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（&lt;4px）且命中字符落在
+     * 某样式区间内（{@link #addStyleRange} 登记者，重叠后添加者胜出）时回调
+     * {@code (字符序, 该范围对象)}；范围外普通文字（默认区间）不派发。
+     *
+     * @param l 监听器（null 抛 IAE——本件无既有监听器先例，取 W6 批次 B 主流口径）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addRangeClickListener(java.util.function.BiConsumer<Integer, StyleRange> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        rangeClickListeners.add(l);
+    }
+
+    /** 注销范围点击监听（未注册时无操作）。 */
+    public void removeRangeClickListener(java.util.function.BiConsumer<Integer, StyleRange> l) {
+        rangeClickListeners.remove(l);
+    }
+
+    /** 范围点击派发（mouseReleased 左键无拖拽且命中区间字符时；内部）。 */
+    private void fireRangeClick(int charIdx, StyleRange style) {
+        for (java.util.function.BiConsumer<Integer, StyleRange> l : rangeClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(charIdx), style);
+        }
     }
 
     /**
@@ -502,6 +591,105 @@ public class AstStyledLabel extends AstDisplayComponent {
             }
         }
         assert saved.equals(theme().getName()) : "dark 自检应恢复原主题现场";
+
+        // ---- 组⑦：W6 批次 B 字符定位 + 范围点击钉（T4）——getCharIndexAt 分段几何单元钉
+        //      （段内/段界/左内边距外/文本末端外）+ addRangeClickListener Robot 钉：正钉
+        //      （已知范围文字中点左键单击 → 恰派发一次、(字符序,范围对象) 一致）；范围外反钉
+        //      （默认区间文字 → 不派发）；右键反钉；拖拽反钉（±40px release 不派发）。
+        //      真窗（JFrame+pack 宿主）+ Robot 原生点击（AstChart ⑬ 先例形态，经
+        //      AstHeatmap 矩阵件共用 helper）；命中点由 fontMetrics 分段宽度累加换算
+        //      （与 paint/computeRuns 同源，不写死坐标）；finally 停泊光标。
+        //      headless / Robot 不可用环境跳过（打印说明）。----
+        {
+            AstStyledLabel r = new AstStyledLabel("abcdef");
+            StyleRange rRed = StyleRange.builder().fg(Color.RED).build();
+            r.addStyleRange(2, 2, rRed);   // [2,4) red（组② 同构夹具）
+            FontMetrics rfm = r.getFontMetrics(r.getBaseFont());
+            int wAb = rfm.stringWidth("ab");
+            int wC = rfm.stringWidth("c");
+            int wAll = rfm.stringWidth("abcdef");
+            // getCharIndexAt：段内字符 / 段首边界 / 左内边距外 / 文本末端外 / null
+            assert r.getCharIndexAt(new java.awt.Point(PAD_X + wAb + wC / 2, 8)) == 2
+                    : "⑦ 段内中点应定位字符 2";
+            assert r.getCharIndexAt(new java.awt.Point(PAD_X + wAb + wC + rfm.stringWidth("d") / 2, 8)) == 3
+                    : "⑦ 次段中点应定位字符 3";
+            assert r.getCharIndexAt(new java.awt.Point(PAD_X - 1, 8)) == -1 : "⑦ 左内边距外应 -1";
+            assert r.getCharIndexAt(new java.awt.Point(PAD_X + wAll + 5, 8)) == -1 : "⑦ 文本末端外应 -1";
+            assert r.getCharIndexAt(null) == -1 : "⑦ null 应 -1";
+            assert new AstStyledLabel().getCharIndexAt(new java.awt.Point(PAD_X, 4)) == -1
+                    : "⑦ 空文本应 -1";
+        }
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot7 = null;
+            try {
+                robot7 = new java.awt.Robot();
+            } catch (java.awt.AWTException ex) {
+                System.out.println("AstStyledLabel click pin skipped: Robot unavailable (" + ex + ")");
+            }
+            if (robot7 != null) {
+                javax.swing.JFrame pinFrame7 = null;
+                try {
+                    robot7.setAutoDelay(40);
+                    final AstStyledLabel pin = new AstStyledLabel("abcdef");
+                    final StyleRange pinRed = StyleRange.builder().fg(Color.RED).build();
+                    pin.addStyleRange(2, 2, pinRed);   // [2,4) red = "cd"
+                    pinFrame7 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "⑦ 宿主窗应完成显示";
+                    robot7.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降
+                    // 命中点：red 段首字符 'c' 的中点（分段宽度累加与 paint/computeRuns 同源）
+                    FontMetrics pfm7 = pin.getFontMetrics(pin.getBaseFont());
+                    final int redMidX = PAD_X + pfm7.stringWidth("ab") + pfm7.stringWidth("c") / 2;
+                    final int midY7 = pin.getHeight() / 2;
+                    assert pin.getCharIndexAt(new java.awt.Point(redMidX, midY7)) == 2
+                            : "⑦ 前置：red 段中点应定位字符 2, got "
+                              + pin.getCharIndexAt(new java.awt.Point(redMidX, midY7));
+                    final java.util.List<Object[]> hits7 = java.util.Collections.synchronizedList(
+                            new ArrayList<Object[]>());
+                    final java.util.function.BiConsumer<Integer, StyleRange> held7 =
+                            new java.util.function.BiConsumer<Integer, StyleRange>() {
+                                public void accept(Integer idx, StyleRange range) {
+                                    hits7.add(new Object[]{idx, range});
+                                }
+                            };
+                    pin.addRangeClickListener(held7); // 强持有（局部 final 保命——A5）
+                    // 正钉：red 段中点左键单击 → 恰派发一次、(字符序, 范围对象) 一致
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, redMidX, midY7,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑦ 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits7.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits7.size() == 1 : "⑦ 正钉：范围点击应恰派发一次, got " + hits7.size();
+                    assert Integer.valueOf(2).equals(hits7.get(0)[0]) && pinRed == hits7.get(0)[1]
+                            : "⑦ 正钉：(字符序,范围对象) 应为 (2, red), got (" + hits7.get(0)[0] + ","
+                              + hits7.get(0)[1] + ")";
+                    // 范围外反钉：默认区间 'a' 中点 → 不派发（普通文字不派发）
+                    final int plainMidX = PAD_X + pfm.stringWidth("a") / 2;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, plainMidX, midY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑦ 范围外反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 范围外反钉：默认区间点击不应派发, got " + hits7.size();
+                    // 右键反钉：red 段中点 BUTTON3 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, redMidX, midY,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑦ 右键反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 右键反钉：右键点击不应派发, got " + hits7.size();
+                    // 拖拽反钉：red 段中点 press 后拖出 40px 再 release → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, redMidX, midY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 40, 0)
+                            : "⑦ 拖拽反钉 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 拖拽反钉：拖拽释放不应派发, got " + hits7.size();
+                } finally {
+                    if (pinFrame7 != null) {
+                        AstChart.selfCheckParkCursor(robot7, pinFrame7); // 停泊纪律（AstChart ⑬）
+                        pinFrame7.dispose();
+                    }
+                }
+            }
+        }
 
         System.out.println("AstStyledLabel self-check OK");
     }

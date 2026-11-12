@@ -110,6 +110,8 @@ public class AstSteps extends AstAbstractComponent {
     /** A5：步骤点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> stepClickListeners =
             new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** 步骤点击起点（拖拽判据，W6 批次 B——press 记点 / release 派发）。 */
+    private java.awt.Point stepClickPress;
     /** 切换动画的插值起点索引（上一次的 current 值）；-1 表示无需插值。 */
     private int switchFrom = -1;
 
@@ -157,11 +159,21 @@ public class AstSteps extends AstAbstractComponent {
             }
         });
         // A5 接线修复（spec §5.1）：stepClickListener 此前只存不触发——挂命中检测派发
-        // legacy+多播（AstBreadcrumb.mousePressed 命中派发同式）。
+        // legacy+多播（AstBreadcrumb 命中派发同式）。W6 批次 B（T4）手势升级：press 只记
+        // 起点，release 左键无拖拽（<4px）才派发（AstHeatmap 统一口径——拖拽/右键不派发）。
         addMouseListener(new java.awt.event.MouseAdapter() {
-            /** 左键点击命中步骤（节点圆/标签带）→ 派发 legacy 先、多播后；间隙不触发。 */
+            /** 左键 press 记点击起点（拖拽判据，W6 批次 B）。 */
             @Override public void mousePressed(java.awt.event.MouseEvent e) {
                 if (e.getButton() != java.awt.event.MouseEvent.BUTTON1) return;
+                stepClickPress = e.getPoint();
+            }
+            /** 左键无拖拽命中步骤（节点圆/标签带）→ 派发 legacy 先、多播后；间隙不触发。 */
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                boolean plainClick = e.getButton() == java.awt.event.MouseEvent.BUTTON1
+                        && stepClickPress != null
+                        && stepClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                stepClickPress = null;
+                if (!plainClick) return;
                 int idx = stepIndexAt(e.getPoint());
                 if (idx < 0) return;
                 if (stepClickListener != null) stepClickListener.accept(idx);   // legacy 槽先（原体）
@@ -1238,19 +1250,15 @@ public class AstSteps extends AstAbstractComponent {
             s5.addStepClickListener(a5l2);
             // 特例钉①：合成点击命中第 2 步节点圆心 → 双监听都收且索引正确（A1 审计 0 次问题根治）
             final int c2x = s5.hNodeCenterX(2, 400), c2y = s5.hNodeCenterY();
-            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), 0, c2x, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            clickAt(s5, c2x, c2y);
             assert a5order.equals(Arrays.asList("一:2", "二:2"))
                     : "① 双监听注册序+点击真触发且索引正确: " + a5order;
             // 特例钉②：命中间隙（第 1/2 步连线中点，同 y）→ 不触发
             final int gapX = (s5.hNodeCenterX(1, 400) + s5.hNodeCenterX(2, 400)) / 2;
-            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), 0, gapX, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            clickAt(s5, gapX, c2y);
             assert a5order.size() == 2 : "② 间隙点击不得触发: " + a5order;
             // 特例钉③：标签带命中（第 0 步标签中心）→ 0
-            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), 0, s5.hNodeCenterX(0, 400),
-                    s5.labelTopY() + 5, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            clickAt(s5, s5.hNodeCenterX(0, 400), s5.labelTopY() + 5);
             assert a5order.equals(Arrays.asList("一:2", "二:2", "一:0", "二:0"))
                     : "③ 标签带命中第 0 步: " + a5order;
             // 特例钉④：纵向布局命中（第 1 步节点）→ 1
@@ -1259,8 +1267,7 @@ public class AstSteps extends AstAbstractComponent {
             s5v.setBounds(0, 0, 200, 150);
             final java.util.List<String> a5vOrder = new java.util.ArrayList<String>();
             s5v.addStepClickListener(idx -> a5vOrder.add("v:" + idx));
-            s5v.dispatchEvent(new java.awt.event.MouseEvent(s5v, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), 0, NODE_D / 2 + 4, NODE_D / 2 + 4 + (NODE_D + 36), 1, false, java.awt.event.MouseEvent.BUTTON1));
+            clickAt(s5v, NODE_D / 2 + 4, NODE_D / 2 + 4 + (NODE_D + 36));
             assert a5vOrder.equals(Arrays.asList("v:1")) : "④ 纵向命中第 1 步: " + a5vOrder;
             // ③ remove 幂等：二次 remove/remove(null)/remove(未注册) 无异常无效果
             a5order.clear();
@@ -1268,8 +1275,7 @@ public class AstSteps extends AstAbstractComponent {
             s5.removeStepClickListener(a5l1);
             s5.removeStepClickListener(null);
             s5.removeStepClickListener(idx -> {});
-            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), 0, c2x, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            clickAt(s5, c2x, c2y);
             assert a5order.equals(Arrays.asList("二:2")) : "③ remove 幂等后仅 l2: " + a5order;
             // ④ add(null) IAE
             boolean a5threw = false;
@@ -1278,13 +1284,95 @@ public class AstSteps extends AstAbstractComponent {
             // ⑤ 旧 setter 回归：null IAE 原样（文首已断言）；接线修复后 legacy 真触发、legacy 先/多播后
             a5order.clear();
             s5.setStepClickListener(idx -> a5order.add("旧:" + idx));
-            s5.dispatchEvent(new java.awt.event.MouseEvent(s5, java.awt.event.MouseEvent.MOUSE_PRESSED,
-                    System.currentTimeMillis(), 0, c2x, c2y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            clickAt(s5, c2x, c2y);
             assert a5order.equals(Arrays.asList("旧:2", "二:2"))
                     : "⑤ legacy 真触发且先于多播（旧 setter 从不触发已修复）: " + a5order;
         }
 
+        // ---- W6 批次 B（T4）：Steps 接线 Robot 钉——死链诊断结论：注册→命中→fire 三段
+        //      已在 a6affc8（A5 T4 批次）修复，合成链路/真实链路均通（探针实证）；本钉升级
+        //      手势仲裁——正钉（Robot 左键单击节点 → 恰派发一次序号）；间隙反钉（节点间
+        //      连线中点 → 不派发）；右键反钉；拖拽反钉（press 后 ±40px release → 不派发，
+        //      press 派发式升级为 release+拖拽判据的判别钉）。真窗（JFrame+pack 宿主）+
+        //      Robot 原生点击（AstChart ⑬ 先例形态，经 AstHeatmap 矩阵件共用 helper）；
+        //      锚点按 pack 后实际 getWidth() 重算（几何漂移教训——探针实证 pack 重排会改
+        //      节点 X 布点，写死坐标必漂移）；finally 停泊光标。headless / Robot 不可用
+        //      环境跳过（打印说明）。----
+        if (!GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot6 = null;
+            try {
+                robot6 = new java.awt.Robot();
+            } catch (java.awt.AWTException ex) {
+                System.out.println("AstSteps click pin skipped: Robot unavailable (" + ex + ")");
+            }
+            if (robot6 != null) {
+                boolean animPrev6 = org.swelement.core.Animator.isAnimationsEnabled();
+                JFrame pinFrame6 = null;
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // switch 直接落终值——几何确定
+                    robot6.setAutoDelay(40);
+                    final AstSteps pin = new AstSteps(Arrays.asList("一步", "二步", "三步"));
+                    pinFrame6 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "宿主窗应完成显示";
+                    robot6.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降
+                    // pack 后按实际宽度重锚节点几何（几何漂移教训）
+                    final int node2X6 = pin.hNodeCenterX(2, pin.getWidth());
+                    final int nodeY6 = 14 + 4;   // hNodeCenterY 同式（NODE_D/2 + 4）
+                    final int gapX6 = (pin.hNodeCenterX(1, pin.getWidth()) + node2X6) / 2;
+                    final java.util.List<Integer> hits6 = java.util.Collections.synchronizedList(
+                            new ArrayList<Integer>());
+                    final java.util.function.Consumer<Integer> held6 =
+                            new java.util.function.Consumer<Integer>() {
+                                public void accept(Integer step) { hits6.add(step); }
+                            };
+                    pin.addStepClickListener(held6); // 强持有（局部 final 保命——A5）
+                    // 正钉：节点 2 圆心左键单击 → 恰派发一次、序号 2
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot6, pin, node2X6, nodeY6,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits6.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits6.size() == 1 && hits6.get(0).intValue() == 2
+                            : "正钉：节点点击应恰派发一次且序号 2, got " + hits6;
+                    // 间隙反钉：节点 1/2 连线中点 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot6, pin, gapX6, nodeY6,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "间隙反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits6.size() == 1 : "间隙反钉：连线间隙点击不应派发, got " + hits6.size();
+                    // 右键反钉：节点 2 圆心 BUTTON3 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot6, pin, node2X6, nodeY6,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "右键反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits6.size() == 1 : "右键反钉：右键点击不应派发, got " + hits6.size();
+                    // 拖拽反钉：节点 2 press 后拖出 40px 再 release → 不派发（方向按组件内余量）
+                    int dragDx6 = node2X6 + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot6, pin, node2X6, nodeY6,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx6, 0)
+                            : "拖拽反钉 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits6.size() == 1 : "拖拽反钉：拖拽释放不应派发, got " + hits6.size();
+                } finally {
+                    if (pinFrame6 != null) {
+                        AstChart.selfCheckParkCursor(robot6, pinFrame6); // 停泊纪律（AstChart ⑬）
+                        pinFrame6.dispose();
+                    }
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev6);
+                }
+            }
+        }
+
         System.out.println("AstSteps self-check OK");
+    }
+
+    /** 自检辅助：合成左键点击（PRESSED+RELEASED 同点——W6 批次 B release 派发式口径）。 */
+    private static void clickAt(javax.swing.JComponent c, int x, int y) {
+        c.dispatchEvent(new java.awt.event.MouseEvent(c, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(), 0, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        c.dispatchEvent(new java.awt.event.MouseEvent(c, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                System.currentTimeMillis(), 0, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1));
     }
 
     /**

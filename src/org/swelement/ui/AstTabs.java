@@ -161,15 +161,36 @@ public class AstTabs extends AstAbstractComponent {
         addMouseListener(new MouseAdapter() {
             /**
              * 标签点击：先命中 × 关闭对应标签，否则命中标签即切换选中（禁用时忽略）。
+             * W6 批次 B 起同时记录 tab 点击起点（× 命中标记 + 拖拽判据，见 release）。
              *
              * @param e 鼠标事件
              */
             public void mousePressed(MouseEvent e) {
                 if (!isEnabled()) return;
                 int closeIdx = closeHitAt(e.getX(), e.getY());
+                tabClickPressClose = closeIdx >= 0;   // × 关闭语义优先（W6 批次 B：release 仲裁依据）
+                if (e.getButton() == MouseEvent.BUTTON1) tabClickPress = e.getPoint();
                 if (closeIdx >= 0) { removeTab(closeIdx); return; }
                 int idx = tabIndexAt(e.getX(), e.getY());
                 if (idx >= 0 && isTabEnabled(idx)) setSelectedIndex(idx);   // 批三：禁用标签不响应
+            }
+            /**
+             * W6 批次 B（T4）：tab 点击 mouseReleased 左键无拖拽派发（AstHeatmap 统一口径）；
+             * × 关闭区（press 已 removeTab，tabClickPressClose 记账）与禁用标签不派发——
+             * 含重复点当前页（@tab-click 口径，与 setSelectedIndex 同序忽略解耦）。
+             *
+             * @param e 鼠标事件
+             */
+            public void mouseReleased(MouseEvent e) {
+                boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                        && tabClickPress != null
+                        && tabClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                boolean wasClose = tabClickPressClose;
+                tabClickPress = null;
+                tabClickPressClose = false;
+                if (!plainClick || wasClose || !isEnabled()) return;
+                int idx = tabIndexAt(e.getX(), e.getY());
+                if (idx >= 0 && isTabEnabled(idx)) fireTabClick(idx);
             }
             /**
              * 移出：清 hover 标签并重绘。
@@ -385,6 +406,42 @@ public class AstTabs extends AstAbstractComponent {
      * @param l 监听器
      */
     public void removeTabCloseListener(Consumer<Integer> l) { closeListeners.remove(l); }
+
+    // ==================== 表头 tab 点击回调（W6 批次 B，T4） ====================
+
+    /**
+     * tab 点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 负载 = 页序（点击时的标签下标）。
+     */
+    private final org.swelement.core.WeakListenerList<Consumer<Integer>> tabClickListeners =
+            new org.swelement.core.WeakListenerList<Consumer<Integer>>();
+
+    /** tab 点击起点（拖拽判据，W6 批次 B）；null = 非 eligible press。 */
+    private Point tabClickPress;
+
+    /** 本次 press 是否命中 × 关闭区（关闭语义优先，release 不派发页点击）。 */
+    private boolean tabClickPressClose;
+
+    /**
+     * 注册 tab 点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（&lt;4px）且命中表头
+     * 标签时回调页序——<b>含重复点当前页</b>（@tab-click 口径，与 {@link #setSelectedIndex}
+     * 的同序忽略解耦）；× 关闭区/禁用标签/组件禁用不派发（既有语义优先）。
+     *
+     * @param l 监听器（null 抛 IAE——addTabCloseListener 同款先例）
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addTabClickListener(Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("tab click listener must not be null");
+        tabClickListeners.add(l);
+    }
+
+    /** 注销 tab 点击监听（未注册时无操作）。 */
+    public void removeTabClickListener(Consumer<Integer> l) { tabClickListeners.remove(l); }
+
+    /** tab 点击派发（mouseReleased 左键无拖拽且命中标签时；内部）。 */
+    private void fireTabClick(int tab) {
+        for (Consumer<Integer> l : tabClickListeners.snapshot()) l.accept(Integer.valueOf(tab));
+    }
 
     /** 校验标签索引，越界抛 IAE（消息附值）。 */
     private void checkTabIndex(int index) {
@@ -1266,7 +1323,103 @@ public class AstTabs extends AstAbstractComponent {
             assert enT : "越界 IAE";
         }
 
-System.out.println("AstTabs self-check OK");
+        // ---- W6 批次 B（T4）：① addChangeListener 接线核实钉——注册 → 程序化
+        //      setSelectedIndex → 断言收到（核实结论：已接线，setSelectedIndex/removeTab
+        //      均调 fireStateChanged，:482 遍历 listenerList 派发——缺陷修复口径不适用，
+        //      本钉为防回归巩固）；同序再设不通知（setSelectedIndex 既有语义）。
+        //      ② addTabClickListener Robot 钉：正钉（点表头 tab → 恰派发页序）；
+        //      重复点当前页 → 仍派发；× 反钉（点可关闭标签 × 区 → 不派发页点击且
+        //      removeTab 关闭语义照旧）；拖拽反钉（±40px release 不派发）。真窗 +
+        //      Robot 原生点击（AstChart ⑬ 先例形态，经 AstHeatmap 矩阵件共用 helper）；
+        //      命中点由 tabPositions/tabWidth 换算（不写死坐标）。headless / Robot
+        //      不可用环境跳过（打印说明）。----
+        {
+            AstTabs cv = new AstTabs(new String[]{"甲", "乙", "丙"}, 0);
+            final int[] cvHits = {0};
+            cv.addChangeListener(new ChangeListener() {
+                public void stateChanged(javax.swing.event.ChangeEvent e) { cvHits[0]++; }
+            });
+            cv.setSelectedIndex(2);
+            assert cvHits[0] == 1 : "核实：程序化 setSelectedIndex 应通知 ChangeListener, got " + cvHits[0];
+            cv.setSelectedIndex(2);
+            assert cvHits[0] == 1 : "核实：同序再设不应重复通知, got " + cvHits[0];
+            cv.setSelectedIndex(0);
+            assert cvHits[0] == 2 : "核实：再次切换应通知, got " + cvHits[0];
+        }
+        if (!GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot8 = null;
+            try {
+                robot8 = new java.awt.Robot();
+            } catch (java.awt.AWTException ex) {
+                System.out.println("AstTabs click pin skipped: Robot unavailable (" + ex + ")");
+            }
+            if (robot8 != null) {
+                boolean animPrev8 = org.swelement.core.Animator.isAnimationsEnabled();
+                JFrame pinFrame8 = null;
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // 指示器直接落终值——几何确定
+                    robot8.setAutoDelay(40);
+                    final AstTabs pin = new AstTabs(new String[]{"Tab1", "Tab2", "Tab3"}, 0);
+                    pinFrame8 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "宿主窗应完成显示";
+                    robot8.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降
+                    final FontMetrics fm8 = pin.getFontMetrics(theme().getFontSmall());
+                    final int[] xs8 = pin.tabPositions();
+                    final int tab1Cx8 = xs8[1] + pin.tabWidth(1, fm8) / 2;
+                    final int headerCy8 = HEADER_H / 2;
+                    final java.util.List<Integer> hits8 = java.util.Collections.synchronizedList(
+                            new ArrayList<Integer>());
+                    final java.util.function.Consumer<Integer> held8 =
+                            new java.util.function.Consumer<Integer>() {
+                                public void accept(Integer tab) { hits8.add(tab); }
+                            };
+                    pin.addTabClickListener(held8); // 强持有（局部 final 保命——A5）
+                    // 正钉：点 tab 1 表头 → 恰派发一次、页序 1、选中切到 1
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, tab1Cx8, headerCy8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits8.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits8.size() == 1 && hits8.get(0).intValue() == 1
+                            : "正钉：点表头应派发页序 1, got " + hits8;
+                    assert pin.getSelectedIndex() == 1 : "正钉：选中应切到 1, got " + pin.getSelectedIndex();
+                    // 重复点当前页：仍派发（@tab-click 口径——含重复点同页）
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, tab1Cx8, headerCy8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "重复点 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits8.size() < 2; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits8.size() == 2 && hits8.get(1).intValue() == 1
+                            : "重复点当前页仍应派发页序 1, got " + hits8;
+                    assert pin.getSelectedIndex() == 1 : "重复点当前页选中不变";
+                    // × 反钉：tab 1 设可关闭 → 点其 × 区（标题尾部 CLOSE_HIT_W）→ 不派发页点击，
+                    //     removeTab 关闭语义照旧（3→2 个标签）
+                    pin.setTabClosable(1, true);
+                    final int tab1CxRe = pin.tabPositions()[1] + pin.tabWidth(1, fm8) - CLOSE_HIT_W / 2;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, tab1CxRe, headerCy8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "× 反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits8.size() == 2 : "× 反钉：× 区点击不应派发页点击, got " + hits8.size();
+                    assert pin.titles.size() == 2 : "× 反钉：removeTab 关闭语义应照旧（剩 2）, got " + pin.titles.size();
+                    // 拖拽反钉：tab 1（现 "Tab3"，重算几何）press 后拖出 40px release → 不派发
+                    final int tab1Cx2 = pin.tabPositions()[1] + pin.tabWidth(1, fm8) / 2;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, tab1Cx2, headerCy8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 40, 0)
+                            : "拖拽反钉 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits8.size() == 2 : "拖拽反钉：拖拽释放不应派发, got " + hits8.size();
+                } finally {
+                    if (pinFrame8 != null) {
+                        AstChart.selfCheckParkCursor(robot8, pinFrame8); // 停泊纪律（AstChart ⑬）
+                        pinFrame8.dispose();
+                    }
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev8);
+                }
+            }
+        }
+
+        System.out.println("AstTabs self-check OK");
     }
 
     /** 自检辅助：组件整绘到 ARGB 画布（M3#16 两帧差分用）。 */

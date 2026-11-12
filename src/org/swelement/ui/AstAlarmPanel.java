@@ -301,6 +301,41 @@ public class AstAlarmPanel extends AstContainerComponent {
     /** A5：注销生命周期监听。null/未注册无操作。 */
     public void removeAlarmListener(AlarmListener l) { alarmListeners.remove(l); }
 
+    // ==================== 行点击回调（W6 批次 B，T4） ====================
+
+    /**
+     * 行点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 负载 = 行序（排序视图 {@code viewOrder} 下标——排序规则见类 javadoc；已确认条目同样可派发）。
+     */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> rowClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+
+    /**
+     * 注册行点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（&lt;4px）、命中条目行且
+     * 不在行右缘「确认」按钮区时回调行序（与排序视图同空间；行序 = 点击 y ÷
+     * {@link #ROW_H}——事件坐标即视图坐标，滚动偏移由视口换算天然包含）。确认按钮区
+     * 保留既有 mousePressed 确认语义，不派发行点击。
+     *
+     * @param l 监听器（null 抛 IAE——addAlarmListener 同款先例）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addRowClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        rowClickListeners.add(l);
+    }
+
+    /** 注销行点击监听（未注册时无操作）。 */
+    public void removeRowClickListener(java.util.function.Consumer<Integer> l) {
+        rowClickListeners.remove(l);
+    }
+
+    /** 行点击派发（mouseReleased 左键无拖拽且命中行非确认区时；内部）。 */
+    private void fireRowClick(int row) {
+        for (java.util.function.Consumer<Integer> l : rowClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(row));
+        }
+    }
+
     /**
      * 呼吸循环是否运行中（存在未确认 CRITICAL 且动画全局启用；自检/查询用）。
      * 动画禁用时恒 false（静态全 alpha 降级）。
@@ -590,13 +625,36 @@ public class AstAlarmPanel extends AstContainerComponent {
      */
     private final class AlarmListView extends JComponent implements Scrollable {
 
+        /** 行点击起点（拖拽判据，W6 批次 B）；null = 非左键 press 或 press 已被确认语义消费。 */
+        private Point rowClickPress;
+        /** 本次 press 是否命中确认按钮区（确认语义优先，release 不派发行点击）。 */
+        private boolean rowClickPressAcked;
+
         private AlarmListView() {
             setOpaque(false);
             setToolTipText("");   // 注册 ToolTipManager；文案经 getToolTipText(MouseEvent) 动态解析
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) {
                     if (e.getButton() != MouseEvent.BUTTON1) return;
-                    handleAckClick(e.getX(), e.getY());
+                    rowClickPressAcked = handleAckClick(e.getX(), e.getY());   // 确认语义优先（Ruling-2 原体）
+                    rowClickPress = e.getPoint();   // 行点击起点（拖拽判据，W6 批次 B）
+                }
+                // W6 批次 B（T4）：行点击 mouseReleased 左键无拖拽派发（AstHeatmap 统一口径）；
+                // 确认按钮区不派发——press 命中确认（含重排）已记 rowClickPressAcked，release 点
+                // 落未确认行确认区的直击同样排除（handleAckClick 已消费的路径二者重合）。
+                @Override public void mouseReleased(MouseEvent e) {
+                    boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                            && rowClickPress != null
+                            && rowClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                    boolean wasAck = rowClickPressAcked;
+                    rowClickPress = null;
+                    rowClickPressAcked = false;
+                    if (!plainClick || wasAck) return;
+                    int i = e.getY() / ROW_H;
+                    if (i < 0 || i >= viewOrder.size()) return;
+                    if (!viewOrder.get(i).acknowledged
+                            && ackRectInView(i).contains(e.getX(), e.getY())) return;   // 确认区不派发
+                    fireRowClick(i);
                 }
             });
         }
@@ -688,13 +746,19 @@ public class AstAlarmPanel extends AstContainerComponent {
             }
         }
 
-        /** 确认命中（Ruling-2：mousePressed；仅未确认条目；行内其余区域无动作）。 */
-        private void handleAckClick(int x, int y) {
+        /** 确认命中（Ruling-2：mousePressed；仅未确认条目；行内其余区域无动作）。
+         *  W6 批次 B 起返回是否已消费本次点击（命中确认按钮区并 acknowledge）——
+         *  行点击 release 仲裁据此排除确认区。 */
+        private boolean handleAckClick(int x, int y) {
             int i = y / ROW_H;
-            if (i < 0 || i >= viewOrder.size()) return;
+            if (i < 0 || i >= viewOrder.size()) return false;
             Entry e = viewOrder.get(i);
-            if (e.acknowledged) return;
-            if (ackRectInView(i).contains(x, y)) acknowledge(e.id);
+            if (e.acknowledged) return false;
+            if (ackRectInView(i).contains(x, y)) {
+                acknowledge(e.id);
+                return true;
+            }
+            return false;
         }
 
         /** 悬停 tooltip：消息被省略号截断时显示完整内容（内容显示硬规则）。 */
@@ -997,6 +1061,122 @@ public class AstAlarmPanel extends AstContainerComponent {
             assert a5order.equals(java.util.Arrays.asList(
                     "旧:ack:3:INFO", "二:ack:3:INFO", "旧:ack:4:INFO", "二:ack:4:INFO"))
                     : "⑤ acknowledgeAll 逐条转移 legacy 先/多播后: " + a5order;
+
+            // ---- ⑧ W6 批次 B 行点击钉（T4）：addRowClickListener——正钉（行体 Robot 左键
+            //      单击 → 恰派发一次、行序与排序视图一致）；确认区反钉（行 0 右缘「确认」
+            //      按钮区 → 不派发行点击且确认语义照旧）；滚动换算钉（10 条出滚动，视口
+            //      下移 2 行后点 view 坐标行 9 → 行序仍准——view 坐标天然含滚动偏移）；
+            //      拖拽反钉（press 后 ±40px release 不派发）。真窗（JFrame+pack 宿主，
+            //      Wave5 T1 教训）+ Robot 原生点击（AstChart ⑬ 先例形态，经 AstHeatmap
+            //      矩阵件共用 helper——本件非 AstChart 子类）；点击点全部由组件几何方法
+            //      换算（不写死坐标）；finally 停泊光标（selfCheckParkCursor 纪律）。
+            //      headless / Robot 不可用环境跳过（打印说明）。----
+            if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                java.awt.Robot robot8 = null;
+                try {
+                    robot8 = new java.awt.Robot();
+                } catch (java.awt.AWTException ex) {
+                    System.out.println("AstAlarmPanel click pin skipped: Robot unavailable (" + ex + ")");
+                }
+                if (robot8 != null) {
+                    boolean animPrev8 = Animator.isAnimationsEnabled();
+                    javax.swing.JFrame pinFrame8 = null;
+                    javax.swing.JFrame pinFrame8b = null;
+                    try {
+                        Animator.setAnimationsEnabled(false); // 呼吸停——排序/几何确定
+                        robot8.setAutoDelay(40);
+                        final AstAlarmPanel pin = new AstAlarmPanel();
+                        created.add(pin);
+                        edt(new Runnable() { public void run() {
+                            pin.addAlarm(AlarmLevel.INFO, "巡检提示", 1_000L);
+                            pin.addAlarm(AlarmLevel.WARNING, "温度超限", 2_000L);
+                            pin.addAlarm(AlarmLevel.CRITICAL, "真空度异常", 3_000L);
+                        }});
+                        // 排序：未确认 CRITICAL(行0)/WARNING(行1)/INFO(行2)
+                        pinFrame8 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                        for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                        assert pin.isShowing() : "⑧ 宿主窗应完成显示";
+                        robot8.waitForIdle();
+                        for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); sleep(20); } // 首轮屏上 paint 沉降
+                        final java.util.List<Integer> hits8 = java.util.Collections.synchronizedList(
+                                new ArrayList<Integer>());
+                        final java.util.function.Consumer<Integer> held8 =
+                                new java.util.function.Consumer<Integer>() {
+                                    public void accept(Integer row) { hits8.add(row); }
+                                };
+                        pin.addRowClickListener(held8); // 强持有（局部 final 保命——A5）
+                        // 正钉：行 1 消息区左端（view 坐标）左键单击 → 恰派发一次、行序 1
+                        final int msgX8 = BAR_W + TEXT_PAD + 4;
+                        final int row1Y8 = ROW_H + ROW_H / 2;
+                        assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin.view, msgX8, row1Y8,
+                                java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                                : "⑧ 正钉 Robot 点击应执行";
+                        for (int i = 0; i < 25 && hits8.size() < 1; i++) { AstChart.pumpEdt(); sleep(20); }
+                        assert hits8.size() == 1 : "⑧ 正钉：行点击应恰派发一次, got " + hits8.size();
+                        assert hits8.get(0).intValue() == 1
+                                : "⑧ 正钉：行序应与排序视图一致（1）, got " + hits8.get(0);
+                        // 确认区反钉：行 0（未确认 CRITICAL）右缘「确认」按钮区中心 → 不派发
+                        //     行点击，且确认语义照旧（未确认数 3→2）
+                        Rectangle ack8 = pin.ackRectInView(0);
+                        assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin.view,
+                                ack8.x + ack8.width / 2, ack8.y + ack8.height / 2,
+                                java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                                : "⑧ 确认区反钉 Robot 点击应执行";
+                        for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                        assert hits8.size() == 1 : "⑧ 确认区反钉：确认按钮区不应派发行点击, got " + hits8.size();
+                        assert pin.getUnacknowledgedCount() == 2
+                                : "⑧ 确认区反钉：确认语义应照旧（未确认 3→2）, got " + pin.getUnacknowledgedCount();
+                        // 拖拽反钉：行 2 press 后拖出 40px 再 release → 不派发
+                        assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin.view, msgX8, 2 * ROW_H + ROW_H / 2,
+                                java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 40, 0)
+                                : "⑧ 拖拽反钉 Robot 拖拽应执行";
+                        for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                        assert hits8.size() == 1 : "⑧ 拖拽反钉：拖拽释放不应派发, got " + hits8.size();
+
+                        // 滚动换算钉：10 条 INFO（超出 MAX_VISIBLE_ROWS=8 出滚动），视口
+                        //     下移 2 行后点 view 坐标行 9 → 派发 9（view 坐标经 getLocationOnScreen
+                        //     换算天然含滚动偏移——行序换算仍准）
+                        final AstAlarmPanel pin2 = new AstAlarmPanel();
+                        created.add(pin2);
+                        edt(new Runnable() { public void run() {
+                            for (int k = 1; k <= 10; k++) pin2.addAlarm(AlarmLevel.INFO, "条目" + k, k * 1000L);
+                        }});
+                        pinFrame8b = AstHeatmap.selfCheckMatrixHostFrame(pin2);
+                        for (int i = 0; i < 20 && !pin2.isShowing(); i++) AstChart.pumpEdt();
+                        assert pin2.isShowing() : "⑧ 滚动钉宿主窗应完成显示";
+                        robot8.waitForIdle();
+                        for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); sleep(20); }
+                        assert pin2.view.getPreferredSize().height == 10 * ROW_H : "⑧ 前置：10 条出滚动";
+                        final java.util.List<Integer> hits8b = java.util.Collections.synchronizedList(
+                                new ArrayList<Integer>());
+                        final java.util.function.Consumer<Integer> held8b =
+                                new java.util.function.Consumer<Integer>() {
+                                    public void accept(Integer row) { hits8b.add(row); }
+                                };
+                        pin2.addRowClickListener(held8b);
+                        edt(new Runnable() { public void run() {
+                            pin2.scroll.getViewport().setViewPosition(new Point(0, 2 * ROW_H));
+                        }});
+                        robot8.waitForIdle();
+                        assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin2.view, msgX8, 9 * ROW_H + ROW_H / 2,
+                                java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                                : "⑧ 滚动钉 Robot 点击应执行";
+                        for (int i = 0; i < 25 && hits8b.size() < 1; i++) { AstChart.pumpEdt(); sleep(20); }
+                        assert hits8b.size() == 1 && hits8b.get(0).intValue() == 9
+                                : "⑧ 滚动钉：滚动后行序换算应仍准（9）, got " + hits8b;
+                    } finally {
+                        if (pinFrame8 != null) {
+                            AstChart.selfCheckParkCursor(robot8, pinFrame8); // 停泊纪律（AstChart ⑬）
+                            pinFrame8.dispose();
+                        }
+                        if (pinFrame8b != null) {
+                            AstChart.selfCheckParkCursor(robot8, pinFrame8b);
+                            pinFrame8b.dispose();
+                        }
+                        Animator.setAnimationsEnabled(animPrev8);
+                    }
+                }
+            }
 
             System.out.println("AstAlarmPanel self-check OK");
         } finally {

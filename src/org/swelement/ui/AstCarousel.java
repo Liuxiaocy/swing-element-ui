@@ -138,12 +138,27 @@ public class AstCarousel extends AstInteractiveComponent {
             @Override public void mouseEntered(java.awt.event.MouseEvent e) { hoverPaused = true; anim.goTo("arrow", 1f); }
             @Override public void mouseExited(java.awt.event.MouseEvent e) { hoverPaused = false; anim.goTo("arrow", 0f); }
             @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (e.getButton() == java.awt.event.MouseEvent.BUTTON1) slideClickPress = e.getPoint();   // 点击起点（拖拽判据，W6 批次 B）
                 int w = getWidth();
                 if (e.getX() < 44) { prev(); return; }
                 if (e.getX() > w - 44) { next(); return; }
                 // II1/II2 指示点可点：底部点带（±8px 命中容差）→ 直达对应页
                 int hit = dotIndexAt(e.getX(), e.getY());
                 if (hit >= 0) goTo(hit);
+            }
+            // W6 批次 B（T4）：幻灯片点击 mouseReleased 左键无拖拽派发（AstHeatmap 统一口径）；
+            // 箭头手势边带（x<44 / x>w-44，与既有 mousePressed 同判定）与指示点带
+            // （dotIndexAt）不派发——既有手势语义照旧。
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                boolean plainClick = e.getButton() == java.awt.event.MouseEvent.BUTTON1
+                        && slideClickPress != null
+                        && slideClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                slideClickPress = null;
+                if (!plainClick) return;
+                int w = getWidth();
+                if (e.getX() < 44 || e.getX() > w - 44) return;   // 箭头边带不派发
+                if (dotIndexAt(e.getX(), e.getY()) >= 0) return;  // 指示点带不派发
+                fireSlideClick(current);
             }
         });
         // autoplay 可见性门控（perf-idle ⑤）：隐藏卡页/最小化窗口时停表，重显恢复——
@@ -402,6 +417,40 @@ public class AstCarousel extends AstInteractiveComponent {
     /** II4 滚轮开关（默认 true；仅聚焦时响应）。 */
     private boolean wheelEnabled = true;
 
+    // ==================== 幻灯片点击回调（W6 批次 B，T4） ====================
+
+    /** 幻灯片点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     *  负载 = 张序（点击时的当前页下标）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> slideClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+
+    /** 幻灯片点击起点（拖拽判据，W6 批次 B）。 */
+    private java.awt.Point slideClickPress;
+
+    /**
+     * 注册幻灯片点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（&lt;4px）且落点在
+     * 幻灯片主体（非箭头手势边带、非指示点带——既有手势语义优先照旧）时回调当前张序。
+     *
+     * @param l 监听器（null 抛 IAE——本件无既有监听器先例，取 W6 批次 B 主流口径）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addSlideClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        slideClickListeners.add(l);
+    }
+
+    /** 注销幻灯片点击监听（未注册时无操作）。 */
+    public void removeSlideClickListener(java.util.function.Consumer<Integer> l) {
+        slideClickListeners.remove(l);
+    }
+
+    /** 幻灯片点击派发（mouseReleased 左键无拖拽且非箭头/指示点手势区时；内部）。 */
+    private void fireSlideClick(int slide) {
+        for (java.util.function.Consumer<Integer> l : slideClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(slide));
+        }
+    }
+
     /**
      * 设置滚轮切换开关（II4）：聚焦时上滚=上一张、下滚=下一张。默认 true；未聚焦不响应。
      *
@@ -652,6 +701,98 @@ public class AstCarousel extends AstInteractiveComponent {
         int dot2Cx = (400 - dotsW2) / 2 + 2 * (8 + 8) + 4;   // dx0 + i*(dotR*2+gap)+dotR
         assert c.dotIndexAt(dot2Cx, 200 - 16) == 2 : "第 2 个指示点中心应命中页 2, got " + c.dotIndexAt(dot2Cx, 200 - 16);
         assert c.dotIndexAt(10, 20) == -1 : "点带外应不命中";
+
+        // ---- ⑦ W6 批次 B 幻灯片点击钉（T4）：addSlideClickListener——正钉（主体中心
+        //      Robot 左键单击 → 恰派发一次、张序=当前）；左箭头反钉（x&lt;44 手势边带 → 不
+        //      派发且 prev 切页语义照旧）；指示点反钉（点带中心 → 不派发且 goTo 直达语义
+        //      照旧）；右键反钉；拖拽反钉（±40px release 不派发）。真窗（JFrame+pack 宿主）
+        //      + Robot 原生点击（AstChart ⑬ 先例形态，经 AstHeatmap 矩阵件共用 helper）；
+        //      指示点命中点由 dotIndexAt 探针定位（不写死坐标）；finally 停泊光标
+        //      （selfCheckParkCursor 纪律）。headless / Robot 不可用环境跳过（打印说明）。----
+        if (!GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot7 = null;
+            try {
+                robot7 = new java.awt.Robot();
+            } catch (java.awt.AWTException ex) {
+                System.out.println("AstCarousel click pin skipped: Robot unavailable (" + ex + ")");
+            }
+            if (robot7 != null) {
+                boolean animPrev7 = org.swelement.core.Animator.isAnimationsEnabled();
+                JFrame pinFrame7 = null;
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // slide 通道直接落终值——张序确定
+                    robot7.setAutoDelay(40);
+                    AstCarousel pin = new AstCarousel(makeSlides(3));
+                    assert !pin.isAutoplay() : "⑦ 前置：autoplay 默认关";
+                    pin.goTo(1);   // 当前张序 1（动画禁用下立即落位）
+                    pinFrame7 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "⑦ 宿主窗应完成显示";
+                    robot7.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降
+                    final int midX7 = pin.getWidth() / 2;
+                    final int midY7 = pin.getHeight() / 2;
+                    assert midX7 >= 44 && midX7 < pin.getWidth() - 44 && pin.dotIndexAt(midX7, midY7) < 0
+                            : "⑦ 前置：主体中心应避开箭头边带与指示点带";
+                    final java.util.List<Integer> hits7 = java.util.Collections.synchronizedList(
+                            new ArrayList<Integer>());
+                    final java.util.function.Consumer<Integer> held7 =
+                            new java.util.function.Consumer<Integer>() {
+                                public void accept(Integer slide) { hits7.add(slide); }
+                            };
+                    pin.addSlideClickListener(held7); // 强持有（局部 final 保命——A5）
+                    // 正钉：主体中心左键单击 → 恰派发一次、张序=当前（1）
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, midX7, midY7,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑦ 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits7.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits7.size() == 1 : "⑦ 正钉：幻灯片点击应恰派发一次, got " + hits7.size();
+                    assert hits7.get(0).intValue() == 1
+                            : "⑦ 正钉：张序应为当前 1, got " + hits7.get(0);
+                    // 左箭头反钉：x<44 手势边带（箭头圆盘区）→ 不派发，prev 切页语义照旧（1→0）
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, 24, midY7,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑦ 左箭头反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 左箭头反钉：箭头区点击不应派发, got " + hits7.size();
+                    assert pin.currentIndexForTest() == 0
+                            : "⑦ 左箭头反钉：prev 切页语义应照旧（1→0）, got " + pin.currentIndexForTest();
+                    // 指示点反钉：探针定位第 2 个指示点中心 → 不派发，goTo 直达语义照旧（0→2）
+                    int dotY7 = pin.getHeight() - theme().getSpaceMd();
+                    int dot2X7 = -1;
+                    for (int x = 0; x < pin.getWidth(); x += 2) {
+                        if (pin.dotIndexAt(x, dotY7) == 2) { dot2X7 = x; break; }
+                    }
+                    assert dot2X7 >= 0 : "⑦ 指示点探针应定位第 2 个点中心";
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, dot2X7, dotY7,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑦ 指示点反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 指示点反钉：指示点区点击不应派发, got " + hits7.size();
+                    assert pin.currentIndexForTest() == 2
+                            : "⑦ 指示点反钉：goTo 直达语义应照旧（→2）, got " + pin.currentIndexForTest();
+                    // 右键反钉：主体中心 BUTTON3 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, midX7, midY7,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑦ 右键反钉 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 右键反钉：右键点击不应派发, got " + hits7.size();
+                    // 拖拽反钉：主体中心 press 后拖出 40px 再 release → 不派发
+                    int dragDx7 = midX7 + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, midX7, midY7,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx7, 0)
+                            : "⑦ 拖拽反钉 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits7.size() == 1 : "⑦ 拖拽反钉：拖拽释放不应派发, got " + hits7.size();
+                } finally {
+                    if (pinFrame7 != null) {
+                        AstChart.selfCheckParkCursor(robot7, pinFrame7); // 停泊纪律（AstChart ⑬）
+                        pinFrame7.dispose();
+                    }
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev7);
+                }
+            }
+        }
 
         System.out.println("AstCarousel self-check OK");
     }
