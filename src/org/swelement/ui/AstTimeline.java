@@ -227,12 +227,7 @@ public class AstTimeline extends AstDisplayComponent {
         }
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override public void mouseMoved(java.awt.event.MouseEvent e) {
-                ensureLayout(Math.max(getWidth(), 1));
-                int y = e.getY();
-                int hovered = -1;
-                for (int i = 0; i < AstTimeline.this.items.size(); i++) {
-                    if (y >= itemTop[i] && y < itemTop[i] + itemH[i]) { hovered = i; break; }
-                }
+                int hovered = hitItem(e.getY());
                 for (int i = 0; i < AstTimeline.this.items.size(); i++) {
                     float target = (i == hovered) ? 1f : 0f;
                     if (Math.abs(anim.getProgress("hover_" + i) - target) > 0.01f) {
@@ -249,7 +244,70 @@ public class AstTimeline extends AstDisplayComponent {
                 }
                 cancelDescPopup();
             }
+            // W6 批次 B（T3）：条目点击手势仲裁——hover 淡染/「查看全部」气泡是 hover 语义
+            // 不动，点击独立走 press/release（AstHeatmap 统一口径：左键 + 无拖拽 <4px）
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (e.getButton() == java.awt.event.MouseEvent.BUTTON1) itemClickPress = e.getPoint();
+            }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                boolean plainClick = e.getButton() == java.awt.event.MouseEvent.BUTTON1
+                        && itemClickPress != null
+                        && itemClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                itemClickPress = null;
+                if (!plainClick) return;
+                int hit = hitItem(e.getY());
+                if (hit >= 0) fireItemClick(hit);
+            }
         });
+    }
+
+    /**
+     * 行命中反算（W6 批次 B 抽出，点击派发与 hover 同几何）：y 落入项带
+     * {@code [itemTop[i], itemTop[i]+itemH[i])} → 条目序；行间空隙（gapItem 组间带）/带外
+     * → -1。x 不参与（行带全宽，与 mouseMoved 同口径）。
+     */
+    private int hitItem(int y) {
+        ensureLayout(Math.max(getWidth(), 1));
+        if (itemTop == null) return -1;
+        for (int i = 0; i < items.size(); i++) {
+            if (y >= itemTop[i] && y < itemTop[i] + itemH[i]) return i;
+        }
+        return -1;
+    }
+
+    /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
+    private Point itemClickPress;
+
+    // ==================== 条目点击回调（W6 批次 B，T3） ====================
+
+    /**
+     * 条目点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> itemClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+
+    /**
+     * 注册条目点击监听（mouseReleased 左键、无拖拽（&lt;4px）且 hitItem 命中项带时回调
+     * 条目序（items 列表下标，与 hover 行命中同几何）；行间空隙不派发。
+     *
+     * @param l 监听器（null 抛 IAE）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addItemClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        itemClickListeners.add(l);
+    }
+
+    /** 注销条目点击监听（未注册时无操作）。 */
+    public void removeItemClickListener(java.util.function.Consumer<Integer> l) {
+        itemClickListeners.remove(l);
+    }
+
+    /** 条目点击派发（mouseReleased 左键无拖拽且 hitItem 命中时；内部）。 */
+    private void fireItemClick(int index) {
+        for (java.util.function.Consumer<Integer> l : itemClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(index));
+        }
     }
 
     // ==================== 批六 B3：可变 items（setItems 整组替换 / addItem 尾部追加） ====================
@@ -1138,6 +1196,87 @@ public class AstTimeline extends AstDisplayComponent {
             Graphics2D b3Gb = b3ImgBack.createGraphics();
             try { b3Mt.paint(b3Gb); } finally { b3Gb.dispose(); }
             assert AstTabs.samePixels(b3ImgDirect, b3ImgBack) : "往返 setItems 渲染应与构造等价";
+        }
+
+        // ===== W6 批次 B（T3）：条目点击回调 Robot 钉 =====
+        // 正钉（Robot 左键单击探针命中项带中心 → 恰派发一次，条目序与 hitItem 探针一致）
+        // + 反钉1 行间空隙（gapItem 组间带）不派发 + 反钉2 右键不派发 + 反钉3 拖拽
+        // （±40px release）不派发。夹具取无描述三条目（descClipped 全 false——「查看全部」
+        // 气泡是 hover 语义，钉内不参与，防弹层遮挡）。真窗 + Robot（AstChart ⑬ 先例形态，
+        // 经 AstHeatmap 矩阵件共用 helper）；finally 停泊光标（selfCheckParkCursor 纪律）。
+        // headless / Robot 不可用环境跳过（打印说明）。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robotT3 = null;
+            try {
+                robotT3 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstTimeline click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robotT3 != null) {
+                javax.swing.JFrame pinFrameT3 = null;
+                try {
+                    robotT3.setAutoDelay(40);
+                    List<Item> pinItems = new ArrayList<Item>();
+                    pinItems.add(new Item("2026-11-01", "条目甲", Type.PRIMARY));
+                    pinItems.add(new Item("2026-11-02", "条目乙", Type.SUCCESS));
+                    pinItems.add(new Item("2026-11-03", "条目丙", Type.WARNING));
+                    AstTimeline pinT3 = new AstTimeline(pinItems);
+                    pinFrameT3 = AstHeatmap.selfCheckMatrixHostFrame(pinT3);
+                    for (int i = 0; i < 20 && !pinT3.isShowing(); i++) AstChart.pumpEdt();
+                    assert pinT3.isShowing() : "T3 宿主窗应完成显示";
+                    robotT3.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降（布局缓存就绪）
+                    // 纵向探针：4px 步进扫 hitItem 找首个命中条目 → 该项带中心为点击点
+                    int probeT3 = -1;
+                    for (int y = 0; y < pinT3.getHeight() && probeT3 < 0; y += 4) {
+                        if (pinT3.hitItem(y) >= 0) probeT3 = pinT3.hitItem(y);
+                    }
+                    assert probeT3 >= 0 : "T3 探针应找到命中条目";
+                    final int hitXT3 = pinT3.getWidth() / 2;
+                    final int hitYT3 = pinT3.itemTop[probeT3] + pinT3.itemH[probeT3] / 2;
+                    final java.util.List<Integer> hitsT3 = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<Integer>());
+                    final java.util.function.Consumer<Integer> heldT3 =
+                            new java.util.function.Consumer<Integer>() {
+                                public void accept(Integer index) { hitsT3.add(index); }
+                            };
+                    pinT3.addItemClickListener(heldT3); // 强持有（局部 final 保命——A5）
+                    // 正钉：项带中心左键单击 → 恰派发一次，条目序与探针一致
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, hitXT3, hitYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "T3 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hitsT3.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hitsT3.size() == 1 : "T3 正钉：条目点击应恰派发一次, got " + hitsT3.size();
+                    assert hitsT3.get(0).intValue() == probeT3
+                            : "T3 正钉：派发条目序应与探针一致, got " + hitsT3.get(0) + " exp " + probeT3;
+                    // 反钉1：行间空隙（首项底与次项顶之间的 gapItem 带中点）→ 不派发
+                    int gapYT3 = pinT3.itemTop[0] + pinT3.itemH[0] + theme().getSpaceLg() / 2;
+                    assert pinT3.hitItem(gapYT3) == -1 : "T3 反钉1 前提：空隙点应无命中";
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, hitXT3, gapYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "T3 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsT3.size() == 1 : "T3 反钉1：行间空隙点击不应派发, got " + hitsT3.size();
+                    // 反钉2：右键（BUTTON3）命中项带 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, hitXT3, hitYT3,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "T3 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsT3.size() == 1 : "T3 反钉2：右键点击不应派发, got " + hitsT3.size();
+                    // 反钉3（W6 T3，评审 Important#2 口径）：press 后纵向拖出 40px 再 release → 不派发
+                    int dragDyT3 = hitYT3 + 40 < pinT3.getHeight() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, hitXT3, hitYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, dragDyT3)
+                            : "T3 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsT3.size() == 1 : "T3 反钉3：拖拽释放不应派发, got " + hitsT3.size();
+                } finally {
+                    if (pinFrameT3 != null) {
+                        AstChart.selfCheckParkCursor(robotT3, pinFrameT3); // 光标停左下角（AstChart ⑬ 纪律）
+                        pinFrameT3.dispose();
+                    }
+                }
+            }
         }
 
         System.out.println("AstTimeline self-check OK");

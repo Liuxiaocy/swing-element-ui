@@ -18,6 +18,7 @@ import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
 import java.awt.event.InputEvent;
@@ -129,6 +130,10 @@ public class AstGantt extends AstDisplayComponent {
     // shift 失真条跳变；换算输入全部取按下时刻，几何未变时与 msAt 逐位恒等）
     private int dragFrozenW = -1, dragFrozenLabelW = -1;
     private double dragDomMinD, dragDomMaxD;   // 按下时刻域界的 double 基准（冻结换算同式）
+
+    /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击
+     *  （与拖拽调度手势互斥：≥4px 的平移/单端调整 release 不派发任务条点击）。 */
+    private Point taskClickPress;
 
     /** ESC 取消监听：拖拽期挂 Toolkit（KEY_EVENT_MASK，焦点无关）/ 结束即摘（防泄漏）。 */
     private final AWTEventListener escListener = new AWTEventListener() {
@@ -353,6 +358,42 @@ public class AstGantt extends AstDisplayComponent {
          * @param newEnd   提交后结束（ms）
          */
         void onScheduled(GanttBar bar, long oldStart, long oldEnd, long newStart, long newEnd);
+    }
+
+    // ==================== 任务条点击回调（W6 批次 B，T3） ====================
+
+    /**
+     * 任务条点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     */
+    private final org.swelement.core.WeakListenerList<
+            java.util.function.BiConsumer<Integer, Integer>> taskClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+
+    /**
+     * 注册任务条点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（press→release 距离
+     * &lt; 4px——含 dragEnabled 开启下原地点击条身的不提交路径）且 {@code barAt} 命中条体时
+     * 回调 {@code (行号, 行内条序)}；命中几何与 hover 气泡同源（msAt/xAt 同一比例尺——
+     * 时间域缩放/组件变宽时坐标随域换算，行 y 按行带换算）。轨道空白处（行带内无条）、
+     * 拖拽平移/单端调整后的 release（仲裁例外：拖拽手势 ≥4px）不派发。
+     *
+     * @param l 监听器（null 抛 IAE）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addTaskClickListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        taskClickListeners.add(l);
+    }
+
+    /** 注销任务条点击监听（未注册时无操作）。 */
+    public void removeTaskClickListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        taskClickListeners.remove(l);
+    }
+
+    /** 任务条点击派发（mouseReleased 左键无拖拽且 barAt 命中时；内部）。 */
+    private void fireTaskClick(int row, int bar) {
+        for (java.util.function.BiConsumer<Integer, Integer> l : taskClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(row), Integer.valueOf(bar));
+        }
     }
 
     // ==================== 几何（paint/命中/自检共用） ====================
@@ -724,6 +765,9 @@ public class AstGantt extends AstDisplayComponent {
     }
 
     private void onPressed(MouseEvent e) {
+        // W6 批次 B：点击起点先于拖拽门记录（dragEnabled=false 时拖拽调度不参与，
+        // 点击手势仲裁仍需起点；与拖拽共享同一 press——互斥由 release 距离判据承担）
+        if (e.getButton() == MouseEvent.BUTTON1) taskClickPress = e.getPoint();
         if (!dragEnabled || data == null || dragMode != DRAG_NONE) return;
         if (e.getButton() != MouseEvent.BUTTON1) return;
         int[] hit = dragHitAt(e.getX(), e.getY());
@@ -779,20 +823,31 @@ public class AstGantt extends AstDisplayComponent {
     }
 
     private void onReleased(MouseEvent e) {
-        if (dragMode == DRAG_NONE) return;
-        if (e.getButton() != MouseEvent.BUTTON1) return;
-        final int r = dragRow, b = dragBar;
-        final long os = dragOrigStart, oe = dragOrigEnd, ns = dragCurStart, ne = dragCurEnd;
-        GanttBar oldBar = data.getBar(r, b);
-        endDragState();
-        if (ns == os && ne == oe) return; // 原地点击/零位移 → 不提交不回调
-        GanttBar nb = new GanttBar(ns, ne, oldBar.getLabel(), oldBar.getCategory());
-        data.setBar(r, b, nb);
-        repaint();
-        if (scheduleListener != null) {
-            scheduleListener.onScheduled(nb, os, oe, ns, ne);   // legacy 槽先（原体）
+        // W6 批次 B：先结算点击手势判据（与拖拽调度共存——零位移原地点击在拖拽路径是
+        // 「不提交不回调」，在点击路径恰是有效单击；≥4px 拖拽则两者皆不发）
+        boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                && taskClickPress != null
+                && taskClickPress.distance(e.getPoint()) < 4.0;
+        taskClickPress = null;
+        if (dragMode != DRAG_NONE && e.getButton() == MouseEvent.BUTTON1) {
+            final int r = dragRow, b = dragBar;
+            final long os = dragOrigStart, oe = dragOrigEnd, ns = dragCurStart, ne = dragCurEnd;
+            GanttBar oldBar = data.getBar(r, b);
+            endDragState();
+            if (ns != os || ne != oe) { // 原地点击/零位移 → 不提交不回调（改跳过不整段 return，让点击路径继续）
+                GanttBar nb = new GanttBar(ns, ne, oldBar.getLabel(), oldBar.getCategory());
+                data.setBar(r, b, nb);
+                repaint();
+                if (scheduleListener != null) {
+                    scheduleListener.onScheduled(nb, os, oe, ns, ne);   // legacy 槽先（原体）
+                }
+                for (ScheduleListener l : scheduleListeners.snapshot()) l.onScheduled(nb, os, oe, ns, ne);   // A5 多播
+            }
         }
-        for (ScheduleListener l : scheduleListeners.snapshot()) l.onScheduled(nb, os, oe, ns, ne);   // A5 多播
+        if (!plainClick) return; // 拖拽（≥4px）/非左键/无按下记录 → 不派发点击（仲裁例外）
+        int[] rb = barAt(e.getX(), e.getY());   // 命中反算与 hover 同源（:612 段同几何）
+        if (rb == null) return;                 // 轨道空白/行带外 → 不派发
+        fireTaskClick(rb[0], rb[1]);
     }
 
     /** 光标反馈：可拖热区条身 MOVE / 起点 W / 终点 E，其余默认；仅开启拖拽时生效。 */
@@ -1790,7 +1845,117 @@ public class AstGantt extends AstDisplayComponent {
         }
         if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
 
+        // ---- W6 批次 B（T3）：任务条点击回调 Robot 钉 ----
+        // 正钉（默认 dragEnabled=false）：探针命中条中心左键单击 → 恰派发一次 (行,条)；
+        // 反钉1：轨道空白处（行带内无条——时间域右缘）不派发；正钉2（dragEnabled=true
+        // 原地点击）：零位移不提交路径仍是有效单击 → 派发且数据不变；反钉2（仲裁例外）：
+        // 条身水平拖 40px 再 release（整体平移提交）→ 不派发。真窗+Robot（AstChart ⑬ 先例
+        // 形态，经 AstHeatmap 矩阵件共用 helper——本件不继承 AstChart 不能复用其形参版本）；
+        // 子钉间 EDT 上取消 hover 气泡（共享弹层防遮挡后续点击）；finally 停泊光标
+        // （selfCheckParkCursor 纪律——门禁防 flake）。headless / Robot 不可用环境跳过。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robotT3 = null;
+            try {
+                robotT3 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstGantt click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robotT3 != null) {
+                javax.swing.JFrame pinFrameT3 = null;
+                try {
+                    robotT3.setAutoDelay(40);
+                    AstGantt pinT3 = new AstGantt();
+                    pinT3.setGanttData(freshDragFixture(BASE));
+                    pinFrameT3 = AstHeatmap.selfCheckMatrixHostFrame(pinT3);
+                    for (int i = 0; i < 20 && !pinT3.isShowing(); i++) AstChart.pumpEdt();
+                    assert pinT3.isShowing() : "T3 宿主窗应完成显示";
+                    robotT3.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    // 网格探针：4px 步进扫 barAt 找首个命中 (行,条) → 条体中心为点击点
+                    int prT3 = -1, pbT3 = -1;
+                    for (int y = 0; y < pinT3.getHeight() && prT3 < 0; y += 4) {
+                        for (int x = 0; x < pinT3.getWidth(); x += 4) {
+                            int[] rbT3 = pinT3.barAt(x, y);
+                            if (rbT3 != null) { prT3 = rbT3[0]; pbT3 = rbT3[1]; break; }
+                        }
+                    }
+                    assert prT3 >= 0 : "T3 网格探针应找到命中条";
+                    GanttBar barT3 = pinT3.getGanttData().getBar(prT3, pbT3);
+                    int wT3 = pinT3.getWidth();
+                    int labelWT3 = pinT3.labelColumnWidth(wT3);
+                    final int barXT3 = (int) Math.round(
+                            pinT3.xAt((barT3.getStartMs() + barT3.getEndMs()) / 2, wT3, labelWT3));
+                    final int barYT3 = pinT3.bandTop() + prT3 * ROW_H + ROW_H / 2;
+                    final java.util.List<int[]> hitsT3 = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<int[]>());
+                    final java.util.function.BiConsumer<Integer, Integer> heldT3 =
+                            new java.util.function.BiConsumer<Integer, Integer>() {
+                                public void accept(Integer row, Integer bar) {
+                                    hitsT3.add(new int[]{row.intValue(), bar.intValue()});
+                                }
+                            };
+                    pinT3.addTaskClickListener(heldT3); // 强持有（局部 final 保命——A5）
+                    // 正钉：条体中心左键单击 → 恰派发一次，(行,条) 与探针一致
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, barXT3, barYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "T3 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hitsT3.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hitsT3.size() == 1 : "T3 正钉：条点击应恰派发一次, got " + hitsT3.size();
+                    assert hitsT3.get(0)[0] == prT3 && hitsT3.get(0)[1] == pbT3
+                            : "T3 正钉：派发(行,条)应与探针一致, got (" + hitsT3.get(0)[0] + ","
+                              + hitsT3.get(0)[1] + ") exp (" + prT3 + "," + pbT3 + ")";
+                    cancelPinHover(pinT3);
+                    // 反钉1：轨道空白处（行 1 中心、时间域右缘 3px 内——所有条之后）→ 不派发
+                    int blankYT3 = pinT3.bandTop() + ROW_H + ROW_H / 2;
+                    int blankXT3 = pinT3.getWidth() - 3;
+                    assert pinT3.barAt(blankXT3, blankYT3) == null : "T3 反钉1 前提：空白点应无命中";
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, blankXT3, blankYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "T3 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsT3.size() == 1 : "T3 反钉1：轨道空白点击不应派发, got " + hitsT3.size();
+                    cancelPinHover(pinT3);
+                    // 正钉2（dragEnabled=true 原地点击）：零位移 = 不提交路径的有效单击 → 仍派发
+                    pinT3.setDragEnabled(true);
+                    long sBeforeT3 = pinT3.getGanttData().getBar(prT3, pbT3).getStartMs();
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, barXT3, barYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "T3 正钉2 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hitsT3.size() < 2; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hitsT3.size() == 2 && hitsT3.get(1)[0] == prT3 && hitsT3.get(1)[1] == pbT3
+                            : "T3 正钉2：dragEnabled 原地点击应仍派发 (行,条), got " + hitsT3.size();
+                    assert pinT3.getGanttData().getBar(prT3, pbT3).getStartMs() == sBeforeT3
+                            : "T3 正钉2：零位移不应提交数据";
+                    cancelPinHover(pinT3);
+                    // 反钉2（仲裁例外）：条身水平拖 40px 再 release（整体平移提交）→ 不派发
+                    int dragDxT3 = barXT3 + 40 < pinT3.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, barXT3, barYT3,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDxT3, 0)
+                            : "T3 反钉2 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsT3.size() == 2 : "T3 反钉2：拖拽平移 release 不应派发, got " + hitsT3.size();
+                } finally {
+                    if (pinFrameT3 != null) {
+                        AstChart.selfCheckParkCursor(robotT3, pinFrameT3); // 光标停左下角（AstChart ⑬ 纪律）
+                        pinFrameT3.dispose();
+                    }
+                }
+            }
+        }
+
         System.out.println("AstGantt self-check OK");
+    }
+
+    /**
+     * T3 钉辅助：EDT 上取消 hover 气泡（停待触发定时器 + 收共享弹层）——Robot 逐钉 move
+     * 会反复重臂气泡 Timer，弹层一旦先于下一钉出现会遮挡其原生点击（门禁防 flake）。
+     */
+    private static void cancelPinHover(final AstGantt pin) {
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() { pin.cancelHover(); }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /**

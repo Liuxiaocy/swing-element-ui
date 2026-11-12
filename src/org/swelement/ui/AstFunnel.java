@@ -32,6 +32,8 @@ public class AstFunnel extends AstDisplayComponent {
     private ChartData data;
     private ChartPalette palette;
     private int hoverIndex = -1;
+    /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
+    private Point stageClickPress;
 
     /** 数据变更 → 重绘（存为字段，setData 时先解挂旧数据的监听，防重复挂载泄漏——评审中-2）。 */
     private final ChartData.ChartDataListener dataListener = new ChartData.ChartDataListener() {
@@ -40,7 +42,8 @@ public class AstFunnel extends AstDisplayComponent {
 
     /**
      * 构造漏斗图：注册 enter 入场通道、解析主题色板、装载数据并安装 hover 监听
-     * （mouseMoved/exited 同一 adapter 双注册 + 事件掩码启用）。
+     * （mouseMoved/exited 同一 adapter 双注册 + 事件掩码启用；W6 批次 B 起 press/release
+     * 段点击手势仲裁也挂该 adapter——见 {@link #addStageClickListener}）。
      *
      * @param data 图表数据（第一可见系列的正值为各层值；null 抛 IAE）
      * @throws IllegalArgumentException data 为 null
@@ -54,6 +57,20 @@ public class AstFunnel extends AstDisplayComponent {
             public void mouseMoved(MouseEvent e) { onMoved(e); }
             public void mouseExited(MouseEvent e) {
                 if (hoverIndex != -1) { hoverIndex = -1; repaint(); }
+            }
+            // W6 批次 B（T3）：段点击手势仲裁挂同一 adapter（本件 moved/exited 双注册件）——
+            // BUTTON1 按下记起点，release 距离 <4px 才算点击（AstHeatmap 统一口径）
+            public void mousePressed(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) stageClickPress = e.getPoint();
+            }
+            public void mouseReleased(MouseEvent e) {
+                boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                        && stageClickPress != null
+                        && stageClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                stageClickPress = null;
+                if (!plainClick) return;
+                int hit = stageAt(e.getPoint());
+                if (hit >= 0) fireStageClick(hit);
             }
         };
         // MOUSE_MOVED 只派发给 addMouseMotionListener 注册的监听器（enableEvents 只保证
@@ -86,10 +103,19 @@ public class AstFunnel extends AstDisplayComponent {
     public ChartData getChartData() { return data; }
 
     private void onMoved(MouseEvent e) {
-        Rectangle[] layers = lastLayers.toArray(new Rectangle[0]);
-        int hit = -1;
-        for (int i = 0; i < layers.length; i++) if (layers[i].contains(e.getPoint())) { hit = i; break; }
+        int hit = stageAt(e.getPoint());
         if (hit != hoverIndex) { hoverIndex = hit; repaint(); }
+    }
+
+    /**
+     * 命中段反算（W6 批次 B 抽出，点击派发与 hover 同几何）：组件坐标 → 绘制段序。
+     * lastLayers 首含矩形（梯形外接矩形口径，负值/NaN 段不入 lastLayers → 不命中）。
+     */
+    private int stageAt(Point p) {
+        if (p == null) return -1;
+        Rectangle[] layers = lastLayers.toArray(new Rectangle[0]);
+        for (int i = 0; i < layers.length; i++) if (layers[i].contains(p)) return i;
+        return -1;
     }
 
     private final List<Rectangle> lastLayers = new ArrayList<Rectangle>();
@@ -194,6 +220,40 @@ public class AstFunnel extends AstDisplayComponent {
             out.add(i < vals.size() ? vals.get(i) : null);
         }
         return out;
+    }
+
+    // ==================== 段点击回调（W6 批次 B，T3） ====================
+
+    /**
+     * 段点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 负载 = 绘制段序（正值可见段序列的下标，与 hoverIndex 同空间——负值/NaN 段不画不命中，
+     * 故段序与类目序在含负值数据时不同，业务侧按 {@code lastNames} 语义对齐）。
+     */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> stageClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+
+    /**
+     * 注册段点击监听（mouseReleased 左键、无拖拽（&lt;4px）且命中梯形段时回调段序；
+     * 段间空隙/组件区外不派发；命中几何与 hover 同源 {@code lastLayers}）。
+     *
+     * @param l 监听器（null 抛 IAE）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addStageClickListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        stageClickListeners.add(l);
+    }
+
+    /** 注销段点击监听（未注册时无操作）。 */
+    public void removeStageClickListener(java.util.function.Consumer<Integer> l) {
+        stageClickListeners.remove(l);
+    }
+
+    /** 段点击派发（mouseReleased 左键无拖拽且 stageAt 命中时；内部）。 */
+    private void fireStageClick(int stage) {
+        for (java.util.function.Consumer<Integer> l : stageClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(stage));
+        }
     }
 
     // ==================== 自检 ====================
@@ -309,6 +369,89 @@ public class AstFunnel extends AstDisplayComponent {
             render(dup); // data=null 绘制安全（空白）
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+        // ⑩ W6 批次 B 段点击钉（T3）：正钉（Robot 左键单击探针命中段中心 → 恰派发一次，
+        //     段序与 stageAt 探针一致）+ 反钉1 段间空隙（LAYER_GAP 带）不派发 + 反钉2 右键
+        //     不派发 + 反钉3 拖拽（±40px release）不派发。真窗（JFrame+pack 宿主，Wave5 T1
+        //     教训：裸 JPanel 不触发 notify）+ Robot 原生点击（AstChart ⑬ 先例形态，经
+        //     AstHeatmap 矩阵件共用 helper——本件不继承 AstChart）；命中段由 4px 网格探针经
+        //     stageAt 定位（不写死坐标）；finally 停泊光标（selfCheckParkCursor 纪律——
+        //     防残留位注入后续真窗探针，门禁防 flake）。headless / Robot 不可用环境跳过。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot10 = null;
+            try {
+                robot10 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstFunnel click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robot10 != null) {
+                boolean animPrev10 = org.swelement.core.Animator.isAnimationsEnabled();
+                javax.swing.JFrame pinFrame10 = null;
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // enter 直接落终值——几何确定
+                    robot10.setAutoDelay(40);
+                    AstFunnel pin10 = new AstFunnel(sample());
+                    pin10.setSize(280, 240);
+                    pinFrame10 = AstHeatmap.selfCheckMatrixHostFrame(pin10);
+                    for (int i = 0; i < 20 && !pin10.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin10.isShowing() : "⑩ 宿主窗应完成显示";
+                    robot10.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降（lastLayers 就绪）
+                    // 网格探针：4px 步进扫 stageAt 找首个命中段 → 该段矩形中心为点击点
+                    int probe10 = -1;
+                    for (int y = 0; y < pin10.getHeight() && probe10 < 0; y += 4) {
+                        for (int x = 0; x < pin10.getWidth(); x += 4) {
+                            if (pin10.stageAt(new Point(x, y)) >= 0) { probe10 = pin10.stageAt(new Point(x, y)); break; }
+                        }
+                    }
+                    assert probe10 >= 0 : "⑩ 网格探针应找到命中段";
+                    Rectangle seg10 = pin10.lastLayers.get(probe10);
+                    final int hitX10 = seg10.x + seg10.width / 2;
+                    final int hitY10 = seg10.y + seg10.height / 2;
+                    final java.util.List<Integer> hits10 = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<Integer>());
+                    final java.util.function.Consumer<Integer> held10 =
+                            new java.util.function.Consumer<Integer>() {
+                                public void accept(Integer stage) { hits10.add(stage); }
+                            };
+                    pin10.addStageClickListener(held10); // 强持有（局部 final 保命——A5）
+                    // 正钉：命中段中心左键单击 → 恰派发一次，段序与探针一致
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin10, hitX10, hitY10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩ 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits10.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits10.size() == 1 : "⑩ 正钉：段点击应恰派发一次, got " + hits10.size();
+                    assert hits10.get(0).intValue() == probe10
+                            : "⑩ 正钉：派发段序应与探针一致, got " + hits10.get(0) + " exp " + probe10;
+                    // 反钉1：段间空隙（首段底与次段顶之间的 LAYER_GAP 带中点）→ 不派发
+                    Rectangle top10 = pin10.lastLayers.get(0);
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin10,
+                            pin10.getWidth() / 2, top10.y + top10.height + LAYER_GAP / 2,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩ 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits10.size() == 1 : "⑩ 反钉1：段间空隙点击不应派发, got " + hits10.size();
+                    // 反钉2：右键（BUTTON3）命中段 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin10, hitX10, hitY10,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑩ 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits10.size() == 1 : "⑩ 反钉2：右键点击不应派发, got " + hits10.size();
+                    // 反钉3（W6 T3，评审 Important#2 口径）：press 后拖出 40px 再 release → 不派发
+                    int dragDx10 = hitX10 + 40 < pin10.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin10, hitX10, hitY10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx10, 0)
+                            : "⑩ 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits10.size() == 1 : "⑩ 反钉3：拖拽释放不应派发, got " + hits10.size();
+                } finally {
+                    if (pinFrame10 != null) {
+                        AstChart.selfCheckParkCursor(robot10, pinFrame10); // 光标停左下角（AstChart ⑬ 纪律）
+                        pinFrame10.dispose();
+                    }
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev10);
+                }
+            }
         }
         System.out.println("AstFunnel self-check OK");
     }

@@ -189,10 +189,107 @@ public class AstSankey extends AstDisplayComponent {
     private void initInteractions() {
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) { clearHover(); }
+            // W6 批次 B（T3）：节点/连线点击手势仲裁（AstHeatmap 统一口径：左键 + 无拖拽 <4px）
+            @Override public void mousePressed(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) sankeyClickPress = e.getPoint();
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                        && sankeyClickPress != null
+                        && sankeyClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                sankeyClickPress = null;
+                if (!plainClick) return;
+                // 命中顺序与 hover 同序：节点优先于连线（重叠容差带内）
+                int n = hitNode(e.getX(), e.getY());
+                if (n >= 0) {
+                    fireNodeClick(data.getNodes().get(n));
+                    return;
+                }
+                int l = hitRibbon(e.getX(), e.getY());
+                if (l >= 0) fireLinkClick(linkForRibbon(l));
+            }
         });
         addMouseMotionListener(new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e) { onMoved(e); }
         });
+    }
+
+    /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
+    private Point sankeyClickPress;
+
+    /**
+     * 缎带下标 → 当前数据 {@link SankeyData.Link} 实例（src/dst/值与缎带三元组一致者）。
+     * 缎带与 {@code getLinks()} 同序构造（消费侧重排原位替换），常态即同下标；换数据未
+     * 重绘的陈旧窗口内三元组已不在当前数据 → 返回 null 不派发（{@link #hitNode} 陈旧
+     * 布局守卫同语义——不得在 Swing 监听器内派发失配链接）。
+     */
+    private SankeyData.Link linkForRibbon(int ribbonIndex) {
+        if (lastRibbons == null || data == null) return null;
+        Ribbon r = lastRibbons.get(ribbonIndex);
+        for (SankeyData.Link lk : data.getLinks()) {
+            if (lk.getSrc().equals(r.src) && lk.getDst().equals(r.dst)
+                    && lk.getValue() == r.value) {
+                return lk;
+            }
+        }
+        return null;
+    }
+
+    // ==================== 节点/连线点击回调（W6 批次 B，T3） ====================
+
+    /** 节点点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> nodeClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+
+    /** 连线点击监听注册表（A5 弱引用多播——同上）。 */
+    private final org.swelement.core.WeakListenerList<
+            java.util.function.Consumer<SankeyData.Link>> linkClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<SankeyData.Link>>();
+
+    /**
+     * 注册节点点击监听（mouseReleased 左键、无拖拽（&lt;4px）且 {@code hitNode} 命中
+     * 节点矩形时回调节点名；节点命中优先于连线（重叠容差带内））。
+     *
+     * @param l 监听器（null 抛 IAE）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addNodeClickListener(java.util.function.Consumer<String> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        nodeClickListeners.add(l);
+    }
+
+    /** 注销节点点击监听（未注册时无操作）。 */
+    public void removeNodeClickListener(java.util.function.Consumer<String> l) {
+        nodeClickListeners.remove(l);
+    }
+
+    /**
+     * 注册连线点击监听（mouseReleased 左键、无拖拽（&lt;4px）且未命中节点而
+     * {@code hitRibbon} 命中缎带时回调 {@link SankeyData.Link} 实例（src/dst/值）；
+     * 连中点取样在缎带 y 带内（源/目标端线性插值），节点矩形区不达此路径）。
+     *
+     * @param l 监听器（null 抛 IAE）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addLinkClickListener(java.util.function.Consumer<SankeyData.Link> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        linkClickListeners.add(l);
+    }
+
+    /** 注销连线点击监听（未注册时无操作）。 */
+    public void removeLinkClickListener(java.util.function.Consumer<SankeyData.Link> l) {
+        linkClickListeners.remove(l);
+    }
+
+    /** 节点点击派发（mouseReleased 左键无拖拽且 hitNode 命中时；内部）。 */
+    private void fireNodeClick(String node) {
+        for (java.util.function.Consumer<String> l : nodeClickListeners.snapshot()) l.accept(node);
+    }
+
+    /** 连线点击派发（mouseReleased 左键无拖拽且 hitRibbon 命中时；内部；link null 不派发）。 */
+    private void fireLinkClick(SankeyData.Link link) {
+        if (link == null) return;
+        for (java.util.function.Consumer<SankeyData.Link> l : linkClickListeners.snapshot()) l.accept(link);
     }
 
     private void resetTransient() {
@@ -673,7 +770,183 @@ public class AstSankey extends AstDisplayComponent {
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(true);
         }
+        // ⑩-a 节点优先钉（W6 批次 B T3，合成事件离屏）：「乙」节点矩形左缘与甲→乙缎带
+        //     x 上界（tx，HIT_TOL 容差带）同点双命中（hitNode≥0 且 hitRibbon≥0）→
+        //     只派发节点、不派发连线（与 hover 命中顺序同序）。
+        {
+            AstSankey pp = new AstSankey(demoData());
+            pp.setSize(480, 320);
+            render(pp);   // lastLayout/lastRibbons/lastNodeNames 就绪（离屏）
+            Point2D.Double pb = pp.lastLayout.nodePosition("乙");
+            int rx = pp.lastPad + (int) Math.round(pb.x);
+            int cy = pp.lastPad + (int) Math.round(pb.y)
+                    + Math.max(1, (int) Math.round(pp.lastLayout.nodeHeight("乙"))) / 2;
+            int dualX = -1;
+            for (int dx = 0; dx <= 2; dx++) {
+                int x = rx + dx;
+                if (pp.hitNode(x, cy) >= 0 && pp.hitRibbon(x, cy) >= 0) { dualX = x; break; }
+            }
+            assert dualX >= 0 : "⑩-a 前提：乙 左缘容差带应存在节点/缎带双命中点";
+            final java.util.List<String> pNodes = java.util.Collections.synchronizedList(
+                    new java.util.ArrayList<String>());
+            final java.util.List<SankeyData.Link> pLinks = java.util.Collections.synchronizedList(
+                    new java.util.ArrayList<SankeyData.Link>());
+            final java.util.function.Consumer<String> heldPN = new java.util.function.Consumer<String>() {
+                public void accept(String n) { pNodes.add(n); }
+            };
+            final java.util.function.Consumer<SankeyData.Link> heldPL =
+                    new java.util.function.Consumer<SankeyData.Link>() {
+                        public void accept(SankeyData.Link l) { pLinks.add(l); }
+                    };
+            pp.addNodeClickListener(heldPN);   // 强持有（局部 final 保命——A5）
+            pp.addLinkClickListener(heldPL);
+            syntheticClick(pp, dualX, cy);
+            assert pNodes.size() == 1 && "乙".equals(pNodes.get(0)) && pLinks.isEmpty()
+                    : "⑩-a 双命中点应只派发节点（优先）, nodes=" + pNodes + " links=" + pLinks.size();
+            pp.removeNodeClickListener(heldPN);
+            pp.removeLinkClickListener(heldPL);
+        }
+        // ⑩-b Robot 钉（真窗，AstChart ⑬ 先例形态，经 AstHeatmap 矩阵件共用 helper）：
+        //     正钉1 节点（网格探针命中节点中心 → 恰派发一次节点名）；正钉2 连线（甲→乙缎带
+        //     中点——取样避开节点重叠带 → Link 断言 src/dst/值）；反钉1 空白（左上角 pad 外）
+        //     不派发；反钉2 右键不派发；反钉3 拖拽（±40px release）不派发。子钉间 EDT 收起
+        //     tooltip（onMoved 即时 showTip，防弹层遮挡后续点击）；finally 停泊光标
+        //     （selfCheckParkCursor 纪律）。headless / Robot 不可用环境跳过（打印说明）。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot10 = null;
+            try {
+                robot10 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstSankey click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robot10 != null) {
+                javax.swing.JFrame pinFrame10 = null;
+                try {
+                    robot10.setAutoDelay(40);
+                    AstSankey pin = new AstSankey(demoData());
+                    pin.setSize(480, 320);
+                    pinFrame10 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "⑩-b 宿主窗应完成显示";
+                    robot10.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降
+                    // 网格探针：4px 步进扫 hitNode 找首个命中节点 → 节点矩形中心为点击点
+                    int pn = -1;
+                    for (int y = 0; y < pin.getHeight() && pn < 0; y += 4) {
+                        for (int x = 0; x < pin.getWidth(); x += 4) {
+                            if (pin.hitNode(x, y) >= 0) { pn = pin.hitNode(x, y); break; }
+                        }
+                    }
+                    assert pn >= 0 : "⑩-b 网格探针应找到命中节点";
+                    String probeName = pin.data.getNodes().get(pn);
+                    Point2D.Double p10 = pin.lastLayout.nodePosition(probeName);
+                    final int ncx10 = pin.lastPad + (int) Math.round(p10.x) + NODE_W / 2;
+                    final int ncy10 = pin.lastPad + (int) Math.round(p10.y)
+                            + Math.max(1, (int) Math.round(pin.lastLayout.nodeHeight(probeName))) / 2;
+                    // 注：探针节点（乙，全高列首命中）中心 x 带恰有跨列缎带（甲→丙）经过
+                    // （缎带绘于节点下层）——正钉1 即真实的「重叠带节点优先」场景，不断言
+                    // 纯节点命中，由 nodes=1 且 links 空承担优先级判定。
+                    // 连线点击点：甲→乙（缎带 0，水平缎带）中点——取样避开节点重叠带
+                    SankeyLayout.Segment s10 = pin.lastRibbons.get(0).seg;
+                    final int lmx10 = pin.lastPad + (int) Math.round((s10.sx + s10.tx) / 2.0);
+                    final int lmy10 = pin.lastPad + (int) Math.round(
+                            ((s10.sy0 + s10.sy1) / 2.0 + (s10.ty0 + s10.ty1) / 2.0) / 2.0);
+                    assert pin.hitNode(lmx10, lmy10) == -1 : "⑩-b 前提：连中点应避开节点带";
+                    assert pin.hitRibbon(lmx10, lmy10) == 0
+                            : "⑩-b 前提：连中点应命中缎带 0, got " + pin.hitRibbon(lmx10, lmy10);
+                    final java.util.List<String> nodeHits = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<String>());
+                    final java.util.List<SankeyData.Link> linkHits = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<SankeyData.Link>());
+                    final java.util.function.Consumer<String> heldNode =
+                            new java.util.function.Consumer<String>() {
+                                public void accept(String n) { nodeHits.add(n); }
+                            };
+                    final java.util.function.Consumer<SankeyData.Link> heldLink =
+                            new java.util.function.Consumer<SankeyData.Link>() {
+                                public void accept(SankeyData.Link l) { linkHits.add(l); }
+                            };
+                    pin.addNodeClickListener(heldNode);   // 强持有（局部 final 保命——A5）
+                    pin.addLinkClickListener(heldLink);
+                    // 正钉1：节点中心左键单击 → 恰派发一次节点名
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, ncx10, ncy10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩-b 正钉1 Robot 点击应执行";
+                    for (int i = 0; i < 25 && nodeHits.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert nodeHits.size() == 1 && linkHits.isEmpty()
+                            : "⑩-b 正钉1：节点点击应恰派发一次且不派发连线, nodes=" + nodeHits.size()
+                              + " links=" + linkHits.size();
+                    assert probeName.equals(nodeHits.get(0))
+                            : "⑩-b 正钉1：派发节点名应与探针一致, got " + nodeHits.get(0) + " exp " + probeName;
+                    cancelPinTip(pin);
+                    // 正钉2：缎带中点左键单击 → 恰派发一次 Link（src/dst/值）
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, lmx10, lmy10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩-b 正钉2 Robot 点击应执行";
+                    for (int i = 0; i < 25 && linkHits.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert linkHits.size() == 1 && nodeHits.size() == 1
+                            : "⑩-b 正钉2：连线点击应恰派发一次且不派发节点, links=" + linkHits.size()
+                              + " nodes=" + nodeHits.size();
+                    SankeyData.Link lk = linkHits.get(0);
+                    assert "甲".equals(lk.getSrc()) && "乙".equals(lk.getDst()) && lk.getValue() == 30d
+                            : "⑩-b 正钉2：Link 应为 甲→乙 值 30, got " + lk.getSrc() + "→"
+                              + lk.getDst() + " " + lk.getValue();
+                    cancelPinTip(pin);
+                    // 反钉1：空白（左上角 pad 带外）→ 双监听器均不派发
+                    assert pin.hitNode(1, 1) == -1 && pin.hitRibbon(1, 1) == -1
+                            : "⑩-b 反钉1 前提：空白点应无命中";
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, 1, 1,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩-b 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert nodeHits.size() == 1 && linkHits.size() == 1
+                            : "⑩-b 反钉1：空白点击不应派发, nodes=" + nodeHits.size() + " links=" + linkHits.size();
+                    cancelPinTip(pin);
+                    // 反钉2：右键（BUTTON3）节点中心 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, ncx10, ncy10,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑩-b 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert nodeHits.size() == 1 && linkHits.size() == 1
+                            : "⑩-b 反钉2：右键点击不应派发, nodes=" + nodeHits.size() + " links=" + linkHits.size();
+                    cancelPinTip(pin);
+                    // 反钉3（W6 T3，评审 Important#2 口径）：press 后拖出 40px 再 release → 不派发
+                    int dragDx10 = ncx10 + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, ncx10, ncy10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx10, 0)
+                            : "⑩-b 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert nodeHits.size() == 1 && linkHits.size() == 1
+                            : "⑩-b 反钉3：拖拽释放不应派发, nodes=" + nodeHits.size() + " links=" + linkHits.size();
+                } finally {
+                    if (pinFrame10 != null) {
+                        AstChart.selfCheckParkCursor(robot10, pinFrame10); // 光标停左下角（AstChart ⑬ 纪律）
+                        pinFrame10.dispose();
+                    }
+                }
+            }
+        }
         System.out.println("AstSankey self-check OK");
+    }
+
+    /** T3 钉辅助：合成单击（press→release 同点，BUTTON1）派发给组件（离屏优先级探针用，
+     *  AstChart.drag 先例形态）。 */
+    private static void syntheticClick(AstSankey c, int x, int y) {
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED,
+                System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                x, y, 1, false, MouseEvent.BUTTON1));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED,
+                System.currentTimeMillis(), 0, x, y, 1, false, MouseEvent.BUTTON1));
+    }
+
+    /** T3 钉辅助：EDT 上收起 tooltip 浮层——onMoved 即时 showTip（无延时），弹层若先于
+     *  下一钉出现会遮挡其原生点击（门禁防 flake）。 */
+    private static void cancelPinTip(final AstSankey pin) {
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() { pin.hideTip(); }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /** 消费侧重排不变量：同一目标的缎带按源侧 y 中心升序，目标带自节点顶无缝平铺、不越出节点。 */
