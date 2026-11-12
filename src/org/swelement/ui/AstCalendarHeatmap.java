@@ -630,6 +630,14 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                             : "⑧ 反钉2 Robot 点击应执行";
                     for (int i = 0; i < 5; i++) AstChart.pumpEdt();
                     assert hits8.size() == 3 : "⑧ 反钉2：右键点击不应派发, got " + hits8.size();
+                    // 反钉3（W6 修复轮 1，评审 Important#2）：press 后拖出 40px 再 release（拖拽手势，
+                    //     release 落命中格邻格）→ 不派发（AstChart ⑬ 反钉3 同形态）
+                    int dragDx8 = hitX8 + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, hitX8, hitY8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx8, 0)
+                            : "⑧ 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits8.size() == 3 : "⑧ 反钉3：拖拽释放不应派发, got " + hits8.size();
                 } finally {
                     if (pinFrame8 != null) {
                         AstChart.selfCheckParkCursor(robot8, pinFrame8); // 光标停左下角——防残留位注入后续真窗探针

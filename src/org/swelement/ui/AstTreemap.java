@@ -722,6 +722,17 @@ public class AstTreemap extends AstDisplayComponent {
                     for (int i = 0; i < 5; i++) AstChart.pumpEdt();
                     assert hits10.size() == 1 : "⑩ 反钉2：右键点击不应派发, got " + hits10.size();
                     pin.drillUp(); // 右键 press 下钻副作用还原
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 还原布局沉降
+                    // 反钉3（W6 修复轮 1，评审 Important#2）：press 后拖出 40px 再 release（拖拽手势，
+                    //     release 落命中叶邻块）→ 不派发（AstChart ⑬ 反钉3 同形态；press 期任意键
+                    //     下钻副作用钉后还原）
+                    int dragDx10 = hitX10 + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, hitX10, hitY10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx10, 0)
+                            : "⑩ 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits10.size() == 1 : "⑩ 反钉3：拖拽释放不应派发, got " + hits10.size();
+                    pin.drillUp(); // 拖拽 press 下钻副作用还原
                 } finally {
                     if (pinFrame10 != null) {
                         AstChart.selfCheckParkCursor(robot10, pinFrame10); // 光标停左下角——防残留位注入后续真窗探针

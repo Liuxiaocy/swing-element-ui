@@ -260,8 +260,10 @@ public class AstHeatmap extends AstDisplayComponent {
     /**
      * 组件坐标 → 命中单元格：{@code Point.x=列、Point.y=行}；未 paint（无网格）、
      * 网格区外或空格（null 值格——NaN 槽位，V3 spec §5 空格不画不命中）返回 null。
-     * 行列命中与 hover/tooltip 同几何（onMoved 由此法共用）。
-     * W6 批次 B 提公开（审计：点击位置查询）。
+     * 行列命中与 paint 绘制节距同几何（{@code cellW/cellH + CELL_GAP} 整除节距 floor 取格，
+     * 格间 1px 间隙归属左/上格——AstWaferMap dieAt 同款语义）；onMoved（hover/tooltip）由此法共用。
+     * W6 批次 B 提公开（审计：点击位置查询）；W6 修复轮 1：根治命中/绘制几何发散——旧比例映射
+     * {@code dx*cols/W} 在非整除尺寸（W%cols≠0）下已绘格左缘像素误中前列，hover 描边随本修复对齐。
      *
      * @param p 组件坐标点
      * @return 命中格（x=col, y=row）；无命中 null
@@ -269,8 +271,10 @@ public class AstHeatmap extends AstDisplayComponent {
     public Point cellAt(Point p) {
         if (p == null || lastGrid == null || data == null) return null;
         if (p.x < lastGrid.x || p.y < lastGrid.y) return null;   // 负偏移截断守卫（二审：同族漏网件）
-        int col = (p.x - lastGrid.x) * data.getColCount() / Math.max(1, lastGrid.width);
-        int row = (p.y - lastGrid.y) * data.getRowCount() / Math.max(1, lastGrid.height);
+        int pitchW = cellW(lastGrid) + CELL_GAP;   // 与 paint 同源节距（cellW = floor(W/cols) − GAP）
+        int pitchH = cellH(lastGrid) + CELL_GAP;
+        int col = (p.x - lastGrid.x) / pitchW;
+        int row = (p.y - lastGrid.y) / pitchH;
         if (row < 0 || col < 0 || row >= data.getRowCount() || col >= data.getColCount()) return null;
         if (data.getValue(row, col) == null) return null;        // 空格不命中
         return new Point(col, row);
@@ -491,10 +495,10 @@ public class AstHeatmap extends AstDisplayComponent {
         }
         // ⑥ W6 批次 B 点击钉（T2）：格子点击回调——正钉（命中格中心 Robot 左键单击 → 恰派发
         //     一次，(row,col,value) 与模型一致、事件随附 BUTTON1）；反钉1 空格（NaN 槽位）中心
-        //     不派发；反钉2 网格区外（色条区）不派发；反钉3 右键不派发。真窗（JFrame+pack 宿主，
-        //     Wave5 T1 教训：裸 JPanel 不触发 notify）+ java.awt.Robot 原生点击（AstChart ⑬ 先例
-        //     形态）；命中格由 4px 网格探针经 cellAt 定位（不写死坐标）。headless / Robot 不可用
-        //     环境跳过（打印说明）。
+        //     不派发；反钉2 网格区外（色条区）不派发；反钉3 右键不派发；反钉4 拖拽（±40px 邻格
+        //     release）不派发（W6 修复轮 1 补）。真窗（JFrame+pack 宿主，Wave5 T1 教训：裸
+        //     JPanel 不触发 notify）+ java.awt.Robot 原生点击（AstChart ⑬ 先例形态）；命中格由
+        //     4px 网格探针经 cellAt 定位（不写死坐标）。headless / Robot 不可用环境跳过（打印说明）。
         if (!java.awt.GraphicsEnvironment.isHeadless()) {
             java.awt.Robot robot6 = null;
             try {
@@ -505,6 +509,7 @@ public class AstHeatmap extends AstDisplayComponent {
             if (robot6 != null) {
                 boolean animPrev6 = org.swelement.core.Animator.isAnimationsEnabled();
                 javax.swing.JFrame pinFrame6 = null;
+                javax.swing.JFrame pinFrame6b = null;
                 try {
                     org.swelement.core.Animator.setAnimationsEnabled(false); // fade 直接落终值——几何确定
                     robot6.setAutoDelay(40);
@@ -580,10 +585,89 @@ public class AstHeatmap extends AstDisplayComponent {
                             : "⑥ 反钉3 Robot 点击应执行";
                     for (int i = 0; i < 5; i++) AstChart.pumpEdt();
                     assert hits6.size() == 1 : "⑥ 反钉3：右键点击不应派发, got " + hits6.size();
+                    // 反钉4（W6 修复轮 1，评审 Important#2）：press 后拖出 40px 再 release（拖拽手势，
+                    //     release 落命中点邻格）→ 不派发（AstChart ⑬ 反钉3 同形态——helper 的
+                    //     dragDx 形参自此有判别力）
+                    int dragDx6 = hitX + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert selfCheckMatrixRobotClick(robot6, pin, hitX, hitY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDx6, 0)
+                            : "⑥ 反钉4 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits6.size() == 1 : "⑥ 反钉4：拖拽释放不应派发, got " + hits6.size();
+
+                    // ⑥-b 非整除尺寸钉（W6 修复轮 1，评审 Important#1）：grid.width % cols ≠ 0 时
+                    //     旧比例映射会把已绘格左缘像素误中前列（发散幅度随 W%cols 与节距变化）。
+                    //     断言：末列已绘格正中心 cellAt == 该列（评审处方）+ 末列左缘+1 命中该列
+                    //     （变异敏感点——纯中心在部分尺寸下两映射同果，左缘在余数 ≥2 时必发散）
+                    //     + 首列/末列中心 Robot 点击回调 col 正确。
+                    double[][] nbVals = new double[2][12];
+                    for (int r = 0; r < 2; r++) {
+                        for (int c = 0; c < 12; c++) nbVals[r][c] = (r * 12 + c) / 24d;
+                    }
+                    java.util.List<String> nbCols = new java.util.ArrayList<String>();
+                    for (int c = 0; c < 12; c++) nbCols.add("列" + (c + 1));
+                    AstHeatmap nb = new AstHeatmap(new HeatmapData(
+                            java.util.Arrays.asList("低", "高"), nbCols, nbVals),
+                            LinearColorScale.blueGreenRed());
+                    nb.setSize(320, 200);
+                    pinFrame6b = selfCheckMatrixHostFrame(nb);
+                    for (int i = 0; i < 20 && !nb.isShowing(); i++) AstChart.pumpEdt();
+                    assert nb.isShowing() : "⑥-b 宿主窗应完成显示";
+                    robot6.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    Rectangle nbGrid = nb.lastGrid;
+                    assert nbGrid != null && nbGrid.width % 12 >= 2
+                            : "⑥-b 前置：网格宽 % 12 应 ≥2（钉住发散场景）, w="
+                              + (nbGrid == null ? -1 : nbGrid.width);
+                    int nbCw = nb.cellWForTest(nbGrid), nbCh = nb.cellHForTest(nbGrid);
+                    int nbPitch = nbCw + CELL_GAP;
+                    int nbRowY = nbGrid.y + nbCh / 2;
+                    int nbFirstX = nbGrid.x + nbCw / 2;                          // 首列中心
+                    int nbLastX = nbGrid.x + 11 * nbPitch + nbCw / 2;            // 末列中心
+                    int nbEdgeX = nbGrid.x + 11 * nbPitch + 1;                   // 末列左缘+1（必在已绘格内）
+                    Point nbLastHit = nb.cellAt(new Point(nbLastX, nbRowY));
+                    assert nbLastHit != null && nbLastHit.x == 11 && nbLastHit.y == 0
+                            : "⑥-b 末列中心应命中 col 11, got " + (nbLastHit == null ? "null" : nbLastHit.x);
+                    Point nbEdgeHit = nb.cellAt(new Point(nbEdgeX, nbRowY));
+                    assert nbEdgeHit != null && nbEdgeHit.x == 11
+                            : "⑥-b 末列左缘+1 应命中 col 11（旧比例映射此处误中 10）, got "
+                              + (nbEdgeHit == null ? "null" : nbEdgeHit.x);
+                    final java.util.List<Integer> nbColsHit = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<Integer>());
+                    final CellClickListener heldNb = new CellClickListener() {
+                        public void cellClicked(int row, int col, java.lang.Double value,
+                                                java.awt.event.MouseEvent e) {
+                            nbColsHit.add(Integer.valueOf(col));
+                        }
+                    };
+                    nb.addCellClickListener(heldNb); // 强持有（局部 final 保命——A5）
+                    // Robot 点击：首列中心 → col 0；末列中心 → col 11；末列左缘+1 → col 11
+                    assert selfCheckMatrixRobotClick(robot6, nb, nbFirstX, nbRowY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑥-b Robot 点击（首列）应执行";
+                    for (int i = 0; i < 25 && nbColsHit.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert nbColsHit.size() == 1 && nbColsHit.get(0).intValue() == 0
+                            : "⑥-b 首列中心点击应回调 col 0, got " + nbColsHit;
+                    assert selfCheckMatrixRobotClick(robot6, nb, nbLastX, nbRowY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑥-b Robot 点击（末列）应执行";
+                    for (int i = 0; i < 25 && nbColsHit.size() < 2; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert nbColsHit.size() == 2 && nbColsHit.get(1).intValue() == 11
+                            : "⑥-b 末列中心点击应回调 col 11, got " + nbColsHit;
+                    assert selfCheckMatrixRobotClick(robot6, nb, nbEdgeX, nbRowY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑥-b Robot 点击（末列左缘）应执行";
+                    for (int i = 0; i < 25 && nbColsHit.size() < 3; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert nbColsHit.size() == 3 && nbColsHit.get(2).intValue() == 11
+                            : "⑥-b 末列左缘点击应回调 col 11, got " + nbColsHit;
                 } finally {
                     if (pinFrame6 != null) {
                         AstChart.selfCheckParkCursor(robot6, pinFrame6); // 光标停左下角——防残留位注入后续真窗探针（AstChart ⑬ 纪律）
                         pinFrame6.dispose();
+                    }
+                    if (pinFrame6b != null) {
+                        AstChart.selfCheckParkCursor(robot6, pinFrame6b);
+                        pinFrame6b.dispose();
                     }
                     org.swelement.core.Animator.setAnimationsEnabled(animPrev6);
                 }

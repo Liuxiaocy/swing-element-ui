@@ -1198,6 +1198,14 @@ public class AstWaferMap extends AstDisplayComponent {
                             : "⑹ 反钉2 Robot 点击应执行";
                     for (int i = 0; i < 5; i++) AstChart.pumpEdt();
                     assert hitsW.size() == 1 : "⑹ 反钉2：右键点击不应派发, got " + hitsW.size();
+                    // 反钉3（W6 修复轮 1，评审 Important#2）：press 后拖出 40px 再 release（拖拽手势，
+                    //     release 落命中 die 邻格）→ 不派发（AstChart ⑬ 反钉3 同形态）
+                    int dragDxW = hitX + 40 < pin.getWidth() - 4 ? 40 : -40;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotW6, pin, hitX, hitY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, dragDxW, 0)
+                            : "⑹ 反钉3 Robot 拖拽应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsW.size() == 1 : "⑹ 反钉3：拖拽释放不应派发, got " + hitsW.size();
                 } finally {
                     pin.cancelHover();                    // 停掉 hover 定时器防气泡迟挂
                     waferPopup.setVisible(false);        // 共享弹层强制收起（⑸ 同款收尾纪律）
