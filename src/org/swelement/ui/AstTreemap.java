@@ -62,6 +62,11 @@ public class AstTreemap extends AstDisplayComponent {
     /** hover 中的叶子矩形下标（lastRects 内）；无 hover 为 -1。 */
     private int hoverIndex = -1;
     private ScreenLayer tipLayer;
+    /** 叶子点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
+    private Point leafPressPoint;
+    /** press 期解析的路径名链快照（W6 批次 B）：release 时 current 可能已被 press 下钻切换，
+     *  路径链须在改根前解析；null = press 未命中叶 / 陈旧布局。 */
+    private String[] leafPressChain;
 
     /** root null → IAE。 */
     public AstTreemap(TreemapNode root) {
@@ -112,7 +117,26 @@ public class AstTreemap extends AstDisplayComponent {
 
     private void initInteractions() {
         addMouseListener(new MouseAdapter() {
-            @Override public void mousePressed(MouseEvent e) { onPressed(e); }
+            @Override public void mousePressed(MouseEvent e) {
+                // W6 批次 B：叶子点击链在改根前的 press 期解析快照（onPressed 下钻会切 current，
+                // release 时 lastRects/current 可能已换代）
+                if (e.getButton() == MouseEvent.BUTTON1) {
+                    leafPressPoint = e.getPoint();
+                    int idx = rectAt(e.getX(), e.getY());
+                    leafPressChain = idx < 0 ? null : leafPathChain(lastRects.get(idx));
+                }
+                onPressed(e);
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                        && leafPressPoint != null
+                        && leafPressPoint.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                String[] chain = leafPressChain;
+                leafPressPoint = null;
+                leafPressChain = null;
+                if (!plainClick || chain == null) return; // 间隙/留白或陈旧布局 press 不派发
+                fireLeafClick(chain);
+            }
             @Override public void mouseExited(MouseEvent e) { clearHover(); }
         });
         addMouseMotionListener(new MouseAdapter() {
@@ -179,6 +203,54 @@ public class AstTreemap extends AstDisplayComponent {
             sb.append(n.getName());
         }
         return sb.toString();
+    }
+
+    // ==================== 叶子点击回调（W6 批次 B，T2） ====================
+
+    private final org.swelement.core.WeakListenerList<
+            java.util.function.Consumer<String[]>> leafClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String[]>>();
+
+    /**
+     * 注册叶子点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，
+     * 请保持引用）。左键无拖拽（&lt;4px）单击命中叶子矩形时回调 {@code accept(路径名链)}：
+     * <ul>
+     *   <li>链 = 从当前根到被点叶子的名称序列（与 hover tooltip 路径名链同源走查，如
+     *       {@code ["华东","上海"]}）；当前根本身为叶子（path 空）时为单名链 {@code [叶子名]}
+     *       （tooltip 侧维持旧空串语义不动）。</li>
+     *   <li>命中下标与 hover 同源（lastRects/drawnRect 几何）；块间隙与四周留白不派发。</li>
+     *   <li>与既有 press 下钻语义并存：路径链在改根前的 press 期解析快照（release 时
+     *       current 可能已切换），点击叶子会同时下钻并派发。</li>
+     * </ul>
+     *
+     * @param l 监听器（Consumer&lt;路径名链&gt;）
+     */
+    public void addLeafClickListener(java.util.function.Consumer<String[]> l) { leafClickListeners.add(l); }
+
+    /** 注销叶子点击监听。 */
+    public void removeLeafClickListener(java.util.function.Consumer<String[]> l) { leafClickListeners.remove(l); }
+
+    /** 叶子点击派发（mouseReleased 左键无拖拽且 press 期命中叶子时；内部）。 */
+    private void fireLeafClick(String[] pathChain) {
+        for (java.util.function.Consumer<String[]> l : leafClickListeners.snapshot()) l.accept(pathChain);
+    }
+
+    /**
+     * 路径名链（叶子点击回调用）：沿 path 从当前根逐层节点名，链尾为被点叶子名
+     * （pathTitle tooltip 同源走查）；path 空（当前根本身为叶子）→ 单名链 [叶子名]。
+     * 逐层设防（T7 同类陈旧布局窗口）：path 沿新根不可下行（越层/落在叶子上）返回 null。
+     */
+    private String[] leafPathChain(Squarify.Rect r) {
+        int[] path = r.getPath();
+        List<String> names = new ArrayList<String>(path.length + 1);
+        TreemapNode n = current;
+        for (int idx : path) {
+            if (n.isLeaf() || idx < 0 || idx >= n.getChildren().size()) return null;
+            n = n.getChildren().get(idx);
+            names.add(n.getName());
+        }
+        if (path.length == 0) names.add(r.getNode().getName());
+        return names.toArray(new String[0]);
     }
 
     // ==================== 几何（paint/命中/自检共用） ====================
@@ -570,6 +642,95 @@ public class AstTreemap extends AstDisplayComponent {
             }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(true);
+        }
+        // ⑩ W6 批次 B 点击钉（T2）：叶子点击回调——正钉（叶块中心 Robot 左键单击 → 恰派发一次，
+        //     路径名链与独立走查 oracle 一致）；反钉1 块间隙/留白（rectAt -1）不派发；反钉2 右键
+        //     不派发。真窗（JFrame+pack 宿主）+ java.awt.Robot 原生点击（AstChart ⑬ 先例形态，
+        //     host/click helper 取 AstHeatmap 矩阵件共用静态版）；叶块/间隙由 4px 网格探针经
+        //     rectAt 定位（不写死坐标）。注：正钉 press 触发既有下钻（本组件既有语义，任意键
+        //     命中即钻），release 按 press 期链快照派发——钉后 drillUp 还原。headless / Robot
+        //     不可用环境跳过（打印说明）。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot10 = null;
+            try {
+                robot10 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstTreemap click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robot10 != null) {
+                boolean animPrev10 = org.swelement.core.Animator.isAnimationsEnabled();
+                javax.swing.JFrame pinFrame10 = null;
+                final AstTreemap pin = new AstTreemap(demoTree());
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // fade 直接落终值——几何确定
+                    robot10.setAutoDelay(40);
+                    pin.setSize(480, 320);
+                    pinFrame10 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "⑩ 宿主窗应完成显示";
+                    robot10.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降（lastRects 就绪）
+                    // 网格探针：4px 步进找首个命中叶（rectAt>=0）与首个间隙/留白点（rectAt<0）
+                    int hitIdx10 = -1, gapX10 = -1, gapY10 = -1;
+                    for (int y = 0; y < pin.getHeight() && (hitIdx10 < 0 || gapX10 < 0); y += 4) {
+                        for (int x = 0; x < pin.getWidth(); x += 4) {
+                            int idx = pin.rectAt(x, y);
+                            if (hitIdx10 < 0 && idx >= 0) hitIdx10 = idx;
+                            if (gapX10 < 0 && idx < 0) { gapX10 = x; gapY10 = y; }
+                        }
+                    }
+                    assert hitIdx10 >= 0 : "⑩ 网格探针应找到命中叶";
+                    assert gapX10 >= 0 : "⑩ 网格探针应找到间隙/留白点";
+                    Squarify.Rect hitRect10 = pin.currentRectsForTest().get(hitIdx10);
+                    Rectangle d10 = pin.drawnRect(hitRect10);
+                    final int hitX10 = d10.x + d10.width / 2, hitY10 = d10.y + d10.height / 2;
+                    // oracle：独立走查 demo 树（不经被测 leafPathChain）
+                    TreemapNode root10 = demoTree();
+                    int[] p10 = hitRect10.getPath();
+                    List<String> exp10 = new ArrayList<String>();
+                    TreemapNode n10 = root10;
+                    for (int idx : p10) { n10 = n10.getChildren().get(idx); exp10.add(n10.getName()); }
+                    assert !exp10.isEmpty() : "⑩ 前置：根层命中叶 path 非空";
+                    final java.util.List<String[]> hits10 = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<String[]>());
+                    final java.util.function.Consumer<String[]> held10 =
+                            new java.util.function.Consumer<String[]>() {
+                                public void accept(String[] chain) { hits10.add(chain); }
+                            };
+                    pin.addLeafClickListener(held10); // 强持有（局部 final 保命——A5）
+                    // 正钉：叶块中心左键单击 → 恰派发一次，路径名链与 oracle 一致
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, hitX10, hitY10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩ 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits10.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits10.size() == 1 : "⑩ 正钉：命中点击应恰派发一次, got " + hits10.size();
+                    assert Arrays.equals(hits10.get(0), exp10.toArray(new String[0]))
+                            : "⑩ 正钉：派发路径链应与 oracle 一致, got " + Arrays.toString(hits10.get(0))
+                              + " exp " + exp10;
+                    pin.drillUp(); // press 期既有下钻副作用还原
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 还原布局沉降
+                    // 反钉1：间隙/留白点（rectAt -1）左键 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, gapX10, gapY10,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑩ 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits10.size() == 1 : "⑩ 反钉1：间隙/留白点击不应派发, got " + hits10.size();
+                    // 反钉2：右键（BUTTON3）叶中心 → 不派发（press 期任意键下钻副作用同上，钉后还原）
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, hitX10, hitY10,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑩ 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits10.size() == 1 : "⑩ 反钉2：右键点击不应派发, got " + hits10.size();
+                    pin.drillUp(); // 右键 press 下钻副作用还原
+                } finally {
+                    if (pinFrame10 != null) {
+                        AstChart.selfCheckParkCursor(robot10, pinFrame10); // 光标停左下角——防残留位注入后续真窗探针
+                        pinFrame10.dispose();
+                    }
+                    pin.hideTip();
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev10);
+                }
+            }
         }
         System.out.println("AstTreemap self-check OK");
     }

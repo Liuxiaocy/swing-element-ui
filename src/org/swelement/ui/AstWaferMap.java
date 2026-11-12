@@ -97,6 +97,8 @@ public class AstWaferMap extends AstDisplayComponent {
     // ---- hover 状态（气泡泡层为静态共享，AstTimeline 先例） ----
     private int hoverRow = -1, hoverCol = -1;
     private Timer hoverTimer;
+    /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
+    private java.awt.Point dieClickPress;
 
     /** 共享弹层（与 AstTooltip/AstTimeline 同模式：全局单例，避免每次 hover 创建 HeavyWeight Window）。 */
     private static final AnimatedPopup waferPopup = new AnimatedPopup();
@@ -498,6 +500,19 @@ public class AstWaferMap extends AstDisplayComponent {
                 cancelHover();
                 repaint();
             }
+            @Override public void mousePressed(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) dieClickPress = e.getPoint(); // 点击起点（拖拽判据，W6 批次 B）
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                boolean plainClick = e.getButton() == MouseEvent.BUTTON1
+                        && dieClickPress != null
+                        && dieClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                dieClickPress = null;
+                if (!plainClick) return;
+                int[] rc = dieAt(e.getX(), e.getY());
+                if (rc == null) return; // 无 die（圆外/NONE/未装数据）不派发
+                fireDieClick(rc[0], rc[1]);
+            }
         });
     }
 
@@ -581,6 +596,35 @@ public class AstWaferMap extends AstDisplayComponent {
      */
     public boolean isDieHover() {
         return hoverRow >= 0 && hoverCol >= 0 && waferPopup.getParent() != null;
+    }
+
+    // ==================== die 点击回调（W6 批次 B，T2） ====================
+
+    private final org.swelement.core.WeakListenerList<
+            java.util.function.BiConsumer<Integer, Integer>> dieClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+
+    /**
+     * 注册 die 点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，
+     * 请保持引用）。命中几何与 hover 气泡同 {@code dieAt}：左键无拖拽（&lt;4px）单击命中
+     * 已绘制 die 时回调 {@code accept(row, col)}；无 die（圆外/NONE/未装数据）不派发。
+     *
+     * @param l 监听器（BiConsumer&lt;行, 列&gt;）
+     */
+    public void addDieClickListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        dieClickListeners.add(l);
+    }
+
+    /** 注销 die 点击监听。 */
+    public void removeDieClickListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        dieClickListeners.remove(l);
+    }
+
+    /** die 点击派发（mouseReleased 左键无拖拽且 dieAt 命中时；内部）。 */
+    private void fireDieClick(int row, int col) {
+        for (java.util.function.BiConsumer<Integer, Integer> l : dieClickListeners.snapshot()) {
+            l.accept(Integer.valueOf(row), Integer.valueOf(col));
+        }
     }
 
     // ==================== 自检 ====================
@@ -1071,6 +1115,99 @@ public class AstWaferMap extends AstDisplayComponent {
             }});
         } catch (Throwable t) { errPop[0] = t; }
         if (errPop[0] != null) throw new RuntimeException(errPop[0]);
+
+        // ==================== ⑹ W6 批次 B 点击钉（T2） ====================
+        // die 点击回调：正钉（die 中心 Robot 左键单击 → 恰派发一次，(row,col) 与 dieAt 同口径）；
+        // 反钉1 无 die 区（圆外角落 die 矩形中心，dieAt null）不派发；反钉2 右键不派发。
+        // 真窗（JFrame+pack 宿主）+ java.awt.Robot 原生点击（AstChart ⑬ 先例形态，host/click
+        // helper 取 AstHeatmap 矩阵件共用静态版）；die 由 4px 网格探针经 dieAt 定位（不写死坐标）。
+        // 注：die 间 1px street 按节距几何归属相邻 die（dieAt 既有语义，与 hover 气泡一致），
+        // 「不派发」反钉取 dieAt==null 区（圆外/NONE）。headless / Robot 不可用环境跳过。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robotW6 = null;
+            try {
+                robotW6 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstWaferMap click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robotW6 != null) {
+                javax.swing.JFrame pinFrameW = null;
+                final AstWaferMap pin = new AstWaferMap();
+                try {
+                    robotW6.setAutoDelay(40);
+                    pin.setWaferData(new WaferMapData(5, 5, codes));
+                    pin.setSize(SZ, SZ);
+                    pinFrameW = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "⑹ 宿主窗应完成显示";
+                    robotW6.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降
+                    // 网格探针：4px 步进扫 dieAt 找首个命中 die → die 中心为点击点
+                    int probeR = -1, probeC = -1;
+                    for (int y = 0; y < pin.getHeight() && probeR < 0; y += 4) {
+                        for (int x = 0; x < pin.getWidth(); x += 4) {
+                            int[] rc = pin.dieAt(x, y);
+                            if (rc != null) { probeR = rc[0]; probeC = rc[1]; break; }
+                        }
+                    }
+                    assert probeR >= 0 : "⑹ 网格探针应找到命中 die";
+                    // die 中心（live 尺寸几何，与 paint/dieAt 同源）
+                    int pw = pin.getWidth(), ph = pin.getHeight();
+                    int pmargin = theme().getSpaceElement();
+                    double pd = Math.min(pw, ph) - 2.0 * pmargin;
+                    assert pd > 0 : "⑹ 宿主后几何应有效";
+                    double pdieW = pd / 5.0, pdieH = pd / 5.0;
+                    double pgridX = pw / 2.0 - pd / 2.0, pgridY = ph / 2.0 - pd / 2.0;
+                    final int hitX = (int) Math.round(pin.dieCenterX(pgridX, pdieW, probeC));
+                    final int hitY = (int) Math.round(pin.dieCenterY(pgridY, pdieH, probeR));
+                    int[] selfRc = pin.dieAt(hitX, hitY);
+                    assert selfRc != null && selfRc[0] == probeR && selfRc[1] == probeC
+                            : "⑹ 前置：die 中心 dieAt 应回指同一 die";
+                    assert pin.data.getCode(probeR, probeC) != WaferMapData.NONE
+                            : "⑹ 前置：命中 die 应非 NONE";
+                    final java.util.List<int[]> hitsW = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<int[]>());
+                    final java.util.function.BiConsumer<Integer, Integer> heldW =
+                            new java.util.function.BiConsumer<Integer, Integer>() {
+                                public void accept(Integer r, Integer c) {
+                                    hitsW.add(new int[]{r.intValue(), c.intValue()});
+                                }
+                            };
+                    pin.addDieClickListener(heldW); // 强持有（局部 final 保命——A5）
+                    // 正钉：die 中心左键单击 → 恰派发一次，(row,col) 与探针一致
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotW6, pin, hitX, hitY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑹ 正钉 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hitsW.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hitsW.size() == 1 : "⑹ 正钉：命中点击应恰派发一次, got " + hitsW.size();
+                    assert hitsW.get(0)[0] == probeR && hitsW.get(0)[1] == probeC
+                            : "⑹ 正钉：派发 (row,col) 应与探针一致, got (" + hitsW.get(0)[0] + "," + hitsW.get(0)[1]
+                              + ") exp (" + probeR + "," + probeC + ")";
+                    // 反钉1：无 die 区（圆外角落 die (0,0) 矩形中心，dieAt null）左键 → 不派发
+                    int outsideX = (int) Math.round(pin.dieCenterX(pgridX, pdieW, 0));
+                    int outsideY = (int) Math.round(pin.dieCenterY(pgridY, pdieH, 0));
+                    assert pin.dieAt(outsideX, outsideY) == null : "⑹ 前置：角落点应无 die 命中";
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotW6, pin, outsideX, outsideY,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑹ 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsW.size() == 1 : "⑹ 反钉1：无 die 区点击不应派发, got " + hitsW.size();
+                    // 反钉2：右键（BUTTON3）die 中心 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robotW6, pin, hitX, hitY,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑹ 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hitsW.size() == 1 : "⑹ 反钉2：右键点击不应派发, got " + hitsW.size();
+                } finally {
+                    pin.cancelHover();                    // 停掉 hover 定时器防气泡迟挂
+                    waferPopup.setVisible(false);        // 共享弹层强制收起（⑸ 同款收尾纪律）
+                    if (pinFrameW != null) {
+                        AstChart.selfCheckParkCursor(robotW6, pinFrameW); // 光标停左下角——防残留位注入后续真窗探针
+                        pinFrameW.dispose();
+                    }
+                }
+            }
+        }
 
         System.out.println("AstWaferMap self-check OK");
     }

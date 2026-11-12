@@ -39,6 +39,8 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     private Point hoverCell;
     /** Less/More 图例开关（评审批 D：补齐 AstHeatmap 同款图例）。 */
     private boolean legendEnabled = true;
+    /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
+    private Point cellClickPress;
 
     /**
      * 构造日历热力图：注册 fade 入场通道、装载数据与色阶，并安装 hover 单元格描边监听
@@ -64,6 +66,21 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseExited(java.awt.event.MouseEvent e) {
                 if (hoverCell != null) { hoverCell = null; repaint(); }
+            }
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (e.getButton() == java.awt.event.MouseEvent.BUTTON1) cellClickPress = e.getPoint(); // 点击起点（拖拽判据，W6 批次 B）
+            }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                boolean plainClick = e.getButton() == java.awt.event.MouseEvent.BUTTON1
+                        && cellClickPress != null
+                        && cellClickPress.distance(e.getPoint()) < 4.0;   // 拖拽阈值内才算点击
+                cellClickPress = null;
+                if (!plainClick) return;
+                Point hit = cellAt(e.getX(), e.getY());
+                if (hit == null) return; // 格间隙/标签带/网格外不派发
+                LocalDate date = dateOfCell(hit);
+                if (date == null || date.isAfter(data.getMaxDate())) return; // 未来格（绘制侧不画）不派发
+                fireCellClick(date, cellClickValue(data.get(date)));
             }
         });
     }
@@ -108,6 +125,53 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         if (x - gridOrigin.x > col * cellPitch + cellSize) return null;
         if (y - gridOrigin.y > row * cellPitch + cellSize) return null;
         return new Point(col, row);
+    }
+
+    // ==================== 单元格点击回调（W6 批次 B，T2） ====================
+
+    private final org.swelement.core.WeakListenerList<
+            java.util.function.BiConsumer<LocalDate, Integer>> cellClickListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<LocalDate, Integer>>();
+
+    /**
+     * 注册日历格点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，
+     * 请保持引用）。左键无拖拽（&lt;4px）单击<b>已绘制</b>日历格时回调 {@code accept(日期, 值)}：
+     * <ul>
+     *   <li>值口径（模型 Double → 回调 Integer）：无数据/零值日回调 0（灰底格在绘制侧为一等
+     *       公民，点击查值语义 = 该日计数缺省 0）；有值日四舍五入取整。</li>
+     *   <li>未来日期格（相对数据最大日期，绘制侧不画）与格间隙/标签带不派发。</li>
+     * </ul>
+     *
+     * @param l 监听器（BiConsumer&lt;日期, 值&gt;）
+     */
+    public void addCellClickListener(java.util.function.BiConsumer<LocalDate, Integer> l) {
+        cellClickListeners.add(l);
+    }
+
+    /** 注销日历格点击监听。 */
+    public void removeCellClickListener(java.util.function.BiConsumer<LocalDate, Integer> l) {
+        cellClickListeners.remove(l);
+    }
+
+    /** 日历格点击派发（mouseReleased 左键无拖拽且 cellAt 命中已绘制日期时；内部）。 */
+    private void fireCellClick(LocalDate date, int value) {
+        for (java.util.function.BiConsumer<LocalDate, Integer> l : cellClickListeners.snapshot()) {
+            l.accept(date, Integer.valueOf(value));
+        }
+    }
+
+    /**
+     * 命中格（列/行）→ 该格日期（首列周一 = alignToMonday(minDate)，行 = 星期一~日）。
+     * 未装数据返回 null。
+     */
+    private LocalDate dateOfCell(Point cell) {
+        if (data == null || data.size() == 0 || cell == null) return null;
+        return alignToMonday(data.getMinDate()).plusDays(cell.x * 7L + cell.y);
+    }
+
+    /** 命中格值 → 回调 Integer 口径（null/零值 → 0，有值四舍五入；见 addCellClickListener）。 */
+    private static int cellClickValue(java.lang.Double v) {
+        return v == null ? 0 : (int) Math.round(v.doubleValue());
     }
 
     /**
@@ -451,6 +515,129 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
+        }
+        // ⑧ W6 批次 B 点击钉（T2）：日历格点击回调——正钉1 探针首命中格（(日期,值) 与模型一致）；
+        //     正钉2 已知非零日期格（行列由模型日期推得，非写死坐标）；空档格钉（min/max 之间
+        //     未 put 日 → 派发值缺省 0，语义见 addCellClickListener）；反钉1 未来格
+        //     （> maxDate，绘制侧不画）不派发；反钉2 右键不派发。真窗 + Robot（AstChart ⑬
+        //     先例形态，host/click helper 取 AstHeatmap 矩阵件共用静态版）；首命中格由 4px
+        //     网格探针经 cellAt 定位（不写死坐标）。headless / Robot 不可用环境跳过。
+        if (!GraphicsEnvironment.isHeadless()) {
+            java.awt.Robot robot8 = null;
+            try {
+                robot8 = new java.awt.Robot();
+            } catch (java.awt.AWTException e) {
+                System.out.println("AstCalendarHeatmap click pin skipped: Robot unavailable (" + e + ")");
+            }
+            if (robot8 != null) {
+                boolean animPrev8 = org.swelement.core.Animator.isAnimationsEnabled();
+                javax.swing.JFrame pinFrame8 = null;
+                try {
+                    org.swelement.core.Animator.setAnimationsEnabled(false); // fade 直接落终值——几何确定
+                    robot8.setAutoDelay(40);
+                    CalendarHeatmapData pinD = new CalendarHeatmapData();
+                    LocalDate pinStart = LocalDate.of(2026, 1, 5); // 周一
+                    for (int i = 0; i < 33; i++) {
+                        if (i == 3) continue; // 空档日 2026-01-08：不 put（位于 min/max 之间 → 画灰底）
+                        pinD.put(pinStart.plusDays(i), i % 4 == 0 ? 0.0 : i / 33d);
+                    }
+                    AstCalendarHeatmap pin = new AstCalendarHeatmap(pinD, LinearColorScale.blueGreenRed());
+                    pin.setSize(400, 200);
+                    pinFrame8 = AstHeatmap.selfCheckMatrixHostFrame(pin);
+                    for (int i = 0; i < 20 && !pin.isShowing(); i++) AstChart.pumpEdt();
+                    assert pin.isShowing() : "⑧ 宿主窗应完成显示";
+                    robot8.waitForIdle();
+                    for (int i = 0; i < 5; i++) { AstChart.pumpEdt(); AstChart.nap(20); } // 首轮屏上 paint 沉降（gridOrigin 就绪）
+                    Point origin8 = pin.gridOriginForTest();
+                    int pitch8 = pin.cellPitchForTest(), cell8 = pin.cellSizeForTest();
+                    assert origin8 != null && pitch8 > 0 && cell8 > 0 : "⑧ 前置：paint 后应有网格几何";
+                    LocalDate first8 = alignToMonday(pinD.getMinDate());
+                    // 网格探针：4px 步进扫 cellAt 找首个「已绘制日期」命中格（跳过未来格）→ 格中心为点击点
+                    int probeCol = -1, probeRow = -1;
+                    for (int y = 0; y < pin.getHeight() && probeCol < 0; y += 4) {
+                        for (int x = 0; x < pin.getWidth(); x += 4) {
+                            Point hit = pin.cellAt(x, y);
+                            if (hit == null) continue;
+                            LocalDate d = first8.plusDays(hit.x * 7L + hit.y);
+                            if (!d.isAfter(pinD.getMaxDate())) { probeCol = hit.x; probeRow = hit.y; break; }
+                        }
+                    }
+                    assert probeCol >= 0 : "⑧ 网格探针应找到已绘制命中格";
+                    final java.util.List<Object[]> hits8 = java.util.Collections.synchronizedList(
+                            new java.util.ArrayList<Object[]>());
+                    final java.util.function.BiConsumer<LocalDate, Integer> held8 =
+                            new java.util.function.BiConsumer<LocalDate, Integer>() {
+                                public void accept(LocalDate d, Integer v) {
+                                    hits8.add(new Object[]{d, v});
+                                }
+                            };
+                    pin.addCellClickListener(held8); // 强持有（局部 final 保命——A5）
+                    // 正钉1：探针首命中格中心左键单击 → 恰派发一次，(日期,值) 与模型一致
+                    int hitX8 = origin8.x + probeCol * pitch8 + cell8 / 2;
+                    int hitY8 = origin8.y + probeRow * pitch8 + cell8 / 2;
+                    LocalDate expDate1 = first8.plusDays(probeCol * 7L + probeRow);
+                    int expVal1 = cellClickValue(pinD.get(expDate1));
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, hitX8, hitY8,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑧ 正钉1 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits8.size() < 1; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits8.size() == 1 : "⑧ 正钉1：命中点击应恰派发一次, got " + hits8.size();
+                    assert expDate1.equals(hits8.get(0)[0]) && Integer.valueOf(expVal1).equals(hits8.get(0)[1])
+                            : "⑧ 正钉1：派发 (日期,值) 应与模型一致, got (" + hits8.get(0)[0] + ","
+                              + hits8.get(0)[1] + ") exp (" + expDate1 + "," + expVal1 + ")";
+                    // 正钉2：已知非零日期格 2026-01-26（i=21 → 21/33 四舍五入 = 1；行列由模型日期推得）
+                    LocalDate expDate2 = pinStart.plusDays(21);
+                    int col2 = (int) java.time.temporal.ChronoUnit.WEEKS.between(first8, expDate2);
+                    int row2 = expDate2.getDayOfWeek().getValue() - 1;
+                    int expVal2 = cellClickValue(pinD.get(expDate2));
+                    assert expVal2 == 1 : "⑧ 前置：已知日应取非零整值, got " + expVal2;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin,
+                            origin8.x + col2 * pitch8 + cell8 / 2, origin8.y + row2 * pitch8 + cell8 / 2,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑧ 正钉2 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits8.size() < 2; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits8.size() == 2 : "⑧ 正钉2：已知日点击应派发, got " + hits8.size();
+                    assert expDate2.equals(hits8.get(1)[0]) && Integer.valueOf(expVal2).equals(hits8.get(1)[1])
+                            : "⑧ 正钉2：派发 (日期,值) 应与模型一致, got (" + hits8.get(1)[0] + ","
+                              + hits8.get(1)[1] + ") exp (" + expDate2 + "," + expVal2 + ")";
+                    // 空档格钉：2026-01-08（min/max 之间未 put，画灰底）→ 派发值缺省 0（本件语义裁定）
+                    LocalDate gapDate = pinStart.plusDays(3);
+                    assert pinD.get(gapDate) == null : "⑧ 前置：空档日应未 put";
+                    int colG = (int) java.time.temporal.ChronoUnit.WEEKS.between(first8, gapDate);
+                    int rowG = gapDate.getDayOfWeek().getValue() - 1;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin,
+                            origin8.x + colG * pitch8 + cell8 / 2, origin8.y + rowG * pitch8 + cell8 / 2,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑧ 空档格 Robot 点击应执行";
+                    for (int i = 0; i < 25 && hits8.size() < 3; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert hits8.size() == 3 : "⑧ 空档格：灰底格点击应派发（值缺省 0）, got " + hits8.size();
+                    assert gapDate.equals(hits8.get(2)[0]) && Integer.valueOf(0).equals(hits8.get(2)[1])
+                            : "⑧ 空档格：派发应为 (空档日, 0), got (" + hits8.get(2)[0] + "," + hits8.get(2)[1] + ")";
+                    // 反钉1：未来格 2026-02-07（maxDate+1 周六，绘制侧不画）→ 不派发
+                    LocalDate futureDate = pinD.getMaxDate().plusDays(1);
+                    assert futureDate.isAfter(pinD.getMaxDate()) : "⑧ 前置：未来格应在最大日期之后";
+                    int colF = (int) java.time.temporal.ChronoUnit.WEEKS.between(first8, futureDate);
+                    int rowF = futureDate.getDayOfWeek().getValue() - 1;
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin,
+                            origin8.x + colF * pitch8 + cell8 / 2, origin8.y + rowF * pitch8 + cell8 / 2,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
+                            : "⑧ 反钉1 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits8.size() == 3 : "⑧ 反钉1：未来格点击不应派发, got " + hits8.size();
+                    // 反钉2：右键（BUTTON3）正钉1 命中中心 → 不派发
+                    assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, hitX8, hitY8,
+                            java.awt.event.InputEvent.BUTTON3_DOWN_MASK, 0, 0)
+                            : "⑧ 反钉2 Robot 点击应执行";
+                    for (int i = 0; i < 5; i++) AstChart.pumpEdt();
+                    assert hits8.size() == 3 : "⑧ 反钉2：右键点击不应派发, got " + hits8.size();
+                } finally {
+                    if (pinFrame8 != null) {
+                        AstChart.selfCheckParkCursor(robot8, pinFrame8); // 光标停左下角——防残留位注入后续真窗探针
+                        pinFrame8.dispose();
+                    }
+                    org.swelement.core.Animator.setAnimationsEnabled(animPrev8);
+                }
+            }
         }
         System.out.println("AstCalendarHeatmap self-check OK");
     }
