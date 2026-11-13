@@ -5188,6 +5188,7 @@ form.clearFields();           // 移除全部字段（getValues 为空 Map、val
 <p>getValues / setValues(Map) 按字段标签批量往返（v-model 对应）。值面收口在 FormValueProvider：<strong>非 provider 字段（裸 JTextField / JTextArea / JComboBox 及仅注册 extractor 的类型）不进 Map</strong>，读写双面同口径；返回保持字段添加顺序的有序 Map，重名 label 取先登记者；setValues 未命中 label 忽略，value 为 null 按各组件 setFormValue 宽容契约处理（如 TimePicker 复位构造初值）。</p>
 <pre><code>AstForm form = new AstForm();
 AstTimePicker start = new AstTimePicker(true);
+start.setTime(9, 30, 15);              // 无空态：不设值时取构造初值 "00:00:00"
 form.addField("点检时间", start);
 AstTriStateCheckBox done = new AstTriStateCheckBox();
 form.addField("全检完成", done);
@@ -5214,7 +5215,7 @@ form.setValues(fill);                // 批量回填（未命中 label 忽略）
 <tr><td>validateField</td><td>部分字段校验（W9 范围隔离：范围外错误不写入、既有错误保持不动；未知 label 宽容跳过；空 labels 恒过；不外溢依赖方）</td><td>String... labels</td><td>boolean</td></tr>
 <tr><td>removeField / clearFields</td><td>运行时移除单字段（fields/布局行/错误态三面同步；未命中 no-op）/ 移除全部字段（W9）</td><td>String label / —</td><td>void</td></tr>
 <tr><td>setFieldError</td><td>注入/清除服务端错误（走规则错误显示通道；编辑复检通过即消除；null 清除；未知字段抛 IAE）</td><td>String label, String message</td><td>void</td></tr>
-<tr><td>focusField / scrollToField</td><td>校验失败定位：聚焦字段（provider 件直达内层；须在已显示窗口内）/ 滚动字段行进可视区（无滚动容器 no-op）</td><td>String label</td><td>void</td></tr>
+<tr><td>focusField / scrollToField</td><td>校验失败定位：聚焦字段（provider 件直达内层；须在已显示窗口内）/ 滚动字段行进可视区（无滚动容器 no-op）；未知 label / null 抛 IAE</td><td>String label</td><td>void</td></tr>
 <tr><td>getValues / setValues</td><td>批量取值/回填（W9，v-model 对应；仅 FormValueProvider 字段，读写同口径；有序 Map、重名取先登记；setValues 未命中忽略、null Map 抛 IAE）</td><td>— / Map&amp;lt;String, String&amp;gt;</td><td>Map&amp;lt;String, String&amp;gt; / void</td></tr>
 <tr><td>registerValueExtractor</td><td>静态注册自定义组件取值函数（精确类匹配，重复注册覆盖）</td><td>Class&amp;lt;? extends JComponent&amp;gt;, Function&amp;lt;JComponent, String&amp;gt;</td><td>void</td></tr>
 </table></div>
@@ -9818,8 +9819,8 @@ checkTime.setTime(9, 30, 15);
 form.addField("点检时间", checkTime);                 // W9：不再抛 IAE
 String v = checkTime.getFormValue();   // "09:30:15"；区间模式 "start~end"（未选侧省略）
 checkTime.setFormValue("14:05");       // 秒缺省为 0（回读 "14:05:00"）
-checkTime.setFormValue("garbage");     // 非法回填：复位构造初值 "00:00:00"，不抛
-java.util.Map&lt;String, String&gt; values = form.getValues();   // {"点检时间"="14:05:00"}</code></pre>
+java.util.Map&lt;String, String&gt; values = form.getValues();   // {"点检时间"="14:05:00"}
+checkTime.setFormValue("garbage");     // 非法回填：复位构造初值（此后 getFormValue 为 "00:00:00"），不抛</code></pre>
 </div>
 <div class="page" id="page_components_toollifeview"><h1>ToolLifeView 刀具寿命</h1>
 <p>数控加工刀具的寿命追踪面板（批四十九，新场景）：统计头（四状态计数）+ 刀具行</p>

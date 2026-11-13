@@ -143,6 +143,7 @@ form.clearFields();           // 移除全部字段（getValues 为空 Map、val
 ```java
 AstForm form = new AstForm();
 AstTimePicker start = new AstTimePicker(true);
+start.setTime(9, 30, 15);              // 无空态：不设值时取构造初值 "00:00:00"
 form.addField("点检时间", start);
 AstTriStateCheckBox done = new AstTriStateCheckBox();
 form.addField("全检完成", done);
@@ -172,6 +173,6 @@ form.setValues(fill);                // 批量回填（未命中 label 忽略）
 | validateField | 部分字段校验（W9 范围隔离：范围外错误不写入、既有错误保持不动；未知 label 宽容跳过；空 labels 恒过；不外溢依赖方） | String... labels | boolean |
 | removeField / clearFields | 运行时移除单字段（fields/布局行/错误态三面同步；未命中 no-op）/ 移除全部字段（W9） | String label / — | void |
 | setFieldError | 注入/清除服务端错误（走规则错误显示通道；编辑复检通过即消除；null 清除；未知字段抛 IAE） | String label, String message | void |
-| focusField / scrollToField | 校验失败定位：聚焦字段（provider 件直达内层；须在已显示窗口内）/ 滚动字段行进可视区（无滚动容器 no-op） | String label | void |
+| focusField / scrollToField | 校验失败定位：聚焦字段（provider 件直达内层；须在已显示窗口内）/ 滚动字段行进可视区（无滚动容器 no-op）；未知 label / null 抛 IAE | String label | void |
 | getValues / setValues | 批量取值/回填（W9，v-model 对应；仅 FormValueProvider 字段，读写同口径；有序 Map、重名取先登记；setValues 未命中忽略、null Map 抛 IAE） | — / Map&lt;String, String&gt; | Map&lt;String, String&gt; / void |
 | registerValueExtractor | 静态注册自定义组件取值函数（精确类匹配，重复注册覆盖） | Class&lt;? extends JComponent&gt;, Function&lt;JComponent, String&gt; | void |

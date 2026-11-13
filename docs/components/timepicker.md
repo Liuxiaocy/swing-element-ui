@@ -118,6 +118,6 @@ checkTime.setTime(9, 30, 15);
 form.addField("点检时间", checkTime);                 // W9：不再抛 IAE
 String v = checkTime.getFormValue();   // "09:30:15"；区间模式 "start~end"（未选侧省略）
 checkTime.setFormValue("14:05");       // 秒缺省为 0（回读 "14:05:00"）
-checkTime.setFormValue("garbage");     // 非法回填：复位构造初值 "00:00:00"，不抛
 java.util.Map<String, String> values = form.getValues();   // {"点检时间"="14:05:00"}
+checkTime.setFormValue("garbage");     // 非法回填：复位构造初值（此后 getFormValue 为 "00:00:00"），不抛
 ```
