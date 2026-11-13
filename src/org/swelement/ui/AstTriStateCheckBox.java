@@ -35,8 +35,11 @@ import java.awt.image.BufferedImage;
  * <b>交互：</b>继承 {@link AstInteractiveComponent} 复用 hover/active/focus 动画与键盘可达；
  * 非切换模式（{@link #isToggleMode()} = false，基类二值 selected 翻转不适用三态），
  * 状态循环在 {@link #onActionPerformed()} 中驱动。
+ * <p><b>表单值契约（W9）：</b>{@code getFormValue()} 三态枚举字符串——"true"（SELECTED）/
+ * "false"（UNSELECTED）/"null"（INDETERMINATE）；{@code setFormValue(String)} 按字符串映射
+ * 三态，未知串（含 null）映射 null 态（INDETERMINATE），不抛。
  */
-public class AstTriStateCheckBox extends AstInteractiveComponent {
+public class AstTriStateCheckBox extends AstInteractiveComponent implements FormValueProvider, FormInvalidMarker {
 
     /** 三态枚举：未选 / 半选（indeterminate）/ 选中 */
     public enum State { UNSELECTED, INDETERMINATE, SELECTED }
@@ -49,6 +52,8 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
 
     /** 当前状态 */
     private State state = State.UNSELECTED;
+    /** W9 表单校验无效标志（setInvalid）：1px invalidInk 边框（DatePicker setInvalid 先例）。 */
+    private boolean invalid = false;
 
     /**
      * 构造三态复选框，初始状态为 {@link State#UNSELECTED}。
@@ -163,6 +168,48 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
     private void syncMarkAnimations() {
         anim.goTo("check", state == State.SELECTED ? 1f : 0f);
         anim.goTo("dash", state == State.INDETERMINATE ? 1f : 0f);
+    }
+
+    // ==================== W9 表单集成（FormValueProvider / FormInvalidMarker） ====================
+
+    /**
+     * 获取表单值（W9 表单值契约）：三态枚举字符串——"true"（SELECTED）/"false"（UNSELECTED）/
+     * "null"（INDETERMINATE）。
+     *
+     * @return 三态机器格式串
+     */
+    @Override public String getFormValue() {
+        return state == State.SELECTED ? "true" : state == State.UNSELECTED ? "false" : "null";
+    }
+
+    /**
+     * 设置表单值（W9）：按字符串映射三态——"true"→SELECTED、"false"→UNSELECTED、
+     * 其余（"null"、null 与未知串）→INDETERMINATE（null 态），不抛
+     * （reset 回填宽容口径——未知串→null 态）。
+     *
+     * @param v 表单值字符串
+     */
+    @Override public void setFormValue(String v) {
+        if ("true".equals(v)) setState(State.SELECTED);
+        else if ("false".equals(v)) setState(State.UNSELECTED);
+        else setState(State.INDETERMINATE);
+    }
+
+    /** invalid 边框 ink（W9，DatePicker 同口径）：danger 派生到对 fillBlank ≥3.0:1（1.4.11）。 */
+    private Color invalidInk() {
+        return org.swelement.core.ElementTheme.ensureContrast(
+                theme().getDanger(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
+     * 设置校验无效状态（W9，DatePicker setInvalid 先例）：1px invalidInk 边框，false 移除。
+     *
+     * @param inv true 亮红框，false 恢复正常
+     */
+    @Override public void setInvalid(boolean inv) {
+        this.invalid = inv;
+        setBorder(inv ? BorderFactory.createLineBorder(invalidInk(), 1) : null);
+        repaint();
     }
 
     // ==================== 颜色 ====================
@@ -403,6 +450,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
         // Wave3 ⑥ N2：未选环（controlBorder 派生墨，1.4.11 ≥3:1——与 AstCheckbox/AstTree 同组）
         assertContrast(theme().getControlBorder(), theme().getFillBlank(),
                 "AstTriStateCheckBox 未选环 (1.4.11)", 3.0f);
+        // W9：invalid 边框（danger 派生墨，1.4.11 ≥3:1——DatePicker 同口径）
+        assertContrast(invalidInk(), theme().getFillBlank(),
+                "AstTriStateCheckBox invalid 边框 (1.4.11)", 3.0f);
         // 跨主题（element-dark）：加深逻辑应自动成立
         String savedTheme = theme().getName();
         try {
@@ -410,7 +460,10 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
             assertContrast(Color.WHITE, checkedFill(), "AstTriStateCheckBox dark 主题白符号 vs 底");
             // Wave3 ⑥ N2：未选环（controlBorder 派生墨，1.4.11 ≥3:1——与 AstCheckbox/AstTree 同组）
             assertContrast(theme().getControlBorder(), theme().getFillBlank(),
-                    "AstTriStateCheckBox dark 未选环 (1.4.11)", 3.0f);
+                "AstTriStateCheckBox dark 未选环 (1.4.11)", 3.0f);
+            // W9：invalid 边框（danger 派生墨，1.4.11 ≥3:1——DatePicker 同口径）
+            assertContrast(invalidInk(), theme().getFillBlank(),
+                "AstTriStateCheckBox dark invalid 边框 (1.4.11)", 3.0f);
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
@@ -496,6 +549,30 @@ public class AstTriStateCheckBox extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTcFocusTheme);
         }
         assert savedTcFocusTheme.equals(theme().getName()) : "tristate 焦点矩阵后主题现场应恢复";
+
+        // ---- W9 表单集成钉：放进 AstForm 不抛 IAE + 三态串往返 + setInvalid 红框 ----
+        {
+            AstTriStateCheckBox cb9 = new AstTriStateCheckBox();
+            AstForm f9 = new AstForm();
+            f9.addField("三态", cb9, new AstForm.RequiredRule());   // 修复前此行抛 IllegalArgumentException
+            cb9.setFormValue("true");
+            assert "true".equals(cb9.getFormValue()) && cb9.getState() == State.SELECTED
+                    : "W9 true→SELECTED, got " + cb9.getFormValue();
+            cb9.setFormValue("false");
+            assert "false".equals(cb9.getFormValue()) && cb9.getState() == State.UNSELECTED
+                    : "W9 false→UNSELECTED, got " + cb9.getFormValue();
+            cb9.setFormValue("null");
+            assert "null".equals(cb9.getFormValue()) && cb9.getState() == State.INDETERMINATE
+                    : "W9 null→INDETERMINATE, got " + cb9.getFormValue();
+            cb9.setFormValue("未知串");   // 未知串→null 态（INDETERMINATE），不抛
+            assert cb9.getState() == State.INDETERMINATE && "null".equals(cb9.getFormValue())
+                    : "W9 未知串应映射 null 态不抛";
+            assert f9.validateForm() : "W9 值已填→validateForm 应通过";
+            cb9.setInvalid(true);   // 红框可观测口：DatePicker 先例——setInvalid 加 1px 边框
+            assert cb9.getBorder() != null : "W9 setInvalid(true) 应加红框边框";
+            cb9.setInvalid(false);
+            assert cb9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
+        }
 
         System.out.println("AstTriStateCheckBox self-check OK");
     }

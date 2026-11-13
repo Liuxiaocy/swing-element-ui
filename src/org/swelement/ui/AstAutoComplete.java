@@ -34,6 +34,9 @@ import java.util.function.Consumer;
  *   <li>键盘 ↑↓ 选择、Enter 确认回写文本、Esc 关闭；鼠标点击候选同样回写</li>
  *   <li>候选高亮匹配前缀：加粗 + primary 加深色（对白色弹层底 ≥ 4.5:1，WCAG AA）</li>
  *   <li>{@link #addCompletionListener(Consumer)}：确认选择时回调选中值</li>
+ *   <li>W9 表单集成：{@link #getFormValue()} = 选中项值（未选中时为当前输入文本——确认候选即
+ *       回写进内嵌输入框文本，两态同一通道）；{@link #setInvalid(boolean)} 红框同步内层输入框；
+ *       {@link #setEnabled(boolean)} 连动内嵌输入框</li>
  * </ul>
  *
  * <p>用法示例：
@@ -54,7 +57,7 @@ import java.util.function.Consumer;
  *   <li>回写文本用 updatingText 守卫，避免 setText 触发的 DocumentEvent 重新弹层</li>
  * </ul>
  */
-public class AstAutoComplete extends AstAbstractComponent {
+public class AstAutoComplete extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
     /** 尺寸档位：大号（高 40，透传内嵌 {@link AstInput}）。 */
     public static final int SIZE_LARGE = 0,
         /** 尺寸档位：默认（高 32）。 */ SIZE_DEFAULT = 1,
@@ -224,6 +227,50 @@ public class AstAutoComplete extends AstAbstractComponent {
      * @return 尺寸档位常量：SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL
      */
     public int getSizeTier() { return size; }
+
+    // ==================== W9 表单集成（FormValueProvider / FormInvalidMarker / setEnabled 连动） ====================
+
+    /**
+     * 获取表单值（W9 表单值契约）：选中项值——未选中时为当前输入文本。两态同一通道：
+     * Enter/点击确认的候选值即回写进内嵌 {@link AstInput} 的文本，故取值恒为该文本
+     * （机器格式 = 文本本身，无显示格式转换）；空态返回 {@code ""}。
+     *
+     * @return 内嵌输入框当前文本
+     */
+    @Override public String getFormValue() { return input.getText(); }
+
+    /**
+     * 设置表单值（W9）：写回内嵌输入框文本。走 {@code updatingText} 守卫（与确认候选的
+     * 回写同款）——程序回填不刷新候选浮层（表单 reset 不应弹出建议层）。文本通道无解析
+     * 失败路径，reset 回填宽容口径天然成立（不抛）。
+     *
+     * @param v 表单值字符串，null 视为空串
+     */
+    @Override public void setFormValue(String v) {
+        updatingText = true;
+        try { input.setText(v == null ? "" : v); } finally { updatingText = false; }
+    }
+
+    /**
+     * 设置校验无效状态（W9）：红框同步内层输入框——内嵌 {@link AstInput} 已实现
+     * {@link FormInvalidMarker}（invalidInk 描边，danger 派生 ≥3:1），直接委托，
+     * 本包装容器自身不绘制。
+     *
+     * @param inv true 亮红框，false 恢复正常
+     */
+    @Override public void setInvalid(boolean inv) { input.setInvalid(inv); }
+
+    /**
+     * 设置启用/禁用状态（W9）：覆写连动内嵌 {@link AstInput}。不覆写时
+     * {@code AstForm.setFieldEnabled} 只置外层包装容器的 enabled 位，内层输入框仍可编辑
+     * （审计缺陷：对本组件不生效）。
+     *
+     * @param enabled true 启用，false 禁用
+     */
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        input.setEnabled(enabled);
+    }
 
     // ==================== 匹配与浮层 ====================
 
@@ -688,6 +735,40 @@ public class AstAutoComplete extends AstAbstractComponent {
             // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { acA1f[0].dispose(); }}); }
             catch (Throwable ignore) {}
+        }
+
+        // ---- W9 表单集成钉：放进 AstForm 不抛 IAE + 建议项值往返 + setInvalid 同步内层红框
+        //      + setEnabled 连动内层（Wave9 批 C 审计——原 setFieldEnabled 对本组件不生效）----
+        {
+            AstAutoComplete ac9 = new AstAutoComplete(new AstInput("框架"));
+            ac9.setSuggestions("swing", "swt", "javafx");
+            AstForm f9 = new AstForm();
+            f9.addField("框架", ac9, new AstForm.RequiredRule());   // 修复前此行抛 IllegalArgumentException
+            ac9.setFormValue("swing");   // 建议项值
+            assert "swing".equals(ac9.getFormValue()) : "W9 建议项值往返, got " + ac9.getFormValue();
+            assert f9.validateForm() : "W9 值已填→validateForm 应通过";
+            // setInvalid 同步内层输入框（像素级可观测口：内层 AstInput 描边变红）
+            ac9.setSize(240, 32);
+            ac9.doLayout();   // 未入显示树：手动跑 BorderLayout，内层 AstInput 才有 240×32 的绘制区
+            java.awt.image.BufferedImage acImg = new java.awt.image.BufferedImage(240, 32,
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D acG = acImg.createGraphics();
+            try { ac9.paint(acG); } finally { acG.dispose(); }
+            int[] acTop0 = { (acImg.getRGB(120, 0) >> 16) & 0xFF, (acImg.getRGB(120, 0) >> 8) & 0xFF, acImg.getRGB(120, 0) & 0xFF };
+            ac9.setInvalid(true);
+            Graphics2D acGi = acImg.createGraphics();
+            try { ac9.paint(acGi); } finally { acGi.dispose(); }
+            int acPx = acImg.getRGB(120, 0);
+            int[] acTop1 = { (acPx >> 16) & 0xFF, (acPx >> 8) & 0xFF, acPx & 0xFF };
+            assert acTop1[0] > acTop1[1] + 40 && acTop1[2] + 40 < acTop1[0]
+                    : "W9 setInvalid(true) 内层描边应变红, got " + acTop1[0] + "," + acTop1[1] + "," + acTop1[2];
+            assert !(acTop0[0] > acTop0[1] + 40 && acTop0[0] > acTop0[2] + 40) : "W9 前置：正常态描边不应为红";
+            ac9.setInvalid(false);
+            // setEnabled 连动内层（审计缺陷：AstForm.setFieldEnabled 原对本组件不生效）
+            f9.setFieldEnabled("框架", false);
+            assert !ac9.isEnabled() && !ac9.getInput().isEnabled() : "W9 setFieldEnabled(false) 应连动内层 AstInput";
+            f9.setFieldEnabled("框架", true);
+            assert ac9.isEnabled() && ac9.getInput().isEnabled() : "W9 setFieldEnabled(true) 应恢复内层";
         }
 
         System.out.println("AstAutoComplete self-check OK");

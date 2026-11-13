@@ -39,6 +39,9 @@ import java.awt.image.BufferedImage;
  *       （A1，事件源为本组件；弱引用持有）</li>
  *   <li>焦点直达（A1）：{@code requestFocusInWindow} 等五件套转发内层输入框，外层非 Tab 停靠点；
  *       点击组件任意区域（含 label 占位区）聚焦输入框</li>
+ *   <li>W9 表单集成：{@code getFormValue()} / {@code setFormValue(String)}——机器格式 = 输入文本
+ *       本身（与 {@code getText()} 同一通道），空态 {@code ""}（AstDatePicker 空态先例）；
+ *       {@code setInvalid(boolean)} 复用既有错误态红描边（不占错误文字行）</li>
  * </ul>
  *
  * <h3>用法示例：</h3>
@@ -57,7 +60,7 @@ import java.awt.image.BufferedImage;
  * 三档（{48,44,40}，label 行/输入行/错误行结构随档位内边距联动）；默认档 44 仍为
  * S-5 豁免独立规格、与旧实现逐像素一致，档位只在其上下各推一档（48/40），不并入 40/32/28。</p>
  */
-public class AstFloatField extends AstAbstractComponent {
+public class AstFloatField extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
 
     /** 尺寸档位：大号（总高 48）。 */
     public static final int SIZE_LARGE = 0,
@@ -113,6 +116,8 @@ public class AstFloatField extends AstAbstractComponent {
     private boolean focused;
     /** 鼠标悬停（评审批 D：hover 边框反馈，原无任何 hover 视觉）。 */
     private boolean hovering;
+    /** W9 表单校验无效标志（setInvalid）：只亮红描边，不占错误文字行（与 error 文案相互独立）。 */
+    private boolean invalid = false;
 
     /**
      * 构造浮动 label 输入框。
@@ -258,6 +263,33 @@ public class AstFloatField extends AstAbstractComponent {
      * @return 错误文字，无错误态时为 null
      */
     public String getError() { return error; }
+
+    // ==================== W9 表单集成（FormValueProvider / FormInvalidMarker） ====================
+
+    /**
+     * 获取表单值（W9 表单值契约）：机器格式 = 输入文本本身（与 {@link #getText()} 同一通道，
+     * 无显示格式转换），空态返回 {@code ""}（AstDatePicker 空态先例）。
+     *
+     * @return 当前输入文本，空态为空串
+     */
+    @Override public String getFormValue() { return field.getText(); }
+
+    /**
+     * 设置表单值（W9）：写回输入文本通道，label 浮动状态随内容联动。文本通道无解析失败
+     * 路径——reset 回填宽容口径天然成立（不抛）。
+     *
+     * @param v 表单值字符串，null 视为空串
+     */
+    @Override public void setFormValue(String v) { field.setText(v == null ? "" : v); }
+
+    /**
+     * 设置校验无效状态（W9）：复用组件既有错误态红描边（{@link #errorInk()}，danger 派生
+     * 对 fillBlank ≥3:1），但不占用错误文字行、不改首选高度——表单错误文案由 AstForm 的
+     * 错误标签承担，本件只亮框。与 {@link #setError(String)} 相互独立（任一成立即红描边）。
+     *
+     * @param inv true 亮红框，false 恢复正常
+     */
+    @Override public void setInvalid(boolean inv) { this.invalid = inv; repaint(); }
 
     /**
      * 设置尺寸档位（布局 T12 档位补齐）：总高 {48,44,40}，label 行/输入行/错误行随档位联动。
@@ -499,7 +531,7 @@ public class AstFloatField extends AstAbstractComponent {
     /** 边框色：错误态 danger 派生红描边；否则 base→焦点 ink 随焦点插值，
      *  hover 未聚焦时插值到 focusInk 50%（评审批 D：补 hover 反馈，同 AstInput 家族边框变色语言）。 */
     private Color borderColor() {
-        if (error != null) return errorInk();
+        if (error != null || invalid) return errorInk();   // W9：表单 invalid 复用错误态红描边
         if (!isEnabled()) return theme().getBorderBase();
         float t = focusProgress();
         if (hovering && t < 0.5f) t = 0.5f;
@@ -971,6 +1003,21 @@ public class AstFloatField extends AstAbstractComponent {
             // 任一断言失败也要 dispose（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { if (fff[0] != null) fff[0].dispose(); }}); }
             catch (Throwable ignore) {}
+        }
+
+        // ---- W9 表单集成钉：放进 AstForm 不抛 IAE + 取值回填往返 + setInvalid 红框
+        //      （Wave9 批 C 审计缺陷#8——原 addField→FormField 构造 extractValue 对非 provider 组件直接 IAE）----
+        {
+            AstFloatField ff9 = new AstFloatField("数值");
+            AstForm f9 = new AstForm();
+            f9.addField("数值", ff9, new AstForm.RequiredRule());   // 修复前此行抛 IllegalArgumentException
+            ff9.setFormValue("3.14");
+            assert "3.14".equals(ff9.getFormValue()) : "W9 取值回填往返, got " + ff9.getFormValue();
+            assert f9.validateForm() : "W9 值已填→validateForm 应通过";
+            ff9.setInvalid(true);   // 红框可观测口：复用既有错误态描边（borderColor == errorInk）
+            assert ff9.borderColor().equals(ff9.errorInk()) : "W9 setInvalid(true) 应红描边";
+            ff9.setInvalid(false);
+            assert !ff9.borderColor().equals(ff9.errorInk()) : "W9 setInvalid(false) 应恢复正常描边";
         }
 
         System.out.println("AstFloatField self-check OK");

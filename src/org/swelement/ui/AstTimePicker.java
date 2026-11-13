@@ -48,8 +48,13 @@ import java.util.function.Consumer;
  *  - 键盘：上下箭头调整当前聚焦列的值。
  *  - 对比度：触发框文字 TEXT_MAIN on 白底；面板项文字 TEXT_MAIN，选中项白字 PRIMARY 底（按惯例跳过断言）；
  *    禁用项静音灰，WCAG 2.1 豁免 inactive 组件对比度，不做 AA 断言。
+ *  - 表单值契约（W9）：{@code getFormValue()} 始终用机器格式——单值 "HH:mm[:ss]"（含秒构造含秒，
+ *    同 displayText 单值格式化通道）、区间 "start~end"（ASCII 波浪号，未选侧省略——DatePicker 先例）；
+ *    显示层的 " ~ " 分隔只用于绘制，不进表单值；{@code setFormValue(String)} 用
+ *    DateTimeFormatter("HH:mm[:ss]") 解析回填，null/空串/非法串按宽容口径复位初值（单值 00:00:00 /
+ *    区间清空选择），不抛。
  */
-public class AstTimePicker extends AstInteractiveComponent {
+public class AstTimePicker extends AstInteractiveComponent implements FormValueProvider, FormInvalidMarker {
     /** 当前选中的小时（0-23） */
     private int hour = 0, minute = 0, second = 0;
     /** 区间模式标志 */
@@ -86,6 +91,8 @@ public class AstTimePicker extends AstInteractiveComponent {
     }
     /** 当前尺寸档位（默认 DEFAULT）。 */
     private int tier = SIZE_DEFAULT;
+    /** W9 表单校验无效标志（setInvalid）：1px invalidInk 边框（DatePicker setInvalid 先例）。 */
+    private boolean invalid = false;
     /** 图标尺寸 */
     private static final int ICON_SIZE = 16;
 
@@ -251,6 +258,107 @@ public class AstTimePicker extends AstInteractiveComponent {
         if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59)
             throw new IllegalArgumentException("time out of range: " + h + ":" + m + ":" + s);
     }
+
+    // ==================== W9 表单集成（FormValueProvider / FormInvalidMarker） ====================
+
+    /** 区间表单值分隔符（W9）：ASCII 波浪号保证机器可解析（DatePicker 先例）；显示层 " ~ " 仅绘制。 */
+    private static final String RANGE_SEP_VALUE = "~";
+
+    /** 表单值解析/回填格式（W9）：秒可选 "HH:mm[:ss]"。 */
+    private static final java.time.format.DateTimeFormatter FORM_HMS =
+            java.time.format.DateTimeFormatter.ofPattern("HH:mm[:ss]");
+
+    /**
+     * 获取表单值（W9 表单值契约）：机器格式——单值 "HH:mm[:ss]"（含秒构造含秒，
+     * 与 {@code displayText()} 单值格式化同源）；区间 "start~end"（ASCII 波浪号，
+     * 未选侧省略——""（全未选）/ "start~"（仅起始），DatePicker 先例）。
+     * 时间模型恒有值（无 DatePicker 式空态）：未选以省略表达。
+     *
+     * @return 机器格式时间串
+     */
+    @Override public String getFormValue() {
+        if (rangeMode) {
+            if (!startSet) return "";
+            if (!endSet) return fmtHMS(startHour, startMinute, startSecond) + RANGE_SEP_VALUE;
+            return fmtHMS(startHour, startMinute, startSecond) + RANGE_SEP_VALUE
+                    + fmtHMS(endHour, endMinute, endSecond);
+        }
+        return fmtHMS(hour, minute, second);
+    }
+
+    /** 机器格式化一个时间（按构造是否含秒；与 displayText 单值通道同式）。 */
+    private String fmtHMS(int h, int m, int s) {
+        return showSeconds ? String.format("%02d:%02d:%02d", h, m, s) : String.format("%02d:%02d", h, m);
+    }
+
+    /**
+     * 设置表单值（W9）：DateTimeFormatter 解析回填——单值 "HH:mm[:ss]"（秒缺省为 0）、
+     * 区间 "start~end"（显示层 " ~ " 的两侧空白经 trim 吸收）。null/空串/非法串按宽容口径
+     * 复位初值（单值 00:00:00 / 区间清空选择），不抛（reset 回填宽容口径——DatePicker
+     * 解析失败 clear() 先例）。
+     *
+     * @param v 表单值字符串
+     */
+    @Override public void setFormValue(String v) {
+        if (v == null || v.trim().isEmpty()) { resetToInitial(); return; }
+        if (rangeMode) {
+            String[] parts = v.trim().split("~");
+            try {
+                if (parts.length == 1) {
+                    java.time.LocalTime t = java.time.LocalTime.parse(parts[0].trim(), FORM_HMS);
+                    startHour = t.getHour(); startMinute = t.getMinute(); startSecond = t.getSecond();
+                    startSet = true; endSet = false;
+                    endHour = 0; endMinute = 0; endSecond = 0;
+                    updateAccessibleName(); repaint();
+                } else {
+                    java.time.LocalTime s = java.time.LocalTime.parse(parts[0].trim(), FORM_HMS);
+                    java.time.LocalTime e = java.time.LocalTime.parse(parts[1].trim(), FORM_HMS);
+                    startHour = s.getHour(); startMinute = s.getMinute(); startSecond = s.getSecond();
+                    startSet = true;
+                    endHour = e.getHour(); endMinute = e.getMinute(); endSecond = e.getSecond();
+                    endSet = true;
+                    updateAccessibleName(); repaint();
+                }
+            } catch (Exception parseFail) { resetToInitial(); }
+            return;
+        }
+        try {
+            java.time.LocalTime t = java.time.LocalTime.parse(v.trim(), FORM_HMS);
+            setTime(t.getHour(), t.getMinute(), t.getSecond());
+        } catch (Exception parseFail) { resetToInitial(); }
+    }
+
+    /** 表单回填宽容口径的「空态」：复位构造初值（单值 00:00:00；区间清空起止选择）。 */
+    private void resetToInitial() {
+        if (rangeMode) {
+            startSet = false; endSet = false;
+            startHour = 0; startMinute = 0; startSecond = 0;
+            endHour = 0; endMinute = 0; endSecond = 0;
+        } else {
+            hour = 0; minute = 0; second = 0;
+        }
+        updateAccessibleName();
+        repaint();
+    }
+
+    /**
+     * 设置校验无效状态（W9，DatePicker setInvalid 先例）：1px invalidInk 边框，false 移除。
+     *
+     * @param inv true 亮红框，false 恢复正常
+     */
+    @Override public void setInvalid(boolean inv) {
+        this.invalid = inv;
+        setBorder(inv ? BorderFactory.createLineBorder(invalidInk(), 1) : null);
+        repaint();
+    }
+
+    /** invalid 边框 ink（W9，DatePicker 同口径）：danger 派生到对 fillBlank ≥3.0:1
+     *  （原生 danger 对白底 2.90:1 不达标，1.4.11）。 */
+    private Color invalidInk() {
+        return ElementTheme.ensureContrastMemo(
+                theme().getDanger(), theme().getFillBlank(), 3.0f);
+    }
+
 
     /** 比较两个时间的先后（返回负数表示 h1<m1<s1 早于 h2<m2<s2）。 */
     private static int compare(int h1, int m1, int s1, int h2, int m2, int s2) {
@@ -1268,6 +1376,9 @@ public class AstTimePicker extends AstInteractiveComponent {
                         tn + " AstTimePicker 默认描边 on fillBlank (1.4.11)", 3.0f);
                 assertContrast(hoverInk(), theme().getFillBlank(),
                         tn + " AstTimePicker hover 描边末态 on fillBlank (1.4.11)", 3.0f);
+                // W9：invalid 边框（danger 派生墨，1.4.11 ≥3:1——DatePicker 同口径）
+                assertContrast(invalidInk(), theme().getFillBlank(),
+                        tn + " AstTimePicker invalid 边框 on fillBlank (1.4.11)", 3.0f);
                 // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
                 if (!theme().isDark()) {
                     assert TimePanel.disabledItemInk().getRGB() == new Color(0xBFBFBF).getRGB()
@@ -1561,6 +1672,28 @@ public class AstTimePicker extends AstInteractiveComponent {
             boolean a5tpThrew = false;
             try { a5tp.addTimeChangeListener(null); } catch (IllegalArgumentException e) { a5tpThrew = true; }
             assert a5tpThrew : "④ addTimeChangeListener(null) 应抛 IAE";
+        }
+
+        // ---- W9 表单集成钉：放进 AstForm 不抛 IAE + "HH:mm[:ss]" 机器格式往返 + setInvalid 红框 ----
+        {
+            AstTimePicker tp9 = new AstTimePicker();   // 含秒构造
+            AstForm f9 = new AstForm();
+            f9.addField("时间", tp9, new AstForm.RequiredRule());   // 修复前此行抛 IllegalArgumentException
+            tp9.setFormValue("09:30:15");
+            assert "09:30:15".equals(tp9.getFormValue()) : "W9 含秒构造往返, got " + tp9.getFormValue();
+            assert tp9.getTime()[0] == 9 && tp9.getTime()[1] == 30 && tp9.getTime()[2] == 15
+                    : "W9 回填应写入时间模型";
+            assert f9.validateForm() : "W9 值已填→validateForm 应通过";
+            AstTimePicker tp9m = new AstTimePicker(false);   // 关秒构造 → "HH:mm"
+            tp9m.setFormValue("09:30");
+            assert "09:30".equals(tp9m.getFormValue()) : "W9 关秒构造机器格式 HH:mm, got " + tp9m.getFormValue();
+            assert tp9m.getTime()[1] == 30 : "W9 关秒回填分钟";
+            tp9m.setFormValue("garbage");   // 非法回填：宽容口径（复位初值，不抛）
+            assert "00:00".equals(tp9m.getFormValue()) : "W9 非法回填应复位 00:00 不抛";
+            tp9.setInvalid(true);   // 红框可观测口：DatePicker 先例——setInvalid 加 1px 边框
+            assert tp9.getBorder() != null : "W9 setInvalid(true) 应加红框边框";
+            tp9.setInvalid(false);
+            assert tp9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
         }
 
         System.out.println("AstTimePicker self-check OK");
