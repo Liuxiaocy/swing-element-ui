@@ -766,6 +766,134 @@ public class AstForm extends AstContainerComponent {
         return f;
     }
 
+    // ===================== 运行时字段面（W9 批次 C：增删/服务端错误/定位/批量值） =====================
+
+    /**
+     * 运行时移除字段（W9 批次 C）：按 label 摘除字段——fields 列表与字段区栅格行同步移除，
+     * 该字段的校验规则自此不再参与 {@link #validateForm()} 与 {@link #validateField(String...)}，
+     * 错误态（错误行/红框/getErrors 聚合项）随行一并清除。
+     * <p>口径：重名 label 摘除<b>先登记者</b>（{@code fieldByLabel} 取首，与 getErrors
+     * 聚合/valueByLabel 同口径）；<b>未命中（含 null）no-op 不抛</b>——库内宽容先例
+     * （getField 未知标签返回 null），调用方无需预检存在性。规格驱动的表单请用
+     * {@code AstDynamicForm.removeFieldSpec} + {@code rebuild}（specs 与字段区同步重建）。
+     *
+     * @param label 字段标签（addField 时的 label；未命中 no-op）
+     */
+    public void removeField(String label) {
+        FormField f = fieldByLabel(label);
+        if (f != null) removeFormField(f);
+    }
+
+    /**
+     * 移除全部字段（W9 批次 C）：逐字段走 {@link #removeField(String)} 同一内部路径——
+     * fields 列表、字段区行、错误态三面同步清空。清空后 {@link #getValues()} 为空 Map、
+     * {@link #validateForm()} 恒过；按钮区（setActions）不受影响。
+     */
+    public void clearFields() {
+        for (FormField f : new ArrayList<FormField>(fields)) removeFormField(f);
+    }
+
+    /** 摘除单个字段的内部路径：fields 列表 + fieldsGrid 行 + 错误态；自适应标签宽重算。 */
+    private void removeFormField(FormField f) {
+        fields.remove(f);
+        fieldsGrid.remove(f);
+        fieldErrors.remove(f);
+        if (labelWidthAuto) applyAutoLabelWidth();
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 注入/清除字段错误（W9 批次 C，服务端错误显示——el-form-item error 对应）：
+     * message 非 null → 写入该字段错误态并经既有规则错误显示通道呈现（错误行展开 +
+     * 抖动 + 红框），{@link #getErrors()} 即含该消息；message 为 null → 清除该字段
+     * 错误（撤错误行、恢复边框）——未标错时清错为 no-op。
+     * <p>与实时校验的关系：注入错误后用户编辑该字段会触发既有复检通道（已标错字段的
+     * 变更即时复检）——编辑后规则通过则服务端错误随之消除，与规则错误同生命周期。
+     *
+     * @param label   字段标签
+     * @param message 错误消息；null 表示清除该字段错误
+     * @throws IllegalArgumentException label 为 null 或无此字段
+     *                                  （setFieldVisible/setFieldEnabled 同口径）
+     */
+    public void setFieldError(String label, String message) {
+        FormField f = requireField(label, "setFieldError");
+        if (message != null) {
+            fieldErrors.put(f, message);
+            f.showError(message);
+        } else if (fieldErrors.remove(f) != null) {
+            f.clearError();
+        }
+    }
+
+    /**
+     * 聚焦字段（W9 批次 C，校验失败定位）：对字段输入组件 {@code requestFocusInWindow}——
+     * provider 件经组件转发直达<b>内层</b>可聚焦件（AstInput/AstFloatField/AstAutoComplete
+     * 的 A1 焦点转发链路），无内层文本框的组件（AstTimePicker/AstTriStateCheckBox 等）
+     * 聚焦组件自身，裸件（JTextField）直接聚焦。组件须在已显示窗口内（Swing
+     * requestFocusInWindow 前提），焦点授予异步到达。
+     *
+     * @param label 字段标签
+     * @throws IllegalArgumentException label 为 null 或无此字段
+     */
+    public void focusField(String label) {
+        requireField(label, "focusField").input.requestFocusInWindow();
+    }
+
+    /**
+     * 滚动字段行进入可视区（W9 批次 C，校验失败定位）：字段行
+     * {@code scrollRectToVisible(bounds)}——表单在 JScrollPane（或任意滚动容器）内时
+     * 视口滚动至该字段行可见；不在任何滚动容器内时 no-op（scrollRectToVisible 沿父链
+     * 上溯至最近可滚动祖先，均无则静默）。与 {@link #focusField(String)} 独立，可组合使用。
+     *
+     * @param label 字段标签
+     * @throws IllegalArgumentException label 为 null 或无此字段
+     */
+    public void scrollToField(String label) {
+        FormField f = requireField(label, "scrollToField");
+        f.scrollRectToVisible(f.getBounds());
+    }
+
+    /**
+     * 批量取值（W9 批次 C，v-model 对应）：按字段标签聚合当前值（保持字段添加顺序的
+     * 有序 Map）。值面收口在 {@link FormValueProvider}——<b>非 provider 字段（裸
+     * JTextField/JTextArea/JComboBox 及仅注册 extractor 的类型）跳过</b>，与
+     * {@link #setValues(Map)} 回填面同一口径（「读得进而写不回」的非对称面比显式跳过
+     * 更危险；注册表只读面 registerValueExtractor 同理不进值 Map）。
+     * <p>重名 label 取<b>先登记者</b>（getErrors/valueByLabel 同口径）；返回防御性拷贝。
+     *
+     * @return 字段标签 → 当前值（仅 FormValueProvider 字段；无字段为空 Map）
+     */
+    public Map<String, String> getValues() {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (FormField f : fields) {
+            if (f.input instanceof FormValueProvider && !out.containsKey(f.label)) {
+                out.put(f.label, ((FormValueProvider) f.input).getFormValue());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 批量回填（W9 批次 C）：按 label 逐字段 {@code setFormValue} 写回
+     * （{@link FormValueProvider} 字段）。未命中 label <b>忽略</b>（宽容口径，与
+     * {@link #removeField(String)} 未命中 no-op 同先例）；命中但非 provider 的字段
+     * 跳过（与 {@link #getValues()} 值面同口径）；value 为 null 按各组件 setFormValue
+     * 的宽容契约处理（如复位初值/置空串）。
+     *
+     * @param values 字段标签 → 目标值（非 null）
+     * @throws IllegalArgumentException values 为 null
+     */
+    public void setValues(Map<String, String> values) {
+        if (values == null) throw new IllegalArgumentException("values must not be null");
+        for (Map.Entry<String, String> e : values.entrySet()) {
+            FormField f = e.getKey() == null ? null : fieldByLabel(e.getKey());
+            if (f != null && f.input instanceof FormValueProvider) {
+                ((FormValueProvider) f.input).setFormValue(e.getValue());
+            }
+        }
+    }
+
     /**
      * 校验整个表单。
      * <p>
@@ -778,6 +906,34 @@ public class AstForm extends AstContainerComponent {
         boolean allValid = true;
         for (FormField f : fields) {
             f.touched = true;   // 全量提交后视为已触碰：后续依赖方变更的联动复检可亮其错（隐藏字段仍参与——AstDynamicForm 分步依赖）
+            if (!validateField(f)) allValid = false;
+        }
+        return allValid;
+    }
+
+    /**
+     * 部分字段校验（W9 批次 C）：只校验 labels 命中的字段——<b>范围外字段的错误不写入
+     * 错误态</b>（错误行/红框/getErrors 聚合均不出现），范围外字段的<b>既有</b>错误也
+     * 保持不动（「不写入」而非「校验后清除」——与全量 {@link #validateForm()} 的差别
+     * 仅在评估范围，不复位任何范围外状态；全量的先清后验语义不变）。范围内字段复用
+     * 单字段校验内部通道（跨字段规则三参分支、错误显示动画、修复即撤错均与失焦校验/
+     * 全量校验同一口径），并视为已触碰（touched——后续依赖联动复检可亮其错）。
+     * <p>口径：范围按 label 等值匹配全部命中字段（重名 label 全部入范围）；未知 label
+     * 与 null 元素宽容跳过不抛（removeField 未命中 no-op 同先例）；空 labels（或 null
+     * 数组）无字段须校验恒过。返回口径与 {@link #getErrors()} 聚合一致：范围内任一
+     * 字段失败即 false。联动复检（validateFieldWithDependents）不在此通道——部分校验
+     * 只评估显式圈定字段，不外溢依赖方。
+     *
+     * @param labels 待校验字段标签（可变参数）
+     * @return true = 范围内全部字段通过
+     */
+    public boolean validateField(String... labels) {
+        if (labels == null || labels.length == 0) return true;
+        Set<String> scope = new HashSet<String>(Arrays.asList(labels));
+        boolean allValid = true;
+        for (FormField f : fields) {
+            if (!scope.contains(f.label)) continue;   // 范围外：错误不写入（既有错误保持不动）
+            f.touched = true;   // 与 validateForm 同口径：校验过即已触碰（联动复检守卫前提）
             if (!validateField(f)) allValid = false;
         }
         return allValid;
@@ -1938,6 +2094,224 @@ public class AstForm extends AstContainerComponent {
         assert rf.getErrors().isEmpty()
                 : "3.6 reset 应清除全部校验错误（备注回写空串无文档事件——残留只能靠 clearAllErrors 清）, got "
                   + rf.getErrors().keySet();
+
+        // ---- W9 批次 C 六口（1/2）：validateField 范围隔离 / removeField·clearFields /
+        //      setFieldError / getValues·setValues（字段件直接用 T1 provider 四件）----
+        // ① validateField：核心判别钉——范围外**有错**字段错误不亮（不写入），且范围外
+        //    既有错误不被清除（「不写入」而非「校验后清除」）
+        AstForm w9 = new AstForm();
+        AstInput w9Name = new AstInput("");
+        AstInput w9Mail = new AstInput("");
+        w9Mail.setText("bad-mail");   // 占位符构造参非文本——值经 setText 落位，钉 EmailRule 坏格式路径
+        w9.addField("名称", w9Name, new RequiredRule());
+        w9.addField("邮箱", w9Mail, new RequiredRule(), new EmailRule());
+        assert !w9.validateField("名称") : "validateField(名称)：空值应失败";
+        assert w9.getErrors().size() == 1 && w9.getErrors().containsKey("名称")
+                : "只有范围内字段错误应亮（范围外邮箱实际有错不得亮）, got " + w9.getErrors();
+        // 返回口径与 getErrors 聚合一致：邮箱转范围内 → false ⟺ getErrors 含邮箱
+        assert !w9.validateField("邮箱") : "validateField(邮箱)：坏格式应失败";
+        assert w9.getErrors().containsKey("邮箱") : "错误应随字段进入范围而亮";
+        // 范围外既有错误保留：修名称后只复检名称——邮箱错不动
+        w9Name.setText("张三");
+        assert w9.validateField("名称") : "范围内字段修复后部分校验应过";
+        assert !w9.getErrors().containsKey("名称") : "范围内字段修复后错误应撤";
+        assert w9.getErrors().containsKey("邮箱") : "范围外字段既有错误不得被部分校验清除";
+        // 空 labels 恒过 + 未知 label 宽容 no-op（不亮不错）
+        assert w9.validateField() : "空 labels（无字段须校验）应恒过";
+        assert w9.validateField("不存在") : "未知 label 宽容 no-op 应恒过";
+        assert w9.getErrors().size() == 1 : "未知 label 不得增删错误态, got " + w9.getErrors();
+
+        // ② removeField / clearFields：字段摘除（列表+布局行+错误态）+ 未命中 no-op
+        AstForm w9r = new AstForm();
+        AstInput rA = new AstInput("");
+        AstInput rB = new AstInput("");
+        AstInput rC = new AstInput("");
+        w9r.addField("甲", rA, new RequiredRule());
+        w9r.addField("乙", rB, new RequiredRule());
+        w9r.addField("丙", rC);
+        assert !w9r.validateForm() : "前置：甲乙均空应失败";
+        assert w9r.getErrors().size() == 2 : "前置两错";
+        w9r.removeField("甲");
+        assert w9r.fields.size() == 2 : "removeField 后 fields 列表应摘除";
+        assert w9r.fieldsGrid.getComponentCount() == 2
+                : "removeField 后字段行应从布局消失, got " + w9r.fieldsGrid.getComponentCount();
+        assert !w9r.getErrors().containsKey("甲") : "removeField 应清该字段错误态";
+        assert !w9r.validateForm() && w9r.getErrors().size() == 1
+                : "摘除字段不得参与校验, got " + w9r.getErrors();
+        w9r.removeField("不存在");
+        w9r.removeField(null);
+        assert w9r.fields.size() == 2 : "未命中（含 null）removeField 应 no-op";
+        w9r.clearFields();
+        assert w9r.fields.isEmpty() && w9r.fieldsGrid.getComponentCount() == 0
+                : "clearFields 应清空全部字段行";
+        assert w9r.getErrors().isEmpty() : "clearFields 应清全部错误态";
+        assert w9r.getValues().isEmpty() : "clearFields 后 getValues 应为空 Map";
+        assert w9r.validateForm() : "无字段应恒过";
+
+        // ③ setFieldError：服务端错误——注入走规则错误显示通道（错误行+红框），null 清错
+        AstForm w9e = new AstForm();
+        JTextField svc = new JTextField("admin", 10);
+        w9e.addField("账号", svc);
+        w9e.setFieldError("账号", "账号已被占用");
+        FormField svcRow = w9e.fields.get(0);
+        assert "账号已被占用".equals(w9e.getErrors().get("账号")) : "getErrors 应含注入消息";
+        assert svcRow.errorLabel.isVisible() : "setFieldError 应走规则错误显示通道（错误行可见）";
+        assert "账号已被占用".equals(svcRow.errorLabel.getText()) : "错误行文案应为注入消息";
+        Border svcBorder = svc.getBorder();
+        assert svcBorder instanceof LineBorder && svcRow.invalidInk().equals(((LineBorder) svcBorder).getLineColor())
+                : "setFieldError 红框应为 invalidInk 派生墨, got " + svcBorder;
+        w9e.setFieldError("账号", null);
+        assert !w9e.getErrors().containsKey("账号") : "setFieldError(label,null) 应清错";
+        Border svcRb = svc.getBorder();
+        assert svcRb instanceof LineBorder && theme().getControlBorder().equals(((LineBorder) svcRb).getLineColor())
+                : "清错应恢复 controlBorder 边框, got " + svcRb;
+        boolean seThrew = false;
+        try { w9e.setFieldError("不存在", "x"); } catch (IllegalArgumentException e) { seThrew = true; }
+        assert seThrew : "setFieldError 未知字段应 IAE（setFieldXxx 族同口径）";
+
+        // ④ getValues / setValues：provider 值面往返（Map 按 label）+ 未命中忽略 + 非 provider 跳过
+        AstForm w9v = new AstForm();
+        AstInput vName = new AstInput("");
+        AstTimePicker vTime = new AstTimePicker();               // 单值含秒：初值 00:00:00
+        AstTriStateCheckBox vTri = new AstTriStateCheckBox();    // 初值 UNSELECTED → "false"
+        AstAutoComplete vAc = new AstAutoComplete(new AstInput("框架"));
+        vAc.setSuggestions("swing", "swt", "javafx");
+        vAc.setFormValue("框架");   // AstInput(String) 构造参是占位符——值经 setFormValue 落位（T1 先例）
+        JTextField vBare = new JTextField("裸框值", 10);
+        w9v.addField("名称", vName);
+        w9v.addField("时间", vTime);
+        w9v.addField("三态", vTri);
+        w9v.addField("框架", vAc);
+        w9v.addField("裸框", vBare);   // 非 provider：getValues/setValues 跳过（javadoc 口径）
+        vName.setText("值甲");
+        Map<String, String> vals = w9v.getValues();
+        assert vals.size() == 4 : "getValues 应只含 provider 字段（裸 JTextField 跳过）, got " + vals;
+        assert "值甲".equals(vals.get("名称")) : "AstInput 值";
+        assert "00:00:00".equals(vals.get("时间")) : "TimePicker 机器格式值, got " + vals.get("时间");
+        assert "false".equals(vals.get("三态")) : "TriState 默认态值, got " + vals.get("三态");
+        assert "框架".equals(vals.get("框架")) : "AutoComplete 输入文本值, got " + vals.get("框架");
+        Map<String, String> back = new LinkedHashMap<String, String>();
+        back.put("名称", "新名");
+        back.put("时间", "09:30:15");
+        back.put("三态", "null");
+        back.put("框架", "swing");
+        back.put("不存在", "忽略");
+        w9v.setValues(back);
+        assert "新名".equals(vName.getText()) : "setValues 应回填 AstInput";
+        assert "09:30:15".equals(vTime.getFormValue()) : "setValues 应回填 TimePicker, got " + vTime.getFormValue();
+        assert "null".equals(vTri.getFormValue()) : "setValues 应回填 TriState（INDETERMINATE）, got " + vTri.getFormValue();
+        assert "swing".equals(vAc.getFormValue()) : "setValues 应回填 AutoComplete, got " + vAc.getFormValue();
+        assert "裸框值".equals(vBare.getText()) : "非 provider 字段不应被 setValues 写";
+        assert "新名".equals(w9v.getValues().get("名称")) : "回填后 getValues 往返一致";
+        // 重名 label：取先登记者（getErrors/valueByLabel 同口径）
+        AstForm w9dup = new AstForm();
+        AstInput d1 = new AstInput(""); d1.setText("先");
+        AstInput d2 = new AstInput(""); d2.setText("后");
+        w9dup.addField("同名", d1);
+        w9dup.addField("同名", d2);
+        assert "先".equals(w9dup.getValues().get("同名")) : "重名 label 取先登记者";
+        w9dup.setValues(java.util.Collections.singletonMap("同名", "改"));
+        assert "改".equals(d1.getText()) && "后".equals(d2.getText()) : "setValues 只写先登记者";
+        boolean svThrew = false;
+        try { w9v.setValues(null); } catch (IllegalArgumentException e) { svThrew = true; }
+        assert svThrew : "setValues(null) 应 IAE";
+        // focusField/scrollToField 未知字段 IAE（setFieldXxx 族同口径；组件无需在窗口内即可判 IAE）
+        AstForm w9g = new AstForm();
+        w9g.addField("名", new AstInput(""));
+        boolean gfThrew = false;
+        try { w9g.focusField("不存在"); } catch (IllegalArgumentException e) { gfThrew = true; }
+        assert gfThrew : "focusField 未知字段应 IAE";
+        gfThrew = false;
+        try { w9g.scrollToField(null); } catch (IllegalArgumentException e) { gfThrew = true; }
+        assert gfThrew : "scrollToField(null) 应 IAE";
+
+        // ---- W9 批次 C 六口（2/2）：focusField（A1 转发落内层可聚焦件）/scrollToField
+        //      （视口滚动断言）——需真实窗口与已布局滚动视口 ----
+        final AstForm[] w9sf = {null};
+        final JFrame[] w9fw = {null};
+        final AstFloatField[] w9Flt = {null};
+        final AstTriStateCheckBox[] w9Tri = {null};
+        final javax.swing.text.JTextComponent[] w9Inner = {null};
+        final Throwable[] e9 = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame jf9 = new JFrame("W9 focus/scroll SC");
+                jf9.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                AstForm sf = new AstForm();
+                AstFloatField sflt = new AstFloatField("浮动");
+                AstTriStateCheckBox stri = new AstTriStateCheckBox();
+                for (int i = 0; i < 12; i++) sf.addField("字段" + i, new AstInput(""));
+                sf.addField("浮动", sflt, new RequiredRule());
+                sf.addField("三态", stri);
+                JScrollPane sp = new JScrollPane(sf);
+                jf9.getContentPane().setLayout(new BorderLayout());
+                jf9.getContentPane().add(sp, BorderLayout.CENTER);
+                jf9.setSize(360, 220);
+                jf9.setVisible(true);
+                jf9.validate();
+                w9sf[0] = sf; w9fw[0] = jf9; w9Flt[0] = sflt; w9Tri[0] = stri;
+                // scrollToField：末字段行初始在视口外 → 滚动后与视口相交
+                JViewport vp = sp.getViewport();
+                assert vp.getViewPosition().y == 0 : "前置：初始视口应在顶, y=" + vp.getViewPosition().y;
+                FormField lastRow = sf.fields.get(sf.fields.size() - 1);
+                java.awt.Rectangle lastRect = SwingUtilities.convertRectangle(
+                        lastRow, new java.awt.Rectangle(lastRow.getSize()), vp.getView());
+                assert !vp.getViewRect().intersects(lastRect)
+                        : "前置：末字段行应在视口外, rect=" + lastRect + " view=" + vp.getViewRect();
+                sf.scrollToField("三态");
+                java.awt.Rectangle afterRect = SwingUtilities.convertRectangle(
+                        lastRow, new java.awt.Rectangle(lastRow.getSize()), vp.getView());
+                assert vp.getViewRect().intersects(afterRect)
+                        : "scrollToField 后字段行应与视口相交, rect=" + afterRect + " view=" + vp.getViewRect();
+                assert vp.getViewPosition().y > 0 : "视口应已下滚, y=" + vp.getViewPosition().y;
+                // focusField：FloatField（有内层文本框）经 A1 转发落内层
+                sf.focusField("浮动");
+                java.util.ArrayDeque<Component> fq = new java.util.ArrayDeque<Component>();
+                fq.add(sflt);
+                javax.swing.text.JTextComponent inner = null;
+                while (!fq.isEmpty() && inner == null) {
+                    Component fc = fq.poll();
+                    if (fc instanceof javax.swing.text.JTextComponent) {
+                        inner = (javax.swing.text.JTextComponent) fc;
+                    } else if (fc instanceof Container) {
+                        for (Component fch : ((Container) fc).getComponents()) fq.add(fch);
+                    }
+                }
+                w9Inner[0] = inner;
+                assert inner != null : "FloatField 应含内层文本框";
+            } catch (Throwable t) { e9[0] = t; }
+        }}); } catch (Throwable t) { e9[0] = t; }
+        try {
+            // 焦点授予异步（原生窗口获焦事件排队）：EDT 条件等待至内层文本框获焦
+            AwaitUtil.edtAwait(() -> w9Inner[0] != null && w9Inner[0].isFocusOwner(),
+                    3000, "W9 focusField 应经 A1 转发落 FloatField 内层文本框");
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert w9Inner[0].isFocusOwner() : "focusField 后内层文本框应持焦";
+                    // FloatField 覆写 isFocusOwner 镜像内层——真实宿主经 KeyboardFocusManager 判
+                    assert java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                            .getFocusOwner() == w9Inner[0]
+                            : "真实焦点宿主应为 FloatField 内层文本框（A1 转发），外层容器非停靠点";
+                    w9sf[0].focusField("三态");   // 无内层文本框件：focus 组件自身
+                } catch (Throwable t) { e9[0] = t; }
+            }});
+            AwaitUtil.edtAwait(() -> w9Tri[0] != null && w9Tri[0].isFocusOwner(),
+                    3000, "W9 focusField 无内层文本框件应 focus 组件自身（TriState）");
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert w9Tri[0].isFocusOwner() : "TriState 自身应持焦（无内层文本框口径）";
+                } catch (Throwable t) { e9[0] = t; }
+            }});
+        } catch (Throwable t) {
+            if (e9[0] == null) e9[0] = t;   // invokeAndWait 的 InterruptedException 等调度异常
+        } finally {
+            // 无论断言成败都必须 dispose（可见窗口挂住 EDT 非守护线程 → 自检 JVM 挂死）
+            try { Thread.sleep(200); } catch (Throwable ignore) {}
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (w9fw[0] != null) w9fw[0].dispose();
+            }}); } catch (Throwable t) { if (e9[0] == null) e9[0] = t; }
+        }
+        if (e9[0] != null) throw new RuntimeException(e9[0]);
 
         System.out.println("AstForm self-check OK");
     }

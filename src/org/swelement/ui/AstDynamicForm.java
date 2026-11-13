@@ -283,6 +283,47 @@ public class AstDynamicForm extends AstForm {
         return c instanceof UploadFieldCell ? ((UploadFieldCell) c).upload : c;
     }
 
+    // ==================== 运行时规格增删与重建（W9 批次 C） ====================
+
+    /**
+     * 运行时移除字段规格（W9 批次 C）：从规格列表摘除 label 命中的规格（重名取
+     * <b>先登记者</b>，getField/indexOfSpec 同口径），<b>不自动重建</b>——已构建表单的
+     * 字段行/校验面在 {@link #rebuild()} 前保持原样（规格与字段区的短暂不一致是调用方
+     * 显式重建前的过渡态，{@link #getField(String)} 即时按剩余规格定位）。
+     * <p>build 前后均可用（build 前与 addFieldSpec/clearFieldSpecs 同属规格编辑窗口；
+     * build 后两者仍 IAE，运行时增删规格的唯一通道即本口）。未命中（含 null）no-op
+     * 不抛——{@code AstForm.removeField} 同宽容先例。
+     * <p>批量取值回填 {@code getValues()}/{@code setValues(Map)} 自 {@link AstForm}
+     * 继承（同签名同 Map 口径，按 label 经内部字段值通道——规格展开的全部输入件均实现
+     * FormValueProvider，含 UPLOAD 经摘要单元格委托）。
+     *
+     * @param label 字段标签（未命中 no-op）
+     */
+    public void removeFieldSpec(String label) {
+        int idx = indexOfSpec(label);
+        if (idx >= 0) specs.remove(idx);
+    }
+
+    /**
+     * 显式解锁重建（W9 批次 C）：清空全部已展开字段（走 {@code AstForm.clearFields()}
+     * 同一内部路径——字段行/错误态同步清除）后复用既有 {@link #build()} 路径按<b>当前
+     * 剩余规格</b>原样重建。既有 build 锁定语义零变化——addFieldSpec/clearFieldSpecs/
+     * 重复 build 在构建后仍 {@link IllegalArgumentException}，运行时增删规格的唯一通道
+     * 即 {@link #removeFieldSpec(String)} + 本口。
+     * <p>重建语义：从规格原样重展开——运行时改动过的字段值/可见性/错误态不保留（新
+     * 组件实例按 defaultValue 预置，step 分步标记随规格保留）。重建中任一剩余规格非法
+     * 抛 {@link IllegalArgumentException} 时表单停在「空字段+未构建」态（与 build 失败
+     * 可重试同语义：修正规格后可再 build）。
+     *
+     * @throws IllegalArgumentException 表单未构建（rebuild 的对象是已展开字段面）
+     */
+    public void rebuild() {
+        if (!built) throw new IllegalArgumentException("rebuild() requires a built form");
+        clearFields();
+        built = false;   // 清规格锁（build 自带一次性守卫与失败复位）
+        build();
+    }
+
     // ==================== 字段子集校验与字段行显隐（V2-4 分步表单通道） ====================
 
     /**
@@ -888,6 +929,69 @@ public class AstDynamicForm extends AstForm {
         assert threw : "setFieldVisible(null) 应 IAE"; threw = false;
         try { hf.setFieldVisible("不存在", true); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setFieldVisible(未知标签) 应 IAE";
+
+        // ---- ⑼ W9 批次 C 两口：getValues/setValues（继承同 Map 口径）+ removeFieldSpec·rebuild ----
+        AstDynamicForm w9d = new AstDynamicForm();
+        w9d.addFieldSpec(new FieldSpec("姓名", InputType.TEXT).required(true).defaultValue("张三"));
+        w9d.addFieldSpec(new FieldSpec("年龄", InputType.NUMBER).defaultValue("30"));
+        w9d.addFieldSpec(new FieldSpec("启用", InputType.SWITCH).defaultValue("false"));
+        w9d.build();
+        // getValues：按 label 聚合内部字段值（AstForm 同 Map 口径；规格字段全为 provider 件）
+        Map<String, String> dv0 = w9d.getValues();
+        assert dv0.size() == 3 : "getValues 应含全部规格字段, got " + dv0;
+        assert "张三".equals(dv0.get("姓名")) && "30".equals(dv0.get("年龄"))
+                && "false".equals(dv0.get("启用")) : "getValues 默认值应落位, got " + dv0;
+        // setValues 回填 + 未命中忽略
+        Map<String, String> dm = new java.util.LinkedHashMap<String, String>();
+        dm.put("姓名", "李四");
+        dm.put("年龄", "31");
+        dm.put("启用", "true");
+        dm.put("不存在", "忽略");
+        w9d.setValues(dm);
+        assert "李四".equals(w9d.getValues().get("姓名")) : "setValues 回填 TEXT, got " + w9d.getValues().get("姓名");
+        assert "31".equals(w9d.getValues().get("年龄")) : "setValues 回填 NUMBER, got " + w9d.getValues().get("年龄");
+        assert "true".equals(w9d.getValues().get("启用")) : "setValues 回填 SWITCH, got " + w9d.getValues().get("启用");
+        // removeFieldSpec + rebuild：规格摘除 → 显式重建 → 字段行消失/校验面收窄/值复位 defaultValue
+        w9d.removeFieldSpec("年龄");
+        assert w9d.getSpecCount() == 2 : "removeFieldSpec 后规格数应为 2, got " + w9d.getSpecCount();
+        w9d.rebuild();
+        assert w9d.isBuilt() : "rebuild 后应保持已构建";
+        assert w9d.getField("年龄") == null : "rebuild 后移除规格的字段应消失";
+        assert w9d.getField("姓名") != null && w9d.getField("启用") != null : "保留规格字段应重建";
+        assert w9d.getValues().size() == 2 && "张三".equals(w9d.getValues().get("姓名"))
+                : "rebuild 从规格原样重建（运行时值复位 defaultValue）, got " + w9d.getValues();
+        // 摘除字段不再参与校验
+        ((AstInput) w9d.getField("姓名")).setText("");
+        assert !w9d.validateForm() : "姓名清空应失败";
+        assert w9d.getErrors().size() == 1 && w9d.getErrors().containsKey("姓名")
+                : "只有姓名应报错（年龄已摘除）, got " + w9d.getErrors();
+        // 未命中 no-op（含 null）
+        w9d.removeFieldSpec("不存在");
+        w9d.removeFieldSpec(null);
+        assert w9d.getSpecCount() == 2 : "未命中（含 null）removeFieldSpec 应 no-op";
+        // 未构建 rebuild IAE + 构建前 removeFieldSpec 可用（规格编辑窗口同 addFieldSpec）
+        AstDynamicForm w9u = new AstDynamicForm();
+        boolean w9Threw = false;
+        try { w9u.rebuild(); } catch (IllegalArgumentException e) { w9Threw = true; }
+        assert w9Threw : "未构建 rebuild 应 IAE";
+        w9u.addFieldSpec(new FieldSpec("甲", InputType.TEXT));
+        w9u.removeFieldSpec("甲");
+        assert w9u.getSpecCount() == 0 : "构建前 removeFieldSpec 应可用";
+        w9u.build();
+        assert w9u.isBuilt() : "空规格 build 应成功";
+        // 过渡态钉：removeFieldSpec 不自动重建——rebuild 前既有字段仍在校验面（调用方显式重建）
+        AstDynamicForm w9t = new AstDynamicForm();
+        w9t.addFieldSpec(new FieldSpec("甲", InputType.TEXT).required(true));
+        w9t.addFieldSpec(new FieldSpec("乙", InputType.TEXT).required(true));
+        w9t.build();
+        w9t.removeFieldSpec("乙");
+        assert w9t.getSpecCount() == 1 : "规格已摘";
+        assert !w9t.validateForm() && w9t.getErrors().containsKey("乙")
+                : "rebuild 前既有字段仍参与校验（过渡态——显式重建语义）";
+        w9t.rebuild();
+        assert !w9t.validateForm() : "甲仍空应失败";
+        assert w9t.getErrors().size() == 1 && w9t.getErrors().containsKey("甲")
+                : "rebuild 后乙应退出校验面, got " + w9t.getErrors();
 
         System.out.println("AstDynamicForm self-check OK");
     }
