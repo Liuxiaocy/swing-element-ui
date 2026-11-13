@@ -64,6 +64,28 @@ f.setSize(AstFloatField.SIZE_SMALL);    // 总高 40
 44px 是浮动标签字段（含 label 行）的独立规格，不并入普通输入家族的 40/32/28 三档
 （档位只在其上下各推一档 48/40，label 行/输入行/错误行随档位内边距联动）。
 
+## 表单集成（W9）
+
+`AstFloatField` 实现 `FormValueProvider` / `FormInvalidMarker`——放进 `AstForm.addField`
+参与统一校验/取值/回填（W9 前未实现 provider，放进表单在取初值时抛 IAE）。
+值契约：`getFormValue()` 机器格式 = 输入文本本身（与 `getText()` 同一通道，空态 `""`，
+无显示格式转换）；`setFormValue(String)` 写回文本通道，label 浮动状态随内容联动；文本
+通道无解析失败路径，回填恒不抛。`setInvalid(true)` 复用组件既有错误态红描边
+（danger 派生 ≥3:1）但不占错误文字行——表单错误文案由 AstForm 错误标签承担，本件只亮框，
+与 `setError(String)` 相互独立。
+
+```java
+import org.swelement.ui.AstFloatField;
+import org.swelement.ui.AstForm;
+
+AstForm form = new AstForm();
+AstFloatField equip = new AstFloatField("设备编号");
+form.addField("设备编号", equip, new AstForm.RequiredRule());   // W9：不再抛 IAE
+String value = equip.getFormValue();   // 机器格式 = 输入文本（空态 ""）
+equip.setFormValue("EQ-2609");         // 回填：label 随内容上浮
+boolean ok = form.validateField("设备编号");   // 部分校验（失败时红框走 setInvalid）
+```
+
 ## 方法
 
 | 方法 | 说明 |
@@ -78,5 +100,7 @@ f.setSize(AstFloatField.SIZE_SMALL);    // 总高 40
 | `addChangeListener(Consumer<String>)` / `removeChangeListener(Consumer<String>)` | 文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；弱引用持有（须保持强引用），add(null) 抛 IAE |
 | `addActionListener(ActionListener)` / `removeActionListener(ActionListener)` | 回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE |
 | `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套转发内层文本组件（A1）：`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
+| `getFormValue()` / `setFormValue(String)` | 表单值读写（W9 FormValueProvider）：机器格式 = 输入文本（与 getText 同通道，空态 ""），回填联动 label 浮动，恒不抛 |
+| `setInvalid(boolean)` | 校验无效红框（W9 FormInvalidMarker）：复用错误态红描边但不占错误文字行、不改首选高度；与 setError 相互独立 |
 
 自检：`java -ea -cp out org.swelement.ui.AstFloatField`

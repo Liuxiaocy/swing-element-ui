@@ -98,6 +98,62 @@ form.validateFormAsync(new java.util.function.Consumer<Boolean>() {
 
 Checker 抛异常按「后台校验执行异常」置错（不裸抛）；同步规则失败时短路（后台不执行）。
 
+## 部分校验与子集校验双通道（W9）
+
+只校部分字段有两条通道，**选择指引**：
+
+- **`validateField(String... labels)`（AstForm，W9——范围隔离）**：只评估显式圈定的字段。范围外字段的错误**不写入**（错误行 / 红框 / `getErrors()` 聚合均不出现），范围外字段的**既有**错误也保持不动（「不写入」而非「校验后清除」）；部分校验不外溢依赖方（联动复检不在此通道）。单页表单「先校这一格」、字段全部可见、要求「校谁谁红、其余不动」的精准范围校验用它。
+- **`validateFields(Collection<String> labels)`（AstDynamicForm，V2-4——全量连带）**：复用全量 `validateForm()` 机制执行——子集外字段的连带错误行也会被点亮（对分步表单消费方不可见：非当前步字段行已隐藏），分步推进路径在判定通过后须经 `clearAllErrors()` 净场（AstFormDialog「下一步」即此模式）。
+
+**分步表单场景选择句**：字段行按步隐藏（FieldSpec.step / AstFormDialog 分步）且推进后愿意整表净场的，用 `validateFields`（全量连带，白得隐藏步错误的把关）；字段全部可见、只需精准子集错误面的，用 `validateField`（范围隔离，范围外一动不动）。
+
+```java
+AstForm form = new AstForm();
+form.addField("工号", new JTextField("", 12), new AstForm.RequiredRule());
+form.addField("手机号", new JTextField("", 12),
+        new AstForm.RequiredRule(), new AstForm.PhoneRule());
+// 只校手机号：工号留空也不亮错（范围外错误不写入；既有错误保持不动）
+boolean phoneOk = form.validateField("手机号");
+```
+
+口径细节：范围按 label 等值匹配全部命中字段（重名 label 全部入范围）；未知 label 与 null 元素宽容跳过不抛；空 labels（或 null 数组）无字段须校验恒过。
+
+## 运行时字段面与服务端错误（W9）
+
+字段可在运行时增删；服务端校验失败经 `setFieldError` 注入——与规则错误**同一显示通道**（错误行展开 + 抖动 + 红框，`getErrors()` 即含该消息）。注入后用户编辑该字段触发既有复检通道：编辑后规则通过则服务端错误随之消除（与规则错误同生命周期），无需额外清理。
+
+```java
+AstForm form = new AstForm();
+AstInput emp = new AstInput("如 W1024");
+form.addField("工号", emp, new AstForm.RequiredRule());
+form.removeField("工号");     // 移除单字段：fields/布局行/错误态三面同步摘除（未命中 no-op 不抛）
+form.addField("工号", emp, new AstForm.RequiredRule());   // 重新添加（同规格）
+form.setFieldError("工号", "工号已存在");   // 服务端错误注入（null = 清除该字段错误；未知字段抛 IAE）
+form.scrollToField("工号");   // 滚动字段行进可视区（不在滚动容器内时 no-op）
+form.focusField("工号");      // 聚焦字段（provider 件直达内层可聚焦件；须在已显示窗口内，焦点异步到达）
+form.clearFields();           // 移除全部字段（getValues 为空 Map、validateForm 恒过；按钮区不动）
+```
+
+**removeField 跨字段依赖连带提示**：移除字段不会摘除其它字段规则里指向它的 `CrossFieldRule`——被移除侧按标签取值为 null，`equalsField` 按**对侧空串**语义比较（null 视同 ""）：本字段值非空即判不等报错；`dateAfter` 两侧任一为空跳过、不受影响。移除跨字段依赖的对侧字段时，请一并清空或移除引用方字段（或改走 `AstDynamicForm.removeFieldSpec` + `rebuild` 整组重建）。
+
+## 批量取值与回填（W9）
+
+`getValues()` / `setValues(Map)` 按字段标签批量往返（v-model 对应）。值面收口在 `FormValueProvider`：**非 provider 字段（裸 JTextField / JTextArea / JComboBox 及仅注册 extractor 的类型）不进 Map**，读写双面同口径（「读得进而写不回」的非对称面比显式跳过更危险）；返回保持字段添加顺序的有序 Map，重名 label 取先登记者；`setValues` 未命中 label 忽略（宽容口径），value 为 null 按各组件 setFormValue 的宽容契约处理（如 TimePicker 复位构造初值）。
+
+```java
+AstForm form = new AstForm();
+AstTimePicker start = new AstTimePicker(true);
+form.addField("点检时间", start);
+AstTriStateCheckBox done = new AstTriStateCheckBox();
+form.addField("全检完成", done);
+java.util.Map<String, String> values = form.getValues();
+// {"点检时间"="09:30:15", "全检完成"="false"}——机器格式见各组件「表单集成」节
+java.util.Map<String, String> fill = new java.util.LinkedHashMap<String, String>();
+fill.put("点检时间", "14:05");       // 秒缺省为 0 → 含秒构造回读 "14:05:00"
+fill.put("全检完成", "null");        // 三态串：半选
+form.setValues(fill);                // 批量回填（未命中 label 忽略）
+```
+
 ## Form 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
@@ -113,4 +169,9 @@ Checker 抛异常按「后台校验执行异常」置错（不裸抛）；同步
 | setLabelWidth / setLabelWidthAuto | 标签固定宽（负数抛 IAE）/ 按最宽标签自适应 | int w / — | void |
 | setColumns / getColumns | 字段区列数（越界抛 IAE） | int columns / — | void / int |
 | setSize / getSizeTier | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int tier 或 SizeTier tier / — | void / int |
+| validateField | 部分字段校验（W9 范围隔离：范围外错误不写入、既有错误保持不动；未知 label 宽容跳过；空 labels 恒过；不外溢依赖方） | String... labels | boolean |
+| removeField / clearFields | 运行时移除单字段（fields/布局行/错误态三面同步；未命中 no-op）/ 移除全部字段（W9） | String label / — | void |
+| setFieldError | 注入/清除服务端错误（走规则错误显示通道；编辑复检通过即消除；null 清除；未知字段抛 IAE） | String label, String message | void |
+| focusField / scrollToField | 校验失败定位：聚焦字段（provider 件直达内层；须在已显示窗口内）/ 滚动字段行进可视区（无滚动容器 no-op） | String label | void |
+| getValues / setValues | 批量取值/回填（W9，v-model 对应；仅 FormValueProvider 字段，读写同口径；有序 Map、重名取先登记；setValues 未命中忽略、null Map 抛 IAE） | — / Map&lt;String, String&gt; | Map&lt;String, String&gt; / void |
 | registerValueExtractor | 静态注册自定义组件取值函数（精确类匹配，重复注册覆盖） | Class&lt;? extends JComponent&gt;, Function&lt;JComponent, String&gt; | void |

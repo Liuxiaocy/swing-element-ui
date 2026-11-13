@@ -69,6 +69,8 @@ boolean isRange = rp.isRangeMode();
 | getTimeRange | 获取区间起止（非区间模式抛 `IllegalStateException`） | — | int[2][3] |
 | showPicker / hidePicker / toggle | 弹出 / 收起 / 切换面板（A2：禁用时 showPicker / toggle 无操作） | — | void |
 | isOpen | 面板是否展开 | — | boolean |
+| getFormValue / setFormValue | 表单值读写（W9 FormValueProvider）：机器格式——单值 "HH:mm[:ss]"（含秒构造恒含秒）、区间 "start~end"（ASCII ~，未选侧省略；显示层 " ~ " 不进表单值）；回填 null/空/非法复位构造初值不抛（无空态——未选以省略表达）；区间双侧走 setTimeRange 收口不变量 | — / String v | String / void |
+| setInvalid | 校验无效红框（W9 FormInvalidMarker）：1px invalidInk 边框（danger 派生 ≥3:1），false 移除 | boolean inv | void |
 | setEnabled | 启用 / 禁用（A2：禁用时点击与 showPicker / toggle 不弹出，开着的弹层立即收起；setTime / setTimeRange 不受影响） | boolean enabled | void |
 
 ## 禁用态（setEnabled · A2 · 2026-11-08）
@@ -89,4 +91,33 @@ AstTimePicker locked = new AstTimePicker();
 locked.setEnabled(false);              // 点击 / showPicker / toggle 均不弹出
 locked.setTime(8, 30, 0);              // 值设置不受禁用约束
 boolean open = locked.isOpen();        // false
+```
+
+## 表单集成（W9）
+
+`AstTimePicker` 实现 `FormValueProvider` / `FormInvalidMarker`——放进 `AstForm.addField`
+参与统一校验/取值/回填（W9 前未实现 provider，放进表单在取初值时抛 IAE）。
+值契约：`getFormValue()` 始终用机器格式——单值 `"HH:mm[:ss]"`（含秒构造恒含秒，与显示
+格式化同源）；区间 `"start~end"`（ASCII 波浪号，未选侧省略：全未选 `""` / 仅起始
+`"start~"`）——显示层的 `" ~ "` 分隔（两侧空白）只用于绘制，不进表单值。
+
+**无空态语义（写死）**：时间模型恒有值（无 DatePicker 式空态）——未选以省略表达；回填
+`setFormValue(String)` 时 null / 空串 / 非法串按宽容口径**复位构造初值**（单值 `00:00:00`
+或 `00:00`、区间清空选择），**不抛**（reset 回填宽容口径）。区间双侧回填走 `setTimeRange`
+公开口收口不变量：`end ≤ start` 落入复位分支（不抛、回位初值）；仅起始侧 `"start~"`
+无公开单侧口，直写与 DatePicker 半区间先例一致。`setInvalid(true)` 亮 1px invalidInk
+边框（danger 派生 ≥3:1，DatePicker 同口径）。
+
+```java
+import org.swelement.ui.AstForm;
+import org.swelement.ui.AstTimePicker;
+
+AstForm form = new AstForm();
+AstTimePicker checkTime = new AstTimePicker(true);   // 含秒构造 → 表单值恒含秒
+checkTime.setTime(9, 30, 15);
+form.addField("点检时间", checkTime);                 // W9：不再抛 IAE
+String v = checkTime.getFormValue();   // "09:30:15"；区间模式 "start~end"（未选侧省略）
+checkTime.setFormValue("14:05");       // 秒缺省为 0（回读 "14:05:00"）
+checkTime.setFormValue("garbage");     // 非法回填：复位构造初值 "00:00:00"，不抛
+java.util.Map<String, String> values = form.getValues();   // {"点检时间"="14:05:00"}
 ```

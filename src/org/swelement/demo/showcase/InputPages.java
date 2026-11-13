@@ -493,6 +493,27 @@ public final class InputPages {
                 ShowcaseSections.interactionArea(AstMessages.get("demo.float-field.error-tip"),
                     row(null, voltage, markErr, clearErr))
         ));
+
+        // ---- 表单集成（W9 FormValueProvider）：放进 AstForm 参与校验/取值/回填 ----
+        final AstForm ffForm = new AstForm();
+        final String ffLabel = AstMessages.get("demo.float-field.form-label");
+        AstFloatField ffEquip = new AstFloatField(AstMessages.get("demo.float-field.form-ph"));
+        ffForm.addField(ffLabel, ffEquip, new AstForm.RequiredRule());
+        final JLabel ffEcho = lbl(AstMessages.get("demo.float-field.form-echo-init"));
+        AstButton ffValidate = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
+        ffValidate.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (ffForm.validateField(ffLabel)) {
+                    ffEcho.setText(AstMessages.getFmt("demo.float-field.form-echo",
+                            ffForm.getValues().get(ffLabel)));   // 机器格式 = 输入文本
+                } else {
+                    ffEcho.setText(AstMessages.getFmt("demo.form.fail", ffForm.getErrors()));
+                }
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.float-field.form-tip"),
+                row(null, ffForm, ffValidate, ffEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstFloatField 页）：有值 / 空占位两枚。 */
@@ -662,6 +683,30 @@ public final class InputPages {
         p.add(ShowcaseSections.themeCompare("AstAutoComplete", new Supplier<JComponent>() {
             public JComponent get() { return autoCompleteCompareUnit(); }
         }));
+
+        // ---- 表单集成（W9 FormValueProvider）：放进 AstForm 参与校验/取值（确认候选即文本）----
+        final AstForm acForm = new AstForm();
+        final String acLabel = AstMessages.get("demo.autocomplete.form-label");
+        AstInput acFormIn = new AstInput(AstMessages.get("demo.autocomplete.form-ph"));
+        acFormIn.setColumns(14);
+        AstAutoComplete acField = new AstAutoComplete(acFormIn);
+        acField.setSuggestions("SMT-01", "SMT-02", "AOI-01", "ASM-03");
+        acForm.addField(acLabel, acField, new AstForm.RequiredRule());
+        final JLabel acFormEcho = lbl(AstMessages.get("demo.autocomplete.form-echo-init"));
+        AstButton acValidate = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
+        acValidate.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (acForm.validateField(acLabel)) {
+                    acFormEcho.setText(AstMessages.getFmt("demo.autocomplete.form-echo",
+                            acForm.getValues().get(acLabel)));   // 取值 = 内嵌输入框文本
+                } else {
+                    acFormEcho.setText(AstMessages.getFmt("demo.form.fail", acForm.getErrors()));
+                }
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.autocomplete.form-tip"),
+                row(null, acForm, acValidate, acFormEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstAutoComplete 页）：带候选集的补全输入行。 */
@@ -793,6 +838,33 @@ public final class InputPages {
         p.add(ShowcaseSections.themeCompare("AstTriStateCheckBox", new Supplier<JComponent>() {
             public JComponent get() { return triStateCheckBoxCompareUnit(); }
         }));
+
+        // ---- 表单集成（W9 FormValueProvider）：三态机器串 "true"/"false"/"null"（半选）----
+        final AstForm tsForm = new AstForm();
+        final String tsLabel = AstMessages.get("demo.tri-state.form-label");
+        final AstTriStateCheckBox tsField = new AstTriStateCheckBox();
+        tsField.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        tsForm.addField(tsLabel, tsField);
+        final JLabel tsEcho = lbl(AstMessages.get("demo.tri-state.form-echo-init"));
+        AstButton tsCycle = new AstButton(AstMessages.get("demo.tri-state.form-cycle"));
+        tsCycle.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                tsField.doClick();   // 循环推进：半选 → 选中 → 未选
+                tsEcho.setText(AstMessages.getFmt("demo.tri-state.form-echo",
+                        tsForm.getValues().get(tsLabel)));
+            }
+        });
+        AstButton tsFill = new AstButton(AstMessages.get("demo.tri-state.form-fill"));
+        tsFill.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                tsForm.setValues(java.util.Collections.singletonMap(tsLabel, "null"));   // 回填半选
+                tsEcho.setText(AstMessages.getFmt("demo.tri-state.form-echo",
+                        tsForm.getValues().get(tsLabel)));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.tri-state.form-tip"),
+                row(null, tsForm, tsCycle, tsFill, tsEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstTriStateCheckBox 页）：未选 / 半选 / 全选三态。 */
@@ -1046,6 +1118,41 @@ public final class InputPages {
                 row(null, shiftTp, tpRangeOn, lbl(AstMessages.get("demo.time-picker.range-hint"))),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.tip"),
                     row(null, liveTp, tpEcho))
+        ));
+
+        // ---- 表单集成（W9 FormValueProvider）：机器格式单值 "HH:mm[:ss]" / 区间 "start~end" ----
+        final AstForm tpForm = new AstForm();
+        final String tpFormLabel = AstMessages.get("demo.time-picker.form-label");
+        final String tpRangeLabel = AstMessages.get("demo.time-picker.form-range-label");
+        AstTimePicker tpFormField = new AstTimePicker(true);   // 含秒构造 → 表单值恒含秒
+        tpFormField.setTime(9, 30, 15);
+        tpForm.addField(tpFormLabel, tpFormField);
+        AstTimePicker tpFormRange = new AstTimePicker(true);
+        tpFormRange.setRangeMode(true);
+        tpFormRange.setTimeRange(8, 0, 0, 17, 30, 0);
+        tpForm.addField(tpRangeLabel, tpFormRange);
+        final JLabel tpFormEcho = lbl(AstMessages.get("demo.time-picker.form-echo-init"));
+        AstButton tpValsBtn = new AstButton(AstMessages.get("demo.time-picker.form-values"));
+        tpValsBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Map<String, String> vals = tpForm.getValues();
+                tpFormEcho.setText(AstMessages.getFmt("demo.time-picker.form-echo",
+                        vals.get(tpFormLabel), vals.get(tpRangeLabel)));
+            }
+        });
+        AstButton tpFillBtn = new AstButton(AstMessages.get("demo.time-picker.form-fill"));
+        tpFillBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Map<String, String> fill = new LinkedHashMap<String, String>();
+                fill.put(tpFormLabel, "14:05");            // 秒缺省为 0 → 含秒构造回读 "14:05:00"
+                fill.put(tpRangeLabel, "09:00:00~18:00:00");
+                tpForm.setValues(fill);                    // 非法/空回填复位构造初值，不抛
+                tpFormEcho.setText(AstMessages.getFmt("demo.time-picker.form-echo",
+                        tpForm.getValues().get(tpFormLabel), tpForm.getValues().get(tpRangeLabel)));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.form-tip"),
+                row(null, tpForm, tpValsBtn, tpFillBtn, tpFormEcho)
         ));
         return p;
     }
@@ -1411,6 +1518,111 @@ public final class InputPages {
                 row(null, report, ruleBtn, ruleEcho)
         ));
 
+        // ---- 表单运行时面（W9 批次 C）：动态增删字段 removeField/addField + 服务端错误
+        //      setFieldError + 部分校验 validateField（范围外不亮错）+ 失败定位
+        //      focusField/scrollToField + 批量取值回填 getValues/setValues ----
+        final AstForm w9 = new AstForm();
+        final String w9EmpLabel = AstMessages.get("demo.form.w9-label-emp");
+        final String w9PhoneLabel = AstMessages.get("demo.form.w9-label-phone");
+        AstInput w9Emp = new AstInput(AstMessages.get("demo.form.w9-ph-emp"));
+        w9Emp.setColumns(14);
+        w9.addField(w9EmpLabel, w9Emp, new AstForm.RequiredRule(),
+                new AstForm.RegexRule("^W\\d{4}$", AstMessages.get("demo.form.w9-emp-rule")));
+        AstInput w9Phone = new AstInput(AstMessages.get("demo.form.w9-ph-phone"));
+        w9Phone.setColumns(14);
+        w9.addField(w9PhoneLabel, w9Phone, new AstForm.RequiredRule(), new AstForm.PhoneRule());
+        final JLabel w9Echo = lbl(AstMessages.get("demo.form.w9-echo-init"));
+        // 部分校验：只圈手机号——工号留空也不红（范围外错误不写入）
+        AstButton w9PhoneBtn = new AstButton(AstMessages.get("demo.form.w9-validate-phone"), AstButton.Type.PRIMARY, false);
+        w9PhoneBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w9Echo.setText(w9.validateField(w9PhoneLabel)
+                        ? AstMessages.get("demo.form.w9-phone-ok")
+                        : AstMessages.getFmt("demo.form.w9-phone-fail", w9.getErrors().get(w9PhoneLabel)));
+            }
+        });
+        // 动态增删：移除后工号即时退出布局/校验/取值面（未命中 no-op）；添加按钮重建同规格字段
+        final AstButton w9RemoveBtn = new AstButton(AstMessages.get("demo.form.w9-remove-emp"));
+        final AstButton w9AddBtn = new AstButton(AstMessages.get("demo.form.w9-add-emp"));
+        // 服务端错误按钮组（工号在场才有注入目标——移除后禁用避免 setFieldError IAE）
+        final AstButton w9ServerBtn = new AstButton(AstMessages.get("demo.form.w9-server-err"));
+        final AstButton w9ServerClearBtn = new AstButton(AstMessages.get("demo.form.w9-server-clear"));
+        w9AddBtn.setEnabled(false);
+        w9RemoveBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w9.removeField(w9EmpLabel);   // fields/布局行/错误态三面同步摘除
+                w9RemoveBtn.setEnabled(false);
+                w9AddBtn.setEnabled(true);
+                w9ServerBtn.setEnabled(false);
+                w9ServerClearBtn.setEnabled(false);
+                w9Echo.setText(AstMessages.get("demo.form.w9-removed"));
+            }
+        });
+        w9AddBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstInput emp = new AstInput(AstMessages.get("demo.form.w9-ph-emp"));
+                emp.setColumns(14);
+                w9.addField(w9EmpLabel, emp, new AstForm.RequiredRule(),
+                        new AstForm.RegexRule("^W\\d{4}$", AstMessages.get("demo.form.w9-emp-rule")));
+                w9RemoveBtn.setEnabled(true);
+                w9AddBtn.setEnabled(false);
+                w9ServerBtn.setEnabled(true);
+                w9ServerClearBtn.setEnabled(true);
+                w9Echo.setText(AstMessages.get("demo.form.w9-added"));
+            }
+        });
+        // 服务端错误：范围校验通过后模拟服务端驳回（编辑该字段规则通过即随复检通道消除）
+        w9ServerBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w9.validateField(w9EmpLabel, w9PhoneLabel)) {
+                    w9.setFieldError(w9EmpLabel, AstMessages.get("demo.form.w9-server-msg"));
+                    w9Echo.setText(AstMessages.get("demo.form.w9-server-echo"));
+                } else {
+                    w9Echo.setText(AstMessages.getFmt("demo.form.fail", w9.getErrors()));
+                }
+            }
+        });
+        w9ServerClearBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w9.setFieldError(w9EmpLabel, null);   // null = 清除该字段服务端错误
+                w9Echo.setText(AstMessages.get("demo.form.w9-server-cleared"));
+            }
+        });
+        // 失败定位：聚焦 + 滚动首个出错字段（与校验按钮组合使用）
+        AstButton w9LocateBtn = new AstButton(AstMessages.get("demo.form.w9-locate"));
+        w9LocateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Map<String, String> errs = w9.getErrors();
+                if (errs.isEmpty()) {
+                    w9Echo.setText(AstMessages.get("demo.form.w9-locate-none"));
+                    return;
+                }
+                String first = errs.keySet().iterator().next();
+                w9.scrollToField(first);
+                w9.focusField(first);
+                w9Echo.setText(AstMessages.getFmt("demo.form.w9-locate-done", first));
+            }
+        });
+        // 批量取值回填：getValues 快照（仅 provider 字段）→ setValues 原样回写（未命中忽略）
+        AstButton w9ValsBtn = new AstButton(AstMessages.get("demo.form.w9-values-btn"));
+        w9ValsBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Map<String, String> snapshot = w9.getValues();
+                w9.setValues(snapshot);
+                StringBuilder sb = new StringBuilder();
+                for (Map.Entry<String, String> en : snapshot.entrySet()) {
+                    if (sb.length() > 0) sb.append(" · ");
+                    sb.append(en.getKey()).append("=")
+                            .append(en.getValue().isEmpty() ? "''" : en.getValue());
+                }
+                w9Echo.setText(AstMessages.getFmt("demo.form.w9-values-echo", sb.toString()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.form.w9-tip"),
+                row(null, w9, w9Echo),
+                row(null, w9PhoneBtn, w9RemoveBtn, w9AddBtn, w9ServerBtn, w9ServerClearBtn, w9LocateBtn, w9ValsBtn)
+        ));
+
         // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
         //     （交互演示省略：上方表单已带「校验」按钮与结果回显）----
         AstForm tierForm = new AstForm();
@@ -1497,6 +1709,29 @@ public final class InputPages {
             }
         });
         p.add(row(null, form, submit, echo));
+
+        // ---- 运行时规格增删与重建（W9）：removeFieldSpec 摘规格不自动重建（过渡态字段行仍在）
+        //      → rebuild 按剩余规格原样重展开（字段行消失、值复位 defaultValue）----
+        final JLabel w9Echo = lbl(AstMessages.get("demo.dynamicform.w9-echo-init"));
+        AstButton rmSpec = new AstButton(AstMessages.get("demo.dynamicform.w9-remove"));
+        rmSpec.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                form.removeFieldSpec(AstMessages.get("demo.dynamicform.related-wo"));   // 未命中 no-op
+                w9Echo.setText(AstMessages.getFmt("demo.dynamicform.w9-echo",
+                        Integer.valueOf(form.getSpecCount()), String.valueOf(form.isBuilt())));
+            }
+        });
+        AstButton rebuild = new AstButton(AstMessages.get("demo.dynamicform.w9-rebuild"));
+        rebuild.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                form.rebuild();   // 显式解锁重建：clearFields → build 按剩余规格
+                w9Echo.setText(AstMessages.getFmt("demo.dynamicform.w9-echo",
+                        Integer.valueOf(form.getSpecCount()), String.valueOf(form.isBuilt())));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.dynamicform.w9-tip"),
+                row(null, rmSpec, rebuild, w9Echo)
+        ));
         return p;
     }
 }

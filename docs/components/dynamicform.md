@@ -85,6 +85,40 @@ form.build();
 JComponent batchField = form.getField("批次号");   // 业务侧读取/写入字段值入口（未知标签返回 null）
 ```
 
+## 运行时规格增删与重建（W9）
+
+build 后运行时增删字段的唯一通道：`removeFieldSpec(String label)` + `rebuild()`
+（既有 build 锁定语义零变化——addFieldSpec / clearFieldSpecs / 重复 build 构建后仍抛
+IllegalArgumentException）。
+
+- **`removeFieldSpec(label)`**：从规格列表摘除命中的规格（重名取**先登记者**，getField
+  同口径；未命中含 null no-op 不抛），**不自动重建**——已构建表单的字段行 / 校验面在
+  rebuild 前保持原样（规格与字段区的短暂不一致是调用方显式重建前的过渡态，
+  `getField(label)` 即时按剩余规格返回 null）。build 前后均可用。
+- **`rebuild()`**：显式解锁重建——清空全部已展开字段（走 `AstForm.clearFields()` 同一
+  内部路径）后复用既有 `build()` 按**当前剩余规格**原样重展开。重建语义：运行时改动过的
+  字段值 / 可见性 / 错误态**不保留**（新组件实例按 defaultValue 预置，step 分步标记随规格
+  保留）；未构建时抛 IAE；重建中规格非法则停在「空字段 + 未构建」态（修正规格后可再
+  build）。
+- **批量取值回填**：`getValues()` / `setValues(Map)` **继承自 `AstForm`**（W9 新增口，
+  同签名同 Map 口径）——按 label 经内部字段值通道聚合/回写；规格展开的九类输入件全部
+  实现 FormValueProvider（含 UPLOAD 经摘要单元格委托），故本表单值面无裸件跳过场景。
+  子集校验双通道（`validateFields` 全量连带 vs `AstForm.validateField` 范围隔离）的
+  选择指引见 [form.md](form.md) 部分校验节。
+
+```java
+import org.swelement.ui.AstDynamicForm;
+
+AstDynamicForm form = new AstDynamicForm();
+form.addFieldSpec(new AstDynamicForm.FieldSpec("姓名", AstDynamicForm.InputType.TEXT).required(true));
+form.addFieldSpec(new AstDynamicForm.FieldSpec("关联工单号", AstDynamicForm.InputType.TEXT)
+        .regex("^WO-\\d{4}-\\d{3}$"));
+form.build();
+form.removeFieldSpec("关联工单号");   // 摘规格不自动重建（字段行保持——过渡态）
+form.rebuild();                      // 按剩余规格原样重展开（值复位 defaultValue）
+java.util.Map<String, String> values = form.getValues();   // 继承自 AstForm：{"姓名"=...}
+```
+
 ## 自检与门禁
 
 `java -ea -cp out org.swelement.ui.AstDynamicForm`（build.bat / run-checks.bat
@@ -93,4 +127,6 @@ JComponent batchField = form.getField("批次号");   // 业务侧读取/写入�
 扩展四型值往返）、UPLOAD 字段队列摘要行（出现/刷新/failed 变色/空队列不渲染
 + AA 双主题）、`getField` 解包返回 AstUpload 本体、build 失败可重试（失败复位
 无半构建残留）、validateForm 继承行为（必勾/正则失败集合）、尺寸档位继承下发
-（AstForm.setSize 反射路径）、离屏绘制烟雾。
+（AstForm.setSize 反射路径）、W9 运行时规格增删与重建（removeFieldSpec 摘规格
+过渡态字段行保持/未命中 no-op、rebuild 按剩余规格重展开且值复位 defaultValue、
+未构建 IAE、getValues/setValues 继承口三类型默认值落位与往返）、离屏绘制烟雾。
