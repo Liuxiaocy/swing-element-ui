@@ -13,6 +13,11 @@
      ComponentShowcase --selfcheck）以特判表标注。
   3. --junit：编译 test/ 并跑 JUnitCore 全部测试（数据层单测体系入口）。
 
+计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/221] 编号段（call :chk
+展开行与独立 java 校验行）；-version 探测、javac 编译行是前置步骤不计数——
+parse_bat_commands() 返回条数与 bat 计数器 TOTAL 同源，两入口尾行
+ALL N CHECKS PASSED 同数。
+
 用法：
     python tools/run-checks.py             # bat 清单全量（与 run-checks.bat 等价）
     python tools/run-checks.py --limit 5   # 冒烟
@@ -78,7 +83,12 @@ JAVA, JAVAC = find_java()
 
 
 def parse_bat_commands():
-    """解析 run-checks.bat 的自检命令（与 bat 逐条等价）。"""
+    """解析 run-checks.bat 的自检命令（与 bat 逐条等价）。
+
+    W8-T2 计数口径：返回条数=bat 的 [n/221] 编号段数——call :chk 展开行与独立
+    %JRUN% 校验行各计 1 条检查；-version 探测与全部 %JAVAC% 编译行是前置步骤，
+    不计数（bat 侧同样不编号），编译前置由 bat_compile_steps() 收集执行。
+    两入口尾行 ALL N CHECKS PASSED 的 N 同源于此。"""
     with open(BAT, encoding="utf-8", errors="replace") as f:
         lines = f.read().splitlines()
     cmds = []
@@ -92,11 +102,13 @@ def parse_bat_commands():
             # 此处展开回等价 java 命令，py 侧重试由 run_one 承担——双入口行为对齐
             cmds.append([JAVA, "-ea", "-cp", "out"] + s.split()[2:])
             continue
-        if '"%JRUN%"' not in s and '"%JAVAC%"' not in s:
-            continue
+        if '"%JRUN%"' not in s:
+            continue  # %JAVAC% 行=编译前置（W8-T2 起不计数，bat_compile_steps 收集执行）
+        if "-version" in s:
+            continue  # 运行时探测=前置非检查（py 入口自带同款探测，见 main 开头）
         s = s.split("||")[0].split(">")[0].strip()
         s = s.replace("\\", "/")
-        s = s.replace('"%JAVAC%"', JAVAC).replace('"%JRUN%"', JAVA)
+        s = s.replace('"%JRUN%"', JAVA)
         try:
             toks = shlex.split(s, posix=not IS_WIN)
         except ValueError:
@@ -110,6 +122,35 @@ def parse_bat_commands():
             toks = [t.strip('"') for t in toks]
         cmds.append(toks)
     return cmds
+
+
+def bat_compile_steps():
+    """收集 run-checks.bat 的 %JAVAC% 编译前置行（W8-T2：不计数但仍须执行）。
+
+    bat 内联 javac 行承担「把 build.bat 产物之外的源编进 out/」的前置职责
+    （tools/*.java、mcp-server/src，及对 src 新件的即时重编）。计数口径收敛后
+    它们不算检查（parse_bat_commands 不再返回），但 py 独立运行时缺了这一步，
+    DocSnippetCheck/CatalogGen/McpServer 等检查在干净 out/ 上必红。"""
+    with open(BAT, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+    steps = []
+    for line in lines:
+        s = line.strip()
+        if s.startswith(":"):
+            break
+        if '"%JAVAC%"' not in s:
+            continue
+        s = s.split("||")[0].split(">")[0].strip()
+        s = s.replace("\\", "/")
+        s = s.replace('"%JAVAC%"', JAVAC)
+        try:
+            toks = shlex.split(s, posix=not IS_WIN)
+        except ValueError:
+            continue
+        if IS_WIN:
+            toks = [t.strip('"') for t in toks]
+        steps.append(toks)
+    return steps
 
 
 def bat_classes(cmds):
@@ -329,8 +370,12 @@ def main():
                 sys.exit(first_fail_rc)  # 透传子进程退出码（自检断言失败 = 1）
         if mode in ("bat", "all"):
             cmds = parse_bat_commands()
-            ensure_mcp_classes()  # 解析后、执行前：镜像 bat:867 mkdir 守卫（见函数注释）
-            print("bat 清单命令 %d 条" % len(cmds))
+            ensure_mcp_classes()  # 解析后、执行前：镜像 bat mkdir 守卫（见函数注释）
+            compiles = bat_compile_steps()
+            print("bat 清单检查 %d 条（另编译/探测前置 %d 步不计数，W8-T2 口径）"
+                  % (len(cmds), len(compiles) + 1))
+            for c in compiles:  # bat 内联 javac 行：tools/mcp 源不在 build.bat 产物内，
+                run_cmd(c, timeout=180)  # 须先就位；失败不在此报——对应检查必红，由检查承载
             if limit: cmds = cmds[:limit]
             skip = PLATFORM_SKIPS.get(sys.platform) or {}
             cmds = [c for c in cmds
@@ -357,9 +402,9 @@ def main():
 
         print("=" * 48)
         if not failed_total:
-            print("ALL CHECKS PASSED")
+            print("ALL %d CHECKS PASSED" % len(records))
             sys.exit(0)
-        print("%d CHECK FAILURES: %s" % (len(failed_total), failed_total))
+        print("%d of %d CHECKS FAILED: %s" % (len(failed_total), len(records), failed_total))
         sys.exit(1)
     finally:
         emit_json()
