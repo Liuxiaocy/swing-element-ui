@@ -16,7 +16,8 @@
 计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/221] 编号段（call :chk
 展开行与独立 java 校验行）；-version 探测、javac 编译行是前置步骤不计数——
 parse_bat_commands() 返回条数与 bat 计数器 TOTAL 同源，两入口尾行
-ALL N CHECKS PASSED 同数。
+ALL N CHECKS PASSED 同数。前置不计数≠不受跟踪：编译步失败计入失败总数
+（评审 I-1，对齐 bat `|| set /a FAILED+=1`），只是不进检查数 N。
 
 用法：
     python tools/run-checks.py             # bat 清单全量（与 run-checks.bat 等价）
@@ -308,7 +309,7 @@ def ensure_resources():
 
 
 def ensure_mcp_classes():
-    """镜像 run-checks.bat:867 的 `if not exist mcp-server\\classes mkdir` 守卫——
+    """镜像 run-checks.bat McpServer 段的 `if not exist mcp-server\\classes mkdir` 守卫——
     py 解析只取 "%JAVAC%"/"%JRUN%" 行，该 mkdir 行不在清单内不会被执行；JDK8 javac
     不自动建 -d 目录（同 cmd_junit 的 out-test 教训），worktree/新克隆无此目录时
     McpServer javac 项必红（台账挂账项，2026-11-02 修复）。"""
@@ -374,8 +375,13 @@ def main():
             compiles = bat_compile_steps()
             print("bat 清单检查 %d 条（另编译/探测前置 %d 步不计数，W8-T2 口径）"
                   % (len(cmds), len(compiles) + 1))
-            for c in compiles:  # bat 内联 javac 行：tools/mcp 源不在 build.bat 产物内，
-                run_cmd(c, timeout=180)  # 须先就位；失败不在此报——对应检查必红，由检查承载
+            for c in compiles:  # bat 内联 javac 行：tools/mcp 源不在 build.bat 产物内，须先就位
+                rc, _out = run_cmd(c, timeout=180)  # 编译输出不打印——详错由复跑/对应检查承载
+                if rc != 0:  # 失败计入失败总数（W8-T2 评审 I-1）：对齐 bat `|| set /a
+                    # FAILED+=1` 失败路径；stale .class 时对应 java 检查可能仍绿，此处兜底封假绿
+                    fail = "compile(rc=%d): %s" % (rc, " ".join(c[1:6]))
+                    print("  " + fail)
+                    failed_total.append(fail)
             if limit: cmds = cmds[:limit]
             skip = PLATFORM_SKIPS.get(sys.platform) or {}
             cmds = [c for c in cmds
