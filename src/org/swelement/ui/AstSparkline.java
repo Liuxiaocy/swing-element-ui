@@ -280,6 +280,28 @@ public class AstSparkline extends AstDisplayComponent {
             ap.appendValue(Double.NaN);
             ap.appendValue(Double.POSITIVE_INFINITY);
             assert ap.getValues().length == 4 : "NaN/∞ 应跳过不追加";
+            // 千次 append 循环钉（W8-T1 ③，Wave7 验收收窄）：独立实例置于单次边界断言之前——
+            //    窗口不变式恒成立（每次 append 后 length 恒 = min(已入窗数, maxPoints)）+
+            //    滑出正确（千次后窗口恰为第 951..1000 次入窗值：首值=第 951 次 i%7、末值=
+            //    第 1000 次 i%7）。判别变异（保封顶撤滑出 src=0）在此钉的窗口内容断言先红，
+            //    不被后置单次边界断言抢跑。
+            AstSparkline loopNail = new AstSparkline();
+            loopNail.setMaxPoints(50);
+            for (int i = 0; i < 1000; i++) {
+                loopNail.appendValue(i % 7);
+                assert loopNail.getValues().length == Math.min(i + 1, 50)
+                        : "千次循环窗口不变式恒成立（min(已入窗,50)）: i=" + i
+                          + " got " + loopNail.getValues().length;
+            }
+            double[] looped = loopNail.getValues();
+            double[] expectWin = new double[50];
+            for (int j = 0; j < 50; j++) expectWin[j] = (950 + j) % 7;
+            assert java.util.Arrays.equals(looped, expectWin)
+                    : "千次 append 后窗口应恰为第 951..1000 次入窗值, got "
+                      + java.util.Arrays.toString(looped);
+            assert looped[looped.length - 1] == 999 % 7 : "末值应为最后一次 append（999%7）";
+            assert looped[0] == 950 % 7 : "首值应为第 951 次入窗值（950%7，滑出正确）";
+
             // 超窗滑出：预填 maxPoints 个再 append → length 恒 maxPoints、首部滑出
             double[] fill = new double[200];
             for (int i = 0; i < 200; i++) fill[i] = i;

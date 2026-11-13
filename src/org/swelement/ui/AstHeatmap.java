@@ -715,6 +715,32 @@ public class AstHeatmap extends AstDisplayComponent {
                     for (int i = 0; i < 25 && nbColsHit.size() < 3; i++) { AstChart.pumpEdt(); AstChart.nap(20); }
                     assert nbColsHit.size() == 3 && nbColsHit.get(2).intValue() == 11
                             : "⑥-b 末列左缘点击应回调 col 11, got " + nbColsHit;
+
+                    // ⑥-c 布局缓存钉（W8-T1 ③，Wave7 验收「布局缓存不动」收窄）：setValue 单格
+                    //     增量零重算——已布局宿主窗内 setValue 后组件恒 valid（判别变异 = setValue
+                    //     临时加 revalidate：EDT 分支内联 invalidate 即红——后继 RepaintManager
+                    //     校验 runnable 排在本 runnable 之后，同步判读无竞态）+ 布局缓存 lastGrid
+                    //     （paint 期布局快照口）setValue 后同实例不动 / 重绘沉降后几何逐位相等。
+                    assert nb.isValid() : "⑥-c 前置：宿主窗布局后组件应处 valid 定态";
+                    Rectangle nbGridBefore = nb.lastGrid;
+                    final boolean[] validAfterVa = new boolean[1];
+                    try {
+                        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                            nb.setValue(0, 1, 0.2);
+                            validAfterVa[0] = nb.isValid();   // EDT 内同步判读（变异即 false）
+                        }});
+                    } catch (InterruptedException e) {
+                        throw new RuntimeException("⑥-c EDT 判读被中断", e);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw new RuntimeException("⑥-c EDT 判读抛异常", e.getCause());
+                    }
+                    assert nb.lastGrid == nbGridBefore : "setValue 不得触碰布局缓存字段（同实例不动）";
+                    assert validAfterVa[0]
+                            : "setValue 不得触发布局失效（增量更新零重算——spec「布局缓存不动」）";
+                    for (int i = 0; i < 3; i++) { AstChart.pumpEdt(); }   // 增量重绘沉降
+                    assert nb.lastGrid != null && nb.lastGrid.equals(nbGridBefore)
+                            : "setValue 后网格几何应逐位不变, before=" + nbGridBefore
+                              + " after=" + nb.lastGrid;
                 } finally {
                     if (pinFrame6 != null) {
                         AstChart.selfCheckParkCursor(robot6, pinFrame6); // 光标停左下角——防残留位注入后续真窗探针（AstChart ⑬ 纪律）

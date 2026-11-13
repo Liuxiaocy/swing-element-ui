@@ -364,14 +364,20 @@ public class AstTree extends AstInteractiveComponent {
      * {@code setRoot(同根)} 绕路。展开/选中态存于节点自身字段，全树按节点身份保留：
      * 既有节点展开态下新子即时可见；折叠父下追加不增可见行（展开后一并可见）。
      * 结构写点与 setRoot 同一纪律：勾选派生态缓存失效重算（invalidateCheckCache）。
+     * 树内校验（W8-T1 ④）：parent 必须在本树内（从 getRoot() 可达遍历含——含根自身，
+     * 与 removeNode 树外 IAE 对称）——树外父静默追加会产生永不可见的幽灵子树
+     * （不在根可达集内，扁平行重建不可见），及早 IAE。
      *
-     * @param parent 父节点，不能为 null
+     * @param parent 父节点，不能为 null 且必须在本树内（根可达）
      * @param child  子节点，不能为 null
-     * @throws IllegalArgumentException parent 或 child 为 null
+     * @throws IllegalArgumentException parent 或 child 为 null，或 parent 不在本树内
      */
     public void appendChild(TreeNode parent, TreeNode child) {
         if (parent == null || child == null) {
             throw new IllegalArgumentException("parent/child cannot be null");
+        }
+        if (!containsInTree(parent, root)) {
+            throw new IllegalArgumentException("parent 不在本树内");
         }
         parent.addChild(child);
         invalidateCheckCache();
@@ -733,6 +739,18 @@ public class AstTree extends AstInteractiveComponent {
             if (r != null) return r;
         }
         return null;
+    }
+
+    /**
+     * target 是否在 from 子树内（含 from 自身——W8-T1 ④：appendChild 树内校验用，
+     * 从 getRoot() 可达即树内；与 removeNode 经 parentOf 的树外判定对称）。
+     */
+    private boolean containsInTree(TreeNode target, TreeNode from) {
+        if (from == target) return true;
+        for (TreeNode c : from.getChildren()) {
+            if (containsInTree(target, c)) return true;
+        }
+        return false;
     }
 
     /**
@@ -2557,7 +2575,19 @@ public class AstTree extends AstInteractiveComponent {
             try { w7t.removeNode(w7r); } catch (IllegalArgumentException e) { w7threw = true; }
             assert w7threw : "removeNode(根) 应 IAE"; w7threw = false;
             try { w7t.removeNode(new TreeNode("游离")); } catch (IllegalArgumentException e) { w7threw = true; }
-            assert w7threw : "removeNode(树外节点) 应 IAE";
+            assert w7threw : "removeNode(树外节点) 应 IAE"; w7threw = false;
+            // ⑤ appendChild 树内校验（W8-T1 ④，与 removeNode 树外 IAE 对称）：树外父追加 → IAE；
+            //     树内判定含根自身（从 getRoot() 可达即树内）——根下追加照常生效
+            try {
+                w7t.appendChild(new TreeNode("游离父"), new TreeNode("子"));
+            } catch (IllegalArgumentException e) {
+                w7threw = e.getMessage() != null && e.getMessage().contains("parent 不在本树内");
+            }
+            assert w7threw : "appendChild(树外父,·) 应 IAE（与 removeNode 树外 IAE 对称）";
+            TreeNode w7tail = new TreeNode("W7Tail");
+            w7t.appendChild(w7r, w7tail);   // 根可达 → 树内（含根自身），照常追加
+            assert w7t.flatRows.size() == 4 && w7t.flatRows.get(3).node == w7tail
+                    : "根下追加应生效且落末行（树内判定不得误伤根自身）, actual=" + w7t.flatRows.size();
         }
 
         System.out.println("AstTree self-check OK");

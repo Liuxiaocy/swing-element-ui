@@ -21,7 +21,8 @@ import java.util.Map;
  * 所有组件均继承自此类，提供以下基础能力：
  * <ul>
  *   <li>动画管理器（AnimationManager）的持有与生命周期管理</li>
- *   <li>主题系统的自动接入与变更监听（构造期注册 + addNotify 幂等重挂，remove/re-add 循环后不丢通知）</li>
+ *   <li>主题系统的自动接入与变更监听（构造期注册 + addNotify 幂等重挂，remove/re-add 循环后不丢通知）；
+ *       语言通道（AstMessages）同款对称——出层期间错过的切换在重新入层时补发一次（W8-T1 ①）</li>
  *   <li>抗锯齿 Graphics2D 创建</li>
  *   <li>颜色插值、圆角矩形绘制、居中文本绘制等通用绘制辅助</li>
  *   <li>移出显示层级时停止动画（removeNotify→stopAll，保留注册与进度）；明确销毁由调用方显式调用 dispose</li>
@@ -60,6 +61,7 @@ public abstract class AstAbstractComponent extends JComponent
         this.lastThemeSeen = ThemeManager.getCurrent();
         ThemeManager.addThemeChangeListener(this);
         org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);   // 批二十四 V2：语言切换自动刷新广播
+        this.lastLocaleSeen = org.swelement.framework.util.AstMessages.getLocale();   // W8-T1 ①：补发判据锚定（lastThemeSeen 同款）
         initComponent();
     }
 
@@ -114,6 +116,7 @@ public abstract class AstAbstractComponent extends JComponent
     /** 语言变更回调（LocaleChangeListener 接口实现；final——子类重写 {@link #onLocaleUpdated}）。 */
     @Override
     public final void onLocaleChanged(java.util.Locale oldLocale, java.util.Locale newLocale) {
+        lastLocaleSeen = newLocale;   // W8-T1 ①：补发判据随回调刷新（onThemeChanged 同款）
         onLocaleUpdated(oldLocale, newLocale);
     }
 
@@ -388,6 +391,15 @@ public abstract class AstAbstractComponent extends JComponent
             lastThemeSeen = cur;
             onThemeUpdated(missed, cur);     // 补发一次（old≠new 保证）
         }
+        // W8-T1 ①：语言通道对称补发（镜像主题通道 Wave5 ④）——出层期间 missed 的语言切换
+        // 重新入层时补发一次，根治 onLocaleUpdated 派生缓存件的陈旧窗口（dispose 早退守卫
+        // 已在方法首覆盖）
+        java.util.Locale curL = org.swelement.framework.util.AstMessages.getLocale();
+        if (curL != lastLocaleSeen) {        // 出层期间语言确实变了（身份比较——主题通道同款）
+            java.util.Locale missedL = lastLocaleSeen;
+            lastLocaleSeen = curL;
+            onLocaleUpdated(missedL, curL);  // 补发一次（old≠new 保证）
+        }
     }
 
     /**
@@ -424,6 +436,11 @@ public abstract class AstAbstractComponent extends JComponent
      *  已摘除广播）的主题切换收不到 onThemeUpdated；重新入层时据此补发一次，
      *  根治子类 onThemeUpdated 派生缓存（29 件）的陈旧窗口。 */
     private Theme lastThemeSeen;
+
+    /** 最近一次经语言回调看到的语言实例（W8-T1 ①补发判据——镜像 lastThemeSeen）。出层期间
+     *  （removeNotify 已摘除广播）的语言切换收不到 onLocaleUpdated；重新入层时据此补发一次，
+     *  根治子类 onLocaleUpdated 派生缓存（构造期缓存文案/重灌行区）的陈旧窗口。 */
+    private java.util.Locale lastLocaleSeen;
 
     /**
      * 明确销毁（业务终局，幂等）：注销全局广播监听（主题/语言）+ 停全部动画 + 置终态，
@@ -479,6 +496,7 @@ public abstract class AstAbstractComponent extends JComponent
                 new java.util.concurrent.atomic.AtomicReference<AstInteractiveComponent>();
         final javax.swing.JFrame[] frameHolder = new javax.swing.JFrame[1];
         final java.util.List<String> themeLog = new java.util.ArrayList<>();
+        final java.util.List<String> localeLog = new java.util.ArrayList<>();   // W8-T1 ①：语言通道补发契约可观测
         javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             AstInteractiveComponent comp = new AstInteractiveComponent() {
                 @Override protected void selfCheck() { }
@@ -486,6 +504,10 @@ public abstract class AstAbstractComponent extends JComponent
                 @Override protected void onThemeUpdated(org.swelement.core.theme.Theme o,
                                                        org.swelement.core.theme.Theme n) {
                     themeLog.add(o.getName() + "->" + n.getName());
+                }
+                /** 记录每次语言回调的 old->new 对（W8-T1 ①：补发契约可观测）。 */
+                @Override protected void onLocaleUpdated(java.util.Locale o, java.util.Locale n) {
+                    localeLog.add(o + "->" + n);
                 }
             };
             javax.swing.JFrame frame = new javax.swing.JFrame("removeNotify self-check");
@@ -504,81 +526,110 @@ public abstract class AstAbstractComponent extends JComponent
                 : "perf2-lazy：交互组件构造期应仅注册 HOVER, got "
                   + AstInteractiveComponent.registeredAnimators(comp.anim);
 
-        // 主题监听对称性：入层收通知 → 出层停通知 → 重入层恢复。旧实现构造期一次性
-        // 注册、removeNotify 摘除后无处重挂——JTabbedPane 切页/动态表单重挂一次后，
-        // 切主题该组件永久不再重绘。
-        final String initialTheme = ThemeManager.getCurrent().getName();
-        final String otherTheme = "element-light".equals(initialTheme) ? "element-dark" : "element-light";
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            ThemeManager.setCurrent(otherTheme);
-        }});
-        assert themeLog.size() == 1 : "入层后应收到主题变更通知, got " + themeLog.size();
+        // 语言现场锚点（W8-T1 ①）：全程 try/finally 恢复——断言失败也不污染后续自检的语言现场。
+        final java.util.Locale savedLocale = org.swelement.framework.util.AstMessages.getLocale();
+        final java.util.Locale initialLocale = savedLocale;
+        final java.util.Locale otherLocale = java.util.Locale.ENGLISH.equals(initialLocale)
+                ? java.util.Locale.JAPANESE : java.util.Locale.ENGLISH;
+        try {
+            // 主题监听对称性：入层收通知 → 出层停通知 → 重入层恢复。旧实现构造期一次性
+            // 注册、removeNotify 摘除后无处重挂——JTabbedPane 切页/动态表单重挂一次后，
+            // 切主题该组件永久不再重绘。
+            final String initialTheme = ThemeManager.getCurrent().getName();
+            final String otherTheme = "element-light".equals(initialTheme) ? "element-dark" : "element-light";
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ThemeManager.setCurrent(otherTheme);
+                org.swelement.framework.util.AstMessages.setLocale(otherLocale);
+            }});
+            assert themeLog.size() == 1 : "入层后应收到主题变更通知, got " + themeLog.size();
+            assert localeLog.size() == 1 : "入层后应收到语言变更通知, got " + localeLog.size();
 
-        // remove：注册必须保留（原 dispose 语义会清空）
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            frameHolder[0].getContentPane().remove(compRef.get());
-        }});
-        assert comp.anim.has(AnimationManager.HOVER) : "removeNotify 后动画注册不应被清空";
-        assert !comp.anim.get(AnimationManager.HOVER).isRunning() : "removeNotify 后动画应已停止";
+            // remove：注册必须保留（原 dispose 语义会清空）
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                frameHolder[0].getContentPane().remove(compRef.get());
+            }});
+            assert comp.anim.has(AnimationManager.HOVER) : "removeNotify 后动画注册不应被清空";
+            assert !comp.anim.get(AnimationManager.HOVER).isRunning() : "removeNotify 后动画应已停止";
 
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            ThemeManager.setCurrent(initialTheme);
-        }});
-        assert themeLog.size() == 1 : "出层后不得再收主题变更通知（removeNotify 摘除生效）, got " + themeLog.size();
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ThemeManager.setCurrent(initialTheme);
+                org.swelement.framework.util.AstMessages.setLocale(initialLocale);   // 出层期间 missed
+            }});
+            assert themeLog.size() == 1 : "出层后不得再收主题变更通知（removeNotify 摘除生效）, got " + themeLog.size();
+            assert localeLog.size() == 1 : "出层后不得再收语言变更通知（removeNotify 摘除生效）, got " + localeLog.size();
 
-        // re-add：hover 仍可播放
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            frameHolder[0].getContentPane().add(compRef.get());
-            frameHolder[0].revalidate();
-        }});
-        // Wave5 ④：出层期间 missed 的主题切换，重新入层时补发一次（old=dark→new=light，
-        // old≠new 保证）——修复 29 件 onThemeUpdated 派生缓存件的陈旧窗口
-        assert themeLog.size() == 2 : "re-add 应补发出层期间错过的主题切换, got " + themeLog.size();
-        assert themeLog.get(1).equals(otherTheme + "->" + initialTheme)
-                : "补发参数应为 (missed, current), got " + themeLog.get(1);
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            ThemeManager.setCurrent(otherTheme);
-        }});
-        assert themeLog.size() == 3 : "re-add 后主题通知必须恢复（JTabbedPane 切页/动态表单重挂场景）, got " + themeLog.size();
-        comp.anim.start(AnimationManager.HOVER);
-        assert comp.anim.get(AnimationManager.HOVER).isRunning() : "re-add 后 hover 动画应可播放";
-        comp.anim.stopAll();
+            // re-add：hover 仍可播放
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                frameHolder[0].getContentPane().add(compRef.get());
+                frameHolder[0].revalidate();
+            }});
+            // Wave5 ④：出层期间 missed 的主题切换，重新入层时补发一次（old=dark→new=light，
+            // old≠new 保证）——修复 29 件 onThemeUpdated 派生缓存件的陈旧窗口
+            assert themeLog.size() == 2 : "re-add 应补发出层期间错过的主题切换, got " + themeLog.size();
+            assert themeLog.get(1).equals(otherTheme + "->" + initialTheme)
+                    : "补发参数应为 (missed, current), got " + themeLog.get(1);
+            // W8-T1 ①：出层期间 missed 的语言切换，重新入层时对称补发一次（old=other→new=initial，
+            // equals 均异保证 old≠new）——镜像主题通道 Wave5 ④补发，根治 onLocaleUpdated 派生缓存
+            // （构造期缓存文案/重灌行区件）的陈旧窗口
+            assert localeLog.size() == 2 : "re-add 应补发出层期间错过的语言切换, got " + localeLog.size();
+            assert localeLog.get(1).equals(otherLocale + "->" + initialLocale)
+                    : "语言补发参数应为 (missed, current), got " + localeLog.get(1);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ThemeManager.setCurrent(otherTheme);
+                org.swelement.framework.util.AstMessages.setLocale(otherLocale);
+            }});
+            assert themeLog.size() == 3 : "re-add 后主题通知必须恢复（JTabbedPane 切页/动态表单重挂场景）, got " + themeLog.size();
+            assert localeLog.size() == 3 : "re-add 后语言通知必须恢复（JTabbedPane 切页/动态表单重挂场景）, got " + localeLog.size();
+            comp.anim.start(AnimationManager.HOVER);
+            assert comp.anim.get(AnimationManager.HOVER).isRunning() : "re-add 后 hover 动画应可播放";
+            comp.anim.stopAll();
 
-        // removeNotify 复位瞬态状态：hover 进行中移除 → 进度归零（SELECTED 保留）
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            compRef.get().anim.setProgress(AnimationManager.SELECTED, 1f);
-            compRef.get().anim.setProgress(AnimationManager.HOVER, 0.5f); // 模拟 hover 已进行到半程
-            compRef.get().anim.start(AnimationManager.HOVER);
-        }});
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            frameHolder[0].getContentPane().remove(compRef.get());
-        }});
-        assert comp.anim.getProgress(AnimationManager.HOVER) == 0f : "移除后 hover 进度应复位为 0";
-        assert comp.anim.getProgress(AnimationManager.SELECTED) == 1f : "持久状态 SELECTED 不得复位";
+            // removeNotify 复位瞬态状态：hover 进行中移除 → 进度归零（SELECTED 保留）
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                compRef.get().anim.setProgress(AnimationManager.SELECTED, 1f);
+                compRef.get().anim.setProgress(AnimationManager.HOVER, 0.5f); // 模拟 hover 已进行到半程
+                compRef.get().anim.start(AnimationManager.HOVER);
+            }});
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                frameHolder[0].getContentPane().remove(compRef.get());
+            }});
+            assert comp.anim.getProgress(AnimationManager.HOVER) == 0f : "移除后 hover 进度应复位为 0";
+            assert comp.anim.getProgress(AnimationManager.SELECTED) == 1f : "持久状态 SELECTED 不得复位";
 
-        // ---- A1（2026-10-26）：dispose 终态契约（幂等 / 钩子恰一次 / 入树不复活）----
-        final int[] disposeHooks = {0};
-        AstAbstractComponent dead = new AstAbstractComponent() {
-            @Override protected void selfCheck() { }
-            /** 记录钩子调用次数。 */
-            @Override protected void onDispose() { disposeHooks[0]++; }
-        };
-        assert !dead.isDisposed() : "构造后非终态";
-        dead.dispose();
-        assert dead.isDisposed() : "dispose 后进入终态";
-        assert disposeHooks[0] == 1 : "onDispose 钩子应恰调用一次";
-        dead.dispose();   // 幂等
-        assert disposeHooks[0] == 1 : "重复 dispose 不得重复回调钩子";
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            frameHolder[0].getContentPane().add(dead);
-            frameHolder[0].revalidate();
-        }});
-        assert dead.isDisposed() : "终态后入树不得复活（addNotify 重挂被终态拦截）";
+            // W8-T1 ① 反钉：出层期间语言未变（missed 不存在）→ re-add 不得补发（判据=确实错过）
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                frameHolder[0].getContentPane().add(compRef.get());
+                frameHolder[0].revalidate();
+            }});
+            assert localeLog.size() == 3 : "无语言变化时 re-add 不得补发语言切换, got " + localeLog.size();
 
-        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
-            ThemeManager.setCurrent(initialTheme);   // 恢复主题现场（此时组件已出层，仅复位全局）
-            frameHolder[0].dispose();
-        }});
+            // ---- A1（2026-10-26）：dispose 终态契约（幂等 / 钩子恰一次 / 入树不复活）----
+            final int[] disposeHooks = {0};
+            AstAbstractComponent dead = new AstAbstractComponent() {
+                @Override protected void selfCheck() { }
+                /** 记录钩子调用次数。 */
+                @Override protected void onDispose() { disposeHooks[0]++; }
+            };
+            assert !dead.isDisposed() : "构造后非终态";
+            dead.dispose();
+            assert dead.isDisposed() : "dispose 后进入终态";
+            assert disposeHooks[0] == 1 : "onDispose 钩子应恰调用一次";
+            dead.dispose();   // 幂等
+            assert disposeHooks[0] == 1 : "重复 dispose 不得重复回调钩子";
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                frameHolder[0].getContentPane().add(dead);
+                frameHolder[0].revalidate();
+            }});
+            assert dead.isDisposed() : "终态后入树不得复活（addNotify 重挂被终态拦截）";
+
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                ThemeManager.setCurrent(initialTheme);   // 恢复主题现场（comp 已回层，仅复位全局）
+                frameHolder[0].dispose();
+            }});
+        } finally {
+            // W8-T1 ①：语言现场恢复（无论断言成败；锚点取于任何 setLocale 之前——selfCheck 既有恢复纪律）
+            org.swelement.framework.util.AstMessages.setLocale(savedLocale);
+        }
         System.out.println("AstAbstractComponent self-check OK");
     }
 

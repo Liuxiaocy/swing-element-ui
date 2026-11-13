@@ -2235,7 +2235,28 @@ public class AstControlChart extends AstChart {
             plain13.setSamples(SUBGROUPS_5X4);
             assert samePixels(base13, render(plain13)) : "默认 I 模式应与从未切子组实例逐像素一致";
 
-            // ⑬ 增量口（W7 批次 B·实时数据流）：appendSample 追加 + 控制限按窗口重算 +
+            // ⑬ 违例显式钉（W8-T1 ③，Wave7 验收收窄）：appendSample 后违例检出必须反映新窗口
+            //     （rebuild 全路径）——稳态基线无违例 → append 尖峰 → getViolations 必含该点
+            //     （观测口 = getViolations 公开违例读取口；判别变异 = 撤 appendSample 的
+            //     rebuild 调用 → 违例停留在旧窗口即红）。
+            AstControlChart chartVa = new AstControlChart();
+            chartVa.setSize(480, 320);
+            chartVa.setSamples(new double[]{10, 10.2, 9.9, 10.1, 10, 10.2, 9.8, 10.1, 10, 10});
+            assert chartVa.getViolations().isEmpty()
+                    : "稳态基线应无违例, got " + chartVa.getViolations();
+            chartVa.appendSample(12);   // 尖峰：|12−CL|≈1.79 > 3σ̂≈1.011 → Nelson R1 必触发
+            java.util.List<Integer> vVa = chartVa.getViolations();
+            assert vVa.contains(Integer.valueOf(10))
+                    : "appendSample 尖峰点必须被判异检出（含该点）, got " + vVa;
+            // 单源校验：违例口与 SpcStatistics 全四规则判定一致（I 模式、showMr=false、无自定义）
+            double[] winVa = chartVa.getSamples();
+            assert SpcStatistics.nelsonViolations(winVa,
+                    SpcStatistics.imrLimits(winVa)[0], SpcStatistics.sigmaFromMR(winVa),
+                    java.util.EnumSet.allOf(SpcRule.class)).contains(Integer.valueOf(10))
+                    : "SpcStatistics 单源应同判 idx10 违例（R1: |12−CL|>3σ̂）";
+            render(chartVa); // 违例态渲染不抛
+
+            // ⑭ 增量口（W7 批次 B·实时数据流）：appendSample 追加 + 控制限按窗口重算 +
             //     超窗滑出；appendData 陷阱封闭（UOE 指引 appendSample）；setMaxSamples
             //     IAE/即刻滑出；子组模式短样本静默积累（xbarChart 对 N<n 抛 IAE——满组才 rebuild）。
             AstControlChart chart14 = new AstControlChart();
