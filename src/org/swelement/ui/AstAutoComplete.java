@@ -764,6 +764,12 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
                     : "W9 setInvalid(true) 内层描边应变红, got " + acTop1[0] + "," + acTop1[1] + "," + acTop1[2];
             assert !(acTop0[0] > acTop0[1] + 40 && acTop0[0] > acTop0[2] + 40) : "W9 前置：正常态描边不应为红";
             ac9.setInvalid(false);
+            Graphics2D acG2 = acImg.createGraphics();   // 修复轮 1：恢复态断言（其余三件均有）
+            try { ac9.paint(acG2); } finally { acG2.dispose(); }
+            int acPx2 = acImg.getRGB(120, 0);
+            int acR2 = (acPx2 >> 16) & 0xFF, acG2c = (acPx2 >> 8) & 0xFF, acB2 = acPx2 & 0xFF;
+            assert !(acR2 > acG2c + 40 && acR2 > acB2 + 40)
+                    : "W9 setInvalid(false) 内层描边应恢复非红, got " + acR2 + "," + acG2c + "," + acB2;
             // setEnabled 连动内层（审计缺陷：AstForm.setFieldEnabled 原对本组件不生效）
             f9.setFieldEnabled("框架", false);
             assert !ac9.isEnabled() && !ac9.getInput().isEnabled() : "W9 setFieldEnabled(false) 应连动内层 AstInput";

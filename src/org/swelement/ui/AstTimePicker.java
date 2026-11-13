@@ -293,9 +293,11 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
 
     /**
      * 设置表单值（W9）：DateTimeFormatter 解析回填——单值 "HH:mm[:ss]"（秒缺省为 0）、
-     * 区间 "start~end"（显示层 " ~ " 的两侧空白经 trim 吸收）。null/空串/非法串按宽容口径
-     * 复位初值（单值 00:00:00 / 区间清空选择），不抛（reset 回填宽容口径——DatePicker
-     * 解析失败 clear() 先例）。
+     * 区间 "start~end"（显示层 " ~ " 的两侧空白经 trim 吸收）。区间双侧走 {@link #setTimeRange}
+     * 公开口（不变量收口：end≤start 其 IAE「结束严格晚于开始」落入下方 catch → 复位初值，
+     * DatePicker 区间回填走 setDateRange 同式；仅起始侧 "start~" 无公开单侧口，直写与
+     * DatePicker 半区间先例一致）。null/空串/非法串按宽容口径复位初值（单值 00:00:00 /
+     * 区间清空选择），不抛（reset 回填宽容口径——DatePicker 解析失败 clear() 先例）。
      *
      * @param v 表单值字符串
      */
@@ -313,11 +315,8 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                 } else {
                     java.time.LocalTime s = java.time.LocalTime.parse(parts[0].trim(), FORM_HMS);
                     java.time.LocalTime e = java.time.LocalTime.parse(parts[1].trim(), FORM_HMS);
-                    startHour = s.getHour(); startMinute = s.getMinute(); startSecond = s.getSecond();
-                    startSet = true;
-                    endHour = e.getHour(); endMinute = e.getMinute(); endSecond = e.getSecond();
-                    endSet = true;
-                    updateAccessibleName(); repaint();
+                    setTimeRange(s.getHour(), s.getMinute(), s.getSecond(),
+                            e.getHour(), e.getMinute(), e.getSecond());   // W9 修复轮 1：公开口收口不变量
                 }
             } catch (Exception parseFail) { resetToInitial(); }
             return;
@@ -1690,8 +1689,29 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
             assert tp9m.getTime()[1] == 30 : "W9 关秒回填分钟";
             tp9m.setFormValue("garbage");   // 非法回填：宽容口径（复位初值，不抛）
             assert "00:00".equals(tp9m.getFormValue()) : "W9 非法回填应复位 00:00 不抛";
+            // 修复轮 1 ②a：区间机器格式三态 + end<start 不变量联动钉
+            AstTimePicker tp9r = new AstTimePicker();
+            tp9r.setRangeMode(true);
+            assert "".equals(tp9r.getFormValue()) : "W9 区间三态①：全未选 → \"\"";
+            tp9r.setFormValue("09:00:00");
+            assert "09:00:00~".equals(tp9r.getFormValue())
+                    : "W9 区间三态②：仅起始 → \"start~\", got " + tp9r.getFormValue();
+            tp9r.setFormValue("09:00:00~17:30:00");
+            assert "09:00:00~17:30:00".equals(tp9r.getFormValue())
+                    : "W9 区间三态③：start~end 往返, got " + tp9r.getFormValue();
+            int[][] r9 = tp9r.getTimeRange();
+            assert r9[0][0] == 9 && r9[0][1] == 0 && r9[1][0] == 17 && r9[1][1] == 30
+                    : "W9 区间回填应写入时间模型";
+            // 联动钉（修复轮 1 Important-1 配套）：end<start 违反公开 API 不变量
+            //（setTimeRange 抛 IAE）→ 回填必须走公开口并被宽容口径复位，不得直写绕过
+            tp9r.setFormValue("10:00:00~09:00:00");
+            assert "".equals(tp9r.getFormValue())
+                    : "W9 end<start 应回位构造初值（走 setTimeRange 公开口）, got " + tp9r.getFormValue();
+            // 修复轮 1 ②b：setInvalid 边框色等式（getBorder()!=null 对换色变异无判别力）
             tp9.setInvalid(true);   // 红框可观测口：DatePicker 先例——setInvalid 加 1px 边框
-            assert tp9.getBorder() != null : "W9 setInvalid(true) 应加红框边框";
+            assert tp9.getBorder() instanceof javax.swing.border.LineBorder
+                    && ((javax.swing.border.LineBorder) tp9.getBorder()).getLineColor().equals(tp9.invalidInk())
+                    : "W9 setInvalid(true) 边框色应为 invalidInk, got " + tp9.getBorder();
             tp9.setInvalid(false);
             assert tp9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
         }

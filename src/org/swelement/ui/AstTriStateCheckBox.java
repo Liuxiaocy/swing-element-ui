@@ -569,7 +569,10 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
                     : "W9 未知串应映射 null 态不抛";
             assert f9.validateForm() : "W9 值已填→validateForm 应通过";
             cb9.setInvalid(true);   // 红框可观测口：DatePicker 先例——setInvalid 加 1px 边框
-            assert cb9.getBorder() != null : "W9 setInvalid(true) 应加红框边框";
+            // 修复轮 1 ②b：色等式断言（getBorder()!=null 对换色变异无判别力）
+            assert cb9.getBorder() instanceof javax.swing.border.LineBorder
+                    && ((javax.swing.border.LineBorder) cb9.getBorder()).getLineColor().equals(cb9.invalidInk())
+                    : "W9 setInvalid(true) 边框色应为 invalidInk, got " + cb9.getBorder();
             cb9.setInvalid(false);
             assert cb9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
         }
