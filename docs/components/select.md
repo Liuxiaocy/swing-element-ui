@@ -176,6 +176,12 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 | group | 分组名称 | String | — | null |
 | disabled | 是否禁用 | boolean | — | false |
 
+## 键盘操作（W11）
+
+- **闭合态展开键**：聚焦触发框后 **↓ / Enter / Space** 直接展开候选弹层（此前闭合态无键
+  响应系审计缺陷，W11-T2 修复；↑ 仍无绑定——闭合态向上无语义）；
+- **弹层键位**：↑/↓ 移动激活行、Enter 选中、Esc 关闭、输入过滤（既有，不变）。
+
 ## Select 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
@@ -189,6 +195,9 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 | clearSelection | 清空选中 | — | void |
 | getOptions | 获取所有选项 | — | List\<Option\> |
 | getActiveIndex | 键盘激活行索引（数据条目坐标；-1 = 无激活，弹层关闭态复位） | — | int |
+| showPopup | 程序化展开弹层（W11 公开；已展开无操作） | — | void |
+| hidePopup | 程序化关闭弹层（W11 公开；已关闭无操作） | — | void |
+| isPopupVisible | 弹层是否展开（W11 公开） | — | boolean |
 | setSize | 尺寸档位（联动输入框高度与多选标签尺寸） | int t（SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL） | void |
 | setEnabled | 启用 / 禁用（多选时联动已选标签与其 `×`） | boolean en | void |
 | getFormValue | 取值：多选为逗号连接串，单选为单个值 | — | String |

@@ -25,6 +25,11 @@ new javax.swing.JLayeredPane().add(top, Integer.valueOf(100)); // 角位定位�
 - **生命周期**：`bind` 幂等（先解旧，AstAnchor 同款）；`unbind` 幂等，解绑后不再随滚动变化。
 - 所有方法 EDT。
 
+## 键盘操作（W11）
+
+浮现后聚焦，**Space / Enter 激活回顶**——经 `doClick` 派发，与鼠标点击同一通道（此前键盘
+按下无响应系审计缺陷，W11-T2 修复）；平滑/直跳随 `setSmoothScrollEnabled` 开关。
+
 ## Backtop 方法
 
 | 方法 | 说明 |
@@ -35,6 +40,7 @@ new javax.swing.JLayeredPane().add(top, Integer.valueOf(100)); // 角位定位�
 | `setSmoothScrollEnabled(boolean)` / `isSmoothScrollEnabled()` | 平滑回顶开关（默认开） |
 | `isScrollAnimating()` | 回顶动画进行中（停点查询） |
 | `addActionListener(l)` / `removeActionListener(l)` | 继承自 AstFloatButton（点击分发；内部回顶动作同样走此通道，幂等去重） |
+| `backToTop()` | 程序化回顶公开口（W11-T2 转 public）：等效点击回顶；未 bind no-op；平滑/直跳随开关 |
 
 ## V1 边界
 

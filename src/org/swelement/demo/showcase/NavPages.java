@@ -675,6 +675,57 @@ public final class NavPages {
                 row(null, ddAbove, lbl(AstMessages.get("demo.dropdown.up-hint")))
         ));
 
+        // ---- 动态项与禁用（W11-T3）：setItems/addItem/removeItem 运行时结构 + setItemEnabled
+        //      启停——禁用项灰显、↑↓ 跳过、点击不触发、Enter 不触发但仍收起（展开实测）。----
+        final AstDropdown ddDyn = new AstDropdown(AstMessages.get("demo.dropdown.more"), new AstDropdown.Item[]{
+                new AstDropdown.Item(AstMessages.get("demo.dropdown.import"), null),
+                new AstDropdown.Item(AstMessages.get("demo.dropdown.export"), null),
+                new AstDropdown.Item(AstMessages.get("demo.dropdown.archive"), null),
+        });
+        final JLabel dynEcho = lbl(AstMessages.getFmt("demo.dropdown.dyn-echo",
+                Integer.valueOf(ddDyn.getItemCount())));
+        final AstDropdown dynRef = ddDyn;   // 匿名监听器捕获用 final 引用（AstButton 监听表强持有）
+        final int[] seq = {0};
+        AstButton dynDisable = new AstButton(AstMessages.get("demo.dropdown.dyn-disable"), AstButton.Type.DEFAULT, false);
+        dynDisable.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                dynRef.setItemEnabled(1, false);   // 「导出」= 项 1（导入/导出/归档）
+                dynEcho.setText(AstMessages.getFmt("demo.dropdown.dyn-echo",
+                        Integer.valueOf(dynRef.getItemCount())));
+            }
+        });
+        AstButton dynEnable = new AstButton(AstMessages.get("demo.dropdown.dyn-enable"), AstButton.Type.DEFAULT, false);
+        dynEnable.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                dynRef.setItemEnabled(1, true);
+                dynEcho.setText(AstMessages.getFmt("demo.dropdown.dyn-echo",
+                        Integer.valueOf(dynRef.getItemCount())));
+            }
+        });
+        AstButton dynAdd = new AstButton(AstMessages.get("demo.dropdown.dyn-add"), AstButton.Type.DEFAULT, false);
+        dynAdd.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                seq[0]++;
+                dynRef.addItem(new AstDropdown.Item(
+                        AstMessages.getFmt("demo.dropdown.dyn-item", Integer.valueOf(seq[0])), null));
+                dynEcho.setText(AstMessages.getFmt("demo.dropdown.dyn-echo",
+                        Integer.valueOf(dynRef.getItemCount())));
+            }
+        });
+        AstButton dynRemove = new AstButton(AstMessages.get("demo.dropdown.dyn-remove"), AstButton.Type.DEFAULT, false);
+        dynRemove.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (dynRef.getItemCount() <= 1) return;   // 保留至少一项（摘空后 showDropdown 抛 IAE——组件契约）
+                dynRef.removeItem(dynRef.getItemCount() - 1);
+                dynEcho.setText(AstMessages.getFmt("demo.dropdown.dyn-echo",
+                        Integer.valueOf(dynRef.getItemCount())));
+            }
+        });
+        p.add(section(AstMessages.get("demo.dropdown.dyn-title"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.dropdown.dyn-hint"),
+                        row(null, ddDyn, dynDisable, dynEnable, dynAdd, dynRemove, dynEcho))
+        ));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照（触发器静态形态；下拉弹层为瞬态弹出、
         //      非构建期形态；AstDropdown 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstDropdown", new Supplier<JComponent>() {

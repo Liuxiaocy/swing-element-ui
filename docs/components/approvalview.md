@@ -40,6 +40,19 @@ String comment = view.getComment();    // 意见直取
 - 动作 → 时间线节点色：SUBMITTED=PRIMARY / APPROVED=SUCCESS / REJECTED=DANGER / RETURNED=WARNING / TRANSFERRED=INFO；节点标题 = 「审批人 动作名」，描述 = 意见，时间戳 = time。
 - 状态徽标：PENDING=WARNING「待审批」/ APPROVED=SUCCESS「已通过」/ REJECTED=DANGER「已驳回」。
 
+## 记录读回（W11）
+
+`getRecords()`：时间线记录快照（防御性副本；`setRecords(...)` 后等值读回）。
+
+```java
+import org.swelement.composite.AstApprovalView;
+
+AstApprovalView view = new AstApprovalView("变更审批");
+view.setRecords(new AstApprovalView.ApprovalRecord("张三"),
+        new AstApprovalView.ApprovalRecord("李四"));
+int n = view.getRecords().size();   // → 2（防御性快照；清外部副本不伤内部）
+```
+
 ## 边界（V1）
 
 - 时间为字符串口径（不解析/排序）；无转交按钮（TRANSFERRED 仅历史枚举）；无会签/多级编排。

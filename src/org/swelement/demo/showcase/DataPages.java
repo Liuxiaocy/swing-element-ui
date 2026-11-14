@@ -1227,6 +1227,24 @@ public final class DataPages {
                 row(null, w10IntervalBtn, w10HeightBtn, w10AddBtn, w10RemoveBtn, w10CarEcho)
         ));
 
+        // ---- 切换回调（W11-T3）：addChangeListener(BiConsumer<Integer,Integer>)——五路
+        //      （←/→ 键、指示点、聚焦滚轮、自动播放、程序 next/prev/goTo）全经 goTo 单通道，
+        //      切换即回调 (旧张, 新张)；结构变更（增删/整体替换）不派发。----
+        final JLabel changeEcho = lbl(AstMessages.get("demo.carousel.change-init"));
+        final java.util.function.BiConsumer<Integer, Integer> onSlideChange =
+                new java.util.function.BiConsumer<Integer, Integer>() {
+                    public void accept(Integer o, Integer n) {
+                        changeEcho.setText(AstMessages.getFmt("demo.carousel.change-echo", o, n));
+                    }
+                };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        car.putClientProperty("demo.a5.carouselChange", onSlideChange);
+        car.addChangeListener(onSlideChange);
+        p.add(section(AstMessages.get("demo.carousel.change-title"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.carousel.change-hint"),
+                        row(null, changeEcho))
+        ));
+
         // ---- 展示矩阵 rollout 批 1：明暗对照
         //     （AstCarousel 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstCarousel", new Supplier<JComponent>() {

@@ -62,6 +62,7 @@ DONE=SUCCESS（已完成，文字淡化）/ DELAYED=DANGER（延误，卡描边 
 | `AstScheduleBoard(String, String...)` | 构造：标题 + 时段槽位列（列序即展示序）；IAE 家族见上 |
 | `setOrders(WorkOrder...)` | 全量写入（身份去重；null 元素 / 槽位不在列内 IAE）；链式 |
 | `getOrderCount()` / `getLineCount()` | 工单总数 / 产线行数 |
+| `findOrder(String orderNo)` | 按工单号查工单（W11：命中原引用；未命中 null；null 入参 IAE） | |
 | `getCountByStatus(s)` / `getOrdersByStatus(s)` | 按状态计数 / 快照列表 |
 | `getStatus(o)` | 指定工单状态（面板外 / null 返回 null） |
 | `start/complete/delay/resume(o)` | 流转 API（见矩阵；非法返回 false） |

@@ -2047,7 +2047,9 @@ String comment = view.getComment();    // 意见直取</code></pre>
 <li>时间为字符串口径（不解析/排序）；无转交按钮（TRANSFERRED 仅历史枚举）；无会签/多级编排。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstApprovalView</code>——构造/ApprovalRecord IAE 与 null 归一/时间线装配/状态徽标三态与操作区显隐矩阵/驳回门禁（空意见红字不回调 → 填意见回调 → 关必填直通）/同意带意见回调/getComment 直取/业务置状态后操作区隐藏/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstApprovalView</code>——构造/ApprovalRecord IAE 与 null 归一/时间线装配/状态徽标三态与操作区显隐矩阵/驳回门禁（空意见红字不回调 → 填意见回调 → 关必填直通）/同意带意见回调/getComment 直取/业务置状态后操作区隐藏/双主题渲染烟雾。</p><h2>记录读回（W11）</h2>
+<p><code>getRecords()</code> 时间线记录快照（防御性副本；setRecords(...) 后等值读回）。</p>
+</div>
 <div class="page" id="page_components_astcontextmenu"><h1>ContextMenu 右键菜单</h1>
 <p>Element 风格的右键菜单（P1-C④）：自绘条目 / 分隔线 / 禁用项 / 危险项，弹层由库内 AnimatedPopup 承载（阴影、贴边、宿主移动/滚动联动关闭免费），供批次表等业务面挂右键操作。</p>
 <h2>基本用法</h2>
@@ -2338,7 +2340,9 @@ new javax.swing.JLayeredPane().add(top, Integer.valueOf(100)); // 角位定位�
 <li>监听器生命周期沿用显式 <code>unbind</code> 口径（与 AstAnchor 一致；dispose 统一收口见决策日志 A1）。</li>
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstBacktop</code></p>
-<p>（spec：<code>docs/superpowers/specs/2026-10-26-w1-batch-design.md</code> §B）</p></div>
+<p>（spec：<code>docs/superpowers/specs/2026-10-26-w1-batch-design.md</code> §B）</p><h2>键盘操作与程序回顶（W11）</h2>
+<p>浮现后聚焦，<b>Space / Enter 激活回顶</b>——经 doClick 派发，与鼠标点击同一通道（此前键盘按下无响应系审计缺陷，W11-T2 修复）；平滑/直跳随 setSmoothScrollEnabled 开关。<code>backToTop()</code> 为程序化回顶公开口（W11-T2 转 public）：等效点击回顶，未 bind no-op。</p>
+</div>
 <div class="page" id="page_components_badge"><h1>Badge 角标</h1>
 <p>按钮和图标上的状态标识。</p>
 <h2>基本用法</h2>
@@ -2525,7 +2529,9 @@ bc.setText("SN-20261007-001");                    // 换码重编码 + 重绘（
 <li><strong>旋转横排</strong>（非水平方向）不做；</li>
 <li>二维码见后续 AstQrCode（另行批次）。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstBarcode</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstBarcode</code></p><h2>图片导出与可编码校验（W11）</h2>
+<p><code>toImage()</code> / <code>toImage(int scale)</code> 离屏渲染 BufferedImage（与 exportPng 共用同一绘制段——导出文件与内存图零漂移，selfCheck 逐像素比对背书；scale &lt; 1 抛 IAE）；静态 <code>isEncodable(String)</code> 校验是否可编码（空/null/超 ASCII 域返回 false 不抛）。</p>
+</div>
 <div class="page" id="page_components_bomexplorerview"><h1>BomExplorerView BOM 浏览器</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：左<strong>树表</strong></p>
 <p>（<a href="table.md">AstTable</a> 树模式，五列）+ 右<strong>详情</strong>（默认 <a href="descriptions.md">AstDescriptions</a></p>
@@ -3179,7 +3185,9 @@ int cur = carousel.getCurrent();         // → -1（next/prev 无操作；addSl
 AstCarousel carousel = new AstCarousel(slides);
 final java.util.function.Consumer&lt;Integer&gt; onSlide = slide -&gt;
         System.out.println("点击幻灯片 " + slide);   // 箭头/指示点区点击不派发
-carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）</code></pre><h2>切换事件（W11）</h2>
+<p><code>addChangeListener(BiConsumer&lt;Integer,Integer&gt;)</code> / <code>removeChangeListener(...)</code>：goTo 成功切换（旧张 ≠ 新张）后回调 <code>(旧张, 新张)</code>。五路交互全经 goTo 单通道——←/→ 方向键、聚焦滚轮、自动播放走 next()/prev()（内部调 goTo），指示点点击与程序直达调 goTo——一处派发全覆盖。不派发：goTo(当前张)（无切换）；结构变更（setSlides 整体替换复位、removeSlide 张序左移/钳制、空态）属程序性复位。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。</p>
+</div>
 <div class="page" id="page_components_cascader"><h1>Cascader 级联选择器</h1>
 <p>N 级层级选择组件（省→市→区、车间→产线→工位）：点击触发框弹出多列并排的选项面板，点击选中项驱动下一列展开。</p>
 <h2>基本用法</h2>
@@ -3536,7 +3544,9 @@ boolean usable = close.isInteractive();   // 查询交互状态</code></pre>
 <tr><td>setInteractive / isInteractive</td><td>交互开关（false 时不拦截父组件事件）</td><td>boolean b</td><td>void / boolean</td></tr>
 <tr><td>setButtonSize</td><td>运行时调整尺寸（≤0 忽略）</td><td>int s</td><td>void</td></tr>
 <tr><td>setEnabled</td><td>启用/禁用（禁用取消悬停高亮）</td><td>boolean b</td><td>void</td></tr>
-</table></div>
+</table><h2>键盘操作（W11）</h2>
+<p>聚焦后 <b>Space / Enter 激活</b>——经 doClick 派发，与鼠标点击走同一 ActionListener 通道（此前键盘按下无响应系审计缺陷，W11-T2 修复）；监听计数、禁用/不可交互守卫与鼠标路径完全一致。</p>
+</div>
 <div class="page" id="page_components_collapse"><h1>Collapse 折叠面板</h1>
 <p>可折叠的内容区域，支持同时展开多个，或手风琴模式（同时仅一个展开）。</p>
 <h2>基本用法</h2>
@@ -4243,6 +4253,8 @@ AstFilterBar bar = new AstFilterBar(
                 .options(Arrays.asList("原料", "标准件", "辅材")));
 bar.setOptions("类型", Arrays.asList("标准件", "备件"));
 // 当前值「原料」不在新集 → 回落首项「标准件」+ onParamsChanged 恰一次</code></pre>
+<h2>槽与选中读回（W11）</h2>
+<p>ListPage 四槽读回：<code>getFilter()</code> / <code>getToolbar()</code> / <code>getTable()</code> / <code>getPagination()</code>（原引用直返，未设置 null）；<code>getSelectedRows()</code> 选中行（table 槽为 AstTable 时委托其 getSelectedRows——数据视图行号，否则空数组）。CrudPage：<code>getSelectedRowData()</code> 当前选中行值（防御性副本；无选择 null）。</p>
 </div>
 <div class="page" id="page_components_datepicker"><h1>DatePicker 日期选择器</h1>
 <p>当用户需要输入日期时使用，点击触发框弹出日历卡片，支持月份切换、今日高亮、选中日期；开启区间模式后可选择一段日期范围。</p>
@@ -4886,7 +4898,10 @@ ddUp.setEnabled(false);           // 级联禁用触发按钮</code></pre>
 <tr><td>setEnabled</td><td>启用 / 禁用（级联内部触发按钮）</td><td>boolean en</td><td>void</td></tr>
 </table>
 <p>弹层宽度跟随内容：菜单项首选宽超过触发器宽度时按内容加宽，长菜单项文字不截断。</p>
-<p>自检：java -ea -cp out org.swelement.ui.AstDropdown</p></div>
+<p>自检：java -ea -cp out org.swelement.ui.AstDropdown</p><h2>键盘导航与动态项（W11）</h2>
+<p>弹层展开后菜单面板取得焦点（AstContextMenu 同款交互）：↑/↓ 循环移动高亮（跳过禁用项；↑ 从首项绕到末项）、Enter 触发并收起（占位项仅收起；禁用项不触发但仍收起）、Esc 收起；展开即首项高亮（首个可导航行——全禁用时无高亮）。触发器由内部 AstButton 承担 Space/Enter 激活，闭合态键位不变。</p>
+<p>运行时结构：<code>setItems(Item...)</code> 整体替换（构造器同款校验）/ <code>addItem(Item)</code> 末位追加 / <code>removeItem(int)</code> 摘除（摘空且正展开直接收起；空菜单 showDropdown 抛 IAE）/ <code>setItemEnabled(int, boolean)</code> 等值替换启停（位次与 label/action 原样，仅换 enabled）；<code>getItemCount()</code> 项数读回。禁用项（<code>new Item(label, action, false)</code> 或运行时禁用）：静音灰渲染（≥4.5:1 派生）、hover/键盘高亮跳过、鼠标点击不触发不收起、Enter 不触发但仍收起。结构变更后键盘高亮程序性复位；正展开时弹层按原锚点重装配（不重播入场动画）。</p>
+</div>
 <div class="page" id="page_components_dynamicform"><h1>DynamicForm 动态表单</h1>
 <p>阶段三收尾新增：<code>AstDynamicForm</code> 继承 Form 表单（<code>AstForm</code>，见</p>
 <p>组件索引 §7.15），用 <strong>FieldSpec 声明式字段规格</strong>描述表单，</p>
@@ -5109,7 +5124,9 @@ layeredPane.add(top, Integer.valueOf(100));   // 悬浮层（JLayeredPane 上层
 <li><strong>无拖拽换位</strong>；</li>
 <li>tooltip 走原生（无悬浮卡）。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstFloatButton</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstFloatButton</code></p><h2>键盘操作（W11）</h2>
+<p>聚焦后 <b>Space / Enter 激活</b>——经 doClick 派发，与鼠标点击走同一 ActionListener 通道（此前键盘按下无响应系审计缺陷，W11-T2 修复）；禁用态不响应。</p>
+</div>
 <div class="page" id="page_components_floatfield"><h1>FloatField 浮动标签输入框</h1>
 <p>Material 浮动 label 惯例的单行输入框：无焦点且无内容时 label 以正常字号垂直居中占位，</p>
 <p>获得焦点或已有内容时 label 上浮到顶部并缩小字号（y + 字号双通道 150ms 插值）。</p>
@@ -5741,7 +5758,9 @@ grid.setColumns(1);                   // 栅格重排：按 1 列现算分箱/�
 // grid.setColumns(9);                // 抛 IAE（"columns: 9"——界 1..8），列数不变</code></pre>
 <p>对照：非等宽的自然排布见 <a href="row.md">Row</a>/<a href="column.md">Column</a>；Grid 适合「N 列等宽表单」</p>
 <p>结构位。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstGrid</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstGrid</code></p><h2>列数读回（W11）</h2>
+<p><code>getColumns()</code> 当前列数（构造 / setColumns 后等值读回）。</p>
+</div>
 <div class="page" id="page_components_handoverlog"><h1>HandoverLog 交接班日志</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）：<strong>交接班日志</strong>——新场景件（批十八），两段式：① 待办移交（跨班次核心：未完成项 checkbox 行，勾选即完成置灰；同一待办滚入第 N 班加「第 N 班」WARNING 警示）；② 交接记录（交班→接班信息行 + 确认流转：待确认→已确认落确认人）。聚合：壳 = AstCard、勾选 = AstCheckbox、标签 = AstTag、空态 = AstEmpty。</p>
 <h2>快速开始</h2>
@@ -6262,6 +6281,8 @@ AstKpiBoard board = new AstKpiBoard(4);
 board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(100));
 board.updateKpi("产量", 108.5);   // 从当前显示值 100 滚向 108.5，他卡不动
 board.updateKpi("不存在", 1);     // 未命中静默 no-op</code></pre>
+<h2>规格读回（W11）</h2>
+<p><code>getKpis()</code> 当前 KPI 规格快照（防御性副本；setKpis 后等值读回）。</p>
 </div>
 <div class="page" id="page_components_linechart"><h1>LineChart 折线图</h1>
 <p>&gt; 📖 方法级 API 参考（基类全家族共用）：<a href="../api/chart.md">chart</a></p>
@@ -6610,7 +6631,9 @@ view.setDetailRenderer((rawRow, values) -&gt; {        // 行值快照 → 详�
 </ul>
 <p>  可替换，业务定制经 <code>setDetailRenderer</code> / <code>setDetailPlaceholder</code> 表达。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstMasterDetailView</code></p>
-<p>（Showcase 演示：「聚合组件 → 主从视图」，物料 12 行 + 描述列表联动 + 清除选择）</p></div>
+<p>（Showcase 演示：「聚合组件 → 主从视图」，物料 12 行 + 描述列表联动 + 清除选择）</p><h2>分页与选中读回（W11）</h2>
+<p><code>getPagination()</code> 底部分页器（构造即有）；<code>getSelectedRowValues()</code> 当前选中行值（防御性副本；无选择 null）。</p>
+</div>
 <div class="page" id="page_components_mentions"><h1>Mentions 提及输入</h1>
 <p><code>@</code> 触发弹人选列表、键盘/鼠标选择、插入提及。</p>
 <pre><code>import org.swelement.ui.AstMentions;
@@ -6638,7 +6661,9 @@ new javax.swing.JPanel().add(mentions);</code></pre>
 <tr><td><code>getMentioned()</code></td><td>当前已提及名单</td></tr>
 <tr><td><code>getText()</code> / <code>setText(String)</code></td><td>全文读写</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstMentions</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstMentions</code></p><h2>Enter 提交（W11）</h2>
+<p><code>setSubmitListener(Consumer&lt;String&gt;)</code>：内层文本区 Enter（候选弹层关闭时）或 Ctrl+Enter（恒提交，弹层开亦然）按下即回调当前全文；Shift+Enter 插入换行不提交（Element 惯例）；@ 候选弹层开时 Enter 仍为选中候选（既有语义优先，不提交）。独占槽：重复 set 替换先前提交监听器，setSubmitListener(null) 清除全部；多播走 <code>addSubmitListener(...)</code> / <code>removeSubmitListener(...)</code>。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。</p>
+</div>
 <div class="page" id="page_components_menu"><h1>Menu 导航菜单</h1>
 <p>为网站提供导航功能的菜单。</p>
 <h2>基本用法</h2>
@@ -7466,7 +7491,9 @@ tag.setText("https://mes.example.com/trace/SN-20261007-001");            // 换�
 <li><strong>反色码</strong>（深色主题）见绘制节——打印以浅色宿主为准；</li>
 <li>旋转不做。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstQrCode</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstQrCode</code></p><h2>图片导出与可编码校验（W11）</h2>
+<p><code>toImage()</code> / <code>toImage(int scale)</code> 离屏渲染 BufferedImage（与 exportPng 共用同一绘制段——导出文件与内存图零漂移，selfCheck 逐像素比对背书；scale &lt; 1 抛 IAE）；静态 <code>canEncode(String)</code> 以容量最宽的 L 纠错档判定「是否存在可编码档位」（超容量返回 false 不抛）。</p>
+</div>
 <div class="page" id="page_components_radarchart"><h1>RadarChart 雷达图</h1>
 <p>N 维等角雷达（N≥3），数据复用 ChartData（类目=维度、系列=对象）；同心多边形网格</p>
 <p>（borderBase 一档深灰，比轴线更明显）、入场生长、数据过渡、hover 维度提示与图例显隐；</p>
@@ -8104,6 +8131,8 @@ board.complete(first);              // RUNNING→DONE（完成量落满位）</c
 AstScheduleBoard board = new AstScheduleBoard("十月上旬 · 一车间排产", "早班", "中班", "夜班");
 board.addOrder(new AstScheduleBoard.WorkOrder("WO-2601-006", "L2 二号线", "中班", 260)
         .product("端盖法兰"));   // 空槽入位；同格再追加则竖排堆叠</code></pre>
+<h2>工单查读（W11）</h2>
+<p><code>findOrder(String orderNo)</code> 按工单号查工单（命中原引用；未命中 null；null 入参 IAE）。</p>
 </div>
 <div class="page" id="page_components_scrollbarui"><h1>ScrollBarUI 主题化滚动条</h1>
 <p>JScrollPane 的主题化滚动条 UI 委托（B4 反馈修复 · 2026-11-02，源自 swing-project-hub 实战反馈 UP4 配方框架化）。深色主题下系统滚动条刺眼（浅灰白条）的根治方案——消费方不再需要自写约 60 行 <code>BasicScrollBarUI</code> 子类。</p>
@@ -8199,7 +8228,9 @@ simple.add(new JTable(1, 1));</code></pre>
 </table>
 <p>对照：组合层的 <a href="sectioncard.md">SectionCard</a>（批十）是带折叠/页签/加载覆盖的聚合卡；</p>
 <p>本组件是基础层的纯排版骨架。</p>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstSection</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstSection</code></p><h2>标题读回（W11）</h2>
+<p><code>getTitle()</code> / <code>getDescription()</code> 标题 / 说明读回（仅标题构造时说明为 null）。</p>
+</div>
 <div class="page" id="page_components_sectioncard"><h1>SectionCard 区块卡</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）：<strong>区块卡</strong>——ProCard 对应，可折叠 / 页签 / 加载覆盖的卡片聚合件。聚合既有基础件：壳 = AstCard（bordered + hover shadow，头部承载业务附加区与折叠钮），页签体 = AstTabs，加载覆盖 = AstSkeleton（动画仅加载期间运行——零空闲时钟）。</p>
 <h2>快速开始</h2>
@@ -8494,7 +8525,9 @@ sel.setAllowCreate(true);                            // 键入无精确匹配 �
 <p>  选中即物化为普通选项并选定（标签/表单值是干净文本）；有精确匹配时不出现。</p>
 <ul>
 <li>线程：provider 在后台线程执行（勿触碰 Swing），回填在 EDT；<code>dispose()</code> 终局作废在途。</li>
-</ul></div>
+</ul><h2>键盘操作与弹层三口（W11）</h2>
+<p><b>闭合态展开键</b>：聚焦触发框后 ↓ / Enter / Space 直接展开候选弹层（此前闭合态无键响应系审计缺陷，W11-T2 修复；↑ 仍无绑定）；弹层键位 ↑/↓/Enter/Esc/输入过滤既有不变。程序化开合三口公开：<code>showPopup()</code> / <code>hidePopup()</code> / <code>isPopupVisible()</code>。</p>
+</div>
 <div class="page" id="page_components_shellpage"><h1>ShellPage 工作台壳</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：<strong>中后台工作台壳</strong>——</p>
 <p>Ant Design ProLayout + PageContainer 对应。三段式壳：顶栏（折叠钮 + 产品名 +</p>
@@ -8673,7 +8706,9 @@ disabledSlider.setEnabled(false);</code></pre>
 <ul>
 <li><strong>方向键盘</strong>：←/→ ±1、↑/↓ 与 PgUp/PgDn ±10（↑=增）、Home/End 到最小/最大值；越界钳制不环绕。</li>
 <li><strong>滚轮</strong>：聚焦时上滚+1/下滚-1（<code>setWheelEnabled(false)</code> 关闭；未聚焦不响应）。</li>
-</ul></div>
+</ul><h2>取值域读回（W11）</h2>
+<p><code>getMin()</code> / <code>getMax()</code> 取值域端点读回（构造入参口径）。</p>
+</div>
 <div class="page" id="page_components_space"><h1>Space 占位</h1>
 <p>token 化的 strut/glue 替代品：占位组件的零维保证它不参与交叉轴的 preferredSize 计算</p>
 <p>（正方形占位会撑高所在 Row / 撑宽所在 Column，属设计错误，已排除）。</p>
@@ -8897,7 +8932,9 @@ split.setOrientation(JSplitPane.VERTICAL_SPLIT);   // 可选：上下分栏（�
 <tr><td><code>DEFAULT_RESIZE_WEIGHT</code></td><td>0.3</td></tr>
 <tr><td><code>MIN_FIRST_SIZE</code> / <code>DIVIDER_SIZE</code></td><td>首组件最小宽 160 / 分隔线宽 1</td></tr>
 </table>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstSplit</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstSplit</code></p><h2>组件读回（W11）</h2>
+<p><code>getFirstComponent()</code> / <code>getSecondComponent()</code> 首/末组件读回（构造入参原引用）。</p>
+</div>
 <div class="page" id="page_components_splitbutton"><h1>SplitButton 分体按钮</h1>
 <p>单一自绘组件分两个独立命中区：左主动作区（文字 + 回调）与右次级下拉区（▾ 弹出菜单），</p>
 <p>两区 hover / pressed / disabled 状态与回调完全独立。</p>
@@ -9888,7 +9925,9 @@ AstTimeline timeline = new AstTimeline(items);</code></pre>
 AstTimeline timeline = new AstTimeline(items);
 final java.util.function.Consumer&lt;Integer&gt; onItem = index -&gt;
         System.out.println("命中条目 " + index);
-timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）</code></pre><h2>条目读回（W11）</h2>
+<p><code>getItems()</code> 条目快照（防御性副本——清外部副本不伤内部）/ <code>getItemCount()</code> 条目数。</p>
+</div>
 <div class="page" id="page_components_timepicker"><h1>TimePicker 时间选择器</h1>
 <p>当用户需要输入时间（时/分/秒）时使用，点击触发框弹出三列可滚动选择面板。</p>
 <h2>基本用法</h2>
@@ -10015,6 +10054,8 @@ AstToolLifeView.ToolItem t1 = new AstToolLifeView.ToolItem("T01", "φ12 立铣�
 view.setTools(t1);
 view.updateUsage(t1, 475);       // 460 → 475（92% → 95%，状态随派生）
 // view.updateUsage(t1, 400);    // 倒退 → IAE（防倒退口径）</code></pre>
+<h2>刀具读回（W11）</h2>
+<p><code>getTools()</code> 刀具快照（防御性副本）/ <code>getToolsByStatus(ToolStatus)</code> 按状态过滤快照（null 状态 IAE）。</p>
 </div>
 <div class="page" id="page_components_tooltip"><h1>Tooltip 提示</h1>
 <p>文字提示气泡：通过静态 <code>attach</code> 为任意 JComponent 绑定文案与方向 / 主题，悬停停驻</p>
@@ -10574,7 +10615,9 @@ ts.addSelectionListener(new java.util.function.Consumer&lt;String&gt;() {
 <tr><td>data</td><td>自由业务载荷（组件不解释）</td><td>Object</td></tr>
 <tr><td>addChild</td><td>追加子节点（null 抛 IAE）</td><td>void</td></tr>
 <tr><td>hasChildren</td><td>是否有子节点</td><td>boolean</td></tr>
-</table></div>
+</table><h2>键盘操作与弹层三口（W11）</h2>
+<p><b>闭合态展开键</b>：聚焦触发框后 ↓ / Enter / Space 直接展开树弹层（此前闭合态无键响应系审计缺陷，W11-T2 修复）；弹层键位既有不变（开态 Space/↓ 不二次开关）。程序化开合三口公开：<code>showPopup()</code> / <code>hidePopup()</code> / <code>isPopupVisible()</code>。</p>
+</div>
 <div class="page" id="page_components_tristatecheckbox"><h1>TriStateCheckBox 三态复选框</h1>
 <p>三态循环复选框：未选 → 半选（indeterminate）→ 选中 → 未选。半选表达「子级部分选中」</p>
 <p>的混选语义（macOS 风格白色短横线），适合父子级联选择的父节点。</p>
@@ -10940,6 +10983,8 @@ w.setWaferData(new WaferMapData(4, 4, new int[][]{
         {1, 1, 1, 1}, {1, 2, 1, 1}, {1, 1, 1, 1}, {1, 1, 1, 1}}));
 w.setDieCode(1, 1, 1);                    // 缺陷 die 改良品：图例计数随数据重派生
 w.setDieCode(0, 0, WaferMapData.NONE);    // NONE = 摘除该 die</code></pre>
+<h2>类别计数与良率读回（W11）</h2>
+<p><code>getCategoryCounts()</code> code → die 数快照（读时派生，出现序；NONE 不计入；防御性副本）；<code>getYield()</code> 良率 ∈ [0,1]（code 1 = PASS 默认类别口径；无数据 0.0）。</p>
 </div>
 <div class="page" id="page_components_waterfallchart"><h1>WaterfallChart 瀑布图</h1>
 <p>增量分解图：取第一个可见系列的值为各项增量、类目名为各项名，running 累计画浮动柱</p>
@@ -11195,7 +11240,9 @@ page.addReport(new ReportEntry("08:15:20", "CNC-01", 96, 3, 1, "甲班"));  // �
 <p>  自动刷新）；时间列格式 <code>HH:mm:ss</code>（locale 中性）。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstWorkOrderReportPage</code></p>
 <p>（Showcase 演示：「聚合组件 → 工单报工台」，示例工单 WO-2026-0448 + 四工位三班组 +</p>
-<p>预置三笔报工 + listener 回显 + 清空/重设工单切未设态）</p></div></main>
+<p>预置三笔报工 + listener 回显 + 清空/重设工单切未设态）</p><h2>报工台账读回（W11）</h2>
+<p><code>getReports()</code> 今日台账条目快照（防御性副本；addReport 程序补录路同入列）。</p>
+</div></main>
 <script>
     function showPage(id) {
         document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));

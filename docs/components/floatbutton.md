@@ -29,6 +29,11 @@ Absolute 定位由宿主承担**——demo 给出 JLayeredPane 实例（下层�
 ElementTheme 既有口径——图标为字形非文本）；影深 40→90 随 hover；动画 animBase
 通道（全局禁用直落终值）。原生 tooltip = 构造入参。
 
+## 键盘操作（W11）
+
+聚焦后 **Space / Enter 激活**——经 `doClick` 派发，与鼠标点击走同一 ActionListener 通道
+（此前键盘按下无响应系审计缺陷，W11-T2 修复）；禁用态不响应。
+
 ## FloatButton 方法
 
 | 方法 | 说明 |

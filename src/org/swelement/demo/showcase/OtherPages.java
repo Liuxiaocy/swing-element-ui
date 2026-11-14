@@ -235,6 +235,72 @@ public final class OtherPages {
         // ---------- 高级交互总览（2026-10-23 一期基座 + 二期组件族，spec advanced-interactions）----------
         reg(CAT_OTHER, "AdvancedInteractions", AstMessages.get("demo.component.advint"), AstMessages.get("demo.keywords.advint"),
                 new Supplier<JComponent>() { public JComponent get() { return demoAdvancedInteractions(); } });
+
+        // ---------- 键盘可达性集中页（W11-T3 交付面）：T2 键盘族六件实景——可聚焦遍历 +
+        //              Space/Enter 激活 + 闭合态展开键 + Dropdown 弹层 ↑↓EnterEsc（禁用项跳过）----------
+        reg(CAT_OTHER, "KeyboardTour", AstMessages.get("demo.component.keyboard-tour"), AstMessages.get("demo.keywords.keyboard-tour"),
+                new Supplier<JComponent>() { public JComponent get() { return demoKeyboardTour(); } });
+    }
+
+    /**
+     * 键盘可达性集中演示页（W11-T3 交付面）：W11-T2 键盘族六件实景，全程不碰鼠标——
+     * ① Space / Enter 激活（AstButton / AstCloseButton / AstFloatButton；Backtop 的键盘
+     *   回顶见其组件页——需要滚动容器实景）；② 闭合态展开键（AstSelect / AstTreeSelect：
+     *   聚焦后 ↓ / Enter / Space 直接展开候选弹层）；③ 弹层键盘导航（AstDropdown ↑↓ 移
+     *   高亮、Enter 触发、Esc 收起；禁用项跳过——W11-T3 动态项景联动）。
+     * 全页控件均可 Tab 遍历；激活计数回显经 i18n（demo.kbd.*）。
+     */
+    private static JComponent demoKeyboardTour() {
+        JPanel p = vstack();
+        p.add(section(AstMessages.get("demo.component.keyboard-tour"),
+                lbl(AstMessages.get("demo.kbd.intro"))));
+
+        // ---- ① Space / Enter 激活（W11-T2：图标钮 doClick 派发——审计缺陷修复后键盘可达）----
+        final int[] fired = {0};
+        final JLabel firedEcho = lbl(AstMessages.getFmt("demo.kbd.fired", Integer.valueOf(0)));
+        final java.awt.event.ActionListener kbdAct = new java.awt.event.ActionListener() {
+            /** 激活计数回显（键位路径 = EDT，直接 setText 安全）。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                fired[0]++;
+                firedEcho.setText(AstMessages.getFmt("demo.kbd.fired", Integer.valueOf(fired[0])));
+            }
+        };
+        AstButton tourBtn = new AstButton("AstButton", AstButton.Type.PRIMARY, false);
+        tourBtn.addActionListener(kbdAct);
+        AstCloseButton tourClose = new AstCloseButton(24);
+        tourClose.addActionListener(kbdAct);
+        AstFloatButton tourFloat = new AstFloatButton(AstIcon.Type.PLUS, "FloatButton");
+        tourFloat.addActionListener(kbdAct);
+        // 三件监听表均强持有（AstButton EventListenerList / CloseButton·FloatButton ArrayList），
+        // 匿名 kbdAct 无 GC 失效风险——A5 弱引用纪律不适用（弱引用表组件才需 client property 强持）
+        p.add(section(AstMessages.get("demo.kbd.act-title"),
+                lbl(AstMessages.get("demo.kbd.act-hint")),
+                row(null, tourBtn, tourClose, tourFloat, firedEcho)));
+
+        // ---- ② 闭合态展开键（W11-T2：Select/TreeSelect 闭合态 ↓/Enter/Space 展开——
+        //      此前闭合态无键响应系审计缺陷，已修复）----
+        AstSelect tourSelect = new AstSelect(new String[]{"AOI-01", "SPI-11", "REFLOW-3"});
+        AstTreeSelect.Node tourRoot = new AstTreeSelect.Node(AstMessages.get("demo.region.east"));
+        AstTreeSelect.Node tourSh = new AstTreeSelect.Node(AstMessages.get("demo.region.shanghai"));
+        tourSh.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.pudong")));
+        tourSh.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.xuhui")));
+        tourRoot.addChild(tourSh);
+        tourRoot.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.hangzhou")));
+        AstTreeSelect tourTree = new AstTreeSelect(tourRoot);
+        p.add(section(AstMessages.get("demo.kbd.closed-title"),
+                lbl(AstMessages.get("demo.kbd.closed-hint")),
+                row(null, tourSelect, tourTree)));
+
+        // ---- ③ 弹层键盘导航（W11-T2 移植 ContextMenu + W11-T3 禁用项跳过）----
+        AstDropdown tourDd = new AstDropdown(AstMessages.get("demo.dropdown.more"), new AstDropdown.Item[]{
+                new AstDropdown.Item(AstMessages.get("demo.dropdown.import"), null),
+                new AstDropdown.Item(AstMessages.get("demo.dropdown.export"), null, false),   // 禁用项：↑↓ 跳过、灰显
+                new AstDropdown.Item(AstMessages.get("demo.dropdown.archive"), null),
+        });
+        p.add(section(AstMessages.get("demo.kbd.dd-title"),
+                lbl(AstMessages.get("demo.kbd.dd-hint")),
+                row(null, tourDd)));
+        return p;
     }
 
     /**

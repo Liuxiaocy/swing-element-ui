@@ -33,6 +33,7 @@ simple.add(new JTable(1, 1));
 | `AstSection(title, description)` | 标题 + 说明（说明空串/null 不显示） |
 | `add(c)` | 追加内容块（各 add 形态均委托内容列） |
 | `getContentColumn()` | 内容堆叠容器（高级用法：直接操作内部 [Column](column.md)） |
+| `getTitle()` / `getDescription()` | 标题 / 说明读回（W11；仅标题构造时说明为 null） |
 
 对照：组合层的 [SectionCard](sectioncard.md)（批十）是带折叠/页签/加载覆盖的聚合卡；
 本组件是基础层的纯排版骨架。

@@ -68,6 +68,39 @@ boolean opened = ddUp.isOpen();
 ddUp.setEnabled(false);           // 级联禁用触发按钮
 ```
 
+## 键盘导航（W11）
+
+弹层展开后菜单面板取得焦点（WHEN_FOCUSED 键位，AstContextMenu 同款交互）：**↑/↓ 循环
+移动高亮**（跳过禁用项；↑ 从首项绕到末项）、**Enter 触发**高亮项动作并收起（action 为 null
+的占位项仅收起；**禁用项不触发但仍收起**）、**Esc 收起**。展开即首项高亮（首个可导航行——
+全禁用时无高亮）。触发器由内部 AstButton 承担焦点与 Space/Enter 激活（闭合态容器不参与
+Tab 顺序，键位不变）。
+
+## 动态项与禁用（W11）
+
+运行时结构四口 + 禁用启停：`setItems`（整体替换，构造器同款校验）/ `addItem`（末尾追加）/
+`removeItem`（摘除；**摘空且正展开直接收起**，空菜单 `showDropdown` 抛 IAE）/ `setItemEnabled`
+（**等值替换**：位次与 label/action 原样，仅换 enabled）。禁用项（`new Item(label, action, false)`
+或运行时禁用）：**静音灰渲染（对行底 ≥4.5:1 派生）、hover/键盘高亮跳过、鼠标点击不触发不
+收起、Enter 不触发但仍收起**。结构变更后键盘高亮程序性复位；正展开时弹层按原锚点重装配
+（重算首选尺寸 + 重新定位，不重播入场动画）。
+
+```java
+import org.swelement.ui.AstDropdown;
+
+AstDropdown dd = new AstDropdown("操作", new AstDropdown.Item[]{
+        new AstDropdown.Item("添加", null),
+        new AstDropdown.Item("删除", null)});
+int n0 = dd.getItemCount();        // → 2
+dd.setItems(new AstDropdown.Item[]{
+        new AstDropdown.Item("启用项", null),
+        new AstDropdown.Item("禁用项", null, false)});   // 构造期禁用：灰显、↑↓ 跳过、不触发
+dd.addItem(new AstDropdown.Item("追加", null));          // → getItemCount() == 3
+dd.removeItem(2);                                        // → getItemCount() == 2（越界抛 IOOBE）
+dd.setItemEnabled(1, true);    // 运行时启用：等值替换（位次/label/action 原样，仅换 enabled）
+dd.setItemEnabled(1, false);   // 运行时禁用：点击不触发不收起；Enter 不触发但仍收起
+```
+
 ## Dropdown 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -76,7 +109,8 @@ ddUp.setEnabled(false);           // 级联禁用触发按钮
 | items | 菜单项数组（构造时防御性拷贝） | Item[] | 至少 1 项、不含 null；≥ 9 项自动滚动 | —（必填） |
 | dir | 展开方向 | AnimatedPopup.Direction | BELOW / ABOVE / LEFT / RIGHT | BELOW |
 
-`Item` 字段：`label`（String，非空）与 `action`（ActionListener，可为 null）。
+`Item` 字段：`label`（String，非空）、`action`（ActionListener，可为 null）与
+`enabled`（boolean，W11——false 为禁用项，运行时经 `setItemEnabled` 等值替换）。
 
 ## Dropdown 方法
 
@@ -85,12 +119,18 @@ ddUp.setEnabled(false);           // 级联禁用触发按钮
 | AstDropdown | 创建下拉菜单（默认向下展开） | String invokerLabel, Item[] items | — |
 | AstDropdown | 创建指定展开方向的下拉菜单 | String invokerLabel, Item[] items, AnimatedPopup.Direction dir | — |
 | Item | 构造菜单项（label 为 null 抛 IAE） | String label, ActionListener action | — |
-| showDropdown | 手动展开（已展开则不操作） | 无 | void |
-| hideDropdown | 手动收起（带动画；已收起则不操作） | 无 | void |
+| Item | 构造菜单项并可指定可用态（W11：false = 禁用项——灰显、↑↓ 跳过、不触发） | String label, ActionListener action, boolean enabled | — |
+| showDropdown | 手动展开（已展开则不操作；W11：空菜单抛 IAE；展开即首项高亮（跳过禁用项）且菜单面板获焦——↑↓/Enter/Esc 键盘导航） | 无 | void |
+| hideDropdown | 手动收起（带动画；已收起则无操作；键盘高亮复位） | 无 | void |
 | toggle | 切换展开 / 收起 | 无 | void |
 | isOpen | 是否处于展开状态 | 无 | boolean |
 | setInvokerText / getInvokerText | 触发按钮文字（null 抛 IAE） | String s | void / String |
 | setEnabled | 启用 / 禁用（级联内部触发按钮） | boolean en | void |
+| getItemCount | 菜单项数（W11；运行时结构口径） | 无 | int |
+| setItems | 整体替换菜单项（W11：非 null、非空、不含 null 元素——同构造器口径；键盘高亮复位；正展开时弹层原锚点重装配） | Item... newItems | void |
+| addItem | 追加一个菜单项（W11：末位；null 抛 IAE） | Item item | void |
+| removeItem | 移除第 index 项（W11：越界抛 IndexOutOfBoundsException；摘空且正展开直接收起） | int index | void |
+| setItemEnabled | 运行时启停第 index 项（W11：等值替换——位次与 label/action 原样，仅换 enabled；禁用项灰显、↑↓ 跳过、点击不触发、Enter 不触发但仍收起；越界抛 IndexOutOfBoundsException） | int index, boolean enabled | void |
 
 弹层宽度跟随内容：菜单项首选宽超过触发器宽度时按内容加宽，长菜单项文字不截断。
 

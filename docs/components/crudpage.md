@@ -239,10 +239,24 @@ CrudPage 之下两个组合层基件不设独立文档页（按台账裁定，�
 | `setTable(Component t)` | 表格槽（建议 AstTable），CENTER 拉伸填满剩余空间 |
 | `setPagination(Component p)` | 可选分页器槽（建议 AstPagination），SOUTH 右对齐 |
 | `bind(table, pager, allRows, pageSize)`（static） | 全量数据翻页样板：pager 总数/页大小接线 + 翻页切片灌表（防御性副本）；同一 pager 重复 bind 单槽语义（先移除旧切片闭包） |
+| `getFilter()` / `getToolbar()` / `getTable()` / `getPagination()` | 四槽读回（W11：原引用直返；未设置 null） | |
+| `getSelectedRows()` | 选中行（W11：table 槽为 AstTable 时委托其 getSelectedRows——数据视图行号；否则空数组） | |
 
 `org.swelement.ui.AstListPage` 为迁移期薄弃用别名（extends 本类，下个大版本
 删除）；纯布局场景继续用 ListPage，CRUD 通道用 [CrudPage](#crudpage-增删改查页)
 （见页首「组合层语义」）。
+
+## 选中行读回（W11）
+
+`getSelectedRowData()`：当前选中行值（**数据视图行口径**，防御性副本）；无选择返回 null。
+
+```java
+import org.swelement.composite.AstCrudPage;
+
+AstCrudPage page = new AstCrudPage();
+Object[] none = page.getSelectedRowData();   // → null（无选择）
+// setMasterData + 选中行 1 后：getSelectedRowData() → 该行值副本（改副本不伤视图）
+```
 
 ## 定时刷新（W2-5 · 2026-10-26）
 

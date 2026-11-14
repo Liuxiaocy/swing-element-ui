@@ -90,6 +90,21 @@ board.setKpis(next);   // 整组替换：旧卡出树、新卡重放 400ms 滚�
 IAE：list 为 null 或含 null 元素。典型刷新场景（数值随机扰动后整组替换）见
 Showcase「聚合组件 → 指标墙」的「刷新数据」演示。
 
+**读回（W11）**：`getKpis()` 返回当前规格快照（防御性副本，`setKpis` 后等值读回）。
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+import org.swelement.composite.AstKpiBoard;
+
+AstKpiBoard board = new AstKpiBoard(3);
+List<AstKpiBoard.KpiCardSpec> specs = new ArrayList<AstKpiBoard.KpiCardSpec>();
+specs.add(new AstKpiBoard.KpiCardSpec("产量").value(12800).unit("件"));
+specs.add(new AstKpiBoard.KpiCardSpec("良率").value(99.2).unit("%"));
+board.setKpis(specs);
+int n = board.getKpis().size();   // → 2（防御性快照；清外部副本不伤内部）
+```
+
 ## V1 边界
 
 - **无 loader / 实时通道**（留档）：看板不内置数据装载与定时刷新——

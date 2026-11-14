@@ -272,6 +272,26 @@ public final class InputPages {
         p.add(section(AstMessages.get("demo.mentions.section"),
                 row(null, m, mentioned, lbl(AstMessages.get("demo.mentions.hint")))
         ));
+
+        // ---- Enter 提交（W11-T3）：setSubmitListener(Consumer<String>)——弹层关 Enter /
+        //      Ctrl+Enter 提交全文、Shift+Enter 换行；@ 候选弹层开时 Enter 仍为选中候选。
+        //      独立实例（提交景专享，避免与上文提及景争父容器）。----
+        final AstMentions ms = new AstMentions();
+        ms.setItems("张三", "李四");
+        final JLabel submitEcho = lbl(AstMessages.get("demo.mentions.submit-init"));
+        final java.util.function.Consumer<String> onSubmit = new java.util.function.Consumer<String>() {
+            /** 提交回显（键位路径 = EDT，直接 setText 安全）。 */
+            public void accept(String text) {
+                submitEcho.setText(AstMessages.getFmt("demo.mentions.submit-echo", text));
+            }
+        };
+        // A5 弱引用纪律：submitListeners 为弱引用多播——client property 挂事件源强持（同上文 echo）
+        ms.putClientProperty("demo.a5.mentionSubmit", onSubmit);
+        ms.setSubmitListener(onSubmit);
+        p.add(section(AstMessages.get("demo.mentions.submit-title"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.mentions.submit-hint"),
+                        row(null, ms, submitEcho))
+        ));
         return p;
     }
 

@@ -1087,6 +1087,34 @@ public final class AstMessages {
         DEFAULTS.put("demo.image.w10-tip", "W10 运行时换图：setImage 按新图宽高重算等比缩放并 revalidate + repaint（全屏预览下一帧取新图）；缩略框是构造契约——首选尺寸不随图变（120×80 保持）；null 抛 IAE");
         DEFAULTS.put("demo.image.w10-swap", "setImage 换图（蓝 ↔ 橙）");
         DEFAULTS.put("demo.image.w10-echo", "首选尺寸 {0}×{1}（构造契约，不随图变）");
+        // W11-T3 交付面：键盘可达性集中页 + 三事件口景（demo.kbd.* / demo.carousel.change-* /
+        // demo.dropdown.dyn-* / demo.mentions.submit-*）
+        DEFAULTS.put("demo.component.keyboard-tour", "键盘可达性");
+        DEFAULTS.put("demo.keywords.keyboard-tour", "键盘,可达性,焦点,Tab,Space,Enter,激活,展开,导航,无鼠标");
+        DEFAULTS.put("demo.kbd.intro", "W11 键盘族实景：全程不碰鼠标——Tab 遍历焦点；Space / Enter 激活按钮与图标钮（CloseButton / FloatButton / Backtop）；↓ / Enter / Space 展开闭合态选择器；↑↓ Enter Esc 走下拉弹层（禁用项跳过）。");
+        DEFAULTS.put("demo.kbd.act-title", "Space / Enter 激活");
+        DEFAULTS.put("demo.kbd.act-hint", "把焦点移到下方控件（Tab 或点击），按 Space 或 Enter——激活计数 +1（图标钮与普通按钮同径）");
+        DEFAULTS.put("demo.kbd.fired", "激活计数：{0}");
+        DEFAULTS.put("demo.kbd.closed-title", "闭合态展开键");
+        DEFAULTS.put("demo.kbd.closed-hint", "聚焦选择器 / 树选择后按 ↓ / Enter / Space 直接展开候选弹层（此前闭合态无键响应——审计缺陷已修复）");
+        DEFAULTS.put("demo.kbd.dd-title", "弹层键盘导航");
+        DEFAULTS.put("demo.kbd.dd-hint", "展开下拉菜单后：↑↓ 移动高亮（禁用项跳过）、Enter 触发、Esc 收起（AstContextMenu 同款交互）");
+        DEFAULTS.put("demo.carousel.change-title", "切换回调（W11）");
+        DEFAULTS.put("demo.carousel.change-hint", "←/→ 键、指示点、聚焦滚轮或自动播放任一路切换 → addChangeListener 收到 (旧张, 新张)；结构变更（增删/整体替换）不派发");
+        DEFAULTS.put("demo.carousel.change-init", "等待切换…");
+        DEFAULTS.put("demo.carousel.change-echo", "切换：{0} → {1}");
+        DEFAULTS.put("demo.dropdown.dyn-title", "动态项与禁用（W11）");
+        DEFAULTS.put("demo.dropdown.dyn-hint", "运行时增删项 / 启停禁用：禁用项灰显、↑↓ 跳过、点击不触发、Enter 不触发但仍收起");
+        DEFAULTS.put("demo.dropdown.dyn-disable", "禁用「导出」");
+        DEFAULTS.put("demo.dropdown.dyn-enable", "启用「导出」");
+        DEFAULTS.put("demo.dropdown.dyn-add", "addItem 追加");
+        DEFAULTS.put("demo.dropdown.dyn-remove", "removeItem 末项");
+        DEFAULTS.put("demo.dropdown.dyn-item", "新项 {0}");
+        DEFAULTS.put("demo.dropdown.dyn-echo", "项数：{0}");
+        DEFAULTS.put("demo.mentions.submit-title", "Enter 提交（W11）");
+        DEFAULTS.put("demo.mentions.submit-hint", "弹层关：Enter / Ctrl+Enter 提交全文、Shift+Enter 换行；@ 候选弹层开时 Enter 仍为选中候选（不提交）");
+        DEFAULTS.put("demo.mentions.submit-init", "尚未提交");
+        DEFAULTS.put("demo.mentions.submit-echo", "已提交：{0}");
         DEFAULTS.put("palette.accessible", "命令面板");
         DEFAULTS.put("palette.placeholder", "搜索命令…");
         DEFAULTS.put("popconfirm.cancel", "取消");

@@ -47,6 +47,7 @@ view.replace(t1);   // ACTIVE/WARNING/EXPIRED → REPLACED（回调）
 | `AstToolLifeView(String)` | 构造（标题空白 IAE） |
 | `setTools(ToolItem...)` | 全量写入（身份去重；null 元素 IAE）；链式 |
 | `getToolCount()` / `getCountByStatus(s)` | 计数 |
+| `getTools()` / `getToolsByStatus(s)` | 刀具快照（W11：防御性副本）/ 按状态过滤快照（null 状态 IAE） | |
 | `getStatus(t)` | 指定刀具状态（面板外 / null → null） |
 | `replace(t)` | 换刀流转（成功回调；面板外/已换 false） |
 | `setOnReplaced(l)` | 换刀回调（null 清除） |

@@ -51,6 +51,7 @@ disabledSlider.setEnabled(false);
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | getValue | 获取当前值 | — | int |
+| getMin / getMax | 取值域端点读回（W11：构造入参口径） | — | int |
 | setValue | 设置当前值 | int v | void |
 | addChangeListener | 添加值变化监听器 | ChangeListener l | void |
 

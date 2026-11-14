@@ -71,6 +71,25 @@ AstTimeline timeline = new AstTimeline(items);
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | getIcon | 获取该条目的图标（未设置返回 null） | — | AstIcon.Type |
+| getItems / getItemCount | 条目读回（W11：防御性快照）/ 条目数 | — | List&lt;Item&gt; / int |
+
+## 条目读回（W11）
+
+`getItems()` 返回条目快照（防御性副本——清外部副本不伤内部）/ `getItemCount()` 条目数。
+
+```java
+import org.swelement.ui.AstTimeline;
+import java.util.ArrayList;
+import java.util.List;
+
+List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>();
+items.add(new AstTimeline.Item("09:00", "开工", AstTimeline.Type.PRIMARY));
+items.add(new AstTimeline.Item("10:30", "首件", AstTimeline.Type.SUCCESS));
+AstTimeline tl = new AstTimeline(items);
+int n = tl.getItemCount();            // → 2
+List<AstTimeline.Item> snapshot = tl.getItems();   // → 2 条（防御性快照）
+snapshot.clear();                     // 不影响内部（getItemCount() 仍 2）
+```
 
 ## 点击事件（W6 批次 B）
 

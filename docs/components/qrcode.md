@@ -66,12 +66,33 @@ tag.setText("https://mes.example.com/trace/SN-20261007-001");            // 换�
 | `setModuleWidth(int)` | 模块像素（1..8，默认 4）；越界 IAE |
 | `getVersion()` / `getModuleCount()` / `getMask()` | 版本（1..40）/ 模块边长 / 所选掩码号 |
 | `getEcLevel()` / `getText()` / `getModuleWidth()` | 纠错档 / 文本 / 模块像素 |
+| `toImage()` | 离屏渲染 BufferedImage（W11：与 exportPng 同一绘制段，scale=2） | |
+| `toImage(int scale)` | 指定缩放导出（W11：scale < 1 抛 IAE） | |
+| `canEncode(String)` static | 是否存在可编码档位（W11：以容量最宽 L 档判定；超容量 false 不抛） | |
 
 ## PNG 导出（打印口径，批四十一）
 
 `exportPng(File)`：白底深码固定色（#303133 / #FFFFFF）——兑现「打印/导出以浅色为准」
 边界（屏幕态随主题，深色主题呈反色码）；含静区（条码另含 HRI）；模块像素 = 当前
 moduleWidth；null 文件 IAE。
+
+## 图片导出与可编码校验（W11）
+
+`toImage()` / `toImage(int scale)` 离屏渲染（与 `exportPng` 共用同一绘制段——导出文件与
+内存图零漂移，selfCheck 逐像素比对背书）；`canEncode(String)` 静态校验（以容量最宽的
+L 纠错档判定「是否存在可编码档位」，超容量返回 false 不抛）。
+
+```java
+import org.swelement.ui.AstQrCode;
+import java.awt.image.BufferedImage;
+
+AstQrCode qr = new AstQrCode("https://swelement.org");
+BufferedImage img = qr.toImage();      // → 132×132（scale=2；与 exportPng 逐像素一致）
+boolean ok = AstQrCode.canEncode("https://swelement.org");   // → true
+StringBuilder hugeText = new StringBuilder();
+for (int i = 0; i < 3000; i++) hugeText.append('汉');
+boolean huge = AstQrCode.canEncode(hugeText.toString());     // → false（超 v40-L 容量）
+```
 
 ## V1 边界
 

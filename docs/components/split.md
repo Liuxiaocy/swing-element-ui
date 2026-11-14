@@ -35,6 +35,7 @@ split.setOrientation(JSplitPane.VERTICAL_SPLIT);   // 可选：上下分栏（�
 | `AstSplit(first, second)` | 构造（水平，比例 0.3；first/second 为 null 抛 IAE） |
 | `setResizeWeight(w)` / `getResizeWeight()` | 增量分配权重（0.0=全给 second，1.0=全给 first） |
 | `setOrientation(o)` / `getOrientation()` | HORIZONTAL_SPLIT / VERTICAL_SPLIT |
+| `getFirstComponent()` / `getSecondComponent()` | 首/末组件读回（W11：构造入参原引用） |
 | `DEFAULT_RESIZE_WEIGHT` | 0.3 |
 | `MIN_FIRST_SIZE` / `DIVIDER_SIZE` | 首组件最小宽 160 / 分隔线宽 1 |
 

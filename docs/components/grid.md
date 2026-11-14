@@ -49,6 +49,17 @@ grid.setColumns(1);                   // 栅格重排：按 1 列现算分箱/�
 // grid.setColumns(9);                // 抛 IAE（"columns: 9"——界 1..8），列数不变
 ```
 
+**列数读回（W11）**：`getColumns()` 当前列数（构造 / `setColumns` 后等值读回）：
+
+```java
+import org.swelement.ui.AstGrid;
+
+AstGrid g = new AstGrid(3);
+int c0 = g.getColumns();    // → 3
+g.setColumns(4);
+int c1 = g.getColumns();    // → 4
+```
+
 对照：非等宽的自然排布见 [Row](row.md)/[Column](column.md)；Grid 适合「N 列等宽表单」
 结构位。
 

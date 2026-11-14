@@ -82,6 +82,13 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 | placeholder | 占位符文本 | String | — | 「请选择」（i18n） |
 | sizeTier | 触发框尺寸档位 | int | SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL | SIZE_DEFAULT |
 
+## 键盘操作（W11）
+
+- **闭合态展开键**：聚焦触发框后 **↓ / Enter / Space** 直接展开树弹层（此前闭合态无键
+  响应系审计缺陷，W11-T2 修复）；
+- **弹层键位**：↑/↓ 移动、Enter 选中、Esc 关闭、输入过滤（既有，不变；开态 Space/↓ 不
+  二次开关弹层）。
+
 ## TreeSelect 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
@@ -93,6 +100,9 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 | getSelectedPath | 选中路径（"根/父/子"，"/" 分隔；未选为 ""） | — | String |
 | setSelectedPath | 按路径设置选中（不匹配清空；null 抛 IAE） | String path | void |
 | clearSelection | 清空选中，回到占位符 | — | void |
+| showPopup | 程序化展开弹层（W11 公开；已展开无操作） | — | void |
+| hidePopup | 程序化关闭弹层（W11 公开；已关闭无操作） | — | void |
+| isPopupVisible | 弹层是否展开（W11 公开） | — | boolean |
 | setFilterable | 开启/关闭弹层搜索框实时过滤 | boolean filterable | void |
 | isFilterable | 是否开启筛选 | — | boolean |
 | setPlaceholder | 设置占位符（null 抛 IAE） | String s | void |

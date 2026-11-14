@@ -68,6 +68,12 @@ boolean usable = close.isInteractive();   // 查询交互状态
 
 `setAlpha` 供父组件做淡入淡出动画时驱动。
 
+## 键盘操作（W11）
+
+聚焦后 **Space / Enter 激活**——经 `doClick` 派发，与鼠标点击走同一 ActionListener 通道
+（此前键盘按下无响应系审计缺陷，W11-T2 修复）；监听计数、禁用/不可交互守卫与鼠标路径
+完全一致。
+
 ## CloseButton 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |

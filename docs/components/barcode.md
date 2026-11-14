@@ -52,12 +52,32 @@ bc.setText("SN-20261007-001");                    // 换码重编码 + 重绘（
 | `setModuleWidth(int)` | 模块宽 X 档（1..4 px，默认 2）；打印质量与尺寸折中；越界 IAE |
 | `setBarHeight(int)` | 条高（≥16 px，默认 48）；越界 IAE |
 | `setShowText(boolean)` | HRI 显隐（默认 true） |
+| `toImage()` | 离屏渲染 BufferedImage（W11：与 exportPng 同一绘制段，scale=2） | |
+| `toImage(int scale)` | 指定缩放导出（W11：scale < 1 抛 IAE） | |
+| `isEncodable(String)` static | 是否可编码（W11：空/null/超 ASCII 域返回 false 不抛） | |
 
 ## PNG 导出（打印口径，批四十一）
 
 `exportPng(File)`：白底深码固定色（#303133 / #FFFFFF）——兑现「打印/导出以浅色为准」
 边界（屏幕态随主题，深色主题呈反色码）；含静区（条码另含 HRI）；模块像素 = 当前
 moduleWidth；null 文件 IAE。
+
+## 图片导出与可编码校验（W11）
+
+`toImage()` / `toImage(int scale)` 离屏渲染（与 `exportPng` 共用同一绘制段——导出文件与
+内存图零漂移，selfCheck 逐像素比对背书）；`isEncodable(String)` 静态校验（空/null/超
+ASCII 域 false 不抛）。
+
+```java
+import org.swelement.ui.AstBarcode;
+import java.awt.image.BufferedImage;
+
+AstBarcode bc = new AstBarcode("SWING-ELEMENT");
+BufferedImage img = bc.toImage();      // → 396×88（scale=2；与 exportPng 逐像素一致）
+BufferedImage hi = bc.toImage(3);      // 3 倍缩放（scale < 1 抛 IAE）
+boolean ok = AstBarcode.isEncodable("SWING-ELEMENT");   // → true
+boolean bad = AstBarcode.isEncodable("中文");           // → false（Code 128 为 ASCII 域）
+```
 
 ## V1 边界
 

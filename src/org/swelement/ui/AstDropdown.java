@@ -30,24 +30,37 @@ public class AstDropdown extends AstInteractiveComponent {
     /**
      * 下拉菜单项数据模型。
      * <p>
-     * 每个菜单项由标签文字和可选的动作监听器组成。
+     * 每个菜单项由标签文字、可选的动作监听器与可用态组成（W11-T3 加 enabled）。
      */
     public static final class Item {
         /** 菜单项标签文字。 */
         public final String label;
         /** 菜单项点击时执行的动作（可为 null，表示不可点击的占位项）。 */
         public final ActionListener action;
+        /** 可用态（W11-T3）：false = 禁用项——可见、静音灰、hover/键盘不高亮、点击/Enter 不触发
+         *  （Enter 仍收起菜单）。运行时经 {@link AstDropdown#setItemEnabled(int, boolean)} 等值替换。 */
+        public final boolean enabled;
 
         /**
-         * 构造菜单项。
+         * 构造菜单项（可用）。
          *
          * @param label  标签文字，不能为 null
          * @param action 点击动作（可为 null）
          * @throws IllegalArgumentException 当 label 为 null 时
          */
-        public Item(String label, ActionListener action) {
+        public Item(String label, ActionListener action) { this(label, action, true); }
+
+        /**
+         * 构造菜单项并可指定可用态（W11-T3）。
+         *
+         * @param label   标签文字，不能为 null
+         * @param action  点击动作（可为 null）
+         * @param enabled false = 禁用项（可见、灰、不触发）
+         * @throws IllegalArgumentException 当 label 为 null 时
+         */
+        public Item(String label, ActionListener action, boolean enabled) {
             if (label == null) throw new IllegalArgumentException("label must not be null");
-            this.label = label; this.action = action;
+            this.label = label; this.action = action; this.enabled = enabled;
         }
     }
 
@@ -57,8 +70,8 @@ public class AstDropdown extends AstInteractiveComponent {
     private final AnimatedPopup popup;
     /** 菜单展开方向。 */
     private final AnimatedPopup.Direction dir;
-    /** 菜单项数组（防御性拷贝）。 */
-    private final Item[] items;
+    /** 菜单项模型（W11-T3：运行时可变——setItems/addItem/removeItem 变更后经 rebuildRows 重建行）。 */
+    private final java.util.List<Item> items = new ArrayList<Item>();
     /** 菜单内容滚动面板（viewport）。 */
     private final JPanel scrollView; // viewport (Box Y layout of ItemRows)
     /** 菜单项行列表。 */
@@ -100,7 +113,7 @@ public class AstDropdown extends AstInteractiveComponent {
         if (items.length == 0) throw new IllegalArgumentException("items array must have at least one entry");
         if (dir == null) throw new IllegalArgumentException("direction must not be null");
         for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
-        this.items = items.clone(); // defensive copy
+        for (Item it : items) this.items.add(it);   // defensive copy（W11-T3：入模型表）
         this.dir = dir;
         // 评审批 D：触发器「▾」文本字符箭头 → AstButton 右置矢量 caret 图标
         //（与 AstSelect 手绘矢量箭头风格统一；AstButton 对 AstIcon 自动跟随按钮前景色）
@@ -142,13 +155,7 @@ public class AstDropdown extends AstInteractiveComponent {
             @Override public void actionPerformed(ActionEvent e) { hideDropdown(); }
         });
         this.rows = new ArrayList<ItemRow>(items.length);
-        for (Item it : items) {
-            ItemRow row = new ItemRow(it);
-            rows.add(row);
-            scrollView.add(row);
-            // separator: thin BORDER_BASE line between rows
-            if (rows.size() < items.length) scrollView.add(new Separator());
-        }
+        rebuildRows();   // W11-T3：行装配收敛到单点（构造与运行时结构变更共用）
         // M3-14 无障碍基础：菜单弹层容器 AccessibleName = 触发器标题（invoker 按钮
         // 自身已由 AstButton 以文字设名；行项不逐项设——JLabel 子项天然可读）
         scrollView.getAccessibleContext().setAccessibleName(invokerLabel);
@@ -196,6 +203,7 @@ public class AstDropdown extends AstInteractiveComponent {
      */
     public void showDropdown() {
         if (open) return;
+        if (rows.isEmpty()) throw new IllegalArgumentException("items must not be empty");   // W11-T3：空菜单不可显示（ContextMenu show 同口径）
         open = true;
         updatePopupPrefSize();
         popup.show(this, dir);
@@ -237,6 +245,108 @@ public class AstDropdown extends AstInteractiveComponent {
      */
     public boolean isOpen() { return open; }
 
+    // ==================== 运行时动态项（W11-T3，AstContextMenu removeItem/setItemEnabled 同款结构） ====================
+
+    /**
+     * 菜单项数（W11-T3；运行时结构口径，{@link #setItems}/{@link #addItem}/{@link #removeItem} 变更后即时读回）。
+     *
+     * @return 当前菜单项数
+     */
+    public int getItemCount() { return rows.size(); }
+
+    /**
+     * 整体替换菜单项（W11-T3）：项列表与弹层行全部重建（构造器同款校验），键盘高亮程序性复位。
+     * 正展开时弹层按原锚点重装配（重算首选尺寸 + 重新定位，不重播入场动画）。
+     *
+     * @param newItems 新项数组（非 null、非空、不含 null 元素——同构造器口径；内容被拷贝）
+     * @throws IllegalArgumentException newItems 为 null、为空或含 null 元素（抛出时原菜单不变）
+     */
+    public void setItems(Item... newItems) {
+        if (newItems == null) throw new IllegalArgumentException("items array must not be null");
+        if (newItems.length == 0) throw new IllegalArgumentException("items array must have at least one entry");
+        for (Item it : newItems) if (it == null) throw new IllegalArgumentException("item must not be null");
+        java.util.List<Item> copy = new ArrayList<Item>(newItems.length);   // 先拷贝：入参即内部视图时不被 clear 清空
+        for (Item it : newItems) copy.add(it);
+        items.clear();
+        items.addAll(copy);
+        rebuildRows();
+        afterItemsChanged();
+    }
+
+    /**
+     * 追加一个菜单项（W11-T3，末位）：行装配重建，既有位次不变；键盘高亮程序性复位。
+     * 正展开时弹层按原锚点重装配。
+     *
+     * @param item 菜单项（非 null）
+     * @throws IllegalArgumentException item 为 null
+     */
+    public void addItem(Item item) {
+        if (item == null) throw new IllegalArgumentException("item must not be null");
+        items.add(item);
+        rebuildRows();
+        afterItemsChanged();
+    }
+
+    /**
+     * 移除第 index 个菜单项（W11-T3）：行装配重建（分隔线随项数自愈），键盘高亮程序性复位。
+     * 摘除后为空且正展开时直接收起（空菜单 {@link #showDropdown} 本就 IAE，同口径）。
+     *
+     * @param index 项序（0-based）
+     * @throws IndexOutOfBoundsException index 越界
+     */
+    public void removeItem(int index) {
+        if (index < 0 || index >= items.size()) throw new IndexOutOfBoundsException("item index " + index + ", item count " + items.size());
+        items.remove(index);
+        rebuildRows();
+        afterItemsChanged();
+    }
+
+    /**
+     * 运行时启停第 index 个菜单项（W11-T3）：禁用项可见、静音灰、hover/键盘高亮跳过、
+     * 点击不触发不收起、Enter 不触发但仍收起（与构造期 {@code new Item(label, action, false)}
+     * 同一语义）。{@link Item} 不可变——以「等值替换」落位：位次与 label/action 原样，仅换
+     * enabled。禁用高亮中的行时视觉回落不高亮（activeRow 值保留，Enter 走「不触发但收起」路径）。
+     *
+     * @param index   项序（0-based）
+     * @param enabled false = 禁用
+     * @throws IndexOutOfBoundsException index 越界
+     */
+    public void setItemEnabled(int index, boolean enabled) {
+        if (index < 0 || index >= items.size()) throw new IndexOutOfBoundsException("item index " + index + ", item count " + items.size());
+        ItemRow row = rows.get(index);
+        if (!enabled) row.setKbdHover(false);   // 先回落高亮（守卫读旧 enabled；禁用项不高亮）
+        Item n = new Item(row.item.label, row.item.action, enabled);
+        items.set(index, n);
+        row.item = n;   // 等值替换：行引用同步（ItemRow.item 非最终字段）
+        row.repaint();
+    }
+
+    /** 行装配单点重建（构造与结构变更共用）：键盘高亮程序性复位、行与分隔线按模型表重排。 */
+    private void rebuildRows() {
+        setKbdActive(-1);   // 程序性复位：结构变化后行引用失效（此时旧行仍在表，回落其高亮）
+        rows.clear();
+        scrollView.removeAll();
+        for (int i = 0; i < items.size(); i++) {
+            ItemRow row = new ItemRow(items.get(i));
+            rows.add(row);
+            scrollView.add(row);
+            // separator: thin BORDER_BASE line between rows
+            if (i < items.size() - 1) scrollView.add(new Separator());
+        }
+    }
+
+    /** 结构变更（setItems/addItem/removeItem）后的公共收尾：空菜单收起 / 弹层重装配 / 重绘。 */
+    private void afterItemsChanged() {
+        if (rows.isEmpty()) {
+            if (open) hideDropdown();   // 空菜单不可显示（showDropdown IAE 同口径）
+        } else if (open) {
+            updatePopupPrefSize();
+            popup.relayout();   // 复用既有装配路径：原锚点重定位，不重播动画（ContextMenu 同款）
+        }
+        scrollView.revalidate();
+        scrollView.repaint();
+    }
+
     /**
      * 首个可导航行索引（W11-T2 键盘导航；无可导航行时 -1）。
      */
@@ -246,14 +356,16 @@ public class AstDropdown extends AstInteractiveComponent {
     }
 
     /**
-     * 键盘导航行可达性（T3 禁用概念接入点）：当前全部行可导航。T3 引入禁用项时在本方法
-     * 返回 false（或在子类覆写），{@link #moveActive(int)} 的循环移动将自动跳过禁用行
-     * （AstContextMenu.moveActive 跳分隔线同构）——本任务不实现禁用语义。
+     * 键盘导航行可达性（W11-T3 禁用语义接入）：禁用项不可被键盘高亮——
+     * {@link #moveActive(int)} 的循环移动自动跳过（AstContextMenu.moveActive 跳分隔线同构）；
+     * {@link #firstNavigableRow()} 展开定位亦跳过（全禁用时高亮 -1）。
      *
      * @param i rows 下标
-     * @return 该行是否可被键盘高亮
+     * @return 该行是否可被键盘高亮（在界内且 {@link Item#enabled}）
      */
-    boolean isRowNavigable(int i) { return true; }
+    boolean isRowNavigable(int i) {
+        return i >= 0 && i < rows.size() && rows.get(i).item.enabled;
+    }
 
     /**
      * ↑↓ 循环移动键盘高亮（跳过不可导航行；AstContextMenu.moveActive 同款循环语义）。
@@ -285,14 +397,16 @@ public class AstDropdown extends AstInteractiveComponent {
 
     /**
      * 触发当前键盘高亮行（ENTER）：执行菜单项动作并收起菜单（ItemRow.mousePressed
-     * 同一契约——action 为 null 的占位项仅收起不触发）。
+     * 同一契约——action 为 null 的占位项仅收起不触发）。W11-T3 禁用项：Enter 不触发
+     * action 但<b>仍收起</b>（鼠标点击禁用项则不触发也不收起——AstContextMenu trigger
+     * 同款守卫；键盘路径收起以便继续键盘操作）。
      */
     private void triggerActive() {
         if (!open) return;
         int i = activeRow;
         if (i < 0 || i >= rows.size()) return;
         Item it = rows.get(i).item;
-        if (it.action != null) {
+        if (it.enabled && it.action != null) {
             it.action.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, it.label));
         }
         hideDropdown();
@@ -390,23 +504,26 @@ public class AstDropdown extends AstInteractiveComponent {
      * 不维持 selected 状态（非切换型控件）。
      */
     final class ItemRow extends AstInteractiveComponent {
-        final Item item;
+        /** 行数据（W11-T3：非最终——setItemEnabled 等值替换时同步换引用）。 */
+        Item item;
         private final JLabel lbl;
 
-        ItemRow(final Item item) {
-            this.item = item;
+        ItemRow(final Item src) {
+            this.item = src;   // 注意：不命名为 item——构造器参数会遮蔽字段，匿名监听器将捕获
+                              // 构造期旧引用，setItemEnabled 等值替换后守卫读不到新 enabled（W11-T3）
             setLayout(new BorderLayout());
             anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
             setFont(theme().getFontSmall()); // S-9：菜单行文字走主题字体（原 LAF 字体），small 档 14
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
-                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 1f); }
+                    if (isEnabled() && item.enabled) { anim.stop("hover"); anim.goTo("hover", 1f); }   // 禁用项不高亮（W11-T3）
                 }
                 @Override public void mouseExited(MouseEvent e) {
-                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 0f); }
+                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 0f); }   // 回落不设禁用守卫：禁用中途的行也须能归零
                 }
                 @Override public void mousePressed(MouseEvent e) {
                     if (!isEnabled()) return;
+                    if (!item.enabled) return; // W11-T3：禁用项点击不触发不收起（ContextMenu trigger 同款）
                     if (!open) return; // 已关闭/关闭动画中的陈旧行不再触发（快速连点只生效一次）
                     if (item.action != null) item.action.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, item.label));
                     // Clicked an item → close dropdown
@@ -425,11 +542,14 @@ public class AstDropdown extends AstInteractiveComponent {
 
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
-            float hover = anim.getProgress("hover");
+            // 禁用行（W11-T3）：hover 通道按 0 处理（不高亮不淡染），文字 = 静音灰 disabledInk
+            float hover = item.enabled ? anim.getProgress("hover") : 0f;
             // 行底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
             Color bg = theme().getFillBlank();
             Color textColor = theme().getTextPrimary();
-            if (hover > 0.01f) {
+            if (!item.enabled) {
+                textColor = disabledInk();
+            } else if (hover > 0.01f) {
                 // Primary tinted background, alpha based on hover
                 int a = Math.round(18 * hover);
                 Color p = theme().getPrimary();
@@ -438,6 +558,10 @@ public class AstDropdown extends AstInteractiveComponent {
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
             }
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDropdown.ItemRow idle");
+            // W11-T3：禁用态墨对实际行底（fillBlank）断言（fadeUntilContrast 派生恒 ≥4.5，此处锁口径）
+            if (!item.enabled) {
+                assertContrast(textColor, theme().getFillBlank(), "AstDropdown.ItemRow disabled");
+            }
             // W11-T2 修复：半透明淡染底必须先合成到底色再断言（luminance 不计 α——原断言把
             // α18 淡染当生主色比，仅 hover=0/1 两个端点侥幸通过；键盘高亮动画首次触发真实
             // 中间态重绘后暴露）。合成面与 hoverInk() 派生底同源，全动画区间端点 ≥4.5 保证。
@@ -458,11 +582,14 @@ public class AstDropdown extends AstInteractiveComponent {
         /**
          * 键盘高亮驱动（W11-T2）：复用本行既有 hover 动画通道（与鼠标 hover 同一绘制路径
          * 与对比度口径——外层 setKbdActive 经本方法淡入/回落，禁用/启用态与鼠标路径一致）。
+         * W11-T3：禁用项不淡入（守卫 item.enabled；回落 on=false 仍放行——setItemEnabled
+         * 禁用高亮中的行时经此回落，paint 侧对禁用行恒按 hover=0 绘制）。
          *
          * @param on true = 键盘高亮淡入，false = 回落
          */
         void setKbdHover(boolean on) {
             if (!isEnabled()) return;
+            if (on && !item.enabled) return;   // 禁用项不高亮（W11-T3）
             anim.goTo("hover", on ? 1f : 0f);
         }
 
@@ -533,6 +660,15 @@ public class AstDropdown extends AstInteractiveComponent {
         Color p = theme().getPrimary();
         Color hoverFill = ElementTheme.composite(new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
         return ElementTheme.ensureContrast(p, hoverFill, 4.5f);
+    }
+
+    /**
+     * 禁用墨（W11-T3）：textRegular 向行底（fillBlank）淡出到恰好 ≥4.5:1
+     * （AA 派生静音灰——AstContextMenu.disabledInk / AstPagination.disabledInk 同族公式，
+     * 对照面取本组件实际行底）。
+     */
+    Color disabledInk() {
+        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
     }
     // --- Self-check ---
     /**
@@ -712,6 +848,197 @@ public class AstDropdown extends AstInteractiveComponent {
             }});
         } catch (Throwable t) { kbdErr[0] = t; }
         if (kbdErr[0] != null) throw new RuntimeException(kbdErr[0]);
+
+        // ---- W11-T3 动态项 + Item 禁用钉（setItems/addItem/removeItem/setItemEnabled；
+        //      禁用项：↑↓ 跳过（isRowNavigable=false）、ENTER 不触发 action 但仍收起、
+        //      渲染灰态不高亮不触发——对齐 AstContextMenu addItem enabled 先例）。
+        //      键盘交互钉沿用 T2 Ruling-4 直派形态（真窗 + 焦点 + KEY_PRESSED 直派）；
+        //      独立块 + finally 收窗（kbdErr 块同款纪律）。----
+        final Throwable[] t3Err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (GraphicsEnvironment.isHeadless()) return;
+                final JFrame[] t3f = {null};
+                try {
+                    // ---- 动态项模型钉（结构四口 + 越界 + 读回）----
+                    final int[] fired = {0};
+                    AstDropdown dd = new AstDropdown("动态菜单", new Item[]{
+                            new Item("甲", null),
+                            new Item("乙", new ActionListener() { public void actionPerformed(ActionEvent e) { fired[0]++; }})
+                    });
+                    assert dd.getItemCount() == 2 : "T3 前置：构造 2 项, got " + dd.getItemCount();
+                    boolean t3 = false;
+                    try { dd.setItems((Item[]) null); } catch (IllegalArgumentException e) { t3 = true; }
+                    assert t3 : "T3 setItems(null) 必须抛 IAE"; t3 = false;
+                    try { dd.setItems(new Item[0]); } catch (IllegalArgumentException e) { t3 = true; }
+                    assert t3 : "T3 setItems(空数组) 必须抛 IAE（构造器同口径）"; t3 = false;
+                    try { dd.setItems(new Item[]{ new Item("x", null), null }); } catch (IllegalArgumentException e) { t3 = true; }
+                    assert t3 : "T3 setItems 含 null 元素必须抛 IAE"; t3 = false;
+                    try { dd.addItem(null); } catch (IllegalArgumentException e) { t3 = true; }
+                    assert t3 : "T3 addItem(null) 必须抛 IAE";
+                    dd.setItems(new Item[]{
+                            new Item("A", null, false),   // 构造期禁用（Item 三参）
+                            new Item("B", new ActionListener() { public void actionPerformed(ActionEvent e) { fired[0]++; }}),
+                            new Item("C", new ActionListener() { public void actionPerformed(ActionEvent e) { fired[0] += 10; }})
+                    });
+                    assert dd.getItemCount() == 3 : "T3 setItems 应整体替换为 3 项, got " + dd.getItemCount();
+                    assert dd.rows.get(0).item.label.equals("A") && !dd.rows.get(0).item.enabled
+                            : "T3 三参构造 enabled=false 应落位";
+                    dd.addItem(new Item("D", null));
+                    assert dd.getItemCount() == 4 : "T3 addItem 应追加, got " + dd.getItemCount();
+                    assert dd.rows.get(3).item.label.equals("D") : "T3 addItem 追加在末位";
+                    boolean oob = false;
+                    try { dd.removeItem(4); } catch (IndexOutOfBoundsException e) { oob = true; }
+                    assert oob : "T3 removeItem(越界) 必须抛 IOOBE"; oob = false;
+                    try { dd.removeItem(-1); } catch (IndexOutOfBoundsException e) { oob = true; }
+                    assert oob : "T3 removeItem(-1) 必须抛 IOOBE"; oob = false;
+                    try { dd.setItemEnabled(4, true); } catch (IndexOutOfBoundsException e) { oob = true; }
+                    assert oob : "T3 setItemEnabled(越界) 必须抛 IOOBE";
+                    dd.removeItem(3);   // 摘 D → 回到 A(禁)/B/C
+                    assert dd.getItemCount() == 3 && dd.rows.get(2).item.label.equals("C")
+                            : "T3 removeItem 应摘除对应项, got " + dd.getItemCount();
+                    dd.setItemEnabled(1, false);   // B 禁用
+                    assert !dd.rows.get(1).item.enabled && dd.rows.get(1).item.label.equals("B")
+                            : "T3 setItemEnabled(false) 等值替换应保位次保 label";
+                    dd.setItemEnabled(1, true);
+                    assert dd.rows.get(1).item.enabled : "T3 setItemEnabled(true) 应恢复";
+                    dd.setItemEnabled(0, true);    // A 恢复可用（后续键盘块再用 A 禁用形态）
+                    assert dd.getItemCount() == 3;
+
+                    // ---- 禁用项键盘钉（真窗 + 直派）：↑↓ 跳过 + ENTER 不触发 ----
+                    dd.setItemEnabled(0, false);   // A 禁用 → 键盘高亮必须跳过 A
+                    JFrame f = new JFrame("AstDropdown T3 SC");
+                    t3f[0] = f;
+                    f.getContentPane().setLayout(new FlowLayout());
+                    f.getContentPane().add(dd);
+                    f.setSize(400, 200);
+                    f.setVisible(true);
+                    dd.showDropdown();
+                    assert dd.isOpen() : "T3 前置：弹层展开";
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 动态项钉前置：弹层面板应获焦");
+                    assert dd.activeRow == 1 : "T3 展开应跳过禁用首项 A 高亮 B, got " + dd.activeRow;
+                    Component tgt = dd.scrollView;
+                    tgt.dispatchEvent(new KeyEvent(tgt, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                    assert dd.activeRow == 2 : "T3 ↓ 应到 C, got " + dd.activeRow;
+                    tgt.dispatchEvent(new KeyEvent(tgt, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED));
+                    assert dd.activeRow == 1 : "T3 ↑ 应回 B, got " + dd.activeRow;
+                    tgt.dispatchEvent(new KeyEvent(tgt, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED));
+                    assert dd.activeRow == 2
+                            : "T3 ↑ 从 B 应跳过禁用 A 循环到 C, got " + dd.activeRow;
+                    tgt.dispatchEvent(new KeyEvent(tgt, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED));
+                    assert dd.activeRow == 1 : "T3 ↑ 回到 B（跳过 A）, got " + dd.activeRow;
+                    // ENTER 高亮 B（可用）：触发 + 收起
+                    tgt.dispatchEvent(new KeyEvent(tgt, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                    assert fired[0] == 1 : "T3 ENTER(B) 应触发动作, fired=" + fired[0];
+                    assert !dd.isOpen() : "T3 ENTER 触发后应收起";
+                    // ENTER 落禁用项：重开高亮 B → 运行时禁用 B（唯一使 ENTER 落禁用项的可达路径）
+                    // → ENTER 不触发 action 但仍收起
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 重开（禁用 ENTER 用例）弹层面板应再获焦");
+                    assert dd.activeRow == 1 : "T3 重开高亮应复位到首个可导航项 B, got " + dd.activeRow;
+                    dd.setItemEnabled(1, false);   // 高亮中的 B 被运行时禁用
+                    tgt.dispatchEvent(new KeyEvent(tgt, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                    assert fired[0] == 1 : "T3 ENTER(禁用 B) 不得触发动作, fired=" + fired[0];
+                    assert !dd.isOpen() : "T3 ENTER(禁用 B) 仍应收起";
+                    // 鼠标点击禁用项：不触发不收起（ContextMenu trigger 同款守卫）
+                    dd.setItemEnabled(1, true);
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 重开（禁用点击用例）弹层面板应再获焦");
+                    Component rowB = dd.rows.get(1);
+                    rowB.dispatchEvent(new MouseEvent(rowB, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, rowB.getWidth() / 2, rowB.getHeight() / 2, 1, false));
+                    assert fired[0] == 2 : "T3 点击可用 B 应触发（前置）, fired=" + fired[0];
+                    assert !dd.isOpen() : "T3 点击可用项应收起（前置）";
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 重开（禁用点击反钉）弹层面板应再获焦");
+                    dd.setItemEnabled(1, false);
+                    rowB = dd.rows.get(1);
+                    rowB.dispatchEvent(new MouseEvent(rowB, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, rowB.getWidth() / 2, rowB.getHeight() / 2, 1, false));
+                    assert fired[0] == 2 : "T3 点击禁用 B 不得触发, fired=" + fired[0];
+                    assert dd.isOpen() : "T3 点击禁用项不得收起（ContextMenu 同款）";
+                    dd.hideDropdown();
+                    // 全禁用：展开高亮 -1（无可导航行）；addItem 恢复可导航
+                    dd.setItemEnabled(0, false);
+                    dd.setItemEnabled(2, false);
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 全禁用用例弹层面板应获焦");
+                    assert dd.activeRow == -1 : "T3 全禁用展开高亮应为 -1, got " + dd.activeRow;
+                    dd.hideDropdown();
+                    dd.setItemEnabled(2, true);
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 恢复后弹层面板应获焦");
+                    assert dd.activeRow == 2 : "T3 恢复 C 后展开高亮应为 C, got " + dd.activeRow;
+                    dd.hideDropdown();
+                    // removeItem 到空：正展开 → 直接收起；空菜单 showDropdown 抛 IAE（ContextMenu 同口径）
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 摘空用例弹层面板应获焦");
+                    assert dd.isOpen() : "T3 前置：摘空前弹层应展开";
+                    dd.removeItem(2);
+                    dd.removeItem(1);
+                    assert dd.isOpen() : "T3 前置：摘除中弹层仍开";
+                    dd.removeItem(0);
+                    assert dd.getItemCount() == 0 : "T3 removeItem 应可清空";
+                    assert !dd.isOpen() : "T3 摘空且正显示必须直接收起";
+                    boolean emptyShow = false;
+                    try { dd.showDropdown(); } catch (IllegalArgumentException e) { emptyShow = true; }
+                    assert emptyShow : "T3 空菜单 showDropdown 必须抛 IAE";
+                    dd.addItem(new Item("复活", null));
+                    dd.showDropdown();
+                    AwaitUtil.edtAwait(() -> dd.scrollView.isFocusOwner(), 3000, "T3 addItem 复活后弹层面板应获焦");
+                    assert dd.isOpen() && dd.getItemCount() == 1 : "T3 addItem 后应可再展开";
+                    dd.hideDropdown();
+                } finally {
+                    if (t3f[0] != null) t3f[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { t3Err[0] = t; }
+        if (t3Err[0] != null) throw new RuntimeException(t3Err[0]);
+
+        // ---- W11-T3 禁用项渲染钉（灰态 + 对比度 + 不高亮）：离屏画禁用行 → label 前景 =
+        //      disabledInk（fadeUntilContrast ≥4.5）且行底无 hover 淡染（setKbdHover 对禁用行无操作）----
+        {
+            boolean animPrevT3 = org.swelement.core.Animator.isAnimationsEnabled();
+            try {
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                AstDropdown rdd = new AstDropdown("渲染", new Item[]{ new Item("正常", null) });
+                rdd.setItems(new Item[]{ new Item("禁用行", null, false), new Item("正常行", null) });
+                ItemRow dis = rdd.rows.get(0);
+                dis.setBounds(0, 0, 240, ROW_H);
+                dis.setKbdHover(true);   // 禁用行：高亮请求必须被守卫吞掉
+                java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(240, ROW_H,
+                        java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D dgg = dimg.createGraphics();
+                try { dis.paint(dgg); } finally { dgg.dispose(); }
+                Color wantInk = rdd.disabledInk();
+                Color gotInk = dis.lbl.getForeground();
+                assert gotInk.getRGB() == wantInk.getRGB()
+                        : "T3 禁用行文字应为 disabledInk 灰, got " + gotInk + " want " + wantInk;
+                Color rowBg = new Color(dimg.getRGB(120, ROW_H / 2), true);
+                Color blank = theme().getFillBlank();
+                assert rowBg.getRGB() == blank.getRGB()
+                        : "T3 禁用行底应为 fillBlank（无淡染不高亮）, got " + rowBg;
+                // 双主题对比度断言（禁用态最高优先级纪律）
+                String savedT3Theme = theme().getName();
+                try {
+                    for (String tn : new String[]{"element-light", "element-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        assertContrast(rdd.disabledInk(), theme().getFillBlank(),
+                                tn + " AstDropdown.ItemRow disabled on fillBlank");
+                    }
+                } finally {
+                    org.swelement.core.theme.ThemeManager.setCurrent(savedT3Theme);
+                }
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(animPrevT3);
+            }
+        }
         // --- 回归：弹层尺寸随内容调整（阴影外扩不得压缩内容区，长菜单项不截断）---
         final Throwable[] err2 = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {

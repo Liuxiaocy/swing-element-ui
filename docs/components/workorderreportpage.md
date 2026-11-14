@@ -90,6 +90,18 @@ AstSelect 无选项重置 API、AstDynamicForm build 一次性冻结——`setSt
 字段级校验状态一并丢弃，但**五字段当前值原样回填**（重建不吞操作工已填内容）。
 报工按钮为单一实例跨重建复用（组件复父自动迁移）。
 
+## 报工台账读回（W11）
+
+`getReports()`：今日台账条目快照（防御性副本；`addReport` 程序补录路同入列）。
+
+```java
+import org.swelement.composite.AstWorkOrderReportPage;
+
+AstWorkOrderReportPage page = new AstWorkOrderReportPage();
+page.addReport(new AstWorkOrderReportPage.ReportEntry("09:30:00", "OP10", 60, 2, 1, "甲班"));
+int n = page.getReports().size();   // → 1（防御性快照；清外部副本不伤台账）
+```
+
 ## V1 边界
 
 - 不做与 MES 服务端对接（listener 由业务实现；工单卡只读，服务端是唯一真相源）；

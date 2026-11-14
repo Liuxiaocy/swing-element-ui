@@ -57,6 +57,8 @@ view.setDetailRenderer((rawRow, values) -> {        // 行值快照 → 详情�
 | `getSelectedRawRow()` | 当前选中行（**数据视图行号**口径，与 renderer 收到的 rawRow 同一空间）；无选择 -1 |
 | `setSelectedRawRow(int rawRow)` | 程序选中（联动详情渲染）；`-1` 清选回占位。best-effort 滚动 master 表使该行可见。越界抛 IndexOutOfBoundsException（AstTable 门面口径） |
 | `MASTER_SPLIT_WEIGHT` | master 侧默认分栏权重常量（0.4，即 40/60） |
+| `getPagination()` | 底部分页器（W11 读回；构造即有） | |
+| `getSelectedRowValues()` | 当前选中行值（W11：防御性副本；无选择 null） | |
 
 ## 选择联动语义（三路统一）
 

@@ -150,6 +150,22 @@ final java.util.function.BiConsumer<Integer, Integer> onDie =
 map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）
 ```
 
+## 类别计数与良率读回（W11）
+
+`getCategoryCounts()`：code → die 数快照（读时派生，LinkedHashMap 出现序；NONE 无 die 槽
+不计入；防御性副本）；`getYield()`：良率 ∈ [0,1]（code 1 = PASS 默认类别口径；无数据 0.0）。
+
+```java
+import org.swelement.ui.AstWaferMap;
+import org.swelement.chart.WaferMapData;
+
+AstWaferMap wm = new AstWaferMap();
+wm.setWaferData(new WaferMapData(2, 2, new int[][]{ { 1, 1 }, { 1, 2 } }));
+java.util.Map<Integer, Integer> counts = wm.getCategoryCounts();   // → {1=3, 2=1}
+double yield = wm.getYield();                                       // → 0.75（3 PASS / 4 有效 die）
+counts.clear();    // 防御性快照——不伤内部（再次 get 仍 {1=3, 2=1}）
+```
+
 ## 增量更新（W7 批次 B）
 
 `setDieCode(int row, int col, int code)` 单 die 增量改码（WaferMapData 不可变——

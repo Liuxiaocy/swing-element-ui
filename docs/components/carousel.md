@@ -150,6 +150,7 @@ int cur = carousel.getCurrent();         // → -1（next/prev 无操作；addSl
 | setSlides | 整体替换幻灯片（W10：非 null、非空、不含 null——同构造器口径，内容被拷贝；当前张复位 0） | List&lt;SlidePainter&gt; newSlides | void |
 | addSlide | 末尾追加一张（W10：当前张不变；空态下追加则当前张归 0；null 抛 IAE） | SlidePainter slide | void |
 | removeSlide | 移除指定张（W10：当前张序随之校正；删空进入空态；越界抛 IndexOutOfBoundsException） | int index | void |
+| addChangeListener / removeChangeListener | 注册/注销切换监听（W11：goTo 成功切换后回调 (旧张, 新张)；五路入口全覆盖；goTo(当前张) 与结构变更不派发；null 抛 IAE / null·未注册无操作） | BiConsumer&lt;Integer, Integer&gt; l | void |
 | slideTitleFont | 幻灯片大标题字体（静态方法） | — | Font |
 
 `SlidePainter` 为公开接口，唯一方法 `void paint(Graphics2D g, int w, int h)`：在 (w, h) 大小的矩形内自绘幻灯片内容，对比度由调用方保证。
@@ -185,4 +186,37 @@ final java.util.function.Consumer<Integer> onSlide = new java.util.function.Cons
     }
 };
 carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）
+```
+
+## 切换事件（W11）
+
+`addChangeListener(BiConsumer<Integer,Integer>)` / `removeChangeListener(...)`：**goTo 成功
+切换（旧张 ≠ 新张）后回调 `(旧张, 新张)`**。五路交互全经 goTo 单通道——←/→ 方向键、聚焦
+滚轮、自动播放走 `next()`/`prev()`（内部调 goTo），指示点点击与程序直达调 goTo——一处
+派发全覆盖。**不派发**：`goTo(当前张)`（无切换）；结构变更（`setSlides` 整体替换复位、
+`removeSlide` 张序左移/钳制、空态）属程序性复位，索引对无「切换」语义（调用方按需在结构口
+自行处理）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面
+字段或 `putClientProperty` 挂事件源保持引用。
+
+```java
+import org.swelement.ui.AstCarousel;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiConsumer;
+
+List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
+slides.add((g, w, h) -> { });
+slides.add((g, w, h) -> { });
+slides.add((g, w, h) -> { });
+AstCarousel c = new AstCarousel(slides);
+// 强持有（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 静默失效）
+final BiConsumer<Integer, Integer> onChange = (o, n) ->
+        System.out.println("切换：" + o + " → " + n);
+c.addChangeListener(onChange);
+c.next();    // → 切换：0 → 1（←/→ 键、指示点、聚焦滚轮、自动播放五路同经此回调）
+c.goTo(2);   // → 切换：1 → 2
+c.goTo(2);   // 无切换——不派发
+c.removeSlide(0);   // 结构变更（张序左移）——不派发
+c.removeChangeListener(onChange);
+c.next();    // 已注销——不派发
 ```

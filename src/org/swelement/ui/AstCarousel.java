@@ -267,6 +267,17 @@ public class AstCarousel extends AstInteractiveComponent {
     /**
      * 切换到指定索引的幻灯片。
      *
+     * <p>W11-T3：成功切换（目标张 ≠ 当前张）后经 {@link #addChangeListener} 派发
+     * {@code (oldCur, newCur)}。五路交互全汇入本方法单通道——箭头边带（x&lt;44 / x&gt;w-44）、
+     * ←/→ 键位与聚焦滚轮走 {@link #next()}/{@link #prev()}（内部调 goTo）、自动播放走 next()、
+     * 指示点点击与程序直达调 goTo——故仅此一处派发即全覆盖。{@code goTo(当前张)} 无张序变化，
+     * 不派发。</p>
+     *
+     * <p><b>结构变更不派发</b>（程序性复位，非「用户可见张序变化」）：{@link #setSlides} 整体
+     * 替换复位第 0 张、{@link #removeSlide} 的张序左移/钳制与空态、{@link #addSlide} 的空态复活
+     * 归 0——这些操作中 current 的变化是内容重排的簿记结果（如删前张后张序减一仍指同一张
+     * 幻灯片），{@code (old,new)} 索引对在此无「切换」语义，监听方按需在这些结构口自行处理。</p>
+     *
      * @param idx 目标幻灯片索引（0-based）
      * @throws IndexOutOfBoundsException 如果索引超出范围
      */
@@ -278,6 +289,49 @@ public class AstCarousel extends AstInteractiveComponent {
         float from = -old * w;
         float to = -idx * w;
         anim.go("slide", from, to);
+        if (old != idx) fireChange(old, idx);   // W11-T3：goTo 单通道成功切换后派发
+    }
+
+    // ==================== 幻灯片切换回调（W11-T3） ====================
+
+    /** 切换监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     *  负载 = (切换前张序, 切换后张序)；派发点唯一：{@link #goTo} 成功切换后。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>> changeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+
+    /**
+     * 注册幻灯片切换监听（W11-T3）：{@link #goTo} 成功切换（含 next/prev/指示点/键盘 ←→/
+     * 聚焦滚轮/自动播放五路入口与程序直调）后回调 {@code (oldCur, newCur)}。
+     *
+     * <p>结构变更（setSlides 复位 / removeSlide 张序钳制 / 空态）属程序性复位，<b>不派发</b>
+     * （javadoc 详见 {@link #goTo}）；{@code goTo(当前张)} 不派发。</p>
+     *
+     * <p>A5 弱引用纪律：本表为弱引用多播——匿名 lambda/内部类监听器若无外部强引用，GC 后
+     * 静默失效（不报错、不再回调）。请以业务字段、页面级 client property 等强持有监听器。</p>
+     *
+     * @param l 监听器（null 抛 IAE——本件 addSlideClickListener 同口径）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addChangeListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        changeListeners.add(l);
+    }
+
+    /** 注销幻灯片切换监听（W11-T3）。null/未注册无操作。 */
+    public void removeChangeListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        changeListeners.remove(l);
+    }
+
+    /** 切换监听派发（goTo 成功切换后；内部）。 */
+    private void fireChange(int oldIdx, int newIdx) {
+        for (java.util.function.BiConsumer<Integer, Integer> l : changeListeners.snapshot()) {
+            l.accept(Integer.valueOf(oldIdx), Integer.valueOf(newIdx));
+        }
+    }
+
+    /** 自检探针：指定切换监听器是否在注册表（W11-T3 GC 反钉前置；包私有）。 */
+    boolean containsChangeListenerForTest(java.util.function.BiConsumer<Integer, Integer> l) {
+        return changeListeners.contains(l);
     }
 
     /**
@@ -825,6 +879,86 @@ public class AstCarousel extends AstInteractiveComponent {
         int dot2Cx = (400 - dotsW2) / 2 + 2 * (8 + 8) + 4;   // dx0 + i*(dotR*2+gap)+dotR
         assert c.dotIndexAt(dot2Cx, 200 - 16) == 2 : "第 2 个指示点中心应命中页 2, got " + c.dotIndexAt(dot2Cx, 200 - 16);
         assert c.dotIndexAt(10, 20) == -1 : "点带外应不命中";
+
+        // ---- W11-T3 切换回调钉：addChangeListener(BiConsumer<Integer,Integer>)——
+        //      五路核实（箭头边带/键盘/滚轮/自动播放经 prev()/next()，指示点与程序直达经 goTo；
+        //      next/prev 内部均调 goTo）→ 全部汇入 goTo 单通道，故 goTo 成功切换（old != new）后
+        //      一处派发即可全覆盖。直接调 next()/goTo() 断言回调对 + 强持有；GC 反钉（A5 弱引用）。
+        //      结构变更（setSlides 复位/removeSlide 张序钳制/空态）属程序性复位，不派发（javadoc 写死）。----
+        {
+            AstCarousel cc = new AstCarousel(makeSlides(3));
+            final java.util.List<int[]> changes = new ArrayList<int[]>();
+            // 强持有（局部 final 保命——A5 弱引用多播，匿名监听器无外部引用会被 GC 静默失效）
+            final java.util.function.BiConsumer<Integer, Integer> held =
+                    new java.util.function.BiConsumer<Integer, Integer>() {
+                        public void accept(Integer o, Integer n) { changes.add(new int[]{o, n}); }
+                    };
+            cc.addChangeListener(held);
+            assert changes.isEmpty() : "T3 前置：注册监听器本身不得派发";
+            cc.next();
+            assert changes.size() == 1 && changes.get(0)[0] == 0 && changes.get(0)[1] == 1
+                    : "T3 next() 应派发 (0,1), got " + changes.size() + " 对";
+            cc.next();
+            assert changes.size() == 2 && changes.get(1)[0] == 1 && changes.get(1)[1] == 2
+                    : "T3 next() 应派发 (1,2), got 第2对 [" + changes.get(1)[0] + "," + changes.get(1)[1] + "]";
+            cc.next();
+            assert changes.size() == 3 && changes.get(2)[0] == 2 && changes.get(2)[1] == 0
+                    : "T3 next() 循环应派发 (2,0), got 第3对 [" + changes.get(2)[0] + "," + changes.get(2)[1] + "]";
+            cc.prev();
+            assert changes.size() == 4 && changes.get(3)[0] == 0 && changes.get(3)[1] == 2
+                    : "T3 prev() 循环应派发 (0,2), got 第4对 [" + changes.get(3)[0] + "," + changes.get(3)[1] + "]";
+            cc.goTo(1);
+            assert changes.size() == 5 && changes.get(4)[0] == 2 && changes.get(4)[1] == 1
+                    : "T3 goTo(1) 应派发 (2,1), got 第5对 [" + changes.get(4)[0] + "," + changes.get(4)[1] + "]";
+            cc.goTo(1);
+            assert changes.size() == 5 : "T3 goTo(当前张) 无切换不得派发, got " + changes.size();
+            cc.removeChangeListener(held);
+            cc.next();
+            assert changes.size() == 5 : "T3 注销后 next() 不得派发, got " + changes.size();
+            boolean clT = false;
+            try { cc.addChangeListener(null); } catch (IllegalArgumentException e) { clT = true; }
+            assert clT : "T3 addChangeListener(null) 必须抛 IAE";
+
+            // 结构变更（程序性复位）不派发：removeSlide 张序左移/钳制 + setSlides 整体复位 + 空态无操作
+            AstCarousel cs = new AstCarousel(makeSlides(3));
+            cs.addChangeListener(held);
+            cs.goTo(2);
+            assert changes.size() == 6 : "T3 结构块前置：goTo(2) 应派发一次, got " + changes.size();
+            cs.removeSlide(0);   // 当前 2→1（张序左移，仍指同一张幻灯片）
+            cs.removeSlide(cs.getCurrent());   // 删当前张（原末位）→ 钳到新末张
+            cs.setSlides(makeSlides(2));       // 整体替换复位第 0 张
+            cs.removeSlide(1);
+            cs.removeSlide(0);   // 空态
+            cs.next();           // 空列表无操作
+            cs.prev();
+            assert changes.size() == 6
+                    : "T3 结构变更/空态（removeSlide/setSlides/空 next）不得派发切换回调, got 增量 "
+                      + (changes.size() - 6);
+
+            // GC 反钉（A5 弱引用）：唯一强引用置 null + System.gc() 循环至 WeakReference 清空
+            // → goTo 不再派发（弱引用多播出表，AstChart ⑬ 反钉4 同款形态）
+            final java.util.List<int[]> gcHits = new ArrayList<int[]>();
+            final java.util.function.BiConsumer<Integer, Integer>[] gslot =
+                    new java.util.function.BiConsumer[1];
+            gslot[0] = new java.util.function.BiConsumer<Integer, Integer>() {
+                public void accept(Integer o, Integer n) { gcHits.add(new int[]{o, n}); }
+            };
+            java.lang.ref.WeakReference<java.util.function.BiConsumer<Integer, Integer>> gw =
+                    new java.lang.ref.WeakReference<java.util.function.BiConsumer<Integer, Integer>>(gslot[0]);
+            AstCarousel cg = new AstCarousel(makeSlides(2));
+            cg.addChangeListener(gslot[0]);
+            assert cg.containsChangeListenerForTest(gslot[0]) : "T3 GC 反钉前置：注册即在表";
+            gslot[0] = null;
+            boolean collectedT3 = gw.get() == null;
+            for (int i = 0; i < 50 && !collectedT3; i++) {
+                System.gc();
+                collectedT3 = gw.get() == null;
+                if (!collectedT3) { try { Thread.sleep(20); } catch (InterruptedException ignored) { } }
+            }
+            assert collectedT3 : "T3 GC 反钉前置：置 null + System.gc() 后监听器应被回收（A5 弱引用）";
+            cg.goTo(1);
+            assert gcHits.isEmpty() : "T3 GC 反钉：监听器回收后 goTo 不得派发, got " + gcHits.size();
+        }
 
         // ---- ⑦ W6 批次 B 幻灯片点击钉（T4）：addSlideClickListener——正钉（主体中心
         //      Robot 左键单击 → 恰派发一次、张序=当前）；左箭头反钉（x&lt;44 手势边带 → 不
