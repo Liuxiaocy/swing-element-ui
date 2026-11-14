@@ -34,6 +34,8 @@ import java.util.function.IntConsumer;
  *   <li>{@code setSize(int)} / {@code getSizeTier()}：尺寸档位（{@link #SIZE_LARGE} /
  *       {@link #SIZE_DEFAULT} / {@link #SIZE_SMALL}，序数与全库一致）</li>
  *   <li>{@code addSelectionListener(IntConsumer)}：选中变化回调（参数为段下标，EDT 上执行）</li>
+ *   <li>{@code removeItem(int)} / {@code clearItems()} / {@code setItems(String...)}：运行时段增删
+ *       与批量替换（W10-T1）——选中钳制为程序性复位，<b>不发</b> selection 事件</li>
  *   <li>鼠标按下即选中；悬停未选中段淡灰底，hover 动画走 {@code anim.goTo} 中断续接
  *       （快速划过多段不闪回重播）</li>
  *   <li>键盘可达：← / → 切换选中段（两端钳制），Space / Enter 重发当前选中
@@ -241,6 +243,89 @@ public class AstSegmented extends AstInteractiveComponent {
      * @return 段数量
      */
     public int getItemCount() { return segments.size(); }
+
+    // ==================== 运行时项变更（W10-T1） ====================
+
+    /**
+     * 移除第 index 个段（W10-T1）。
+     * <p>选中钳制（<b>程序性复位，不发</b> {@code selection} 事件——与用户选择可区分，
+     * 监听方按需主动读 {@link #getSelectedIndex()}）：删选中之前的段 → 选中随位移减一；
+     * 删选中本身 → 钳到剩余末位；删至空 → -1。hover 段/记忆段按同一规则重映射，
+     * 选中底滑动带直接吸附新几何（不播滑动动画——结构复位非用户切换）。</p>
+     *
+     * @param index 段下标（0 起）
+     * @throws IndexOutOfBoundsException index 越界
+     */
+    public void removeItem(int index) {
+        if (index < 0 || index >= segments.size()) throw new IndexOutOfBoundsException("index " + index);
+        segments.remove(index);
+        applyStructureChange(index);
+    }
+
+    /**
+     * 清空全部段（W10-T1）：选中复位 -1（程序性复位，不发 selection 事件）。
+     */
+    public void clearItems() {
+        segments.clear();
+        applyStructureChange(-1);
+    }
+
+    /**
+     * 批量替换段（W10-T1）＝ {@code clearItems()} + 逐 {@code addItem(String)}；
+     * 选中复位 -1（程序性复位，不发 selection 事件）。
+     *
+     * @param items 段文字序列；数组不可为 null（null 元素在 addItem 处 IAE；空数组 = 仅清空）
+     * @throws IllegalArgumentException items 为 null 或含 null 元素
+     */
+    public void setItems(String... items) {
+        if (items == null) throw new IllegalArgumentException("items must not be null");
+        clearItems();
+        for (String s : items) addItem(s);
+    }
+
+    /**
+     * 结构变更（removeItem/clearItems）后的选中/hover/滑动带复位。
+     * removedAt = 被删段原下标（-1 表示全清）。
+     */
+    private void applyStructureChange(int removedAt) {
+        int n = segments.size();
+        if (removedAt < 0) {
+            selectedIndex = -1;
+        } else if (selectedIndex > removedAt) {
+            selectedIndex--;                       // 位移：之后的段减一
+        } else if (selectedIndex == removedAt) {
+            selectedIndex = n - 1;                 // 删中选中：钳剩余末位（空 → -1）
+        }                                          // 之前的段：选中不变
+        hoverIndex = remapIndex(hoverIndex, removedAt, n);
+        hoverBandIdx = remapIndex(hoverBandIdx, removedAt, n);
+        updateAccessibleName();
+        snapSelBand();
+        revalidate();
+        repaint();
+    }
+
+    /** 结构变更下标重映射：删点之后减一、命中删点清 -1（hover 类不保位）、全清 -1。 */
+    private static int remapIndex(int v, int removedAt, int newSize) {
+        if (v < 0) return v;
+        if (removedAt < 0) return -1;
+        if (v > removedAt) return v - 1;
+        if (v == removedAt) return -1;
+        return v < newSize ? v : -1;
+    }
+
+    /** 结构变更后选中底带直接吸附新几何（from=to=目标、进度落 1——不播滑动动画）。 */
+    private void snapSelBand() {
+        selAnimInit = true;   // 非空态起步，跳过首次选中入场空态
+        if (selectedIndex >= 0 && selectedIndex < segments.size()) {
+            int[] w = segmentWidths();
+            selLeftFrom = selLeftTo = leftOf(w, selectedIndex);
+            selWFrom = selWTo = Math.max(0, w[selectedIndex] - 1);
+        } else {
+            selWFrom = selWTo = 0;   // 无选中：带收缩为 0
+        }
+        anim.get("selSlide").stop();
+        anim.setProgress("selSlide", 1f);
+    }
 
     /**
      * 设置尺寸档位并刷新布局与绘制（布局 T11 档位化）。
@@ -1019,6 +1104,55 @@ public class AstSegmented extends AstInteractiveComponent {
             assert near(sbIdle, rgbOf(trackColor()), 14)
                     : "批B 非记忆段应回轨道色, got " + hex(sbIdle);
             sb.anim.stopAll();
+        }
+
+        // ---- W10-T1：removeItem / clearItems / setItems + 选中钳制 ----
+        {
+            AstSegmented ms = new AstSegmented();
+            ms.addItem("A"); ms.addItem("B"); ms.addItem("C"); ms.addItem("D");
+            final int[] msFired = {0};
+            ms.addSelectionListener(v -> msFired[0]++);
+            ms.setSelectedIndex(0);                       // 删非选中（尾）：选中不变
+            msFired[0] = 0;
+            ms.removeItem(3);
+            assert ms.getItemCount() == 3 && ms.getSelectedIndex() == 0
+                    : "删非选中 → 选中不变, got " + ms.getSelectedIndex();
+            ms.setSelectedIndex(1);                       // 选中 B（index 1）
+            msFired[0] = 0;
+            ms.removeItem(0);                             // 删选中之前的项（A）
+            assert ms.getSelectedIndex() == 0 : "删选中前的项 → 选中随位移减一, got " + ms.getSelectedIndex();
+            // 现有 [B, C] 选中 0=B；切到末位 C 再删——钳制可区分（无钳制会残留越界 1）
+            ms.setSelectedIndex(1);
+            msFired[0] = 0;
+            ms.removeItem(1);                             // 删选中末位 C → 钳剩余末位 0
+            assert ms.getSelectedIndex() == 0
+                    : "删选中末位 → 应钳剩余末位 0, got " + ms.getSelectedIndex();
+            assert msFired[0] == 0 : "钳制/位移是程序性复位，不发选择事件";
+            ms.removeItem(0);                             // 删选中 B（余空）→ 空 → -1
+            assert ms.getItemCount() == 0 && ms.getSelectedIndex() == -1
+                    : "删至空 → 选中应 -1, got " + ms.getSelectedIndex();
+            assert msFired[0] == 0 : "删至空复位同样不发选择事件";
+            boolean msThrew = false;
+            try { ms.removeItem(0); } catch (IndexOutOfBoundsException e) { msThrew = true; }
+            assert msThrew : "removeItem 越界应 IOOBE";
+            // setItems：批量替换 + 选中复位
+            ms.setItems("X", "Y");
+            assert ms.getItemCount() == 2 : "setItems 应批量替换, got " + ms.getItemCount();
+            assert ms.getSelectedIndex() == -1 : "setItems 后选中应复位 -1";
+            assert msFired[0] == 0 : "setItems 复位不发选择事件";
+            boolean siThrew = false;
+            try { ms.setItems((String[]) null); } catch (IllegalArgumentException e) { siThrew = true; }
+            assert siThrew : "setItems(null) 应 IAE";
+            siThrew = false;
+            try { ms.setItems("甲", null); } catch (IllegalArgumentException e) { siThrew = true; }
+            assert siThrew : "setItems 含 null 元素应 IAE（addItem 同口径）";
+            // clearItems：空 + 无选中
+            ms.setSelectedIndex(0);
+            msFired[0] = 0;
+            ms.clearItems();
+            assert ms.getItemCount() == 0 && ms.getSelectedIndex() == -1
+                    : "clearItems 后应空且无选中";
+            assert msFired[0] == 0 : "clearItems 复位不发选择事件";
         }
 
         System.out.println("AstSegmented self-check OK");

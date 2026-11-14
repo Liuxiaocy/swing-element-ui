@@ -118,8 +118,8 @@ public class AstTag extends AstDisplayComponent {
     /** 关闭按钮（可关闭标签才会创建） */
     private AstCloseButton closeBtn;
 
-    /** 标签类型（构造后不可变） */
-    private final int type;
+    /** 标签类型。W10-T1 去 final：运行时 {@link #setType(Type)} 换色系（内部存 Type 序数）。 */
+    private int type;
     /** 是否可关闭（构造后不可变） */
     private final boolean closable;
     /** 标签显示文本 */
@@ -248,6 +248,32 @@ public class AstTag extends AstDisplayComponent {
         updateCloseColors();
         repaint();
     }
+
+    /**
+     * 运行时切换标签类型（W10-T1：final 解封——审计定缺陷修复口径，此前换色系只能
+     * 销毁重建）。
+     * <p>芯片底/边/字色全部在 paint 期按当前 type 从 token 派生
+     * （{@code lightBg()/lightFg()/lightBorder()/plainFg()/darkBg()}），换 type 零特判
+     * ——repaint 即生效（取法：paint 期派生已就位，setter 仅赋值，无构造期预计算可移）；
+     * 可关闭标签的 × 墨是构建期快照（AstCloseButton），需 updateCloseColors 重刷
+     * （与 {@link #setEffect(int)} 同口径）。</p>
+     *
+     * @param type 新类型，不可为 null
+     * @throws IllegalArgumentException type 为 null
+     */
+    public void setType(Type type) {
+        if (type == null) throw new IllegalArgumentException("type must not be null");
+        this.type = type.ordinal();
+        updateCloseColors();
+        repaint();
+    }
+
+    /**
+     * 获取当前标签类型（W10-T1 随 setType 配套的读口）。
+     *
+     * @return 类型枚举
+     */
+    public Type getType() { return Type.values()[type]; }
 
     /**
      * 设置启用状态。
@@ -655,6 +681,47 @@ public class AstTag extends AstDisplayComponent {
         } catch (Throwable t) { err2[0] = t; }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
         assert closed[0] : "clicking close button should fire onClosed after close animation";
+
+        // ---- W10-T1：setType（final 解封——运行时换色系，paint 期 token 派生）----
+        {
+            String savedW10 = theme().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                AstTag tt = new AstTag("运行时", AstTag.Type.PRIMARY, false);
+                assert tt.getType() == AstTag.Type.PRIMARY : "钉前提：初始类型 PRIMARY";
+                // 色等式先行（变异锚点：setType 不换 type / 不重派生时在此红）
+                tt.setType(AstTag.Type.DANGER);
+                int di = AstTag.Type.DANGER.ordinal();
+                assert tt.lightBg().getRGB() == LIGHT_BG[di].getRGB()
+                        : "setType(DANGER) 后 LIGHT 底应按 DANGER 派生, got " + tt.lightBg();
+                assert tt.lightFg().getRGB() == DEEP_FG[di].getRGB()
+                        : "setType(DANGER) 后 LIGHT 字应按 DANGER 派生, got " + tt.lightFg();
+                assert tt.getType() == AstTag.Type.DANGER : "setType 后 getType()==DANGER";
+                assertContrast(tt.lightFg(), tt.lightBg(), "tag runtime DANGER light");
+                // 像素级：离屏 LIGHT 芯片底实绘 == DANGER 浅底（paint 确实重派生，非构造期快照）
+                Dimension tpref = tt.getPreferredSize();
+                tt.setSize(tpref);
+                java.awt.image.BufferedImage tim = new java.awt.image.BufferedImage(
+                        tpref.width, tpref.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D tg = tim.createGraphics();
+                try { tt.paintComponent(tg); } finally { tg.dispose(); }
+                int tp2 = tim.getRGB(3, tim.getHeight() / 2);
+                int dS2 = Math.abs(((tp2 >> 16) & 0xFF) - LIGHT_BG[di].getRed())
+                        + Math.abs(((tp2 >> 8) & 0xFF) - LIGHT_BG[di].getGreen())
+                        + Math.abs((tp2 & 0xFF) - LIGHT_BG[di].getBlue());
+                assert (tp2 >>> 24) > 200 && dS2 <= 6
+                        : "setType(DANGER) 后芯片底像素应按 DANGER 派生, px="
+                          + Integer.toHexString(tp2) + " expect=" + LIGHT_BG[di];
+                // null IAE
+                boolean ttThrew = false;
+                try { tt.setType(null); } catch (IllegalArgumentException e) { ttThrew = true; }
+                assert ttThrew : "setType(null) 应 IAE";
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedW10);
+            }
+            assert savedW10.equals(theme().getName()) : "AstTag W10-T1 钉后主题现场应恢复";
+        }
+
         System.out.println("AstTag self-check OK");
     }
 

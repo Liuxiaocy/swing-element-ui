@@ -81,6 +81,50 @@ public class AstCollapse extends AstAbstractComponent {
         revalidate(); repaint();
     }
 
+    // ==================== 运行时项变更（W10-T1） ====================
+
+    /**
+     * 移除第 idx 个折叠项（W10-T1：私有 items 列表与 UI 面板同步逐项摘除——
+     * 不用 removeAll：子组件里还混有 strut，与内部列表对不上）。
+     * <p>展开状态挂在项本体上（isOpen 随项走）：删除后其余项的展开语义按新序自然
+     * 重映射——原 idx 之后的项 {@code isOpen(newIdx-1)} 语义不变。项内捕获的构造期
+     * index 随位移重标定（否则标题点击会 toggle 到错误索引甚至越界）。</p>
+     * <p>程序性结构变更，<b>不发</b> change 事件（与 AstSegmented 选中钳制同口径：
+     * 监听方按需主动读 {@link #getOpenIndices()} 取新序）。</p>
+     *
+     * @param idx 折叠项索引
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
+    public void removeItem(int idx) {
+        if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
+        CollapseItem it = items.remove(idx);
+        // UI 同步：children 为 [item0, strut0, item1, strut1, ...] 交替——按身份摘项与其尾随 strut
+        int ci = -1;
+        for (int i = 0; i < getComponentCount(); i++) {
+            if (getComponent(i) == it) { ci = i; break; }
+        }
+        if (ci >= 0) {
+            remove(ci);                                    // 项面板
+            if (ci < getComponentCount()
+                    && !(getComponent(ci) instanceof CollapseItem)) {
+                remove(ci);                                // 其尾随 strut（addItem 成对添加）
+            }
+        }
+        // 位移重标定：标题点击监听读的是项内 index 字段（事件期取值），删除后必须重排
+        for (int i = 0; i < items.size(); i++) items.get(i).index = i;
+        revalidate(); repaint();
+    }
+
+    /**
+     * 清空全部折叠项（W10-T1）：items 与 UI 子组件（项面板 + strut）一并全清；
+     * 展开状态随项消失。程序性结构变更，不发 change 事件。
+     */
+    public void clearItems() {
+        items.clear();
+        removeAll();   // 本容器 children 只有 addItem 摆入的项与 strut，全清精确
+        revalidate(); repaint();
+    }
+
     /**
      * 展开指定索引的折叠项。手风琴模式下会自动折叠其他项。
      *
@@ -245,7 +289,9 @@ public class AstCollapse extends AstAbstractComponent {
      */
     private static final class CollapseItem extends AstAbstractComponent {
         private final AstCollapse parent;
-        private final int index;
+        /** 当前项在父面板中的索引（W10-T1 去 final：removeItem 后随位移重标定，
+         *  标题点击监听在事件期读此字段——构造期捕获会 toggle 到错误索引）。 */
+        private int index;
         private final String title;
         private final JComponent content;
         private boolean isOpen;
@@ -340,10 +386,12 @@ public class AstCollapse extends AstAbstractComponent {
             arrowPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             // 整条标题栏（含标题文字与箭头）都要可点击。
             // 注意：Swing **不做鼠标事件冒泡** —— 事件只派给最深的那个组件，点在标题文字上时
-            // 命中的是 JLabel 而不是 header，所以监听器必须同时装在 lbl 上，
+            // 命中的的是 JLabel 而不是 header，所以监听器必须同时装在 lbl 上，
             // 否则只有箭头（以及标题栏空白处）能点，点文字毫无反应。
+            // W10-T1：事件期读**字段**（CollapseItem.this.index）而非构造参数——参数被匿名类
+            // 捕获即固化，removeItem 后的重标定将失效（点击会 toggle 到错误索引/越界）。
             MouseAdapter toggle = new MouseAdapter() {
-                @Override public void mousePressed(MouseEvent e) { parent.toggle(index); }
+                @Override public void mousePressed(MouseEvent e) { parent.toggle(CollapseItem.this.index); }
             };
             arrowPanel.addMouseListener(toggle);
             header.addMouseListener(toggle);
@@ -741,6 +789,48 @@ public class AstCollapse extends AstAbstractComponent {
             ac2.addItem("B", new javax.swing.JPanel());
             ac2.expandAll();
             assert ac2.isOpen(0) && !ac2.isOpen(1) : "accordion expandAll=开首项";
+        }
+
+        // ---- W10-T1：removeItem / clearItems + 展开索引重映射 ----
+        {
+            AstCollapse cr = new AstCollapse(false);
+            cr.addItem("一", makeContent("内容一"));
+            cr.addItem("二", makeContent("内容二"));
+            cr.addItem("三", makeContent("内容三"));
+            assert cr.getComponentCount() == 6 : "钉前提：3 项×(面板+strut)=6, got " + cr.getComponentCount();
+            cr.expand(2);
+            assert cr.isOpen(2) : "钉前提：index 2 展开";
+            // removeItem(0)：计数减 + 对应面板从 UI 消失（逐面板摘除，strut 同步）
+            cr.removeItem(0);
+            assert cr.getItemCount() == 2 : "removeItem(0) 后应剩 2, got " + cr.getItemCount();
+            assert cr.getComponentCount() == 4
+                    : "项面板与其 strut 应同步摘除, got " + cr.getComponentCount();
+            // 展开索引重映射：原展开 index 2 删 index 0 后 isOpen(1)==true
+            assert cr.isOpen(1) : "删 0 后原展开 2 应重映射为 isOpen(1)";
+            assert !cr.isOpen(0) : "新 index 0（原「二」）保持收起";
+            // 点击重映射（真实标题点击 → toggle 走重映射后的索引；变异锚点：删重映射时
+            // 「三」内部残留构造期 index=2 → toggle(2) 越界抛）
+            CollapseItem third = (CollapseItem) cr.getComponent(2);   // 新 index 1 = 「三」
+            Container hd3 = (Container) third.getComponents()[0];
+            javax.swing.JLabel lbl3 = findHeaderLabel(hd3);
+            assert lbl3 != null : "「三」标题栏内应存在标题 JLabel";
+            Throwable clickErr = null;
+            try {
+                lbl3.dispatchEvent(new java.awt.event.MouseEvent(lbl3, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 5, 5, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            } catch (Throwable t) { clickErr = t; }
+            assert clickErr == null : "重映射后点击标题不应抛（索引重映射失效）: " + clickErr;
+            assert !cr.isOpen(1) : "点击「三」应切其自身（toggle 走对项）";
+            assert !cr.isOpen(0) : "「二」不受牵连";
+            // 越界 IOOBE
+            boolean crThrew = false;
+            try { cr.removeItem(9); } catch (IndexOutOfBoundsException e) { crThrew = true; }
+            assert crThrew : "removeItem 越界应 IOOBE";
+            // clearItems：空 + UI 全清
+            cr.clearItems();
+            assert cr.getItemCount() == 0 && cr.getComponentCount() == 0
+                    : "clearItems 后应空, count=" + cr.getItemCount() + " comps=" + cr.getComponentCount();
+            assert cr.getOpenIndices().length == 0 : "clearItems 后无展开";
         }
 
 System.out.println("AstCollapse self-check OK");

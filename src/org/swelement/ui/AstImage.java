@@ -20,8 +20,9 @@ import java.awt.image.BufferedImage;
  * </pre>
  */
 public class AstImage extends AstAbstractComponent {
-    /** 原始图（Icon/Image）。 */
-    private final Image image;
+    /** 原始图（Icon/Image）。W10-T1 去 final：运行时 {@link #setImage(Image)} 换图
+     *  （审计定缺陷修复口径——此前 image 为 final，换图只能销毁重建）。 */
+    private Image image;
     /** 缩略宽。 */
     private final int thumbW;
     /** 缩略高。 */
@@ -76,6 +77,34 @@ public class AstImage extends AstAbstractComponent {
         icon.paintIcon(null, g, 0, 0);
         g.dispose();
         return img;
+    }
+
+    /**
+     * 运行时换图（W10-T1）。
+     * <p>缩略框（构造期 {@code thumbWidth × thumbHeight}）是布局契约，不随图漂移；
+     * 换图后内容按新图宽高重算等比缩放绘制，并 revalidate + repaint 使布局与画面即时
+     * 刷新（正开着的全屏预览同样在下一次重绘时取到新图）。</p>
+     *
+     * @param image 新图，不可为 null
+     * @throws IllegalArgumentException image 为 null（对齐构造器 IAE 惯例）
+     */
+    public void setImage(Image image) {
+        if (image == null) throw new IllegalArgumentException("image must not be null");
+        this.image = image;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 运行时换图（Icon 通道，W10-T1）：Icon 栅格化为 Image 后经 ImageIcon 包装走
+     * {@link #setImage(Image)}（对齐既有 Icon 构造器的 iconToImage 口径）。
+     *
+     * @param icon 新图标，不可为 null
+     * @throws IllegalArgumentException icon 为 null
+     */
+    public void setIcon(Icon icon) {
+        if (icon == null) throw new IllegalArgumentException("icon must not be null");
+        setImage(new ImageIcon(iconToImage(icon)).getImage());
     }
 
     /**
@@ -232,6 +261,49 @@ public class AstImage extends AstAbstractComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- W10-T1：setImage / setIcon（final 解封——审计定缺陷修复口径）----
+        {
+            // 新图：60×40 纯红（旧 img 为 100×60 纯黑）——换图后画面可逐像素区分
+            BufferedImage img2 = new BufferedImage(60, 40, BufferedImage.TYPE_INT_RGB);
+            Graphics2D rg = img2.createGraphics();
+            rg.setColor(Color.RED);
+            rg.fillRect(0, 0, 60, 40);
+            rg.dispose();
+            AstImage sw = new AstImage(img, 120, 80);
+            sw.setImage(img2);
+            assert sw.getImage() == img2 : "setImage 后 getImage()==新引用";
+            boolean swThrew = false;
+            try { sw.setImage(null); } catch (IllegalArgumentException e) { swThrew = true; }
+            assert swThrew : "setImage(null) 应 IAE（对齐构造器惯例）";
+            // 首选尺寸口径：缩略框 thumbW×thumbH 是构造契约，不随换图漂移（重算=布局重排）
+            assert sw.getPreferredSize().width == 120 && sw.getPreferredSize().height == 80
+                    : "首选尺寸应保持缩略框 120×80, got " + sw.getPreferredSize();
+            // 换图重绘：离屏中心像素应呈新图内容（红）而非旧图（黑）
+            sw.setSize(120, 80);
+            BufferedImage swOut = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D sg = swOut.createGraphics();
+            try { sw.paint(sg); } finally { sg.dispose(); }
+            int cpx = swOut.getRGB(60, 40);
+            assert ((cpx >> 16) & 0xFF) > 200 && ((cpx >> 8) & 0xFF) < 60
+                    : "setImage 后绘制应呈新图内容, px=" + Integer.toHexString(cpx);
+            // setIcon：Icon 经 ImageIcon 包装走 setImage
+            AstImage si = new AstImage(img, 120, 80);
+            si.setIcon(new ImageIcon(img2));
+            assert si.getImage() != null && si.getImage() != img
+                    : "setIcon 应包装为 Image 并落位";
+            si.setSize(120, 80);
+            BufferedImage siOut = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D ig = siOut.createGraphics();
+            try { si.paint(ig); } finally { ig.dispose(); }
+            int ipx = siOut.getRGB(60, 40);
+            assert ((ipx >> 16) & 0xFF) > 200 && ((ipx >> 8) & 0xFF) < 60
+                    : "setIcon 后绘制应呈图标内容, px=" + Integer.toHexString(ipx);
+            boolean icThrew = false;
+            try { si.setIcon(null); } catch (IllegalArgumentException e) { icThrew = true; }
+            assert icThrew : "setIcon(null) 应 IAE";
+        }
+
         System.out.println("AstImage self-check OK");
     }
 

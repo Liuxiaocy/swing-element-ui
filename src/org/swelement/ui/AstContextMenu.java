@@ -33,6 +33,10 @@ import java.util.List;
  * <ul>
  *   <li>链式构建（addItem/addItemDanger/addDivider 均返回 this）；重复 {@link #show} 先
  *       {@link #close()}（幂等）；空菜单 show 抛 IAE（"menu must have at least one item"）。</li>
+ *   <li>运行时项变更（W10-T1）：{@link #removeItem(int)} / {@link #clear()} /
+ *       {@link #setItemEnabled(int, boolean)}——条目序不含分隔线（与 getItemCount 同口径）；
+ *       显示中变更经 AnimatedPopup.relayout 按原锚点重装配；clear 保留键盘绑定与宿主挂接
+ *       （面板/弹层常驻装配，再 addItem 即可照常 show）。</li>
  *   <li>键盘：弹出即首项激活；↑↓ 循环移动（跳过分隔线；激活可落在禁用项上但 Enter 不触发）；
  *       Enter 触发激活项（仅 enabled）并关闭；Esc 关闭并归还焦点（弹层从分层窗格摘除）。</li>
  *   <li>视觉：行高 32（default 档控件高）；文本 body 字号（fontBase）；水平内边距 12
@@ -156,6 +160,75 @@ public class AstContextMenu extends AstAbstractComponent {
         int n = 0;
         for (Entry e : entries) if (!e.divider) n++;
         return n;
+    }
+
+    // ==================== 运行时项变更（W10-T1） ====================
+
+    /**
+     * 移除第 index 个条目（条目序，分隔线不计入——与 {@link #getItemCount()} 同一编号口径）。
+     * <p>菜单面板与弹层是常驻装配（面板每次 paint/getPreferredSize 直读条目序列），
+     * 摘除即自动反映；正显示时经 {@link AnimatedPopup#relayout()} 按原锚点重装配
+     * （重算首选尺寸 + 重新定位，不重播入场动画）；摘除后菜单为空且正显示时直接关闭
+     * （空菜单 show 本就 IAE，同口径）。程序性结构变更：激活行复位为无，不发任何事件
+     * （菜单无事件面）。</p>
+     *
+     * @param index 条目序（0 起，不含分隔线）
+     * @throws IndexOutOfBoundsException index 越界
+     */
+    public void removeItem(int index) {
+        entries.remove(entryIndexOf(index));
+        panel.activeIndex = -1;   // 程序性复位：hover/激活行随结构变化失效
+        afterItemsChanged();
+    }
+
+    /**
+     * 清空全部条目与分隔线（键盘绑定与宿主挂接保留——面板/弹层/键位是常驻装配，
+     * clear 后再 addItem 即可照常 show）。若正显示则关闭（空菜单语义）。
+     */
+    public void clear() {
+        entries.clear();
+        panel.activeIndex = -1;
+        afterItemsChanged();
+    }
+
+    /**
+     * 运行时启停第 index 个条目（禁用项可见、静音灰、点击/Enter 不触发——与构造期
+     * {@code addItem(label, action, false)} 同一语义）。
+     * <p>{@link Entry} 不可变——以"等值替换"落位：位次与其余字段原样，仅换 enabled。</p>
+     *
+     * @param index   条目序（0 起，不含分隔线）
+     * @param enabled false = 禁用
+     * @throws IndexOutOfBoundsException index 越界
+     */
+    public void setItemEnabled(int index, boolean enabled) {
+        int ei = entryIndexOf(index);
+        Entry e = entries.get(ei);
+        entries.set(ei, Entry.item(e.label, e.action, enabled, e.danger));
+        panel.repaint();
+    }
+
+    /** 条目序（不含分隔线）→ entries 下标（含分隔线）；越界抛 IOOBE。 */
+    private int entryIndexOf(int index) {
+        int n = 0;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i).divider) continue;
+            if (n == index) return i;
+            n++;
+        }
+        throw new IndexOutOfBoundsException("item index " + index + ", item count " + n);
+    }
+
+    /** 结构变更（removeItem/clear）后的公共收尾：空菜单关闭 / 弹层重装配 / 重绘。 */
+    private void afterItemsChanged() {
+        if (getItemCount() == 0) {
+            if (isShowing()) close();   // 空菜单不可显示（show IAE 同口径）
+            panel.revalidate();
+            panel.repaint();
+            return;
+        }
+        if (isShowing()) popup.relayout();   // 复用既有装配路径：原锚点重定位，不重播动画
+        panel.revalidate();
+        panel.repaint();
     }
 
     // ==================== 显示 / 关闭 ====================
@@ -567,6 +640,75 @@ public class AstContextMenu extends AstAbstractComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 5. 运行时项变更（W10-T1）：removeItem / clear / setItemEnabled ----
+        final Throwable[] err5 = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame jf = new JFrame("AstContextMenu SC5");
+                try {
+                    jf.getContentPane().setLayout(null);
+                    jf.setSize(520, 420);
+                    JPanel host = new JPanel(null);
+                    host.setBounds(0, 0, 520, 420);
+                    jf.getContentPane().add(host);
+                    jf.setVisible(true);
+
+                    final boolean[] fired5 = {false};
+                    final AstContextMenu m = new AstContextMenu();
+                    m.addItem("一", new Runnable() { public void run() { fired5[0] = true; } })
+                     .addItem("二", null)
+                     .addDivider()
+                     .addItemDanger("三", null);
+                    assert m.getItemCount() == 3 : "钉前提：3 条目";
+                    // removeItem：显示中摘除 → 计数减 + 弹层重装配（面板高度与项数一致）
+                    m.show(host, 40, 40);
+                    assert m.panel.getPreferredSize().height == 3 * ROW_H + 1
+                            : "摘除前面板高应=3×32+1, got " + m.panel.getPreferredSize().height;
+                    m.removeItem(1);   // 条目序（分隔线不计）
+                    assert m.getItemCount() == 2 : "removeItem 后 getItemCount 应减, got " + m.getItemCount();
+                    assert m.panel.getPreferredSize().height == 2 * ROW_H + 1
+                            : "显示中摘除后弹层应重装配（高度与项数一致）, got "
+                              + m.panel.getPreferredSize().height;
+                    assert m.isShowing() : "摘除非全量项不应收弹层";
+                    boolean oob5 = false;
+                    try { m.removeItem(2); } catch (IndexOutOfBoundsException e) { oob5 = true; }
+                    assert oob5 : "removeItem 越界应 IOOBE";
+                    // setItemEnabled(false)：合成点击不派发且不关闭
+                    m.setItemEnabled(0, false);
+                    m.panel.dispatchEvent(new MouseEvent(m.panel, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, m.panel.getWidth() / 2, ROW_H / 2, 0, false));
+                    assert !fired5[0] && m.isShowing() : "禁用项点击不触发且不关闭";
+                    // setItemEnabled(true)：恢复可触发（点击派发并关闭）
+                    m.setItemEnabled(0, true);
+                    m.panel.dispatchEvent(new MouseEvent(m.panel, MouseEvent.MOUSE_PRESSED,
+                            System.currentTimeMillis(), 0, m.panel.getWidth() / 2, ROW_H / 2, 0, false));
+                    assert fired5[0] && !m.isShowing() : "复启项点击应触发并关闭";
+                    // clear：空 + 显示中应收弹层 + 键盘绑定保留 + 宿主挂接保留（再 addItem 仍可弹）
+                    m.show(host, 40, 40);
+                    m.clear();
+                    assert m.getItemCount() == 0 : "clear 后应空";
+                    assert !m.isShowing() : "显示中 clear 应收弹层（空菜单语义）";
+                    assert m.panel.getActionMap().get("menuDown") != null
+                            && m.panel.getInputMap(JComponent.WHEN_FOCUSED)
+                                    .get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) != null
+                            : "clear 后键盘绑定应保留";
+                    boolean emptyShow5 = false;
+                    try { m.show(host, 40, 40); } catch (IllegalArgumentException iae) {
+                        emptyShow5 = "menu must have at least one item".equals(iae.getMessage());
+                    }
+                    assert emptyShow5 : "clear 后空菜单 show 应维持既有 IAE";
+                    m.addItem("新", null);
+                    m.show(host, 40, 40);
+                    assert m.isShowing() && m.panel.activeIndex == 0
+                            : "clear 后 addItem 再 show 仍可弹（宿主挂接保留）";
+                    m.close();
+                } catch (Throwable t) { err5[0] = t; } finally {
+                    jf.dispose();
+                }
+            }});
+        } catch (Throwable t) { err5[0] = t; }
+        if (err5[0] != null) throw new RuntimeException(err5[0]);
 
         System.out.println("AstContextMenu self-check OK");
     }

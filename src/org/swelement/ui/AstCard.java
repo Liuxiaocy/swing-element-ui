@@ -71,7 +71,9 @@ public class AstCard extends AstDisplayComponent {
      */
     static final int SHADOW_PAD = 10;
 
-    private final String title;
+    /** 卡片标题。W10-T1 去 final：运行时 {@link #setTitle(String)} 更新（审计定缺陷
+     *  修复口径——此前改标题只能销毁重建）。 */
+    private String title;
     private final boolean bordered;
     private Shadow shadow = Shadow.NEVER;
     private JComponent content;
@@ -303,6 +305,22 @@ public class AstCard extends AstDisplayComponent {
      * @param level 阴影层级
      */
     public void setShadowElevation(int level) { /* reserved for future multi-level shadow, currently binary hover only */ }
+
+    /**
+     * 运行时更新卡片标题（W10-T1：final 解封——审计定缺陷修复口径，此前改标题只能
+     * 销毁重建；8+ 复合视图零改动收益面）。
+     * <p>标题由 {@code paintComponent} 直接自绘（无标题子标签——审计稿"更新标题标签"
+     * 的前提在本组件不成立，实作即改字段 + revalidate + repaint）；null 按空串处理
+     * （对齐 Swing {@code setText} 惯例与构造器同口径）。空标题即无头卡片（不绘标题栏、
+     * 内容区顶置），标题栏出现/消失改变布局几何，故 revalidate 必须。</p>
+     *
+     * @param title 新标题，null 落空串
+     */
+    public void setTitle(String title) {
+        this.title = title == null ? "" : title;
+        revalidate();
+        repaint();
+    }
 
     /**
      * 获取卡片标题。
@@ -740,6 +758,38 @@ public class AstCard extends AstDisplayComponent {
         }}); } catch (Throwable ignore) { }
         if (cardDarkErr[0] != null) throw new RuntimeException(cardDarkErr[0]);
         assert savedCardTheme.equals(theme().getName()) : "Card dark 分支后主题现场应恢复";
+
+        // ---- W10-T1：setTitle（final 解封——审计定缺陷修复口径）----
+        {
+            AstCard tc = new AstCard("用户信息");
+            assert "用户信息".equals(tc.getTitle()) : "钉前提：初始标题";
+            tc.setTitle("订单详情");
+            assert "订单详情".equals(tc.getTitle()) : "setTitle 后 getTitle()==新值";
+            tc.setTitle(null);
+            assert tc.getTitle().isEmpty() : "setTitle(null) 应落空串（setText 惯例）";
+            // paint 实读 title：空标题 → 无头（y=48 无分隔线）；设回标题 → 分隔线回来
+            tc.setBounds(0, 0, 300, 200);
+            tc.doLayout();
+            java.awt.image.BufferedImage noImg = new java.awt.image.BufferedImage(
+                    300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D ng = noImg.createGraphics();
+            try { tc.paintComponent(ng); } finally { ng.dispose(); }
+            int pHeadless = noImg.getRGB(150, 48);
+            tc.setTitle("回来");
+            tc.doLayout();
+            java.awt.image.BufferedImage yesImg = new java.awt.image.BufferedImage(
+                    300, 200, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D yg = yesImg.createGraphics();
+            try { tc.paintComponent(yg); } finally { yg.dispose(); }
+            int pHeaded = yesImg.getRGB(150, 48);
+            assert !tc.isHeadless() : "设回标题应退出无头态";
+            assert pHeadless != pHeaded
+                    : "标题栏分隔线应随 setTitle 出现（paint 实读 title）, headless="
+                      + Integer.toHexString(pHeadless) + " headed=" + Integer.toHexString(pHeaded);
+            // setTitle("") 显式空串 → 无头（与 null 同口径）
+            tc.setTitle("");
+            assert tc.isHeadless() : "置空标题应变无头";
+        }
 
         System.out.println("AstCard self-check OK");
     }
