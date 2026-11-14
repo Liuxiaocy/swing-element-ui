@@ -49,9 +49,11 @@ public class AstGauge extends AstDisplayComponent {
     private Color singleColor;
     private String label;
     /**
-     * 刻度格式化串缓存（性能，2026-09-29）：刻度集是 (min,max) 的纯函数且二者仅在
-     * 构造器赋值（setThresholds 只改 warn/danger）——首帧格式化一次，此后滚动动画
-     * 逐帧复用（原每帧每刻度一遍 BigDecimal 链）。
+     * 刻度格式化串缓存（性能，2026-09-29）：刻度集是 (min,max) 的纯函数——首帧格式化
+     * 一次，此后滚动动画逐帧复用（原每帧每刻度一遍 BigDecimal 链）。
+     * min/max 仅在构造器与 {@link #setRange} 赋值（setThresholds 只改 warn/danger）；
+     * setRange 负责把本缓存置空失效、下一帧按新量程重建——绘制期的「档数变化」守卫
+     * 感知不到等档数的量程变更（如 0..100 → 100..200 同为 6 档），不能替代主动失效。
      */
     private String[] tickLabelCache;
 
@@ -108,6 +110,26 @@ public class AstGauge extends AstDisplayComponent {
      * 量程上限。
      */
     public double getMax() { return max; }
+
+    /**
+     * 运行时改量程（W10-T2）。变更后：刻度标签缓存失效（下一帧按新量程重建）；
+     * 当前值在新量程内保持不动，出界则钳制到新界（按 {@link #setValue} 语义从当前
+     * 显示值滚动过去，禁动画时立即落终值）；repaint。
+     * warn/danger 阈值不随量程联动（数据不动——需同步请另行 {@link #setThresholds}）。
+     *
+     * @param newMin 新量程下限
+     * @param newMax 新量程上限（必须 &gt; newMin）
+     * @throws IllegalArgumentException newMin ≥ newMax（与构造器同口径；抛出时量程不变）
+     */
+    public void setRange(double newMin, double newMax) {
+        if (newMin >= newMax)
+            throw new IllegalArgumentException("min must be < max: " + newMin + " >= " + newMax);
+        this.min = newMin;
+        this.max = newMax;
+        tickLabelCache = null; // 失效：下一帧按新量程重建（见字段注释）
+        if (value < newMin || value > newMax) setValue(value); // 出界钳制（复用 setValue 的滚动 + repaint）
+        else repaint();
+    }
 
     /** 分段阈值：绝对值，按 [min,max] 钳制后须 warn < danger（NaN 钳制不消解，须拒绝）。 */
     public void setThresholds(double warn, double danger) {
@@ -212,7 +234,7 @@ public class AstGauge extends AstDisplayComponent {
                 for (int i = 0; i < ticks.length; i++) {
                     labels[i] = LinearScale.formatTick(ticks[i], step);
                 }
-                tickLabelCache = labels; // (min,max) 构造后不变 → 一次格式化终身复用
+                tickLabelCache = labels; // 量程不变期间一次格式化持续复用（setRange 置空失效）
             }
             g2.setColor(labelTextColor());
             int bandOuter = r + STROKE / 2;
@@ -277,6 +299,12 @@ public class AstGauge extends AstDisplayComponent {
      * 硬编码 12px，字号变化时随度量缩放）。包私有供 selfCheck 断言。
      */
     int valueTopOffset(FontMetrics big) { return Math.round(big.getHeight() * 0.5f); }
+
+    /**
+     * 自检探针（W10-T2）：当前刻度标签缓存（null = 尚未构建或已被 setRange 失效；
+     * 只读勿改写）——setRange 缓存失效/重建的可观测口。包私有供 selfCheck 断言。
+     */
+    String[] tickLabelsForTest() { return tickLabelCache; }
 
     /** 一段弧带（chartStart < chartEnd，顺时针扫——与 angleOf 值增方向一致）。 */
     private void paintBand(Graphics2D g2, int cx, int cy, int r, double chartStart, double chartEnd, Color color) {
@@ -434,6 +462,57 @@ public class AstGauge extends AstDisplayComponent {
                     if (edgeInk) break;
                 }
             assert !edgeInk : "组件最外缘不得有刻度数字墨水（钳制生效）";
+        }
+
+        // ⑪（W10-T2）setRange 运行时量程：读写 / 刻度缓存失效重建 / 值钳制 / 参数校验
+        {
+            AstGauge gr = new AstGauge(30, 0, 100);
+            gr.setSize(160, 130);
+            render(gr); // 首帧构建刻度缓存
+            String[] cache0 = gr.tickLabelsForTest();
+            assert cache0 != null && cache0.length == 6
+                    && "0".equals(cache0[0]) && "100".equals(cache0[5])
+                    : "前置：0..100 量程刻度缓存应为 0/20/…/100, got " + java.util.Arrays.toString(cache0);
+            gr.setRange(100, 200);
+            assert gr.getMin() == 100d && gr.getMax() == 200d : "setRange 后量程读回";
+            // 失效：setRange 后缓存立即作废（下一帧按新量程重建）
+            assert gr.tickLabelsForTest() == null : "setRange 后刻度缓存应失效";
+            // 重建（判别性）：100..200 与旧 0..100 同为 6 档——绘制期的「档数变化」守卫
+            // 感知不到本次量程变更，只有 setRange 主动失效才能换新标签
+            render(gr);
+            String[] cache1 = gr.tickLabelsForTest();
+            assert cache1 != null && cache1.length == 6
+                    && "100".equals(cache1[0]) && "200".equals(cache1[5])
+                    : "setRange 后刻度缓存应按新量程重建为 100/120/…/200, got "
+                      + java.util.Arrays.toString(cache1);
+            // 值钳制：原值在新量程内不动；超新量程钳到新界（禁动画直落终值）
+            boolean prevR = org.swelement.core.Animator.isAnimationsEnabled();
+            try {
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                AstGauge gv = new AstGauge(80, 0, 100);
+                gv.setRange(0, 200);
+                assert gv.getMin() == 0d && gv.getMax() == 200d : "setRange(0,200) 量程读回";
+                assert gv.getValue() == 80d : "原值在新量程内不应变动, got " + gv.getValue();
+                gv.setValue(150);
+                assert gv.getValue() == 150d && gv.getDisplayed() == 150d
+                        : "新量程内 150 应原样保留（不按旧量程钳到 100）, got " + gv.getValue();
+                gv.setRange(0, 40);
+                assert gv.getValue() == 40d : "原值超新量程应钳到新 max, got " + gv.getValue();
+                assert gv.getDisplayed() == 40d : "钳制后显示值应同步落终值, got " + gv.getDisplayed();
+                gv.setRange(60, 90);
+                assert gv.getValue() == 60d : "原值低于新量程应钳到新 min, got " + gv.getValue();
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(prevR);
+            }
+            // min ≥ max IAE（同构造器口径）；被拒调用不得改动既有量程
+            boolean rangeThrew = false;
+            try { gr.setRange(150, 150); } catch (IllegalArgumentException e) { rangeThrew = true; }
+            assert rangeThrew : "setRange(min==max) 应抛异常";
+            rangeThrew = false;
+            try { gr.setRange(200, 100); } catch (IllegalArgumentException e) { rangeThrew = true; }
+            assert rangeThrew : "setRange(min>max) 应抛异常";
+            assert gr.getMin() == 100d && gr.getMax() == 200d : "被拒 setRange 不得改动量程";
+            render(gr); // 新量程渲染不抛
         }
         System.out.println("AstGauge self-check OK");
     }

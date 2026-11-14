@@ -81,10 +81,10 @@ public class AstCarousel extends AstInteractiveComponent {
         void paint(Graphics2D g, int w, int h);
     }
 
-    /** 幻灯片列表 */
-    private final List<SlidePainter> slides;
+    /** 幻灯片列表（引用恒定、内容运行时可变——setSlides/addSlide/removeSlide，W10-T2）。 */
+    private final List<SlidePainter> slides = new ArrayList<SlidePainter>();
 
-    /** 当前显示的幻灯片索引 */
+    /** 当前显示的幻灯片索引（空列表空态为 -1）。 */
     private int current = 0;
 
     /** 是否启用自动播放 */
@@ -99,8 +99,11 @@ public class AstCarousel extends AstInteractiveComponent {
     /** 走马灯默认高度（220 像素） */
     private static final int HEIGHT = 220;
 
-    /** 自动播放间隔（3000 毫秒） */
-    private static final long AUTO_INTERVAL = 3000;
+    /** 自动播放间隔（毫秒，默认 3000；{@link #setInterval} 运行时可改）。 */
+    private int autoInterval = 3000;
+
+    /** 显式首选高度（px；0 = 未设置，回退默认 {@link #HEIGHT}）。 */
+    private int explicitHeight = 0;
 
     /**
      * 初始化组件，注册滑动和箭头动画。
@@ -124,7 +127,7 @@ public class AstCarousel extends AstInteractiveComponent {
         if (slides == null) throw new IllegalArgumentException("slides must not be null");
         if (slides.isEmpty()) throw new IllegalArgumentException("slides must not be empty");
         for (SlidePainter s : slides) if (s == null) throw new IllegalArgumentException("slide must not be null");
-        this.slides = new ArrayList<SlidePainter>(slides);
+        this.slides.addAll(slides);
         // II4 滚轮切换：聚焦时上滚 prev / 下滚 next
         addMouseWheelListener(new java.awt.event.MouseWheelListener() {
             /** 滚轮：聚焦 + 启用 + 开关开才响应。 */
@@ -192,11 +195,48 @@ public class AstCarousel extends AstInteractiveComponent {
      */
     public boolean isAutoplay() { return autoplay; }
 
+    /**
+     * 设置自动播放间隔（W10-T2）。不改变 autoplay 开关：计时器正在跑时按新间隔
+     * <b>重臂</b>（停表再起，节奏自此刻重计；悬停暂停语义不变）；未在跑（autoplay 关，
+     * 或组件隐藏被可见性门控停表）时只记录，下次起表生效。
+     *
+     * @param millis 间隔毫秒数（&gt; 0）
+     * @throws IllegalArgumentException millis ≤ 0（抛出时间隔不变）
+     */
+    public void setInterval(int millis) {
+        if (millis <= 0) throw new IllegalArgumentException("interval must be > 0: " + millis);
+        autoInterval = millis;
+        if (autoTimer != null) startAutoplay();
+    }
 
     /**
-     * 切换到下一张幻灯片（循环播放）。
+     * 自动播放间隔。
+     *
+     * @return 间隔毫秒数（默认 3000）
      */
-    public void next() { goTo((current + 1) % slides.size()); }
+    public int getInterval() { return autoInterval; }
+
+    /**
+     * 设置首选高度（W10-T2）：首选/最小尺寸的高取本值（宽仍为 480 / 280）。
+     * 显式 {@code setPreferredSize} / {@code setMinimumSize} 优先于本值。
+     *
+     * @param height 高度（px，&gt; 0）
+     * @throws IllegalArgumentException height ≤ 0（抛出时高度不变）
+     */
+    public void setHeight(int height) {
+        if (height <= 0) throw new IllegalArgumentException("height must be > 0: " + height);
+        explicitHeight = height;
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 切换到下一张幻灯片（循环播放）；空列表无操作。
+     */
+    public void next() {
+        if (slides.isEmpty()) return;
+        goTo((current + 1) % slides.size());
+    }
 
     /**
      * II2 方向键盘（基类钩子接入）：←/→ 切换幻灯片（循环语义与 next/prev 一致）。
@@ -217,9 +257,12 @@ public class AstCarousel extends AstInteractiveComponent {
     }
 
     /**
-     * 切换到上一张幻灯片（循环播放）。
+     * 切换到上一张幻灯片（循环播放）；空列表无操作。
      */
-    public void prev() { goTo((current - 1 + slides.size()) % slides.size()); }
+    public void prev() {
+        if (slides.isEmpty()) return;
+        goTo((current - 1 + slides.size()) % slides.size());
+    }
 
     /**
      * 切换到指定索引的幻灯片。
@@ -240,7 +283,7 @@ public class AstCarousel extends AstInteractiveComponent {
     /**
      * 获取当前显示的幻灯片索引。
      *
-     * @return 当前索引（0-based）
+     * @return 当前索引（0-based）；空列表（幻灯片被全部移除）时为 -1
      */
     public int getCurrent() { return current; }
 
@@ -263,11 +306,75 @@ public class AstCarousel extends AstInteractiveComponent {
     public int getSlideCount() { return slides.size(); }
 
     /**
+     * 整体替换幻灯片（W10-T2）：当前张复位到第 0 张（直接落位，不播滑动动画）。
+     *
+     * @param newSlides 新列表（非 null、非空、不含 null 元素——同构造器口径；内容被拷贝）
+     * @throws IllegalArgumentException newSlides 为 null、为空或含 null 元素（抛出时原列表不变）
+     */
+    public void setSlides(List<SlidePainter> newSlides) {
+        if (newSlides == null) throw new IllegalArgumentException("slides must not be null");
+        if (newSlides.isEmpty()) throw new IllegalArgumentException("slides must not be empty");
+        for (SlidePainter s : newSlides) if (s == null) throw new IllegalArgumentException("slide must not be null");
+        List<SlidePainter> copy = new ArrayList<SlidePainter>(newSlides); // 先拷贝：入参即本列表视图时不被 clear 清空
+        slides.clear();
+        slides.addAll(copy);
+        current = 0;
+        anchorSlideOffset();
+        repaint();
+    }
+
+    /**
+     * 末尾追加一张幻灯片（W10-T2）：当前张不变；空列表空态下追加则当前张归 0。
+     *
+     * @param slide 幻灯片绘制器（非 null）
+     * @throws IllegalArgumentException slide 为 null
+     */
+    public void addSlide(SlidePainter slide) {
+        if (slide == null) throw new IllegalArgumentException("slide must not be null");
+        slides.add(slide);
+        if (current < 0) {
+            current = 0;
+            anchorSlideOffset();
+        }
+        repaint();
+    }
+
+    /**
+     * 移除指定张（W10-T2）。当前张序随之校正（直接落位，不播滑动动画）：
+     * 移除当前张之前的张 → 张序减一（仍指向同一张）；移除当前张 → 指向顺位补上的
+     * 后一张，原为末张则钳到新末张；移除后列表为空 → <b>空态</b>：
+     * {@link #getSlideCount()}==0、{@link #getCurrent()}==-1，next/prev 无操作、
+     * goTo 抛 IOOBE、只绘空底，{@link #addSlide} 后恢复（当前张归 0）。
+     *
+     * @param index 待移除张序（0-based）
+     * @throws IndexOutOfBoundsException index 越界
+     */
+    public void removeSlide(int index) {
+        if (index < 0 || index >= slides.size()) throw new IndexOutOfBoundsException("slide index out of range: " + index);
+        slides.remove(index);
+        if (slides.isEmpty()) current = -1;
+        else if (index < current) current--;
+        else if (current >= slides.size()) current = slides.size() - 1;
+        anchorSlideOffset();
+        repaint();
+    }
+
+    /**
+     * 把 slide 通道像素偏移直接锚到当前张（{@code -current × 宽}；空态锚 0）。
+     * 零距离 go 立即落终值（同 {@link #reanchorSlideOffset} 口径）。
+     */
+    private void anchorSlideOffset() {
+        int w = getWidth() > 0 ? getWidth() : getPreferredSize().width;
+        float target = current <= 0 ? 0f : -(float) current * w;
+        anim.go("slide", target, target);
+    }
+
+    /**
      * 启动自动播放定时器。
      */
     private void startAutoplay() {
         stopAutoplay();
-        autoTimer = new Timer((int) AUTO_INTERVAL, new java.awt.event.ActionListener() {
+        autoTimer = new Timer(autoInterval, new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (!hoverPaused) next();
             }
@@ -290,18 +397,35 @@ public class AstCarousel extends AstInteractiveComponent {
     boolean isAutoplayTimerRunning() { return autoTimer != null; }
 
     /**
-     * 获取组件的首选大小。
-     *
-     * @return 首选尺寸（480×220 像素）
+     * 自检探针（W10-T2）：当前已臂 autoplay 计时器的间隔毫秒数（未臂返回 -1）——
+     * setInterval 重臂的可观测口。包私有。
      */
-    @Override public Dimension getPreferredSize() { return new Dimension(480, HEIGHT); }
+    int autoTimerDelayForTest() { return autoTimer != null ? autoTimer.getDelay() : -1; }
+
+    /** 生效高度：显式 {@link #setHeight} 值，未设置回退默认 {@link #HEIGHT}。 */
+    private int effectiveHeight() { return explicitHeight > 0 ? explicitHeight : HEIGHT; }
 
     /**
-     * 获取组件的最小大小。
+     * 获取组件的首选大小：显式 {@code setPreferredSize} 优先；否则 480 × 生效高度
+     * （{@link #setHeight} 值，未设置为默认 220——即既有 480×220）。
      *
-     * @return 最小尺寸（280×220 像素）
+     * @return 首选尺寸
      */
-    @Override public Dimension getMinimumSize() { return new Dimension(280, HEIGHT); }
+    @Override public Dimension getPreferredSize() {
+        if (isPreferredSizeSet()) return super.getPreferredSize();
+        return new Dimension(480, effectiveHeight());
+    }
+
+    /**
+     * 获取组件的最小大小：显式 {@code setMinimumSize} 优先；否则 280 × 生效高度
+     * （未设置 {@link #setHeight} 时即既有 280×220）。
+     *
+     * @return 最小尺寸
+     */
+    @Override public Dimension getMinimumSize() {
+        if (isMinimumSizeSet()) return super.getMinimumSize();
+        return new Dimension(280, effectiveHeight());
+    }
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
     /**
@@ -792,6 +916,138 @@ public class AstCarousel extends AstInteractiveComponent {
                     org.swelement.core.Animator.setAnimationsEnabled(animPrev7);
                 }
             }
+        }
+
+        // ---- W10-T2 运行时参数四口：setInterval（重臂）/setHeight（preferred 尊重）/
+        //      setSlides/addSlide/removeSlide（索引钳制+空态）----
+        {
+            // setInterval：≤0 IAE；未开 autoplay 只存字段；开启后按新间隔起臂；
+            // 运行中改间隔=重臂（不停表、新间隔生效、仍自动切页）
+            AstCarousel sc = new AstCarousel(makeSlides(2));
+            boolean ivT = false;
+            try { sc.setInterval(0); } catch (IllegalArgumentException e) { ivT = true; }
+            assert ivT : "setInterval(0) 必须抛 IAE"; ivT = false;
+            try { sc.setInterval(-50); } catch (IllegalArgumentException e) { ivT = true; }
+            assert ivT : "setInterval(-50) 必须抛 IAE";
+            sc.setInterval(5000);
+            assert !sc.isAutoplayTimerRunning() : "autoplay 未开时 setInterval 不得启表";
+            assert sc.getInterval() == 5000 : "间隔读回, got " + sc.getInterval();
+            sc.setAutoplay(true);
+            assert sc.isAutoplayTimerRunning() && sc.autoTimerDelayForTest() == 5000
+                    : "开启 autoplay 应按已设间隔 5000 起臂, got " + sc.autoTimerDelayForTest();
+            sc.setInterval(10000);
+            assert sc.isAutoplayTimerRunning() : "运行中改间隔不得停表";
+            assert sc.autoTimerDelayForTest() == 10000
+                    : "计时器应重臂为新间隔 10000, got " + sc.autoTimerDelayForTest();
+            // 重臂功能性：缩到 120ms 后仍自动切页（EDT 冲刷 + 宽窗口兜底慢机）
+            sc.setInterval(120);
+            boolean flipped = false;
+            try {
+                long deadline = System.currentTimeMillis() + 10000;
+                while (!flipped && System.currentTimeMillis() < deadline) {
+                    javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+                    if (sc.currentIndexForTest() != 0) flipped = true;
+                    else Thread.sleep(30);
+                }
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw new RuntimeException(e.getCause());
+            }
+            assert flipped : "重臂后 120ms 间隔应触发自动切页";
+            sc.setAutoplay(false);
+            assert !sc.isAutoplayTimerRunning() : "收尾停表";
+
+            // setHeight：≤0 IAE；未显式设置时回退既有 480×220（零破坏判据）；
+            // setPreferredSize 亦被尊重（行为修正）；minimum 高随显式高度
+            AstCarousel sh = new AstCarousel(makeSlides(2));
+            assert sh.getPreferredSize().width == 480 && sh.getPreferredSize().height == 220
+                    : "前置：未显式设置时应回退既有 480×220, got " + sh.getPreferredSize();
+            boolean hT = false;
+            try { sh.setHeight(0); } catch (IllegalArgumentException e) { hT = true; }
+            assert hT : "setHeight(0) 必须抛 IAE"; hT = false;
+            try { sh.setHeight(-1); } catch (IllegalArgumentException e) { hT = true; }
+            assert hT : "setHeight(-1) 必须抛 IAE";
+            sh.setPreferredSize(new Dimension(600, 400));
+            assert sh.getPreferredSize().width == 600 && sh.getPreferredSize().height == 400
+                    : "setPreferredSize 应被尊重（行为修正）, got " + sh.getPreferredSize();
+            sh.setPreferredSize(null);
+            sh.setHeight(300);
+            assert sh.getPreferredSize().width == 480 && sh.getPreferredSize().height == 300
+                    : "setHeight(300) 后首选高应为 300, got " + sh.getPreferredSize();
+            assert sh.getMinimumSize().width == 280 && sh.getMinimumSize().height == 300
+                    : "minimum 高应随显式高度, got " + sh.getMinimumSize();
+
+            // setSlides/addSlide/removeSlide：解封列表、索引钳制、空态、越界 IOOBE
+            AstCarousel ss = new AstCarousel(makeSlides(3));
+            ss.goTo(2);
+            ss.setSlides(makeSlides(3));
+            assert ss.getSlideCount() == 3 && ss.getCurrent() == 0
+                    : "setSlides 应整体替换并复位第 0 张, count=" + ss.getSlideCount()
+                      + " current=" + ss.getCurrent();
+            boolean slT = false;
+            try { ss.setSlides(null); } catch (IllegalArgumentException e) { slT = true; }
+            assert slT : "setSlides(null) 必须抛 IAE"; slT = false;
+            try { ss.setSlides(new ArrayList<SlidePainter>()); } catch (IllegalArgumentException e) { slT = true; }
+            assert slT : "setSlides(空列表) 必须抛 IAE（对齐构造器）"; slT = false;
+            List<SlidePainter> badList = new ArrayList<SlidePainter>(); badList.add(null);
+            try { ss.setSlides(badList); } catch (IllegalArgumentException e) { slT = true; }
+            assert slT : "setSlides 含 null 元素必须抛 IAE"; slT = false;
+            try { ss.addSlide(null); } catch (IllegalArgumentException e) { slT = true; }
+            assert slT : "addSlide(null) 必须抛 IAE";
+            ss.addSlide(makeSlides(1).get(0));
+            assert ss.getSlideCount() == 4 && ss.getCurrent() == 0 : "addSlide 追加且不动当前张";
+            boolean ioT = false;
+            try { ss.removeSlide(4); } catch (IndexOutOfBoundsException e) { ioT = true; }
+            assert ioT : "removeSlide(越界) 必须抛 IOOBE"; ioT = false;
+            try { ss.removeSlide(-1); } catch (IndexOutOfBoundsException e) { ioT = true; }
+            assert ioT : "removeSlide(-1) 必须抛 IOOBE";
+            // 删当前张之前的张：张序随内容左移（仍指向同一张幻灯片）
+            ss.goTo(2);
+            ss.removeSlide(0);
+            assert ss.getSlideCount() == 3 && ss.getCurrent() == 1
+                    : "删前张后张序应左移, count=" + ss.getSlideCount() + " current=" + ss.getCurrent();
+            // 删当前张（新末位之后）：钳到新末张
+            ss.removeSlide(ss.getCurrent());
+            assert ss.getSlideCount() == 2 && ss.getCurrent() == 1
+                    : "删当前张后应钳到有效张, count=" + ss.getSlideCount() + " current=" + ss.getCurrent();
+            // 空态：删光 → getSlideCount()==0 / getCurrent()==-1；next/prev 无操作不抛；
+            // goTo IOOBE；空态渲染不抛；空态 addSlide 复活归 0
+            ss.removeSlide(1);
+            ss.removeSlide(0);
+            assert ss.getSlideCount() == 0 && ss.getCurrent() == -1
+                    : "空列表空态 getCurrent()==-1, count=" + ss.getSlideCount()
+                      + " current=" + ss.getCurrent();
+            ss.next(); ss.prev();
+            ioT = false;
+            try { ss.goTo(0); } catch (IndexOutOfBoundsException e) { ioT = true; }
+            assert ioT : "空态 goTo 应 IOOBE";
+            java.awt.image.BufferedImage emptyImg = new java.awt.image.BufferedImage(
+                    100, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D eg = emptyImg.createGraphics();
+            try { ss.paint(eg); } finally { eg.dispose(); }
+            ss.addSlide(makeSlides(1).get(0));
+            assert ss.getSlideCount() == 1 && ss.getCurrent() == 0 : "空态 addSlide 后当前张应归 0";
+
+            // 增删后点击回调张序（W6 语义回归）：合成左键 press/release 于主体中心 →
+            // 派发当前张序（箭头/指示点手势区不派发的既有钉见 ⑦）
+            AstCarousel ck = new AstCarousel(makeSlides(3));
+            ck.setSize(480, 220);
+            ck.goTo(1);
+            ck.removeSlide(0); // 当前 1→0（左移）
+            final java.util.List<Integer> ckHits = new ArrayList<Integer>();
+            // 强持有（弱引用多播表——匿名监听器无外部引用会被 GC 静默失效，同 ⑦ held7 纪律）
+            final java.util.function.Consumer<Integer> ckHeld =
+                    new java.util.function.Consumer<Integer>() {
+                        public void accept(Integer slide) { ckHits.add(slide); }
+                    };
+            ck.addSlideClickListener(ckHeld);
+            ck.dispatchEvent(new java.awt.event.MouseEvent(ck, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, 240, 90, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            ck.dispatchEvent(new java.awt.event.MouseEvent(ck, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                    System.currentTimeMillis(), 0, 240, 90, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            assert ckHeld != null && ckHits.size() == 1 && ckHits.get(0).intValue() == 0
+                    : "增删后点击回调应派发当前张序 0, got " + ckHits;
         }
 
         System.out.println("AstCarousel self-check OK");

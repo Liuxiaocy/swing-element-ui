@@ -26,8 +26,8 @@ import java.util.List;
  *  - add(c, span) 覆盖 Container.add(Component,int) 的 index 语义：本组件无 index 用途
  */
 public class AstGrid extends AstContainerComponent {
-    /** 列数（1..8）。 */
-    private final int columns;
+    /** 列数（1..8；构造设定，运行时可经 {@link #setColumns} 变更）。 */
+    private int columns;
     /** 列间距档位（默认 MD=16=语义 element）。 */
     private final Space hGap;
     /** 行间距档位（间距 S1：默认 SM(8)→MD(16)，行列等距；显式全参构造不受影响）。 */
@@ -70,6 +70,23 @@ public class AstGrid extends AstContainerComponent {
         setLayout(new Grid2Layout());
     }
 
+    /**
+     * 运行时改列数（W10-T2）：栅格重排。分箱/首选尺寸/排布每次均按列数现算，故实现为
+     * 改列数 + revalidate + repaint，<b>不重挂任何子项</b>——子项及其顺序、可见性不变
+     * （重复 {@code add(c, span)} 会令子项从容器消失的既有陷阱零接触）。
+     * 新列数小于既有子项 span 时，该子项在布局期按列数钳制为满行宽（不越容器；
+     * 构造路径 span ≤ 列数恒成立，钳制为恒等变换，既有排布零变化）。
+     *
+     * @param columns 新列数（1..8）
+     * @throws IllegalArgumentException columns &lt; 1 或 &gt; 8（同构造器口径；抛出时列数不变）
+     */
+    public void setColumns(int columns) {
+        if (columns < 1 || columns > 8) throw new IllegalArgumentException("columns: " + columns);
+        this.columns = columns;
+        revalidate();
+        repaint();
+    }
+
     /** 顺序填充，span=1。 */
     @Override public Component add(Component c) { return add(c, 1); }
 
@@ -96,6 +113,9 @@ public class AstGrid extends AstContainerComponent {
         return getPreferredSize();
     }
 
+    /** 布局期有效 span：按当前列数钳制（setColumns 收窄后既有 span 可能超列；构造路径恒等）。 */
+    private int spanOf(Item it) { return Math.min(it.span, columns); }
+
     /** 行主序分箱：span 放不进当前行剩余列则换行。 */
     private List<List<Item>> rowsOf() {
         List<List<Item>> rows = new ArrayList<List<Item>>();
@@ -103,9 +123,10 @@ public class AstGrid extends AstContainerComponent {
         int used = 0;
         for (Item it : items) {
             if (!it.c.isVisible()) continue;
-            if (used + it.span > columns) { rows.add(cur); cur = new ArrayList<Item>(); used = 0; }
+            int sp = spanOf(it);
+            if (used + sp > columns) { rows.add(cur); cur = new ArrayList<Item>(); used = 0; }
             cur.add(it);
-            used += it.span;
+            used += sp;
         }
         if (!cur.isEmpty()) rows.add(cur);
         return rows;
@@ -140,11 +161,12 @@ public class AstGrid extends AstContainerComponent {
                     Dimension p = it.c.getPreferredSize();
                     rowH = Math.max(rowH, p.height);
                     // 跨列项宽度均摊到覆盖列（近似：每列承担 width/span 再减跨列 gap）
-                    int share = (p.width - (it.span - 1) * hg) / it.span;
-                    for (int k = 0; k < it.span && col + k < columns; k++) {
+                    int sp = spanOf(it);
+                    int share = (p.width - (sp - 1) * hg) / sp;
+                    for (int k = 0; k < sp && col + k < columns; k++) {
                         colW[col + k] = Math.max(colW[col + k], share);
                     }
-                    col += it.span;
+                    col += sp;
                 }
                 h += rowH;
                 rows++;
@@ -191,9 +213,10 @@ public class AstGrid extends AstContainerComponent {
                     // 首列占 colW+rem，其余列各占 colW，相邻间隙恒为 hg，行满铺内容区 availW：
                     // col==0: x=in.left；col>0: x=in.left+rem+col*(colW+hg)（越过加宽的首列）
                     int x = (col == 0) ? in.left : in.left + rem + col * (colW + hg);
-                    int width = colW * it.span + hg * (it.span - 1) + (col == 0 ? rem : 0);
+                    int sp = spanOf(it);
+                    int width = colW * sp + hg * (sp - 1) + (col == 0 ? rem : 0);
                     it.c.setBounds(x, y, width, it.c.getPreferredSize().height);
-                    col += it.span;
+                    col += sp;
                 }
                 y += rowH + vg;
             }
@@ -342,6 +365,56 @@ public class AstGrid extends AstContainerComponent {
                 g9.setFillWidth(false);
                 assert g9.getMinimumSize().width == g9.getPreferredSize().width
                         : "关闭 fillWidth 恢复 minimum=preferred";
+                // —— W10-T2 setColumns 运行时重排：只改列数、不重挂子项（重复 add(c,span)
+                //    会令子项消失的既有陷阱零接触）——2 列两行 → 4 列一行，子项数不变 ——
+                AstGrid g10 = new AstGrid(2);
+                JTextField q1 = new JTextField(10), q2 = new JTextField(10);
+                JTextField q3 = new JTextField(10), q4 = new JTextField(10);
+                g10.add(q1); g10.add(q2); g10.add(q3); g10.add(q4);
+                g10.setSize(400, 200); g10.doLayout();
+                assert q1.getY() == q2.getY() && q3.getY() > q1.getY() && q3.getY() == q4.getY()
+                        : "前置：2 列应排成两行";
+                int visBefore = 0;
+                for (Component ch : g10.getComponents()) if (ch.isVisible()) visBefore++;
+                g10.setColumns(4);
+                g10.doLayout();
+                int colW10 = (400 - 3 * md) / 4;
+                assert q1.getY() == q2.getY() && q2.getY() == q3.getY() && q3.getY() == q4.getY()
+                        : "setColumns(4) 后四项应同排一行";
+                assert Math.abs(q1.getWidth() - colW10) <= 1
+                        : "4 列格宽应=" + colW10 + "±1, got " + q1.getWidth();
+                assert Math.abs(q2.getX() - (colW10 + md)) <= 1
+                        : "第 2 项 x 应在次列位 " + (colW10 + md) + ", got " + q2.getX();
+                assert q4.getX() + q4.getWidth() == 400
+                        : "末项右缘应满铺 400, got " + (q4.getX() + q4.getWidth());
+                int visAfter = 0;
+                for (Component ch : g10.getComponents()) if (ch.isVisible()) visAfter++;
+                assert visAfter == visBefore && visAfter == 4 && g10.getComponentCount() == 4
+                        : "重排前后子项可见数应不变（4）, before=" + visBefore + " after=" + visAfter;
+                assert q1.getParent() == g10 && q4.getParent() == g10 : "子项仍挂在栅格上";
+                // 往返：4 → 2 回到两行（重排可逆）
+                g10.setColumns(2);
+                g10.doLayout();
+                assert q1.getY() == q2.getY() && q3.getY() > q1.getY() : "setColumns(2) 应回到两行";
+                // 收窄到小于既有 span：布局期 span 钳制为列数，不越容器右缘
+                AstGrid g11 = new AstGrid(3);
+                JTextField wide11 = new JTextField(10), tail11 = new JTextField(10);
+                g11.add(wide11, 3); g11.add(tail11);
+                g11.setColumns(2);
+                g11.setSize(400, 200); g11.doLayout();
+                assert wide11.getX() == 0 && wide11.getWidth() == 400
+                        : "span 超新列数应钳制为满宽且不越界, got x=" + wide11.getX()
+                          + " w=" + wide11.getWidth();
+                assert tail11.getY() > wide11.getY() : "钳制满宽项后续项应换行";
+                // 列数校验同构造器口径（1..8）；被拒调用不改动既有排布
+                threw = false;
+                try { g10.setColumns(0); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "setColumns(0) 必须抛 IAE";
+                threw = false;
+                try { g10.setColumns(9); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "setColumns(9) 必须抛 IAE（同构造器 1..8）";
+                g10.doLayout();
+                assert q1.getY() == q2.getY() && q3.getY() > q1.getY() : "被拒 setColumns 不得改动列数";
             } catch (Throwable t) { err[0] = t; }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);

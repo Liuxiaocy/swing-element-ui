@@ -91,8 +91,8 @@ public class AstDescriptions extends AstDisplayComponent {
         }
     }
 
-    /** 列数（构造固定，≥1）。 */
-    private final int columns;
+    /** 列数（≥1；构造设定，运行时可经 {@link #setColumns} 变更）。 */
+    private int columns;
     /** 可选标题（null = 无标题）。 */
     private String title;
     /** 边框形态开关（默认 true = 边框形态）。 */
@@ -136,6 +136,21 @@ public class AstDescriptions extends AstDisplayComponent {
 
     /** 列数。 */
     public int getColumns() { return columns; }
+
+    /**
+     * 运行时改列数（W10-T2）：条目数据不动，排布（简单换行）、列槽等分与首选宽全部
+     * 按新列数在下一次布局/绘制时现算——重排复用既有装配路径，无重建。既有条目
+     * span &gt; 新列数时按列数钳制（addItem 同口径，渲染占满整行）。变更 → revalidate+repaint。
+     *
+     * @param columns 新列数（≥1）
+     * @throws IllegalArgumentException columns &lt; 1（消息附值，同构造器口径；抛出时列数不变）
+     */
+    public void setColumns(int columns) {
+        if (columns < 1) throw new IllegalArgumentException("columns must be >= 1: " + columns);
+        this.columns = columns;
+        revalidate();
+        repaint();
+    }
 
     /** 设置标题（null = 无标题）。变更 → revalidate+repaint。 */
     public void setTitle(String title) {
@@ -635,6 +650,47 @@ public class AstDescriptions extends AstDisplayComponent {
             boolean svT = false;
             try { ds.setValue("nope", "x"); } catch (IllegalArgumentException e) { svT = true; }
             assert svT : "未知 label IAE";
+        }
+
+        // W10-T2：setColumns 运行时重排——条目数据不动，排布/槽位/首选宽按新列数现算
+        {
+            final AstDescriptions dc = new AstDescriptions(3);
+            dc.addItem("a", "1");
+            dc.addItem("b", "2");
+            dc.addItem("c", "3");
+            dc.addItem("d", "4", 2);
+            dc.addItem("e", "5");
+            dc.setSize(496, 240);
+            int[][] p3 = dc.layoutRows();
+            assert p3[2][0] == 0 && p3[2][1] == 2 && p3[3][0] == 1 && dc.rowCount() == 2
+                    : "前置：3 列排布（前三项同行、span=2 换行）";
+            dc.setColumns(2);
+            assert dc.getColumns() == 2 : "setColumns 读回, got " + dc.getColumns();
+            int[][] p2 = dc.layoutRows();
+            // 2 列：a(r0c0) b(r0c1) c(r1c0) d span=2 剩余槽不足整条换行(r2c0) e(r3c0)
+            assert p2[0][0] == 0 && p2[0][1] == 0 : "item0 应在 r0c0";
+            assert p2[1][0] == 0 && p2[1][1] == 1 : "item1 应在 r0c1";
+            assert p2[2][0] == 1 && p2[2][1] == 0 : "item2 应换行至 r1c0, got r" + p2[2][0] + "c" + p2[2][1];
+            assert p2[3][0] == 2 && p2[3][1] == 0 && p2[3][2] == 2
+                    : "span=2 项应独占 r2, got r" + p2[3][0] + "c" + p2[3][1];
+            assert p2[4][0] == 3 && p2[4][1] == 0 : "item4 应在 r3c0, got r" + p2[4][0] + "c" + p2[4][1];
+            assert dc.rowCount() == 4 : "2 列重排后应 4 行, got " + dc.rowCount();
+            Rectangle g2c = dc.gridRect();
+            assert dc.colX(g2c, 1) - g2c.x == g2c.width / 2 : "2 列槽位应二等分";
+            assert dc.valueRect(1).x + dc.valueRect(1).width == g2c.x + g2c.width
+                    : "末列条目应抵内容区右缘（子项位置随列数重排）";
+            assert dc.getPreferredSize().width == 2 * dc.pad() + 2 * PREFERRED_COL_W
+                    : "首选宽应随新列数重算, got " + dc.getPreferredSize().width;
+            assert dc.getItemCount() == 5 : "重排不动条目数据";
+            // 收窄到 1 列：span 钳制为列数，逐项独占一行
+            dc.setColumns(1);
+            assert dc.rowCount() == 5 && dc.layoutRows()[3][2] == 1 : "1 列下 span 应钳制为 1、每项一行";
+            render(dc); // 重排渲染不抛
+            expectIae(new Runnable() { public void run() { dc.setColumns(0); } },
+                    "columns must be >= 1: 0");
+            expectIae(new Runnable() { public void run() { dc.setColumns(-3); } },
+                    "columns must be >= 1: -3");
+            assert dc.getColumns() == 1 : "被拒 setColumns 不得改动列数";
         }
 
 System.out.println("AstDescriptions self-check OK");
