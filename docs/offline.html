@@ -3123,7 +3123,7 @@ slides.add(new AstCarousel.SlidePainter() { public void paint(Graphics2D g, int 
 } });
 AstCarousel carousel = new AstCarousel(slides);</code></pre>
 <h2>运行时参数与幻灯片变更（W10）</h2>
-<p>四组运行时口：<code>setInterval</code>（自动播放间隔——计时器正在跑时按新间隔<b>重臂</b>：停表再起、节奏自此刻重计，悬停暂停语义不变；未在跑时只记录，下次起表生效）/ <code>setHeight</code>（首选与最小尺寸的高取本值，宽仍 480/280；显式 setPreferredSize / setMinimumSize 优先于本值）/ <code>setSlides</code>（整体替换，当前张复位 0，直接落位不播滑动动画）/ <code>addSlide</code>·<code>removeSlide</code>（当前张序随之校正：移当前张之前的张 → 张序减一；移当前张 → 指向顺位补上的后一张，原为末张则钳到新末张）。<b>删空的空态</b>：<code>getSlideCount()</code>==0、<code>getCurrent()</code==-1，next/prev 无操作、goTo 抛 IndexOutOfBoundsException、只绘空底，<code>addSlide</code> 后恢复（当前张归 0）。</p>
+<p>四组运行时口：<code>setInterval</code>（自动播放间隔——计时器正在跑时按新间隔<b>重臂</b>：停表再起、节奏自此刻重计，悬停暂停语义不变；未在跑时只记录，下次起表生效）/ <code>setHeight</code>（首选与最小尺寸的高取本值，宽仍 480/280；显式 setPreferredSize / setMinimumSize 优先于本值）/ <code>setSlides</code>（整体替换，当前张复位 0，直接落位不播滑动动画）/ <code>addSlide</code>·<code>removeSlide</code>（当前张序随之校正：移当前张之前的张 → 张序减一；移当前张 → 指向顺位补上的后一张，原为末张则钳到新末张）。<b>删空的空态</b>：<code>getSlideCount()</code>==0、<code>getCurrent()</code>==-1，next/prev 无操作、goTo 抛 IndexOutOfBoundsException、只绘空底，<code>addSlide</code> 后恢复（当前张归 0）。</p>
 <pre><code>import org.swelement.ui.AstCarousel;
 import java.util.ArrayList;
 import java.util.List;
