@@ -71,6 +71,14 @@ public class AstSection extends AstContainerComponent {
     /** 获取内容堆叠容器（高级用法：直接操作内部列）。 */
     public AstColumn getContentColumn() { return content; }
 
+    /** 区块标题（W11 getters；构造定格）。
+     * @return 标题文本（非 null） */
+    public String getTitle() { return title.getText(); }
+
+    /** 区块说明（W11 getters；构造定格）。
+     * @return 说明文本；未设说明返回 null */
+    public String getDescription() { return desc == null ? null : desc.getText(); }
+
     /** 主题变更：刷新 title/desc 的字体与前景色（构造器一次性设置的值需跟随主题）。 */
     @Override protected void onThemeUpdated(Theme oldTheme, Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme); // 基类 repaint
@@ -86,6 +94,14 @@ public class AstSection extends AstContainerComponent {
         final Throwable[] err = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
+                // W11 getters 钉：getTitle/getDescription 读回
+                AstSection w11sec = new AstSection("W11 标题", "W11 说明");
+                assert "W11 标题".equals(w11sec.getTitle()) : "getTitle 读回";
+                assert "W11 说明".equals(w11sec.getDescription()) : "getDescription 读回";
+                AstSection w11only = new AstSection("W11 仅标题");
+                assert "W11 仅标题".equals(w11only.getTitle()) && w11only.getDescription() == null
+                        : "无说明 getDescription null";
+
                 AstSection sec = new AstSection("基础用法", "展示常规用法");
                 // 排版预设：标题字体 == theme().getFontSubtitle()（来源唯一，不再就地 deriveFont）
                 assert sec.title.getFont().equals(theme().getFontSubtitle())

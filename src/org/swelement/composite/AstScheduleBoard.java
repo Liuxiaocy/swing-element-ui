@@ -249,6 +249,20 @@ public class AstScheduleBoard extends AstContainerComponent {
     public int getOrderCount() { return orders.size(); }
 
     /**
+     * 按工单号查工单（W11 getters；装配序首个命中）。
+     *
+     * @param orderNo 工单号，null 抛 IllegalArgumentException
+     * @return 命中工单（原引用）；未命中返回 null
+     */
+    public WorkOrder findOrder(String orderNo) {
+        if (orderNo == null) throw new IllegalArgumentException("orderNo must not be null");
+        for (WorkOrder o : orders) {
+            if (orderNo.equals(o.getOrderNo())) return o;
+        }
+        return null;
+    }
+
+    /**
      * 追加一张工单（W7-T2 增量口）：校验与 {@link #setOrders} 同源（null / 槽位不在
      * 面板列内 IAE）；重复实例静默丢弃（一格镜像双计是身份语义冲突——setOrders 同口径）；
      * 与格内已有工单同产线同槽位时竖排堆叠（冲突布局语义与 setOrders 装配一致——
@@ -674,6 +688,16 @@ public class AstScheduleBoard extends AstContainerComponent {
     /** 自检主体（EDT）。 */
     private void runSelfCheck() {
         boolean threw;
+
+        // ---- ⓪ W11 getter 钉：findOrder 命中同引用/未命中 null ----
+        AstScheduleBoard w11sb = new AstScheduleBoard("W11 排产", "08:00", "10:00");
+        WorkOrder w11wo = new WorkOrder("WO-W11-001", "L1", "08:00", 100);
+        w11sb.setOrders(w11wo);
+        assert w11sb.findOrder("WO-W11-001") == w11wo : "findOrder 命中同引用";
+        assert w11sb.findOrder("WO-404") == null : "findOrder 未命中 null";
+        threw = false;
+        try { w11sb.findOrder(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "findOrder(null) 应 IAE";
 
         // ---- ① 构造与槽位列 IAE ----
         threw = false;

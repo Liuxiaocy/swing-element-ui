@@ -437,6 +437,13 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
     /** 今日报工笔数（入列记录数）。 */
     public int getEntryCount() { return entries.size(); }
 
+    /**
+     * 已入列报工记录快照（W11 getters；入列序）。防御性副本——外部修改返回列表不影响内部入列。
+     *
+     * @return 记录列表快照（与 {@link #getEntryCount} 同源）
+     */
+    public List<ReportEntry> getReports() { return new ArrayList<ReportEntry>(entries); }
+
     // ==================== 报工提交通道 ====================
 
     /**
@@ -665,6 +672,15 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         assert woEmpty.isVisible() && !woPanel.isVisible() : "未设工单应占位可见/卡隐藏";
         assert !submitBtn.isEnabled() : "未设工单报工按钮应禁用（裁定）";
         assert submitBtn.getType() == AstButton.Type.PRIMARY.ordinal() : "报工按钮应为 PRIMARY";
+
+        // ---- ⑴.5 W11 getter 钉：getReports 读回（防御性快照；隔离实例不扰本页计数） ----
+        AstWorkOrderReportPage w11page = new AstWorkOrderReportPage();
+        ReportEntry w11e = new ReportEntry("09:30:00", "OP10", 60, 2, 1, "甲班");
+        w11page.addReport(w11e);
+        assert w11page.getReports().size() == 1 && w11page.getReports().get(0) == w11e
+                : "getReports 读回（同引用）";
+        w11page.getReports().clear();
+        assert w11page.getEntryCount() == 1 : "getReports 防御性快照";
         assert woInfo.getItemCount() == 0 : "未设工单卡四项应空";
         // 下拉未配置：单占位项
         org.swelement.ui.AstSelect stSel =

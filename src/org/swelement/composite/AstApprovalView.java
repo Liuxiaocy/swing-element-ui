@@ -189,6 +189,13 @@ public class AstApprovalView extends AstContainerComponent {
     /** @return 记录数 */
     public int getRecordCount() { return records.size(); }
 
+    /**
+     * 审批记录快照（W11 getters；装配序）。防御性副本——外部修改返回列表不影响内部装配。
+     *
+     * @return 记录列表快照
+     */
+    public List<ApprovalRecord> getRecords() { return new ArrayList<ApprovalRecord>(records); }
+
     /** 卡身 = 时间线宿主（CENTER）+ 操作区（SOUTH）——操作区不能 card.add(SOUTH)：AstCard 为
      *  null 布局仅摆 headerActions 与 content，SOUTH 约束恒 0×0 不可见不可点（审查 A1）。 */
     private JComponent buildBody() {
@@ -503,6 +510,16 @@ public class AstApprovalView extends AstContainerComponent {
     /** 自检主体（EDT）。 */
     private void runSelfCheck() {
         boolean threw;
+
+        // ---- ⓪ W11 getter 钉：getRecords 读回（防御性快照） ----
+        ApprovalRecord w11r1 = new ApprovalRecord("张三");
+        ApprovalRecord w11r2 = new ApprovalRecord("李四");
+        AstApprovalView w11av = new AstApprovalView("W11 审批");
+        w11av.setRecords(w11r1, w11r2);
+        assert w11av.getRecords().size() == 2 && w11av.getRecords().get(0) == w11r1
+                && w11av.getRecords().get(1) == w11r2 : "getRecords 读回（同引用）";
+        w11av.getRecords().clear();
+        assert w11av.getRecordCount() == 2 : "getRecords 防御性快照";
 
         // ---- ① 构造与 ApprovalRecord IAE ----
         threw = false;

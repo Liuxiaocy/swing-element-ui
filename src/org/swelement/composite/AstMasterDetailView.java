@@ -346,6 +346,25 @@ public class AstMasterDetailView extends AstContainerComponent {
     }
 
     /**
+     * 内部驱动分页器（W11 getters；loader 模式底部右对齐，内存模式隐藏但仍可读）。
+     *
+     * @return 分页器（构造即有，永不 null）
+     */
+    public AstPagination getPagination() { return pager; }
+
+    /**
+     * 当前选中行的值快照（W11 getters；数据视图行，与 {@link #getSelectedRawRow} 同索引空间）。
+     * 防御性副本。
+     *
+     * @return 行值数组副本；无选择返回 null
+     */
+    public Object[] getSelectedRowValues() {
+        int row = getSelectedRawRow();
+        if (row < 0 || row >= data.size()) return null;
+        return Arrays.copyOf(data.get(row), data.get(row).length);
+    }
+
+    /**
      * 程序选中（联动详情渲染）。选择未变化（同值重选）不重复渲染；
      * {@code -1} 清选回占位。best-effort 滚动 master 表使该行可见。
      *
@@ -483,6 +502,21 @@ public class AstMasterDetailView extends AstContainerComponent {
         assert threw : "setDetailRenderer(null) 应 IAE"; threw = false;
         try { new AstMasterDetailView().setDetailPlaceholder(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setDetailPlaceholder(null) 应 IAE";
+
+        // ---- ⑴.5 W11 getters 钉：getPagination 构造即有 / getSelectedRowValues 读回 ----
+        AstMasterDetailView gview = new AstMasterDetailView();
+        assert gview.getPagination() != null && gview.getPagination() instanceof AstPagination
+                : "getPagination 构造即有（内部驱动件）";
+        gview.setMasterColumns(new AstTableColumn("列甲", 100), new AstTableColumn("列乙", 100));
+        java.util.List<Object[]> grows = new java.util.ArrayList<Object[]>();
+        grows.add(new Object[]{ "甲1", "甲2" });
+        grows.add(new Object[]{ "乙1", "乙2" });
+        gview.setMasterData(grows);
+        gview.setSelectedRawRow(1);
+        assert java.util.Arrays.equals(gview.getSelectedRowValues(), new Object[]{ "乙1", "乙2" })
+                : "getSelectedRowValues 读回（数据视图行值）";
+        gview.setSelectedRawRow(-1);
+        assert gview.getSelectedRowValues() == null : "无选择 getSelectedRowValues null";
 
         // ---- ⑵ 构造：split 分栏存在两子非空、默认 40/60、初始占位 AstEmpty(masterview.placeholder)、无选择 ----
         AstMasterDetailView view = new AstMasterDetailView();

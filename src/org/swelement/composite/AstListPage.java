@@ -166,6 +166,31 @@ public class AstListPage extends AstContainerComponent {
         return (JComponent) c;
     }
 
+    // ==================== 槽位读回（W11 getters） ====================
+
+    /** 筛选区槽（wrap 后引用——JComponent 直通原引用；未设返回 null）。 */
+    public JComponent getFilter() { return filter; }
+
+    /** 工具行槽（wrap 后引用；未设返回 null）。 */
+    public JComponent getToolbar() { return toolbar; }
+
+    /** 表格槽（wrap 后引用；未设返回 null）。子类 {@link AstCrudPage} 覆写返回其接线的 AstTable。 */
+    public JComponent getTable() { return table; }
+
+    /** 分页器槽（wrap 后引用；未设返回 null）。子类 {@link AstCrudPage} 覆写返回内部驱动的 AstPagination。 */
+    public JComponent getPagination() { return pager; }
+
+    /**
+     * 表格槽为 AstTable 时的选中行（数据视图行号，委托 {@link AstTable#getSelectedRows()}）；
+     * 未设表格或非 AstTable 槽返回空数组。
+     *
+     * @return 选中数据视图行数组（升序）；无表/无选中为空数组
+     */
+    public int[] getSelectedRows() {
+        if (table instanceof AstTable) return ((AstTable) table).getSelectedRows();
+        return new int[0];
+    }
+
     /** 按当前四槽状态重建布局（任一槽位变更后整体重排）。 */
     private void relayout() {
         removeAll();
@@ -207,6 +232,38 @@ public class AstListPage extends AstContainerComponent {
         final Throwable[] err = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
+                // —— W11 四槽 getter 钉：set 后 get 同引用（JComponent 直通 wrap 原引用） ——
+                AstListPage pageG = new AstListPage();
+                JPanel gFilter = fixedPanel(120, 20);
+                JPanel gToolbar = fixedPanel(120, 20);
+                JPanel gTable = fixedPanel(320, 80);
+                AstPagination gPager = new AstPagination();
+                pageG.setFilter(gFilter);
+                pageG.setToolbar(gToolbar);
+                pageG.setTable(gTable);
+                pageG.setPagination(gPager);
+                assert pageG.getFilter() == gFilter : "getFilter 同引用";
+                assert pageG.getToolbar() == gToolbar : "getToolbar 同引用";
+                assert pageG.getTable() == gTable : "getTable 同引用";
+                assert pageG.getPagination() == gPager : "getPagination 同引用";
+                AstListPage pageE = new AstListPage();
+                assert pageE.getFilter() == null && pageE.getToolbar() == null
+                        && pageE.getTable() == null && pageE.getPagination() == null
+                        : "未设槽位 get 应 null";
+                assert pageE.getSelectedRows().length == 0 : "无表槽 getSelectedRows 空";
+                AstTable selT = new AstTable(new AstTable.Column[]{ new AstTable.Column("名称", 120) });
+                java.util.List<Object[]> selRows = new java.util.ArrayList<Object[]>();
+                selRows.add(new Object[]{ "甲" });
+                selRows.add(new Object[]{ "乙" });
+                selRows.add(new Object[]{ "丙" });
+                selT.setRows(selRows);
+                selT.setSelectionMode(AstTable.SELECTION_MULTIPLE);
+                selT.setSelectedRows(new int[]{ 1 });
+                AstListPage pageS = new AstListPage();
+                pageS.setTable(selT);
+                assert java.util.Arrays.equals(pageS.getSelectedRows(), new int[]{ 1 })
+                        : "AstTable 槽 getSelectedRows 委托读回";
+
                 // —— 筛选区→表格 = GROUP(24)（无工具行时筛选区为块末元素）——
                 AstListPage pageA = new AstListPage();
                 JPanel filterA = fixedPanel(200, 40);

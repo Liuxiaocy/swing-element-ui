@@ -818,7 +818,53 @@ public class AstQrCode extends AstDisplayComponent {
      */
     public java.io.File exportPng(java.io.File out) throws java.io.IOException {
         if (out == null) throw new IllegalArgumentException("out must not be null");
-        int px = (symbol.size + 2 * QUIET_MODULES) * moduleWidth;
+        javax.imageio.ImageIO.write(renderOffscreen(1), "png", out);
+        return out;
+    }
+
+    /**
+     * 离屏渲染当前二维码（W11 导出族）：免临时文件——BufferedImage 直接交打印/报表嵌入。
+     * 与 {@link #exportPng} 同一打印口径（白底深码 + 四周静区），同一离屏绘制段。
+     *
+     * @return 离屏渲染图（TYPE_INT_RGB，方图）
+     */
+    public java.awt.image.BufferedImage toImage() { return toImage(1); }
+
+    /**
+     * 指定倍数离屏渲染：模块像素与整体尺寸同乘 {@code scale}。
+     *
+     * @param scale 倍数，&ge; 1
+     * @return 离屏渲染图（TYPE_INT_RGB，方图）
+     * @throws IllegalArgumentException scale &lt; 1
+     */
+    public java.awt.image.BufferedImage toImage(int scale) {
+        if (scale < 1) throw new IllegalArgumentException("scale must be >= 1: " + scale);
+        return renderOffscreen(scale);
+    }
+
+    /**
+     * 内容是否可编码：空/null/超容量（v40-L 2953 字节）返回 false 不抛
+     * （以容量最宽的 L 档包装 {@link #encode} 的 IllegalArgumentException——
+     * 「是否存在可编码档位」口径）。
+     *
+     * @param content 待检内容
+     * @return 可编码 true；不可编码 false（不抛）
+     */
+    public static boolean canEncode(String content) {
+        try {
+            encode(content, EcLevel.L);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 打印口径离屏渲染共用段（W11 导出族抽取）：exportPng 与 toImage 同源——
+     * scale=1 时绘制操作与抽取前 exportPng 逐字节一致（重构零行为变化）。
+     */
+    private java.awt.image.BufferedImage renderOffscreen(int scale) {
+        int px = (symbol.size + 2 * QUIET_MODULES) * moduleWidth * scale;
         java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                 Math.max(1, px), Math.max(1, px), java.awt.image.BufferedImage.TYPE_INT_RGB);
         Graphics2D g = bi.createGraphics();
@@ -826,19 +872,19 @@ public class AstQrCode extends AstDisplayComponent {
             g.setColor(java.awt.Color.WHITE);
             g.fillRect(0, 0, px, px);
             g.setColor(new java.awt.Color(0x30, 0x31, 0x33));
-            int off = QUIET_MODULES * moduleWidth;
+            int mw = moduleWidth * scale;
+            int off = QUIET_MODULES * mw;
             for (int r = 0; r < symbol.size; r++) {
                 for (int c = 0; c < symbol.size; c++) {
                     if (symbol.dark[r][c]) {
-                        g.fillRect(off + c * moduleWidth, off + r * moduleWidth, moduleWidth, moduleWidth);
+                        g.fillRect(off + c * mw, off + r * mw, mw, mw);
                     }
                 }
             }
         } finally {
             g.dispose();
         }
-        javax.imageio.ImageIO.write(bi, "png", out);
-        return out;
+        return bi;
     }
 
     // ==================== 无障碍（M3-14 口径） ====================
@@ -1252,6 +1298,41 @@ public class AstQrCode extends AstDisplayComponent {
             boolean threwPng = false;
             try { ex.exportPng(null); } catch (IllegalArgumentException e) { threwPng = true; }
             assert threwPng : "null 文件应 IAE";
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+        // ---- ⑫ W11 导出族钉：toImage 离屏渲染免临时文件 + canEncode 边界（含超容量） ----
+        try {
+            AstQrCode qrW11 = new AstQrCode("W11-001");
+            java.awt.image.BufferedImage img = qrW11.toImage();
+            assert img != null && img.getWidth() > 0 && img.getHeight() > 0 : "toImage 非空尺寸";
+            java.awt.image.BufferedImage scaled = qrW11.toImage(2);
+            assert scaled.getWidth() == img.getWidth() * 2 && scaled.getHeight() == img.getHeight() * 2
+                    : "scale 倍数";
+            boolean threwScale = false;
+            try { qrW11.toImage(0); } catch (IllegalArgumentException e) { threwScale = true; }
+            assert threwScale : "toImage(scale<1) 应 IAE";
+            assert AstQrCode.canEncode("W11-001") : "合法内容可编码";
+            assert !AstQrCode.canEncode("") && !AstQrCode.canEncode(null)
+                    : "空/null 不可编码（false 不抛）";
+            StringBuilder hugeW11 = new StringBuilder();
+            for (int i = 0; i < 3000; i++) hugeW11.append('汉');
+            assert !AstQrCode.canEncode(hugeW11.toString())
+                    : "超容量（9000 UTF-8 字节 > v40-L 2953）不可编码（false 不抛）";
+            // toImage 与 exportPng 同像素（打印口径同一离屏段）
+            java.io.File png12 = java.io.File.createTempFile("swe-qr-w11", ".png");
+            png12.deleteOnExit();
+            qrW11.exportPng(png12);
+            java.awt.image.BufferedImage fromPng = javax.imageio.ImageIO.read(png12);
+            assert fromPng.getWidth() == img.getWidth() && fromPng.getHeight() == img.getHeight()
+                    : "toImage 与 exportPng 同尺寸";
+            boolean pixEq = true;
+            for (int y = 0; y < img.getHeight() && pixEq; y++) {
+                for (int x = 0; x < img.getWidth() && pixEq; x++) {
+                    if (img.getRGB(x, y) != fromPng.getRGB(x, y)) pixEq = false;
+                }
+            }
+            assert pixEq : "toImage 与 exportPng 逐像素一致";
         } catch (java.io.IOException e) {
             throw new RuntimeException(e);
         }

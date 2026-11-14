@@ -190,6 +190,14 @@ public class AstSlider extends AstInteractiveComponent {
      */
     public void setWheelEnabled(boolean enabled) { this.wheelEnabled = enabled; }
 
+    /** 滑块下限（W11 getters；构造定格）。
+     * @return 下限 */
+    public int getMin() { return min; }
+
+    /** 滑块上限（W11 getters；构造定格）。
+     * @return 上限 */
+    public int getMax() { return max; }
+
     /** 滚轮调值开关当前状态。 */
     public boolean isWheelEnabled() { return wheelEnabled; }
 
@@ -589,6 +597,10 @@ public class AstSlider extends AstInteractiveComponent {
     }
 
     protected void selfCheck() {
+        // W11 getters 钉：min/max 构造值读回
+        AstSlider w11s = new AstSlider(10, 90, 40);
+        assert w11s.getMin() == 10 && w11s.getMax() == 90 : "getMin/getMax 构造值读回";
+
         // 1. 构造函数边界测试
         AstSlider s0 = this;
         assert s0.getValue() == 50 : "initial value 50, got " + s0.getValue();

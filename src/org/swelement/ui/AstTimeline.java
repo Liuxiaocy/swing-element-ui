@@ -333,6 +333,20 @@ public class AstTimeline extends AstDisplayComponent {
     }
 
     /**
+     * 当前事件项快照（W11 getters；装配序）。防御性副本——外部修改返回列表不影响内部装配。
+     *
+     * @return 项列表快照（非 null；构造/setItems 后非空）
+     */
+    public List<Item> getItems() { return new ArrayList<Item>(items); }
+
+    /**
+     * 当前事件项数（W11 getters）。
+     *
+     * @return 项数
+     */
+    public int getItemCount() { return items.size(); }
+
+    /**
      * 尾部追加一个事件项（批六 B3）：同 {@link #setItems} 的失效路径——布局缓存作废、
      * 首选尺寸重算、追加点 hover 通道注册、revalidate + repaint。既有行位置不动
      * （追加不改变前缀布局结果）。
@@ -787,6 +801,16 @@ public class AstTimeline extends AstDisplayComponent {
         items.add(new Item("2026-08-21", "P2 进行中", Type.WARNING));
         AstTimeline tl = new AstTimeline(items);
         assert tl.getPreferredSize().width == 440;
+
+        // W11 getters 钉：写入→读回一致（防御性快照）
+        List<Item> w11items = new ArrayList<Item>();
+        w11items.add(new Item("2026-11-14 08:00", "W11-甲", Type.PRIMARY));
+        w11items.add(new Item("2026-11-14 09:00", "W11-乙", Type.SUCCESS));
+        AstTimeline w11tl = new AstTimeline(w11items);
+        assert w11tl.getItemCount() == 2 : "getItemCount 读回, got " + w11tl.getItemCount();
+        assert w11items.equals(w11tl.getItems()) : "getItems 读回等值";
+        w11tl.getItems().clear();
+        assert w11tl.getItemCount() == 2 : "getItems 防御性快照（清外部副本不伤内部）";
 
         // ===== 缺陷5a：间距 token 几何断言 =====
         // 组间：条目间 = getSpaceLg()；组内：上下内边距/标题→描述 = getSpaceSm()，

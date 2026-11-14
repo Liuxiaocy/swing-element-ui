@@ -87,6 +87,10 @@ public class AstGrid extends AstContainerComponent {
         repaint();
     }
 
+    /** 当前列数（W11 getters；构造/setColumns 定格）。
+     * @return 列数（1..8） */
+    public int getColumns() { return columns; }
+
     /** 顺序填充，span=1。 */
     @Override public Component add(Component c) { return add(c, 1); }
 
@@ -227,6 +231,12 @@ public class AstGrid extends AstContainerComponent {
         final Throwable[] err = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
             try {
+                // W11 getters 钉：getColumns 读回
+                AstGrid w11g = new AstGrid(3);
+                assert w11g.getColumns() == 3 : "构造列数读回";
+                w11g.setColumns(4);
+                assert w11g.getColumns() == 4 : "setColumns 后 getColumns 读回";
+
                 // 两列均分 + 列距 + 行距
                 AstGrid g2 = new AstGrid(2);
                 JTextField f1 = new JTextField(10), f2 = new JTextField(10);

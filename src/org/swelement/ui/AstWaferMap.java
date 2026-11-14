@@ -188,6 +188,48 @@ public class AstWaferMap extends AstDisplayComponent {
     public WaferMapData getWaferData() { return data; }
 
     /**
+     * 类别计数（W11 getters；读时派生——本组件无缓存图例，{@link #setDieCode} 数据替换即等效
+     * 重分桶）：按当前数据逐 die 分桶的 code &rarr; die 数。NONE（无 die 槽）不计入；未装数据
+     * 返回空 Map。返回防御性副本——外部修改不影响后续读数。
+     *
+     * @return code &rarr; die 数快照（LinkedHashMap，出现序）
+     */
+    public java.util.Map<Integer, Integer> getCategoryCounts() {
+        java.util.Map<Integer, Integer> out = new java.util.LinkedHashMap<Integer, Integer>();
+        if (data == null) return out;
+        for (int r = 0; r < data.getRows(); r++) {
+            for (int c = 0; c < data.getCols(); c++) {
+                int code = data.getCode(r, c);
+                if (code == WaferMapData.NONE) continue;
+                Integer k = Integer.valueOf(code);
+                Integer prev = out.get(k);
+                out.put(k, Integer.valueOf(prev == null ? 1 : prev.intValue() + 1));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 良率（W11 getters；读时派生）：code 1（默认类别 PASS，见 {@link #resetCategories}）die 数
+     * 占非 NONE die 总数的比例。未装数据或无有效 die 返回 0.0。
+     *
+     * @return 良率 &isin; [0,1]
+     */
+    public double getYield() {
+        if (data == null) return 0.0;
+        int pass = 0, total = 0;
+        for (int r = 0; r < data.getRows(); r++) {
+            for (int c = 0; c < data.getCols(); c++) {
+                int code = data.getCode(r, c);
+                if (code == WaferMapData.NONE) continue;
+                total++;
+                if (code == 1) pass++;
+            }
+        }
+        return total == 0 ? 0.0 : (double) pass / total;
+    }
+
+    /**
      * 单 die 增量改码（W7 批次 B·实时数据流）：die 码矩阵单格落模型（WaferMapData 不可变
      * → 深拷贝改格后整阵替换），走 {@link #setWaferData} 同一路径——比对尺寸守卫/取消悬停/
      * 重绘复用；类别计数为读时派生（本组件无缓存图例），数据替换即完成等效重分桶。
@@ -696,6 +738,22 @@ public class AstWaferMap extends AstDisplayComponent {
         assert threw : "null orientation must throw IAE";
         assert wm.getNotchType() == NotchType.NOTCH && wm.getNotchOrientation() == Orientation.S
                 : "默认 notch = S + NOTCH";
+
+        // ---- W11 getters 钉：getCategoryCounts 读时派生 / getYield 良率（防御性快照） ----
+        AstWaferMap w11wm = new AstWaferMap();
+        w11wm.setWaferData(new WaferMapData(2, 2, new int[][]{ { 1, 1 }, { 1, 2 } }));
+        java.util.Map<Integer, Integer> w11counts = w11wm.getCategoryCounts();
+        assert Integer.valueOf(3).equals(w11counts.get(Integer.valueOf(1)))
+                && Integer.valueOf(1).equals(w11counts.get(Integer.valueOf(2)))
+                : "getCategoryCounts 读时派生, got " + w11counts;
+        assert !w11counts.containsKey(Integer.valueOf(WaferMapData.NONE))
+                : "NONE（无 die 槽）不计入类别计数";
+        assert w11wm.getYield() == 0.75 : "getYield = code1/有效die, got " + w11wm.getYield();
+        AstWaferMap w11empty = new AstWaferMap();
+        assert w11empty.getCategoryCounts().isEmpty() : "无数据 counts 空";
+        assert w11empty.getYield() == 0.0 : "无数据 yield 0.0";
+        w11wm.getCategoryCounts().clear();
+        assert !w11wm.getCategoryCounts().isEmpty() : "getCategoryCounts 防御性快照";
 
         // ---- 类别注册表（组件层裁定）：默认三类别 + 覆盖 + reset + 未注册 ----
         assert "PASS".equals(wm.categoryLabel(1)) && "FAIL".equals(wm.categoryLabel(2))

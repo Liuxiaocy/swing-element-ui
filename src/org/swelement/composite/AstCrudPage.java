@@ -236,6 +236,22 @@ public class AstCrudPage extends AstListPage {
     /** 内部驱动的分页器（与 DirtyBar 组合占据 pagination 槽）。 */
     public AstPagination getPagination() { return pager; }
 
+    /**
+     * 当前选中行的值快照（W11 getters；数据视图行号口径——与 {@code getTable().getValueAt}
+     * 同索引空间，表内排序/漏斗筛选下取的仍是所见行）。防御性副本。
+     *
+     * @return 行值数组副本；无选择返回 null
+     */
+    public Object[] getSelectedRowData() {
+        if (table == null) return null;
+        int row = table.getSelectedRow();
+        if (row < 0) return null;
+        int cols = table.getColumnCount();
+        Object[] vals = new Object[cols];
+        for (int c = 0; c < cols; c++) vals[c] = table.getValueAt(row, c);
+        return vals;
+    }
+
     /** 换表接线：卸旧表监听 → 挂新表（双击/编辑器/桥模型事件）→ 应用选择模式 → 刷新脏条。 */
     private void wireTable(AstTable nt) {
         unwireInnerTable();
@@ -1125,6 +1141,20 @@ public class AstCrudPage extends AstListPage {
         assert threw : "setTable(非 AstTable) 应 IAE"; threw = false;
         try { new AstCrudPage().setTable(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setTable(null) 应 IAE（基类语义保持）";
+
+        // ---- ⑴.5 W11 getter 钉：getSelectedRowData 数据视图行值读回 ----
+        AstCrudPage gp = new AstCrudPage();
+        gp.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        java.util.List<Object[]> grows = new java.util.ArrayList<Object[]>();
+        grows.add(new Object[]{ "甲", Integer.valueOf(1) });
+        grows.add(new Object[]{ "乙", Integer.valueOf(2) });
+        gp.setData(grows);
+        gp.setRowSelection(SELECTION_SINGLE);
+        gp.getTable().setSelectedRow(1);
+        assert java.util.Arrays.equals(gp.getSelectedRowData(), new Object[]{ "乙", Integer.valueOf(2) })
+                : "getSelectedRowData 读回（数据视图行值）";
+        gp.getTable().setSelectedRow(-1);
+        assert gp.getSelectedRowData() == null : "无选择 getSelectedRowData null";
 
         // ---- ⑵ 构造占槽：table=自动 AstTable、pagination=自动 AstPagination、无 CRUD 按钮无脏条 ----
         AstCrudPage page = new AstCrudPage();

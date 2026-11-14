@@ -153,6 +153,13 @@ public class AstKpiBoard extends AstContainerComponent {
     public int getKpiCount() { return specs.size(); }
 
     /**
+     * 当前卡片规格快照（W11 getters；装配序）。防御性副本——外部修改返回列表不影响内部装配。
+     *
+     * @return 规格列表快照（非 null；与 {@link #getKpiCount} 同源）
+     */
+    public List<KpiCardSpec> getKpis() { return new ArrayList<KpiCardSpec>(specs); }
+
+    /**
      * 单卡增量更新（W7 批次 B·实时数据流）：按 title 定位卡（specs/cards 装配序平行，
      * 首个命中），调卡片既有 {@link AstStatistic#setValue}——count 滚动通道从<b>当前显示
      * 值</b>起步（AstStatistic 既有语义：tweenFromValue=displayed，非 0 起步），他卡不受
@@ -797,6 +804,16 @@ public class AstKpiBoard extends AstContainerComponent {
     }
 
     private void runSelfCheck() {
+        // ---- ⓪ W11 getters 钉：getKpis 写入→读回一致（防御性快照） ----
+        List<KpiCardSpec> w11kpis = new ArrayList<KpiCardSpec>();
+        w11kpis.add(new KpiCardSpec("W11-A"));
+        w11kpis.add(new KpiCardSpec("W11-B"));
+        AstKpiBoard w11board = new AstKpiBoard(2);
+        w11board.setKpis(w11kpis);
+        assert w11kpis.equals(w11board.getKpis()) : "getKpis 读回等值";
+        w11board.getKpis().clear();
+        assert w11board.getKpiCount() == 2 : "getKpis 防御性快照（清外部副本不伤内部）";
+
         // ---- ⑴ 列数 clamp：0/7 抛 IAE 附值，1/6 合法 ----
         boolean threw = false;
         try { new AstKpiBoard(0); } catch (IllegalArgumentException e) {

@@ -61,6 +61,14 @@ public class AstSplit extends AstContainerComponent {
         add(split, BorderLayout.CENTER);
     }
 
+    /** 左/上组件（W11 getters；构造入参原引用——JComponent 直通，无包装层）。
+     * @return first 组件 */
+    public Component getFirstComponent() { return split.getLeftComponent(); }
+
+    /** 右/下组件（W11 getters；构造入参原引用）。
+     * @return second 组件 */
+    public Component getSecondComponent() { return split.getRightComponent(); }
+
     /**
      * 设置窗口缩放时的增量分配权重（0.0=增量全给 second，1.0=全给 first）。
      *
@@ -156,6 +164,13 @@ public class AstSplit extends AstContainerComponent {
     @Override protected void selfCheck() {
         final Throwable[] err = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            // —— W11 getters 钉：getFirst/SecondComponent 同引用 ——
+            JPanel w11first = fixedPanel(100, 50);
+            JPanel w11second = fixedPanel(100, 50);
+            AstSplit w11sp = new AstSplit(w11first, w11second);
+            assert w11sp.getFirstComponent() == w11first : "getFirstComponent 同引用";
+            assert w11sp.getSecondComponent() == w11second : "getSecondComponent 同引用";
+
             JFrame f = new JFrame();
             try {
                 final AstSplit s = new AstSplit(fixedPanel(300, 150), fixedPanel(300, 150));

@@ -231,6 +231,26 @@ public class AstToolLifeView extends AstContainerComponent {
     public int getToolCount() { return tools.size(); }
 
     /**
+     * 刀具全量快照（W11 getters；装配序）。防御性副本——外部修改返回列表不影响内部装配。
+     *
+     * @return 刀具列表快照
+     */
+    public List<ToolItem> getTools() { return new ArrayList<ToolItem>(tools); }
+
+    /**
+     * 按状态过滤的刀具快照（W11 getters；装配序保持）。
+     *
+     * @param s 状态，null 抛 IllegalArgumentException（{@link #getCountByStatus} 同口径）
+     * @return 命中刀具列表快照
+     */
+    public List<ToolItem> getToolsByStatus(ToolStatus s) {
+        if (s == null) throw new IllegalArgumentException("status must not be null");
+        List<ToolItem> out = new ArrayList<ToolItem>();
+        for (ToolItem t : tools) if (t.status == s) out.add(t);
+        return out;
+    }
+
+    /**
      * 按状态计数。
      *
      * @param s 状态，null 抛 IllegalArgumentException
@@ -464,6 +484,23 @@ public class AstToolLifeView extends AstContainerComponent {
     /** 自检主体（EDT）。 */
     private void runSelfCheck() {
         boolean threw;
+
+        // ---- ⓪ W11 getters 钉：getTools/getToolsByStatus 读回（防御性快照） ----
+        ToolItem w11a = new ToolItem("W11-T01", "W11-铣刀", 100);
+        ToolItem w11b = new ToolItem("W11-T02", "W11-钻头", 200);
+        AstToolLifeView w11tv = new AstToolLifeView("W11 刀具寿命");
+        w11tv.setTools(w11a, w11b);
+        assert w11tv.getTools().size() == 2 && w11tv.getTools().get(0) == w11a
+                && w11tv.getTools().get(1) == w11b : "getTools 读回（装配序同引用）";
+        w11tv.getTools().clear();
+        assert w11tv.getToolCount() == 2 : "getTools 防御性快照";
+        assert w11tv.getToolsByStatus(ToolStatus.ACTIVE).size() == 2 : "新刀默认 ACTIVE 全量";
+        assert w11tv.getToolsByStatus(ToolStatus.REPLACED).isEmpty() : "无 REPLACED 刀";
+        w11tv.getToolsByStatus(ToolStatus.ACTIVE).clear();
+        assert w11tv.getToolCount() == 2 : "getToolsByStatus 防御性快照";
+        threw = false;
+        try { w11tv.getToolsByStatus(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "getToolsByStatus(null) 应 IAE（getCountByStatus 同口径）";
 
         // ---- ① ToolItem IAE + 状态派生 ----
         threw = false;
