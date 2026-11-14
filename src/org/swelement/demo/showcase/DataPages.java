@@ -260,6 +260,36 @@ public final class DataPages {
         p.add(section(AstMessages.get("demo.image.section"),
                 row(null, thumb, wide, lbl(AstMessages.get("demo.image.hint")))
         ));
+
+        // ---- 运行时换图（W10 批次 D）：setImage 按新图宽高重算等比缩放并 revalidate +
+        //      repaint（正开着的全屏预览下一帧取到新图）；缩略框是构造契约——首选尺寸
+        //      不随图变（120×80 保持，切换后回显自证）。null 抛 IAE（对齐构造器惯例）。
+        final BufferedImage alt = new BufferedImage(160, 160, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = alt.createGraphics();
+        g2.setPaint(new GradientPaint(0, 0, new Color(0xE6A23C), 0, 160, new Color(0xF56C6C)));
+        g2.fillRect(0, 0, 160, 160);
+        g2.setColor(Color.WHITE);
+        g2.setFont(g2.getFont().deriveFont(Font.BOLD, 20f));
+        g2.drawString("ALT VIEW", 18, 88);
+        g2.dispose();
+        final boolean[] swapped = {false};
+        final AstImage w10Img = new AstImage(src, 120, 80);
+        final JLabel w10ImgEcho = lbl(AstMessages.getFmt("demo.image.w10-echo",
+                Integer.valueOf(w10Img.getPreferredSize().width),
+                Integer.valueOf(w10Img.getPreferredSize().height)));
+        AstButton w10ImgBtn = new AstButton(AstMessages.get("demo.image.w10-swap"), AstButton.Type.PRIMARY, false);
+        w10ImgBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                swapped[0] = !swapped[0];
+                w10Img.setImage(swapped[0] ? alt : src);   // 换图：内容按新图等比重算，缩略框不动
+                w10ImgEcho.setText(AstMessages.getFmt("demo.image.w10-echo",
+                        Integer.valueOf(w10Img.getPreferredSize().width),
+                        Integer.valueOf(w10Img.getPreferredSize().height)));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.image.w10-tip"),
+                row(null, w10Img, w10ImgBtn, w10ImgEcho)
+        ));
         return p;
     }
 
@@ -751,6 +781,30 @@ public final class DataPages {
                 return fixed(d, 380, 124);
             }
         }));
+
+        // ---- 运行时 setColumns（W10 批次 D）：条目数据不动，排布/列槽等分/首选宽按
+        //      新列数在下一次布局现算（无重建）；既有 span 超列数时按列数钳制为满行宽
+        //      ——「备注」span 3 在 2 列下占满整行。
+        final AstDescriptions w10Desc = new AstDescriptions(3);
+        w10Desc.setTitle(AstMessages.getFmt("demo.descriptions.wo", "WO-2609-018"));
+        w10Desc.addItem(AstMessages.get("demo.common.product"), AstMessages.get("demo.product.gearbox-housing"));
+        w10Desc.addItem(AstMessages.get("demo.descriptions.label-line"), AstMessages.get("demo.line.s2-cylinder"));
+        w10Desc.addItem(AstMessages.get("demo.descriptions.label-status"), AstMessages.get("demo.status.processing"));
+        w10Desc.addItem(AstMessages.get("demo.descriptions.label-owner"), AstMessages.get("demo.person.chen"));
+        w10Desc.addItem(AstMessages.get("demo.descriptions.label-remark"), AstMessages.get("demo.descriptions.remark"), 3);
+        final JLabel w10DescEcho = lbl(AstMessages.getFmt("demo.descriptions.w10-echo", 3));
+        final int[] w10Cols = {3};
+        AstButton w10DescBtn = new AstButton(AstMessages.get("demo.descriptions.w10-toggle"), AstButton.Type.PRIMARY, false);
+        w10DescBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w10Cols[0] = w10Cols[0] == 3 ? 2 : (w10Cols[0] == 2 ? 4 : 3);   // 3 → 2 → 4 循环
+                w10Desc.setColumns(w10Cols[0]);
+                w10DescEcho.setText(AstMessages.getFmt("demo.descriptions.w10-echo", w10Desc.getColumns()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.descriptions.w10-tip"),
+                row(null, w10Desc, w10DescBtn, w10DescEcho)   // 不钉高：列数切换后行数随首选自然增减
+        ));
         return p;
     }
     /** 在临时目录创建有实际字节数的示例文件（addFiles 要求存在且为普通文件；deleteOnExit 兜底清理）。 */
@@ -1008,6 +1062,37 @@ public final class DataPages {
                 ShowcaseSections.interactionArea(AstMessages.get("demo.collapse.change-tip"),
                     row(null, watched, colEcho))
         ));
+
+        // ---- 运行时项变更（W10 批次 D）：removeItem 摘组——展开状态随项本体走（isOpen
+        //      按新序自然重映射，点击标题 toggle 正确索引）；程序性结构变更不发 change
+        //      事件（与选中钳制同口径），展开集回显按需主动读 getOpenIndices()。
+        final AstCollapse w10Col = collapseDemo(false, 300);
+        w10Col.addItem(AstMessages.get("demo.collapse.shift-a"), lbl(AstMessages.get("demo.collapse.shift-a-body")));
+        w10Col.addItem(AstMessages.get("demo.collapse.shift-b"), lbl(AstMessages.get("demo.collapse.shift-b-body")));
+        w10Col.addItem(AstMessages.get("demo.collapse.handover"), lbl(AstMessages.get("demo.collapse.handover-body")));
+        w10Col.expand(1);
+        final JLabel w10ColEcho = lbl(AstMessages.getFmt("demo.collapse.w10-echo",
+                3, Arrays.toString(new int[]{1})));
+        AstButton w10ColRemove = new AstButton(AstMessages.get("demo.collapse.w10-remove"), AstButton.Type.PRIMARY, false);
+        w10ColRemove.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w10Col.getItemCount() == 0) return;
+                w10Col.removeItem(0);   // 删首组：其后各组的展开语义按新序整体左移一位
+                w10ColEcho.setText(AstMessages.getFmt("demo.collapse.w10-echo",
+                        w10Col.getItemCount(), Arrays.toString(w10Col.getOpenIndices())));
+            }
+        });
+        AstButton w10ColClear = new AstButton(AstMessages.get("demo.collapse.w10-clear"), AstButton.Type.DEFAULT, false);
+        w10ColClear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w10Col.clearItems();
+                w10ColEcho.setText(AstMessages.getFmt("demo.collapse.w10-echo",
+                        w10Col.getItemCount(), Arrays.toString(w10Col.getOpenIndices())));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.collapse.w10-tip"),
+                row(null, w10Col, w10ColRemove, w10ColClear, w10ColEcho)
+        ));
         return p;
     }
     /**
@@ -1085,11 +1170,61 @@ public final class DataPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         car.putClientProperty("demo.a5.carouselSlideClick", onSlideClick);
         car.addSlideClickListener(onSlideClick);
+        // W10 运行时参数景改用 setHeight 定高（200）——不再 fixed() 钉首选尺寸：
+        // 显式 setPreferredSize 优先于 setHeight 的首选/最小推导，钉了按钮就调不动高度。
+        car.setHeight(200);
         p.add(section(AstMessages.get("demo.carousel.section"),
-                row(null, fixed(car, 560, 200)),
+                row(null, car),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.carousel.tip"),
                     row(null, autoplay, lbl(AstMessages.get("demo.carousel.autoplay-label")), carEcho),
                     row(null, slideEcho))
+        ));
+
+        // ---- 运行时参数与幻灯片变更（W10 批次 D）：setInterval 自动播放中重臂（停表再
+        //      起，节奏自此刻重计；autoplay 关闭时只记录，下次起表生效）/ setHeight 首选
+        //      与最小尺寸随之（宽仍 480）/ addSlide·removeSlide 张序钳制；空列表空态下
+        //      next/prev 无操作、goTo 抛 IOOBE，addSlide 后当前张归 0 恢复。
+        final JLabel w10CarEcho = lbl(AstMessages.getFmt("demo.carousel.w10-echo",
+                car.getSlideCount(), car.getCurrent(), Integer.valueOf(car.getInterval())));
+        final boolean[] fast = {false};
+        AstButton w10IntervalBtn = new AstButton(AstMessages.get("demo.carousel.w10-interval"), AstButton.Type.PRIMARY, false);
+        w10IntervalBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                fast[0] = !fast[0];
+                car.setInterval(fast[0] ? 1000 : 3000);   // 计时器在跑则重臂（悬停暂停语义不变）
+                w10CarEcho.setText(AstMessages.getFmt("demo.carousel.w10-echo",
+                        car.getSlideCount(), car.getCurrent(), Integer.valueOf(car.getInterval())));
+            }
+        });
+        final boolean[] tall = {false};
+        AstButton w10HeightBtn = new AstButton(AstMessages.get("demo.carousel.w10-height"), AstButton.Type.DEFAULT, false);
+        w10HeightBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                tall[0] = !tall[0];
+                car.setHeight(tall[0] ? 320 : 200);   // 首选/最小高度随之 revalidate（宽仍 480）
+                w10CarEcho.setText(AstMessages.getFmt("demo.carousel.w10-echo",
+                        car.getSlideCount(), car.getCurrent(), Integer.valueOf(car.getInterval())));
+            }
+        });
+        AstButton w10AddBtn = new AstButton(AstMessages.get("demo.carousel.w10-add"), AstButton.Type.DEFAULT, false);
+        w10AddBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                car.addSlide(w10SlidePainter(car.getSlideCount() + 1));   // 末尾追加，当前张不变
+                w10CarEcho.setText(AstMessages.getFmt("demo.carousel.w10-echo",
+                        car.getSlideCount(), car.getCurrent(), Integer.valueOf(car.getInterval())));
+            }
+        });
+        AstButton w10RemoveBtn = new AstButton(AstMessages.get("demo.carousel.w10-remove"), AstButton.Type.DEFAULT, false);
+        w10RemoveBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (car.getSlideCount() == 0) return;    // 空态：next/prev 无操作、goTo IOOBE
+                car.removeSlide(car.getSlideCount() - 1); // 移除末张；删空进入空态（当前 -1）
+                w10CarEcho.setText(AstMessages.getFmt("demo.carousel.w10-echo",
+                        car.getSlideCount(), car.getCurrent(), Integer.valueOf(car.getInterval())));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.carousel.w10-tip"),
+                row(null, w10IntervalBtn, w10HeightBtn, w10AddBtn, w10RemoveBtn, w10CarEcho)
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照
@@ -1101,6 +1236,21 @@ public final class DataPages {
         p.add(section(AstMessages.get("demo.carousel.advint-title"),
                 lbl(AstMessages.get("demo.carousel.advint-hint"))));
         return p;
+    }
+    /** W10 走马灯追加景 painter：固定深墨字 + 序号（与页内三张同款绘制/对比度口径）。 */
+    private static AstCarousel.SlidePainter w10SlidePainter(final int idx) {
+        final Color bg = new Color(0x909399);   // Element info 灰
+        final Color ink = new Color(0x303133);  // 与页内三张同一固定深墨（AA 断言自证）
+        ElementTheme.assertContrast(ink, bg, "W10 Slide " + idx);
+        return new AstCarousel.SlidePainter() {
+            public void paint(Graphics2D g, int w, int h) {
+                g.setColor(bg);
+                g.fillRect(0, 0, w, h);
+                g.setColor(ink);
+                g.setFont(ThemeManager.getCurrent().getFontLarge().deriveFont(Font.BOLD));
+                g.drawString("Slide " + idx, 32, h / 2 + 8);
+            }
+        };
     }
     /** 明暗对照单元（AstCarousel 页）：两页轮播（静态首帧，autoplay 关闭）。 */
     private static JComponent carouselCompareUnit() {

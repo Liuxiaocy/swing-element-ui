@@ -29,7 +29,7 @@ slides.add(new AstCarousel.SlidePainter() { public void paint(Graphics2D g, int 
 AstCarousel carousel = new AstCarousel(slides);
 ```
 
-组件固定高度 220px（首选 480×220、最小 280×220），幻灯片横向排列，切换经 300ms easeInOut 动画滑动到位。
+组件固定高度 220px（未显式设置时首选 480×220、最小 280×220；W10 起可用 `setHeight` 运行时改首选/最小高度——显式 `setPreferredSize` / `setMinimumSize` 仍优先），幻灯片横向排列，切换经 300ms easeInOut 动画滑动到位。
 
 ## 切换控制
 
@@ -58,7 +58,8 @@ int count = carousel.getSlideCount(); // 幻灯片总数
 
 ## 自动播放
 
-`setAutoplay(true)` 每 3 秒切换下一张并循环；鼠标悬停容器时暂停，移出恢复。
+`setAutoplay(true)` 每 3 秒切换下一张并循环；鼠标悬停容器时暂停，移出恢复。间隔可经
+`setInterval` 运行时调整（W10，默认 3000ms；计时器正在跑时按新间隔重臂）。
 
 ```java
 import org.swelement.ui.AstCarousel;
@@ -95,24 +96,60 @@ slides.add(new AstCarousel.SlidePainter() { public void paint(Graphics2D g, int 
 AstCarousel carousel = new AstCarousel(slides);
 ```
 
+## 运行时参数与幻灯片变更（W10）
+
+四组运行时口：`setInterval`（自动播放间隔——计时器正在跑时按新间隔**重臂**：停表再起、
+节奏自此刻重计，悬停暂停语义不变；未在跑时只记录，下次起表生效）/ `setHeight`（首选与最小
+尺寸的高取本值，宽仍 480/280；显式 `setPreferredSize` / `setMinimumSize` 优先于本值）/
+`setSlides`（整体替换，当前张复位 0，直接落位不播滑动动画）/ `addSlide`·`removeSlide`
+（当前张序随之校正：移当前张之前的张 → 张序减一；移当前张 → 指向顺位补上的后一张，
+原为末张则钳到新末张）。**删空的空态**：`getSlideCount()`==0、`getCurrent()`==-1，
+next/prev 无操作、goTo 抛 IndexOutOfBoundsException、只绘空底，`addSlide` 后恢复（当前张归 0）。
+
+```java
+import org.swelement.ui.AstCarousel;
+import java.util.ArrayList;
+import java.util.List;
+
+AstCarousel.SlidePainter blank = (g, w, h) -> { };   // 空绘制（示意）
+List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
+slides.add(blank);
+slides.add(blank);
+AstCarousel carousel = new AstCarousel(slides);
+carousel.setInterval(1000);              // 间隔 1s（计时器在跑则重臂；autoplay 关闭时只记录）
+int interval = carousel.getInterval();   // → 1000
+carousel.setHeight(320);                 // 首选 480×320、最小 280×320（宽不动）
+carousel.addSlide(blank);                // 末尾追加：当前张不变（张数 → 3）
+carousel.removeSlide(2);                 // 移除末张：当前张序随之校正
+carousel.removeSlide(0);
+carousel.removeSlide(0);                 // 删空 → 空态
+int cur = carousel.getCurrent();         // → -1（next/prev 无操作；addSlide 后归 0 恢复）
+```
+
 ## Carousel 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
 |------|------|------|--------|--------|
 | slides | 幻灯片列表（构造入参） | List&lt;SlidePainter&gt; | — | 必填（非空且不含 null） |
 | autoplay | 自动播放开关 | boolean | — | false |
+| interval | 自动播放间隔（setInterval 可改，W10） | int | > 0 | 3000 |
 
 ## Carousel 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | AstCarousel | 构造走马灯（slides 为 null/空/含 null 抛 IAE） | List&lt;SlidePainter&gt; slides | — |
-| next | 切换到下一张（循环） | — | void |
-| prev | 切换到上一张（循环） | — | void |
+| next | 切换到下一张（循环；空列表无操作） | — | void |
+| prev | 切换到上一张（循环；空列表无操作） | — | void |
 | goTo | 跳转到指定索引（越界抛 IndexOutOfBoundsException） | int idx | void |
-| getCurrent | 当前幻灯片索引 | — | int |
+| getCurrent | 当前幻灯片索引（空态 -1） | — | int |
 | getSlideCount | 幻灯片总数 | — | int |
 | setAutoplay / isAutoplay | 自动播放开关（3 秒间隔，悬停暂停） | boolean on | void / boolean |
+| setInterval / getInterval | 自动播放间隔（W10：计时器在跑时重臂；≤0 抛 IAE）/ 当前间隔（默认 3000） | int millis / — | void / int |
+| setHeight | 首选/最小高度（W10：>0，否则抛 IAE；显式 setPreferredSize/setMinimumSize 优先） | int height | void |
+| setSlides | 整体替换幻灯片（W10：非 null、非空、不含 null——同构造器口径，内容被拷贝；当前张复位 0） | List&lt;SlidePainter&gt; newSlides | void |
+| addSlide | 末尾追加一张（W10：当前张不变；空态下追加则当前张归 0；null 抛 IAE） | SlidePainter slide | void |
+| removeSlide | 移除指定张（W10：当前张序随之校正；删空进入空态；越界抛 IndexOutOfBoundsException） | int index | void |
 | slideTitleFont | 幻灯片大标题字体（静态方法） | — | Font |
 
 `SlidePainter` 为公开接口，唯一方法 `void paint(Graphics2D g, int w, int h)`：在 (w, h) 大小的矩形内自绘幻灯片内容，对比度由调用方保证。

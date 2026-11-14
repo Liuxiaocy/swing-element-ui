@@ -77,6 +77,23 @@ card.addHeaderAction(new AstButton("删除", AstButton.DANGER, false));
 | shadow | 阴影模式 | Shadow | ALWAYS、HOVER、NEVER | NEVER |
 | contentGap | 多内容相邻间距（px） | int | ≥ 0 | 16（DEFAULT_CONTENT_GAP） |
 
+## 运行时标题（W10）
+
+`setTitle` 运行时更新卡片标题：标题由 `paintComponent` 直接自绘（无标题子标签），
+实现即改字段 + revalidate + repaint。null 按空串处理（对齐 Swing setText 惯例与构造器同口径）；
+空标题即无头卡片（不绘标题栏、内容区顶置），标题栏出现/消失改变布局几何，故 revalidate 必须。
+
+```java
+import org.swelement.ui.AstCard;
+import javax.swing.JPanel;
+
+AstCard card = new AstCard("工单 WO-2609-018");
+card.setContent(new JPanel());
+card.setTitle("");                     // 切无头卡片（标题栏消失，内容区顶置）
+card.setTitle("工单 WO-2609-018");     // 切回有头（布局几何随之）
+String t = card.getTitle();            // → "工单 WO-2609-018"
+```
+
 ## Card 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
@@ -88,6 +105,7 @@ card.addHeaderAction(new AstButton("删除", AstButton.DANGER, false));
 | setContent | 纵向堆叠多个内容组件并管理间距（空数组/含 null 抛 IAE） | JComponent... parts | void |
 | setContentGap / getContentGap | 多内容间距（修改后自动重建堆叠） | int gap | void / int |
 | setShadow / getShadow | 阴影模式（运行时切换，几何与首选尺寸同步） | Shadow s | void / Shadow |
+| setTitle / getTitle | 运行时更新标题（W10：标题自绘，改字段 + revalidate + repaint；null 落空串即无头卡片，无头↔有头随之切换）/ 当前标题 | String title / — | void / String |
 | addHeaderAction | 标题栏右侧添加操作按钮 | JComponent c | void |
 | isHeadless / getTitle / isBordered | 无头卡片 / 标题 / 边框查询 | — | boolean / String / boolean |
 | getContent / getContentContainer | 当前内容组件 / 内容容器（多参时为内部堆叠容器） | — | JComponent |

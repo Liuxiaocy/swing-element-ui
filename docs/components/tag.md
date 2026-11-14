@@ -51,10 +51,26 @@ closableTag.close(() -> {
 | type | 标记类型 | int | PRIMARY / SUCCESS / WARNING / DANGER / INFO | PRIMARY |
 | closable | 是否可关闭 | boolean | — | false |
 
+## 运行时类型切换（W10）
+
+`setType` 运行时切换标签类型：芯片底/边/字色全部在 paint 期按当前 type 从 token 派生，
+换 type 零特判——repaint 即生效（此前换色系只能销毁重建）；可关闭标签的 × 墨随之重刷
+（与 setEffect 同口径）。配套 `getType()` 读口。type 为 null 抛 IllegalArgumentException。
+
+```java
+import org.swelement.ui.AstTag;
+
+AstTag tag = new AstTag("运行中", AstTag.Type.SUCCESS, false);
+tag.setType(AstTag.Type.DANGER);      // 运行时换色系：DANGER 红系芯片（repaint 即生效）
+tag.setText("停机");                   // 文字与类型可独立变更
+AstTag.Type t = tag.getType();        // → DANGER
+```
+
 ## Tag 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | getText | 获取标记文字 | — | String |
 | setText | 设置标记文字 | String t | void |
+| setType / getType | 运行时类型切换（W10：paint 期按 type 派生色，repaint 即生效；null 抛 IAE）/ 当前类型 | Type type / — | void / Type |
 | close | 关闭标记 | Runnable onClosed | void |

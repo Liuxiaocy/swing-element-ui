@@ -646,6 +646,28 @@ public final class ChartPages {
         p.add(row(null, fixed(gauge, 300, 240)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstGauge", gauge),
                 fixed(gaugeSlider, 200, 36), gaugeEcho, lbl(AstMessages.get("demo.chart.gauge.hint"))));
+
+        // ---- 运行时 setRange（W10 批次 D）：刻度标签缓存按新量程重建；当前值出界钳制
+        //     （按 setValue 语义滚动过去）；warn/danger 阈值不随量程联动——绝对值 60/85
+        //     保持，量程切到 0-250 后分段占比缩小（可见阈值带整体左移）。
+        final AstGauge w10Gauge = new AstGauge(72, 0, 100);
+        w10Gauge.setThresholds(60, 85);
+        w10Gauge.setLabel(AstMessages.get("demo.chart.gauge.label"));
+        final JLabel w10GaugeEcho = lbl(AstMessages.getFmt("demo.gauge.w10-echo", "0", "100", "72"));
+        final boolean[] wideRange = {false};
+        AstButton w10RangeBtn = new AstButton(AstMessages.get("demo.gauge.w10-toggle"), AstButton.Type.PRIMARY, false);
+        w10RangeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                wideRange[0] = !wideRange[0];
+                w10Gauge.setRange(0, wideRange[0] ? 250 : 100);
+                w10GaugeEcho.setText(AstMessages.getFmt("demo.gauge.w10-echo",
+                        String.valueOf((int) w10Gauge.getMin()), String.valueOf((int) w10Gauge.getMax()),
+                        String.valueOf((int) w10Gauge.getValue())));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.gauge.w10-tip"),
+                row(null, fixed(w10Gauge, 240, 200), w10RangeBtn, w10GaugeEcho)
+        ));
         p.add(chartCompare("AstGauge", new Supplier<JComponent>() {
             public JComponent get() { return newGauge(); }
         }, 240, 200));

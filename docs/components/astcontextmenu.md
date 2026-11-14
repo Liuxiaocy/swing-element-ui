@@ -80,6 +80,28 @@ table.setContextMenu(batchMenu);   // 挂载；table.setContextMenu(null) 撤销
 
 全部文字状态（常规 / hover / 危险 / 禁用）对弹层底与 hover 底均满足 WCAG AA（≥4.5:1），light/dark 双主题由 selfCheck 断言背书。
 
+## 运行时条目变更（W10）
+
+`removeItem` / `clear` / `setItemEnabled` 运行时变更条目序列。菜单面板与弹层是常驻装配
+（每次 paint/getPreferredSize 直读条目序列），摘除即自动反映；正显示时经 relayout 按原锚点
+重装配（重算首选尺寸 + 重新定位，不重播入场动画）；摘除后为空且正显示时直接关闭
+（空菜单 show 本就 IAE，同口径）。程序性结构变更：激活行复位为无，不发任何事件（菜单无事件面）。
+
+```java
+import org.swelement.ui.AstContextMenu;
+
+AstContextMenu menu = new AstContextMenu();
+menu.addItem("复制", () -> { })
+    .addItem("导出", () -> { }, false)   // 禁用项：可见、灰、不可触发
+    .addDivider()
+    .addItemDanger("报废", () -> { });
+int n = menu.getItemCount();             // → 3（分隔线不计入条目序）
+menu.setItemEnabled(1, true);            // 启停「导出」：等值替换（位次与其余字段原样，仅换 enabled）
+menu.removeItem(2);                      // 摘「报废」（条目序 2；n → 2）
+menu.clear();                            // 清空全部条目与分隔线（键盘绑定保留；正显示则关闭）
+menu.addItem("复制", () -> { });         // clear 后再 addItem 即可照常 show（空菜单 show 仍抛 IAE）
+```
+
 ## ContextMenu 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
@@ -88,6 +110,9 @@ table.setContextMenu(batchMenu);   // 挂载；table.setContextMenu(null) 撤销
 | addItem | 追加条目并可指定可用态 | String label, Runnable action, boolean enabled | this（链式） |
 | addItemDanger | 追加危险项（dangerText 色） | String label, Runnable action | this（链式） |
 | addDivider | 追加分隔线 | — | this（链式） |
+| removeItem | 移除第 index 个条目（W10：条目序不含分隔线；正显示时弹层原锚点重装配；越界抛 IndexOutOfBoundsException） | int index | void |
+| clear | 清空全部条目与分隔线（W10：键盘绑定保留；正显示则关闭） | — | void |
+| setItemEnabled | 运行时启停条目（W10：等值替换，仅换 enabled——与构造期 addItem(label, action, false) 同语义；越界抛 IndexOutOfBoundsException） | int index, boolean enabled | void |
 | getItemCount | 条目数（不含分隔线） | — | int |
 | show | 在宿主 (x,y) 处弹出；空菜单抛 IAE | Component invoker, int x, int y | void |
 | close | 立即关闭（未显示时幂等） | — | void |

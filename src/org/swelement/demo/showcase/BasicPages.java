@@ -520,6 +520,24 @@ public final class BasicPages {
                 ShowcaseSections.interactionArea(AstMessages.get("demo.tag.closed-tip"),
                     row(null, tagHost, tagEcho))
         ));
+
+        // ---- 运行时 setType（W10 批次 D）：芯片底/边/字色 paint 期按当前 type 从 token
+        //     派生——setType 赋值 + repaint 即生效（此前换色系只能销毁重建）；
+        //     配套 getType() 读口回显当前类型枚举名。
+        final AstTag w10Tag = new AstTag(AstMessages.get("demo.tag.w10-running"), AstTag.Type.SUCCESS, false);
+        final JLabel w10TagEcho = lbl(AstMessages.getFmt("demo.tag.w10-echo", "SUCCESS"));
+        AstButton w10TagToggle = new AstButton(AstMessages.get("demo.tag.w10-toggle"), AstButton.Type.PRIMARY, false);
+        w10TagToggle.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                boolean running = w10Tag.getType() == AstTag.Type.SUCCESS;
+                w10Tag.setType(running ? AstTag.Type.DANGER : AstTag.Type.SUCCESS);
+                w10Tag.setText(AstMessages.get(running ? "demo.tag.w10-stopped" : "demo.tag.w10-running"));
+                w10TagEcho.setText(AstMessages.getFmt("demo.tag.w10-echo", w10Tag.getType().name()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.tag.w10-tip"),
+                row(null, w10Tag, w10TagToggle, w10TagEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstTag 页）：三类型 + plain 一行标签。 */
@@ -617,6 +635,29 @@ public final class BasicPages {
         p.add(section(AstMessages.get("demo.card.header-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.card.header-tip"),
                     row(null, fixed(device, 300, 130), cardEcho))
+        ));
+
+        // ---- 运行时 setTitle（W10 批次 D）：标题由 paintComponent 自绘（无标题子标签）
+        //     ——改字段 + revalidate + repaint；空串即无头卡片（标题栏出现/消失改变布局
+        //     几何，故 revalidate 必须）。null 落空串，getTitle() 回显当前标题。
+        final AstCard w10Card = new AstCard(AstMessages.get("demo.card.w10-title"));
+        JPanel w10Body = new JPanel(new GridLayout(2, 1, 0, 4));
+        w10Body.setOpaque(false);
+        w10Body.add(lbl(AstMessages.get("demo.card.program")));
+        w10Body.add(lbl(AstMessages.get("demo.card.load")));
+        w10Card.setContent(w10Body);
+        final JLabel w10CardEcho = lbl(AstMessages.getFmt("demo.card.w10-echo",
+                AstMessages.get("demo.card.w10-title")));
+        AstButton w10CardToggle = new AstButton(AstMessages.get("demo.card.w10-toggle"), AstButton.Type.PRIMARY, false);
+        w10CardToggle.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                boolean headed = w10Card.getTitle().length() > 0;
+                w10Card.setTitle(headed ? "" : AstMessages.get("demo.card.w10-title"));
+                w10CardEcho.setText(AstMessages.getFmt("demo.card.w10-echo", w10Card.getTitle()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.card.w10-tip"),
+                row(null, fixed(w10Card, 300, 130), w10CardToggle, w10CardEcho)
         ));
         return p;
     }

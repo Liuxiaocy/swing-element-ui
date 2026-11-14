@@ -29,6 +29,26 @@ grid.add(new JTextField(10), 2);     // 跨 2 列（span 越界抛 IAE）
 - `AstGrid(columns)`：columns ∈ [1,8]，越界抛 IAE；
 - `AstGrid(columns, hGap, vGap)`：全参构造（间距档位，默认均 MD）。
 
+## 运行时列数（W10）
+
+`setColumns` 运行时改列数（栅格重排）：分箱/首选尺寸/排布每次均按列数现算，故实现为
+改列数 + revalidate + repaint，**不重挂任何子项**——子项及其顺序、可见性不变
+（重复 `add(c, span)` 会令子项从容器消失的既有陷阱零接触）。新列数小于既有子项 span 时，
+该子项在布局期按列数钳制为满行宽（不越容器）。列数界 1..8 与构造器同口径，越界抛
+IllegalArgumentException（抛出时列数不变）。
+
+```java
+import javax.swing.JTextField;
+import org.swelement.ui.AstGrid;
+
+AstGrid grid = new AstGrid(2);
+grid.add(new JTextField(10));
+grid.add(new JTextField(10));
+grid.add(new JTextField(10), 2);      // 末项跨 2 列
+grid.setColumns(1);                   // 栅格重排：按 1 列现算分箱/首选尺寸（不重挂子项；span 2 钳制为满行宽）
+// grid.setColumns(9);                // 抛 IAE（"columns: 9"——界 1..8），列数不变
+```
+
 对照：非等宽的自然排布见 [Row](row.md)/[Column](column.md)；Grid 适合「N 列等宽表单」
 结构位。
 

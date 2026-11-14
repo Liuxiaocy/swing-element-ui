@@ -272,7 +272,91 @@ public final class NavPages {
         p.add(caption(AstMessages.get("demo.contextmenu.section")));
         p.add(row(null, fixed(table, 860, 120)));
         p.add(row(null, echo));
+
+        // ---- 运行时条目变更（W10 批次 D）：setItemEnabled 等值替换启停（禁用项可见、
+        //      静音灰、点击/Enter 不触发）/ removeItem 摘条目（正显示时弹层经 relayout
+        //      按原锚点重装配，不重播入场动画）/ clear 清空（空菜单 show 本就 IAE——
+        //      此处右键触发按 getItemCount 守卫）。条目序不含分隔线，与 getItemCount 同口径。
+        final AstContextMenu w10Menu = new AstContextMenu();
+        final JLabel w10MenuEcho = lbl(AstMessages.getFmt("demo.contextmenu.w10-echo", 4, "—"));
+        fillW10Menu(w10Menu, w10MenuEcho);
+        final JPanel w10Host = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        w10Host.setPreferredSize(new java.awt.Dimension(420, 56));
+        w10Host.setMaximumSize(new java.awt.Dimension(420, 56));
+        w10Host.setBorder(javax.swing.BorderFactory.createDashedBorder(
+                ThemeManager.getCurrent().getBorderBase()));
+        w10Host.add(lbl(AstMessages.get("demo.contextmenu.w10-host")));
+        w10Host.addMouseListener(new java.awt.event.MouseAdapter() {
+            private void maybeShow(java.awt.event.MouseEvent e) {
+                if (!e.isPopupTrigger() || w10Menu.isShowing()) return;
+                if (w10Menu.getItemCount() == 0) {   // 空菜单 show 抛 IAE——demo 侧守卫（库口径不变）
+                    w10MenuEcho.setText(AstMessages.getFmt("demo.contextmenu.w10-echo", 0,
+                            AstMessages.get("demo.contextmenu.w10-cleared")));
+                    return;
+                }
+                w10Menu.show(w10Host, e.getX(), e.getY());
+            }
+            @Override public void mousePressed(java.awt.event.MouseEvent e) { maybeShow(e); }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) { maybeShow(e); }
+        });
+        final boolean[] exportOn = {true};
+        AstButton w10ToggleExport = new AstButton(AstMessages.get("demo.contextmenu.w10-disable"), AstButton.Type.PRIMARY, false);
+        w10ToggleExport.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                exportOn[0] = !exportOn[0];
+                w10ToggleExport.setText(AstMessages.get(exportOn[0]
+                        ? "demo.contextmenu.w10-disable" : "demo.contextmenu.w10-enable"));
+                w10Menu.setItemEnabled(1, exportOn[0]);   // 条目序不含分隔线：「导出」= 第 2 项
+                w10MenuEcho.setText(AstMessages.getFmt("demo.contextmenu.w10-echo", w10Menu.getItemCount(),
+                        AstMessages.get(exportOn[0] ? "demo.contextmenu.w10-enabled" : "demo.contextmenu.w10-disabled")));
+            }
+        });
+        AstButton w10RemoveLast = new AstButton(AstMessages.get("demo.contextmenu.w10-remove"), AstButton.Type.DEFAULT, false);
+        w10RemoveLast.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w10Menu.getItemCount() == 0) return;
+                w10Menu.removeItem(w10Menu.getItemCount() - 1);
+                w10MenuEcho.setText(AstMessages.getFmt("demo.contextmenu.w10-echo", w10Menu.getItemCount(),
+                        AstMessages.get("demo.contextmenu.w10-removed")));
+            }
+        });
+        AstButton w10ClearMenu = new AstButton(AstMessages.get("demo.contextmenu.w10-clear"), AstButton.Type.DEFAULT, false);
+        w10ClearMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w10Menu.clear();
+                w10MenuEcho.setText(AstMessages.getFmt("demo.contextmenu.w10-echo", w10Menu.getItemCount(),
+                        AstMessages.get("demo.contextmenu.w10-cleared")));
+            }
+        });
+        AstButton w10RebuildMenu = new AstButton(AstMessages.get("demo.contextmenu.w10-rebuild"), AstButton.Type.DEFAULT, false);
+        w10RebuildMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w10Menu.clear();                    // 幂等清场防重复追加分隔线
+                fillW10Menu(w10Menu, w10MenuEcho);  // clear 后再 addItem 即可照常 show（常驻装配）
+                w10MenuEcho.setText(AstMessages.getFmt("demo.contextmenu.w10-echo", w10Menu.getItemCount(),
+                        AstMessages.get("demo.contextmenu.w10-rebuilt")));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.contextmenu.w10-tip"),
+                row(null, w10Host, w10ToggleExport, w10RemoveLast, w10ClearMenu, w10RebuildMenu, w10MenuEcho)
+        ));
         return p;
+    }
+    /** W10 条目变更景菜单装配：复制 / 导出 / 查看 + 分隔线 + 危险项报废（点击回显动作名）。 */
+    private static void fillW10Menu(final AstContextMenu menu, final JLabel echo) {
+        menu.addItem(AstMessages.get("demo.contextmenu.copy-row"), new Runnable() {
+            public void run() { echo.setText(AstMessages.get("demo.contextmenu.copied-action")); }
+        });
+        menu.addItem(AstMessages.get("demo.contextmenu.export-csv"), new Runnable() {
+            public void run() { echo.setText(AstMessages.get("demo.contextmenu.export-csv")); }
+        });
+        menu.addItem(AstMessages.get("demo.contextmenu.view-route"), new Runnable() {
+            public void run() { echo.setText(AstMessages.get("demo.contextmenu.view-route")); }
+        });
+        menu.addDivider();
+        menu.addItemDanger(AstMessages.get("demo.contextmenu.scrap"), new Runnable() {
+            public void run() { echo.setText(AstMessages.get("demo.contextmenu.scrap")); }
+        });
     }
     private static JComponent demoWizard() {
         final AstWizard wizard = new AstWizard();
@@ -766,6 +850,36 @@ public final class NavPages {
         p.add(ShowcaseSections.themeCompare("AstSegmented", new Supplier<JComponent>() {
             public JComponent get() { return segmentedCompareUnit(); }
         }));
+
+        // ---- 运行时段变更（W10 批次 D）：removeItem 删选中段→钳剩余末位（程序性复位，
+        //      不发 selection 事件——监听方按需主动读 getSelectedIndex）；setItems 批量
+        //      替换＝clearItems + 逐 addItem，选中复位 -1（null 数组抛 IAE）。
+        final AstSegmented w10Seg = new AstSegmented();
+        w10Seg.addItem(AstMessages.get("demo.common.day")).addItem(AstMessages.get("demo.common.week"))
+              .addItem(AstMessages.get("demo.common.month"));
+        w10Seg.setSelectedIndex(1);
+        final JLabel w10SegEcho = lbl(AstMessages.getFmt("demo.segmented.w10-echo", 3, 1));
+        AstButton w10SegRemove = new AstButton(AstMessages.get("demo.segmented.w10-remove"), AstButton.Type.PRIMARY, false);
+        w10SegRemove.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int sel = w10Seg.getSelectedIndex();
+                if (sel >= 0) w10Seg.removeItem(sel);   // 删选中段：选中钳剩余末位（删空 → -1）
+                w10SegEcho.setText(AstMessages.getFmt("demo.segmented.w10-echo",
+                        w10Seg.getItemCount(), w10Seg.getSelectedIndex()));
+            }
+        });
+        AstButton w10SegReset = new AstButton(AstMessages.get("demo.segmented.w10-reset"), AstButton.Type.DEFAULT, false);
+        w10SegReset.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w10Seg.setItems(AstMessages.get("demo.segmented.w10-q1"),
+                        AstMessages.get("demo.segmented.w10-q2"), AstMessages.get("demo.segmented.w10-q3"));
+                w10SegEcho.setText(AstMessages.getFmt("demo.segmented.w10-echo",
+                        w10Seg.getItemCount(), w10Seg.getSelectedIndex()));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.segmented.w10-tip"),
+                row(null, w10Seg, w10SegRemove, w10SegReset, w10SegEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstSegmented 页）：文字段 + 禁用段。 */

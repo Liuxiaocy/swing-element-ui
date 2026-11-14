@@ -65,11 +65,33 @@ c.removeChangeListener(onOpen);     // 成对注销
 | accordion | 手风琴模式（同时仅一个展开） | boolean | true / false | false |
 | items | 面板集合（addItem 追加） | — | — | — |
 
+## 运行时项变更（W10）
+
+`removeItem` / `clearItems` 运行时增删折叠项。展开状态挂在项本体上（isOpen 随项走）：
+删除后其余项的展开语义按新序自然重映射——原 idx 之后的项 `isOpen(newIdx-1)` 语义不变；
+项内捕获的标题点击索引随位移重标定（点标题 toggle 的恒是新序索引）。程序性结构变更
+**不发** change 事件（与 AstSegmented 选中钳制同口径）：监听方按需主动读 `getOpenIndices()` 取新序。
+
+```java
+import org.swelement.ui.AstCollapse;
+import javax.swing.JLabel;
+
+AstCollapse c = new AstCollapse();
+c.addItem("标题一", new JLabel("内容一"));
+c.addItem("标题二", new JLabel("内容二"));
+c.expand(1);                         // 展开「标题二」
+c.removeItem(0);                     // 删首项：「标题二」位移到 idx 0，展开状态保持
+int[] open = c.getOpenIndices();     // → [0]（不发 change 事件——按需主动读）
+c.clearItems();                      // 全清：项面板与间距 strut 一并摘除，展开状态随项消失
+```
+
 ## Collapse 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | addItem | 追加面板（title / content 不可为 null） | String title, JComponent content | void |
+| removeItem | 移除第 idx 个折叠项（W10：展开语义按新序重映射、标题点击索引重标定；程序性变更不发 change 事件；越界抛 IndexOutOfBoundsException） | int idx | void |
+| clearItems | 清空全部折叠项（W10：不发 change 事件） | — | void |
 | setAccordion | 设置手风琴模式 | boolean a | void |
 | isAccordion | 是否手风琴模式 | — | boolean |
 | expand | 展开指定面板（越界抛 IndexOutOfBoundsException） | int idx | void |

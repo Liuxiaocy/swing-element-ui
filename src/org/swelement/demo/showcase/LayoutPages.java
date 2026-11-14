@@ -344,6 +344,28 @@ public final class LayoutPages {
         }
         s.getContentColumn().add(tight, AstColumn.FILL_WIDTH);
 
+        // ---- 运行时 setColumns（W10 批次 D）：分箱/首选尺寸/排布每次按列数现算——改
+        //      列数 + revalidate + repaint，不重挂任何子项（重复 add(c, span) 令子项
+        //      消失的既有陷阱零接触）；新列数小于既有 span 时布局期按列数钳制为满行宽
+        //      （末格 span 2 在 1 列下占满整行）。列数界 1..8，与构造器同口径。
+        final AstGrid w10Grid = new AstGrid(2);
+        for (int i = 0; i < 5; i++) {
+            w10Grid.add(fillCell(AstMessages.getFmt("demo.layout.cell", i + 1)));
+        }
+        w10Grid.add(fillCell(AstMessages.get("demo.grid.w10-last")), 2);   // 末格跨 2 列（收窄时钳制）
+        final JLabel w10GridEcho = lbl(AstMessages.getFmt("demo.grid.w10-echo", 2));
+        final int[] w10GridCols = {2};
+        AstButton w10GridBtn = new AstButton(AstMessages.get("demo.grid.w10-toggle"), AstButton.Type.PRIMARY, false);
+        w10GridBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w10GridCols[0] = w10GridCols[0] == 2 ? 3 : (w10GridCols[0] == 3 ? 1 : 2);   // 2 → 3 → 1 循环
+                w10Grid.setColumns(w10GridCols[0]);
+                w10GridEcho.setText(AstMessages.getFmt("demo.grid.w10-echo", w10GridCols[0]));
+            }
+        });
+        s.getContentColumn().add(w10Grid, AstColumn.FILL_WIDTH);
+        s.getContentColumn().add(row(null, w10GridBtn, w10GridEcho));
+
         // 双列表单：4 字段两行铺开 + 动作行（提交触发整表校验回显）
         final AstForm form = new AstForm();
         form.setColumns(2);

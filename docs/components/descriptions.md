@@ -52,18 +52,37 @@ d.setBorderVisible(false);                     // 无边框形态（再传 true 
 d.setLabelAlign(AstDescriptions.Align.RIGHT);  // LEFT / CENTER / RIGHT（默认 LEFT）
 ```
 
+## 运行时列数（W10）
+
+`setColumns` 运行时改列数：条目数据不动，排布（简单换行）、列槽等分与首选宽全部按新列数
+在下一次布局/绘制时现算——重排复用既有装配路径，无重建。既有条目 span > 新列数时按列数
+钳制（addItem 同口径，渲染占满整行）。columns < 1 抛 IllegalArgumentException（消息附值，
+同构造器口径；抛出时列数不变）。
+
+```java
+import org.swelement.ui.AstDescriptions;
+
+AstDescriptions d = new AstDescriptions(3);
+d.addItem("批次号", "L2024-001");
+d.addItem("工艺路线", "切片→倒角→研磨", 2);
+d.addItem("备注", "紧急插单", 3);       // 跨 3 列
+d.setColumns(2);                       // 收窄：条目不动按 2 列重排；既有 span > 2 钳制为满行宽
+int cols = d.getColumns();             // → 2
+// d.setColumns(0);                    // 抛 IAE（"columns must be >= 1: 0"），列数不变
+```
+
 ## Descriptions 方法
 
 | 方法 | 说明 |
 |---|---|
 | `AstDescriptions(int columns)` | 构造：列数 ≥1（<1 抛 IllegalArgumentException，消息附值） |
+| `setColumns(int)` / `getColumns()` | 运行时改列数（W10：排布/列槽等分/首选宽按新列数现算，无重建；既有 span 超列数按列数钳制；<1 抛 IAE）/ 当前列数 |
 | `setTitle(String)` / `getTitle()` | 可选标题：null = 无标题；标题带 = titleFont 行高 + spaceSm，内容区随之下移 |
 | `setBorderVisible(boolean)` / `isBorderVisible()` | 边框/无边框两形态切换，默认边框 |
 | `setLabelAlign(Align)` / `getLabelAlign()` | 标签三档对齐（null 抛 IAE）；value 恒 LEFT |
 | `addItem(String label, String value)` | 追加单列条目：label 非 null（IAE）；value 可 null（渲染空串） |
 | `addItem(String label, String value, int span)` | 追加跨列条目：span ≥1（<1 抛 IAE，消息附值），span > 列数钳制为列数（渲染占满整行） |
 | `clearItems()` / `getItemCount()` | 清空全部条目（清空后可重填）/ 当前条目数 |
-| `getColumns()` | 列数（构造固定） |
 | `getToolTipText(MouseEvent)` | 截断项悬停返回完整内容（label/value 被省略号截断时；均截断拼接 "label：value"）；未截断返回 null——内容显示硬规则 |
 | `getPreferredSize()` | 2×内边距（spaceMd 系）+ 标题带 + 行数×32（无边框形态行间另加 spaceSm） |
 

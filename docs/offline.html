@@ -2115,6 +2115,20 @@ table.setContextMenu(batchMenu);   // 挂载；table.setContextMenu(null) 撤销
 <tr><td>禁用项</td><td>静音灰（AA 派生，≥4.5:1）</td></tr>
 </table>
 <p>全部文字状态（常规 / hover / 危险 / 禁用）对弹层底与 hover 底均满足 WCAG AA（≥4.5:1），light/dark 双主题由 selfCheck 断言背书。</p>
+<h2>运行时条目变更（W10）</h2>
+<p><code>removeItem</code> / <code>clear</code> / <code>setItemEnabled</code> 运行时变更条目序列。菜单面板与弹层是常驻装配（每次 paint/getPreferredSize 直读条目序列），摘除即自动反映；正显示时经 relayout 按原锚点重装配（重算首选尺寸 + 重新定位，不重播入场动画）；摘除后为空且正显示时直接关闭（空菜单 show 本就 IAE，同口径）。程序性结构变更：激活行复位为无，不发任何事件（菜单无事件面）。</p>
+<pre><code>import org.swelement.ui.AstContextMenu;
+
+AstContextMenu menu = new AstContextMenu();
+menu.addItem("复制", () -> { })
+    .addItem("导出", () -> { }, false)   // 禁用项：可见、灰、不可触发
+    .addDivider()
+    .addItemDanger("报废", () -> { });
+int n = menu.getItemCount();             // → 3（分隔线不计入条目序）
+menu.setItemEnabled(1, true);            // 启停「导出」：等值替换（位次与其余字段原样，仅换 enabled）
+menu.removeItem(2);                      // 摘「报废」（条目序 2；n → 2）
+menu.clear();                            // 清空全部条目与分隔线（键盘绑定保留；正显示则关闭）
+menu.addItem("复制", () -> { });         // clear 后再 addItem 即可照常 show（空菜单 show 仍抛 IAE）</code></pre>
 <h2>ContextMenu 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
@@ -2122,6 +2136,9 @@ table.setContextMenu(batchMenu);   // 挂载；table.setContextMenu(null) 撤销
 <tr><td>addItem</td><td>追加条目并可指定可用态</td><td>String label, Runnable action, boolean enabled</td><td>this（链式）</td></tr>
 <tr><td>addItemDanger</td><td>追加危险项（dangerText 色）</td><td>String label, Runnable action</td><td>this（链式）</td></tr>
 <tr><td>addDivider</td><td>追加分隔线</td><td>—</td><td>this（链式）</td></tr>
+<tr><td>removeItem</td><td>移除第 index 个条目（W10：条目序不含分隔线；正显示时弹层原锚点重装配；越界抛 IndexOutOfBoundsException）</td><td>int index</td><td>void</td></tr>
+<tr><td>clear</td><td>清空全部条目与分隔线（W10：键盘绑定保留；正显示则关闭）</td><td>—</td><td>void</td></tr>
+<tr><td>setItemEnabled</td><td>运行时启停条目（W10：等值替换，仅换 enabled——与构造期 addItem(label, action, false) 同语义；越界抛 IndexOutOfBoundsException）</td><td>int index, boolean enabled</td><td>void</td></tr>
 <tr><td>getItemCount</td><td>条目数（不含分隔线）</td><td>—</td><td>int</td></tr>
 <tr><td>show</td><td>在宿主 (x,y) 处弹出；空菜单抛 IAE</td><td>Component invoker, int x, int y</td><td>void</td></tr>
 <tr><td>close</td><td>立即关闭（未显示时幂等）</td><td>—</td><td>void</td></tr>
@@ -3006,6 +3023,16 @@ card.addHeaderAction(new AstButton("删除", AstButton.DANGER, false));</code></
 <tr><td>shadow</td><td>阴影模式</td><td>Shadow</td><td>ALWAYS、HOVER、NEVER</td><td>NEVER</td></tr>
 <tr><td>contentGap</td><td>多内容相邻间距（px）</td><td>int</td><td>≥ 0</td><td>16（DEFAULT_CONTENT_GAP）</td></tr>
 </table>
+<h2>运行时标题（W10）</h2>
+<p><code>setTitle</code> 运行时更新卡片标题：标题由 <code>paintComponent</code> 直接自绘（无标题子标签），实现即改字段 + revalidate + repaint。null 按空串处理（对齐 Swing setText 惯例与构造器同口径）；空标题即无头卡片（不绘标题栏、内容区顶置），标题栏出现/消失改变布局几何，故 revalidate 必须。</p>
+<pre><code>import org.swelement.ui.AstCard;
+import javax.swing.JPanel;
+
+AstCard card = new AstCard("工单 WO-2609-018");
+card.setContent(new JPanel());
+card.setTitle("");                     // 切无头卡片（标题栏消失，内容区顶置）
+card.setTitle("工单 WO-2609-018");     // 切回有头（布局几何随之）
+String t = card.getTitle();            // → "工单 WO-2609-018"</code></pre>
 <h2>Card 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
@@ -3016,6 +3043,7 @@ card.addHeaderAction(new AstButton("删除", AstButton.DANGER, false));</code></
 <tr><td>setContent</td><td>纵向堆叠多个内容组件并管理间距（空数组/含 null 抛 IAE）</td><td>JComponent... parts</td><td>void</td></tr>
 <tr><td>setContentGap / getContentGap</td><td>多内容间距（修改后自动重建堆叠）</td><td>int gap</td><td>void / int</td></tr>
 <tr><td>setShadow / getShadow</td><td>阴影模式（运行时切换，几何与首选尺寸同步）</td><td>Shadow s</td><td>void / Shadow</td></tr>
+<tr><td>setTitle / getTitle</td><td>运行时更新标题（W10：标题自绘，改字段 + revalidate + repaint；null 落空串即无头卡片，无头↔有头随之切换）/ 当前标题</td><td>String title / —</td><td>void / String</td></tr>
 <tr><td>addHeaderAction</td><td>标题栏右侧添加操作按钮</td><td>JComponent c</td><td>void</td></tr>
 <tr><td>isHeadless / getTitle / isBordered</td><td>无头卡片 / 标题 / 边框查询</td><td>—</td><td>boolean / String / boolean</td></tr>
 <tr><td>getContent / getContentContainer</td><td>当前内容组件 / 内容容器（多参时为内部堆叠容器）</td><td>—</td><td>JComponent</td></tr>
@@ -3046,7 +3074,7 @@ slides.add(new AstCarousel.SlidePainter() { public void paint(Graphics2D g, int 
     g.fillRect(0, 0, w, h);
 } });
 AstCarousel carousel = new AstCarousel(slides);</code></pre>
-<p>组件固定高度 220px（首选 480×220、最小 280×220），幻灯片横向排列，切换经 300ms easeInOut 动画滑动到位。</p>
+<p>组件固定高度 220px（未显式设置时首选 480×220、最小 280×220；W10 起可用 <code>setHeight</code> 运行时改首选/最小高度——显式 setPreferredSize / setMinimumSize 仍优先），幻灯片横向排列，切换经 300ms easeInOut 动画滑动到位。</p>
 <h2>切换控制</h2>
 <p><code>next</code> / <code>prev</code> 循环切换，<code>goTo</code> 跳转指定索引（越界抛 IndexOutOfBoundsException）。</p>
 <pre><code>import org.swelement.ui.AstCarousel;
@@ -3067,7 +3095,7 @@ int current = carousel.getCurrent();  // 当前幻灯片索引（0 起）
 int count = carousel.getSlideCount(); // 幻灯片总数</code></pre>
 <p>鼠标悬停容器时显示左右圆形导航箭头，点击箭头或容器左右边缘 44px 区域也可切换；底部指示点标示当前页（当前页为主色长椭圆，其余为圆点）。</p>
 <h2>自动播放</h2>
-<p><code>setAutoplay(true)</code> 每 3 秒切换下一张并循环；鼠标悬停容器时暂停，移出恢复。</p>
+<p><code>setAutoplay(true)</code> 每 3 秒切换下一张并循环；鼠标悬停容器时暂停，移出恢复。间隔可经 <code>setInterval</code> 运行时调整（W10，默认 3000ms；计时器正在跑时按新间隔重臂）。</p>
 <pre><code>import org.swelement.ui.AstCarousel;
 import java.awt.Graphics2D;
 
@@ -3094,22 +3122,47 @@ slides.add(new AstCarousel.SlidePainter() { public void paint(Graphics2D g, int 
     g.drawString("轮播大标题", 24, 60);
 } });
 AstCarousel carousel = new AstCarousel(slides);</code></pre>
+<h2>运行时参数与幻灯片变更（W10）</h2>
+<p>四组运行时口：<code>setInterval</code>（自动播放间隔——计时器正在跑时按新间隔<b>重臂</b>：停表再起、节奏自此刻重计，悬停暂停语义不变；未在跑时只记录，下次起表生效）/ <code>setHeight</code>（首选与最小尺寸的高取本值，宽仍 480/280；显式 setPreferredSize / setMinimumSize 优先于本值）/ <code>setSlides</code>（整体替换，当前张复位 0，直接落位不播滑动动画）/ <code>addSlide</code>·<code>removeSlide</code>（当前张序随之校正：移当前张之前的张 → 张序减一；移当前张 → 指向顺位补上的后一张，原为末张则钳到新末张）。<b>删空的空态</b>：<code>getSlideCount()</code>==0、<code>getCurrent()</code==-1，next/prev 无操作、goTo 抛 IndexOutOfBoundsException、只绘空底，<code>addSlide</code> 后恢复（当前张归 0）。</p>
+<pre><code>import org.swelement.ui.AstCarousel;
+import java.util.ArrayList;
+import java.util.List;
+
+AstCarousel.SlidePainter blank = (g, w, h) -> { };   // 空绘制（示意）
+List&lt;AstCarousel.SlidePainter&gt; slides = new ArrayList&lt;AstCarousel.SlidePainter&gt;();
+slides.add(blank);
+slides.add(blank);
+AstCarousel carousel = new AstCarousel(slides);
+carousel.setInterval(1000);              // 间隔 1s（计时器在跑则重臂；autoplay 关闭时只记录）
+int interval = carousel.getInterval();   // → 1000
+carousel.setHeight(320);                 // 首选 480×320、最小 280×320（宽不动）
+carousel.addSlide(blank);                // 末尾追加：当前张不变（张数 → 3）
+carousel.removeSlide(2);                 // 移除末张：当前张序随之校正
+carousel.removeSlide(0);
+carousel.removeSlide(0);                 // 删空 → 空态
+int cur = carousel.getCurrent();         // → -1（next/prev 无操作；addSlide 后归 0 恢复）</code></pre>
 <h2>Carousel 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
 <tr><td>slides</td><td>幻灯片列表（构造入参）</td><td>List&amp;lt;SlidePainter&amp;gt;</td><td>—</td><td>必填（非空且不含 null）</td></tr>
 <tr><td>autoplay</td><td>自动播放开关</td><td>boolean</td><td>—</td><td>false</td></tr>
+<tr><td>interval</td><td>自动播放间隔（setInterval 可改，W10）</td><td>int</td><td>&amp;gt; 0</td><td>3000</td></tr>
 </table>
 <h2>Carousel 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>AstCarousel</td><td>构造走马灯（slides 为 null/空/含 null 抛 IAE）</td><td>List&amp;lt;SlidePainter&amp;gt; slides</td><td>—</td></tr>
-<tr><td>next</td><td>切换到下一张（循环）</td><td>—</td><td>void</td></tr>
-<tr><td>prev</td><td>切换到上一张（循环）</td><td>—</td><td>void</td></tr>
+<tr><td>next</td><td>切换到下一张（循环；空列表无操作）</td><td>—</td><td>void</td></tr>
+<tr><td>prev</td><td>切换到上一张（循环；空列表无操作）</td><td>—</td><td>void</td></tr>
 <tr><td>goTo</td><td>跳转到指定索引（越界抛 IndexOutOfBoundsException）</td><td>int idx</td><td>void</td></tr>
-<tr><td>getCurrent</td><td>当前幻灯片索引</td><td>—</td><td>int</td></tr>
+<tr><td>getCurrent</td><td>当前幻灯片索引（空态 -1）</td><td>—</td><td>int</td></tr>
 <tr><td>getSlideCount</td><td>幻灯片总数</td><td>—</td><td>int</td></tr>
 <tr><td>setAutoplay / isAutoplay</td><td>自动播放开关（3 秒间隔，悬停暂停）</td><td>boolean on</td><td>void / boolean</td></tr>
+<tr><td>setInterval / getInterval</td><td>自动播放间隔（W10：计时器在跑时重臂；≤0 抛 IAE）/ 当前间隔（默认 3000）</td><td>int millis / —</td><td>void / int</td></tr>
+<tr><td>setHeight</td><td>首选/最小高度（W10：&gt;0，否则抛 IAE；显式 setPreferredSize/setMinimumSize 优先）</td><td>int height</td><td>void</td></tr>
+<tr><td>setSlides</td><td>整体替换幻灯片（W10：非 null、非空、不含 null——同构造器口径，内容被拷贝；当前张复位 0）</td><td>List&lt;SlidePainter&gt; newSlides</td><td>void</td></tr>
+<tr><td>addSlide</td><td>末尾追加一张（W10：当前张不变；空态下追加则当前张归 0；null 抛 IAE）</td><td>SlidePainter slide</td><td>void</td></tr>
+<tr><td>removeSlide</td><td>移除指定张（W10：当前张序随之校正；删空进入空态；越界抛 IndexOutOfBoundsException）</td><td>int index</td><td>void</td></tr>
 <tr><td>slideTitleFont</td><td>幻灯片大标题字体（静态方法）</td><td>—</td><td>Font</td></tr>
 <tr><td>addSlideClickListener / removeSlideClickListener</td><td>注册 / 注销幻灯片点击监听（W6 批次 B）——mouseReleased 左键无拖拽且落点在幻灯片主体时回调当前张序；箭头手势边带与指示点带除外（既有翻页手势优先）；A5 弱引用多播</td><td>Consumer&lt;Integer&gt;</td><td>void</td></tr>
 </table>
@@ -3528,10 +3581,24 @@ c.addChangeListener(openIndices -&gt; System.out.println("当前展开：" + Arr
 <tr><td>accordion</td><td>手风琴模式（同时仅一个展开）</td><td>boolean</td><td>true / false</td><td>false</td></tr>
 <tr><td>items</td><td>面板集合（addItem 追加）</td><td>—</td><td>—</td><td>—</td></tr>
 </table>
+<h2>运行时项变更（W10）</h2>
+<p><code>removeItem</code> / <code>clearItems</code> 运行时增删折叠项。展开状态挂在项本体上（isOpen 随项走）：删除后其余项的展开语义按新序自然重映射——原 idx 之后的项 <code>isOpen(newIdx-1)</code> 语义不变；项内捕获的标题点击索引随位移重标定（点标题 toggle 的恒是新序索引）。程序性结构变更<b>不发</b> change 事件（与 AstSegmented 选中钳制同口径）：监听方按需主动读 <code>getOpenIndices()</code> 取新序。</p>
+<pre><code>import org.swelement.ui.AstCollapse;
+import javax.swing.JLabel;
+
+AstCollapse c = new AstCollapse();
+c.addItem("标题一", new JLabel("内容一"));
+c.addItem("标题二", new JLabel("内容二"));
+c.expand(1);                         // 展开「标题二」
+c.removeItem(0);                     // 删首项：「标题二」位移到 idx 0，展开状态保持
+int[] open = c.getOpenIndices();     // → [0]（不发 change 事件——按需主动读）
+c.clearItems();                      // 全清：项面板与间距 strut 一并摘除，展开状态随项消失</code></pre>
 <h2>Collapse 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>addItem</td><td>追加面板（title / content 不可为 null）</td><td>String title, JComponent content</td><td>void</td></tr>
+<tr><td>removeItem</td><td>移除第 idx 个折叠项（W10：展开语义按新序重映射、标题点击索引重标定；程序性变更不发 change 事件；越界抛 IndexOutOfBoundsException）</td><td>int idx</td><td>void</td></tr>
+<tr><td>clearItems</td><td>清空全部折叠项（W10：不发 change 事件）</td><td>—</td><td>void</td></tr>
 <tr><td>setAccordion</td><td>设置手风琴模式</td><td>boolean a</td><td>void</td></tr>
 <tr><td>isAccordion</td><td>是否手风琴模式</td><td>—</td><td>boolean</td></tr>
 <tr><td>expand</td><td>展开指定面板（越界抛 IndexOutOfBoundsException）</td><td>int idx</td><td>void</td></tr>
@@ -4384,6 +4451,17 @@ d.addItem("批次号", "L2024-001");
 d.addItem("工序", "切片");
 d.setBorderVisible(false);                     // 无边框形态（再传 true 切回）
 d.setLabelAlign(AstDescriptions.Align.RIGHT);  // LEFT / CENTER / RIGHT（默认 LEFT）</code></pre>
+<h2>运行时列数（W10）</h2>
+<p><code>setColumns</code> 运行时改列数：条目数据不动，排布（简单换行）、列槽等分与首选宽全部按新列数在下一次布局/绘制时现算——重排复用既有装配路径，无重建。既有条目 span &gt; 新列数时按列数钳制（addItem 同口径，渲染占满整行）。columns &lt; 1 抛 IllegalArgumentException（消息附值，同构造器口径；抛出时列数不变）。</p>
+<pre><code>import org.swelement.ui.AstDescriptions;
+
+AstDescriptions d = new AstDescriptions(3);
+d.addItem("批次号", "L2024-001");
+d.addItem("工艺路线", "切片→倒角→研磨", 2);
+d.addItem("备注", "紧急插单", 3);       // 跨 3 列
+d.setColumns(2);                       // 收窄：条目不动按 2 列重排；既有 span &gt; 2 钳制为满行宽
+int cols = d.getColumns();             // → 2
+// d.setColumns(0);                    // 抛 IAE（"columns must be &gt;= 1: 0"），列数不变</code></pre>
 <h2>Descriptions 方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
@@ -4394,7 +4472,7 @@ d.setLabelAlign(AstDescriptions.Align.RIGHT);  // LEFT / CENTER / RIGHT（默认
 <tr><td><code>addItem(String label, String value)</code></td><td>追加单列条目：label 非 null（IAE）；value 可 null（渲染空串）</td></tr>
 <tr><td><code>addItem(String label, String value, int span)</code></td><td>追加跨列条目：span ≥1（&lt;1 抛 IAE，消息附值），span &gt; 列数钳制为列数（渲染占满整行）</td></tr>
 <tr><td><code>clearItems()</code> / <code>getItemCount()</code></td><td>清空全部条目（清空后可重填）/ 当前条目数</td></tr>
-<tr><td><code>getColumns()</code></td><td>列数（构造固定）</td></tr>
+<tr><td><code>setColumns(int)</code> / <code>getColumns()</code></td><td>运行时改列数（W10：排布/列槽等分/首选宽按新列数现算，无重建；既有 span 超列数按列数钳制；&lt;1 抛 IAE）/ 当前列数</td></tr>
 <tr><td><code>getToolTipText(MouseEvent)</code></td><td>截断项悬停返回完整内容（label/value 被省略号截断时；均截断拼接 "label：value"）；未截断返回 null——内容显示硬规则</td></tr>
 <tr><td><code>getPreferredSize()</code></td><td>2×内边距（spaceMd 系）+ 标题带 + 行数×32（无边框形态行间另加 spaceSm）</td></tr>
 </table>
@@ -5601,11 +5679,23 @@ gauge.setLabel("完成率");
 gauge.setThresholds(60, 85);   // 可选：警告/危险分段点（钳制后须 warn &lt; danger）
 gauge.setColor(Color.ORANGE);  // 可选：单色模式（null 回三段语义色）
 gauge.setValue(85);</code></pre>
+<h2>运行时量程（W10）</h2>
+<p><code>setRange</code> 运行时改量程：刻度标签缓存失效（下一帧按新量程重建）；当前值在新量程内保持不动，出界则钳制到新界（按 setValue 语义从当前显示值滚动过去）。<b>warn/danger 阈值不随量程联动</b>（数据不动——需同步请另行 <code>setThresholds</code>；量程收窄后阈值可能落在量程外，语义色分段占比随之变化）。newMin ≥ newMax 抛 IllegalArgumentException（抛出时量程不变）。</p>
+<pre><code>import org.swelement.ui.AstGauge;
+
+AstGauge gauge = new AstGauge(72, 0, 100);
+gauge.setThresholds(60, 85);          // 阈值 60/85（绝对值，不随量程联动）
+gauge.setValue(120);                  // 出界钳制：值 → 100.0
+gauge.setRange(0, 250);               // 量程切换：刻度缓存重建；值 100.0 在界内保持不动
+double max = gauge.getMax();          // → 250.0
+// gauge.setRange(200, 100);          // min ≥ max 抛 IAE（"min must be &lt; max: 200.0 &gt;= 100.0"）</code></pre>
 <h2>Gauge 方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstGauge(double value, double min, double max)</code></td><td>构造（min &lt; max，否则抛 IllegalArgumentException）</td></tr>
 <tr><td><code>setValue(double)</code> / <code>getValue()</code></td><td>设值（钳制到 [min,max]，400ms 滚动过渡）/ 取目标值</td></tr>
+<tr><td><code>setRange(double, double)</code></td><td>运行时改量程（W10：刻度缓存重建、值出界钳制；warn/danger 阈值不随量程联动；min ≥ max 抛 IAE）</td></tr>
+<tr><td><code>getMin()</code> / <code>getMax()</code></td><td>量程下/上限</td></tr>
 <tr><td><code>setThresholds(double warn, double danger)</code></td><td>警告/危险分段点（默认区间 60% / 85% 分位）</td></tr>
 <tr><td><code>setColor(Color)</code> / <code>getColor()</code></td><td>单色模式（null = 回三段语义色）</td></tr>
 <tr><td><code>setLabel(String)</code> / <code>getLabel()</code></td><td>标签文字</td></tr>
@@ -5638,6 +5728,17 @@ grid.add(new JTextField(10), 2);     // 跨 2 列（span 越界抛 IAE）</code>
 <li><code>AstGrid(columns)</code>：columns ∈ [1,8]，越界抛 IAE；</li>
 <li><code>AstGrid(columns, hGap, vGap)</code>：全参构造（间距档位，默认均 MD）。</li>
 </ul>
+<h2>运行时列数（W10）</h2>
+<p><code>setColumns</code> 运行时改列数（栅格重排）：分箱/首选尺寸/排布每次均按列数现算，故实现为改列数 + revalidate + repaint，<b>不重挂任何子项</b>——子项及其顺序、可见性不变（重复 <code>add(c, span)</code> 会令子项从容器消失的既有陷阱零接触）。新列数小于既有子项 span 时，该子项在布局期按列数钳制为满行宽（不越容器）。列数界 1..8 与构造器同口径，越界抛 IllegalArgumentException（抛出时列数不变）。</p>
+<pre><code>import javax.swing.JTextField;
+import org.swelement.ui.AstGrid;
+
+AstGrid grid = new AstGrid(2);
+grid.add(new JTextField(10));
+grid.add(new JTextField(10));
+grid.add(new JTextField(10), 2);      // 末项跨 2 列
+grid.setColumns(1);                   // 栅格重排：按 1 列现算分箱/首选尺寸（不重挂子项；span 2 钳制为满行宽）
+// grid.setColumns(9);                // 抛 IAE（"columns: 9"——界 1..8），列数不变</code></pre>
 <p>对照：非等宽的自然排布见 <a href="row.md">Row</a>/<a href="column.md">Column</a>；Grid 适合「N 列等宽表单」</p>
 <p>结构位。</p>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstGrid</code></p></div>
@@ -5856,11 +5957,22 @@ import java.awt.image.BufferedImage;
 BufferedImage img = new BufferedImage(200, 120, BufferedImage.TYPE_INT_RGB);
 AstImage picture = new AstImage(img, 120, 80);
 new javax.swing.JPanel().add(picture);   // 点击即开全屏预览</code></pre>
+<h2>运行时换图（W10）</h2>
+<p><code>setImage(Image)</code> / <code>setIcon(Icon)</code> 运行时换图：内容按新图宽高重算等比缩放绘制，并 revalidate + repaint 使布局与画面即时刷新（正开着的全屏预览同样在下一帧取到新图）。<b>缩略框（构造期 thumbWidth × thumbHeight）是布局契约，不随图漂移</b>——首选尺寸恒为构造值。入参 null 抛 IllegalArgumentException（对齐构造器 IAE 惯例）。</p>
+<pre><code>import org.swelement.ui.AstImage;
+import java.awt.image.BufferedImage;
+
+BufferedImage a = new BufferedImage(200, 120, BufferedImage.TYPE_INT_RGB);
+BufferedImage b = new BufferedImage(160, 160, BufferedImage.TYPE_INT_RGB);
+AstImage picture = new AstImage(a, 120, 80);       // 缩略框 120×80（构造契约）
+picture.setImage(b);                                // 换图：按新图宽高重算等比缩放（Icon 经 setIcon 同口径）
+java.awt.Dimension d = picture.getPreferredSize();  // → 120×80（首选尺寸不随图变）</code></pre>
 <h2>方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstImage(Image, int, int)</code> / <code>AstImage(Icon, int, int)</code></td><td>构造（原始图 + 缩略尺寸）</td></tr>
 <tr><td><code>getImage()</code></td><td>原始图</td></tr>
+<tr><td><code>setImage(Image)</code> / <code>setIcon(Icon)</code></td><td>运行时换图（W10：缩略框不随图变——首选尺寸恒为构造值；revalidate + repaint 即时刷新；null 抛 IAE）</td></tr>
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstImage</code></p></div>
 <div class="page" id="page_components_input"><h1>Input 输入框</h1>
@@ -8179,10 +8291,24 @@ seg.setSize(AstSegmented.SIZE_SMALL);    // 高 28（默认档 SIZE_DEFAULT 高 
 <tr><td>selectedIndex</td><td>选中段下标（越界忽略；同值不重复通知）</td><td>int</td><td>-1 .. count-1</td><td>-1</td></tr>
 <tr><td>size</td><td>尺寸档位（高度 40 / 32 / 28）</td><td>int</td><td>SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL</td><td>SIZE_DEFAULT</td></tr>
 </table>
+<h2>运行时段变更（W10）</h2>
+<p><code>removeItem</code> / <code>clearItems</code> / <code>setItems</code> 运行时变更段序列。选中钳制（<b>程序性复位，不发</b> selection 事件——与用户选择可区分，监听方按需主动读 <code>getSelectedIndex()</code>）：删选中之前的段 → 选中随位移减一；删选中本身 → 钳到剩余末位；删至空 → -1。选中底滑动带直接吸附新几何（结构复位非用户切换，不播滑动动画）。<code>setItems</code> = <code>clearItems()</code> + 逐 <code>addItem(String)</code>，选中复位 -1；数组为 null 抛 IAE（null 元素在 addItem 处 IAE；空数组 = 仅清空）。</p>
+<pre><code>import org.swelement.ui.AstSegmented;
+
+AstSegmented seg = new AstSegmented();
+seg.addItem("日").addItem("周").addItem("月");
+seg.setSelectedIndex(1);              // 选中「周」
+seg.removeItem(1);                    // 删选中段：钳到剩余末位（这里 = 1，即「月」）
+int sel = seg.getSelectedIndex();     // → 1（程序性复位，不发 selection 事件）
+seg.setItems("早", "中", "晚");        // 批量替换：选中复位 -1
+int n = seg.getItemCount();           // → 3</code></pre>
 <h2>方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>addItem(String)</code> / <code>addItem(AstIcon)</code> / <code>addItem(String, AstIcon)</code></td><td>添加段（链式返回 this）</td></tr>
+<tr><td><code>removeItem(int)</code></td><td>移除段（W10：选中钳制——删前位移减一、删中钳剩余末位、删空 -1；程序性复位不发 selection 事件；越界抛 IndexOutOfBoundsException）</td></tr>
+<tr><td><code>clearItems()</code></td><td>清空全部段（W10：选中复位 -1，不发事件）</td></tr>
+<tr><td><code>setItems(String...)</code></td><td>批量替换段＝clearItems + 逐 addItem（W10：选中复位 -1；null 数组抛 IAE）</td></tr>
 <tr><td><code>getItemCount()</code></td><td>段数量</td></tr>
 <tr><td><code>setSelectedIndex(int)</code> / <code>getSelectedIndex()</code></td><td>选中段读写（-1 = 无选中）</td></tr>
 <tr><td><code>addSelectionListener(IntConsumer)</code> / <code>removeSelectionListener(IntConsumer)</code></td><td>选中变化回调（null 监听器抛 IAE）</td></tr>
@@ -9636,11 +9762,20 @@ closableTag.close(() -&gt; {
 <tr><td>type</td><td>标记类型</td><td>int</td><td>PRIMARY / SUCCESS / WARNING / DANGER / INFO</td><td>PRIMARY</td></tr>
 <tr><td>closable</td><td>是否可关闭</td><td>boolean</td><td>—</td><td>false</td></tr>
 </table>
+<h2>运行时类型切换（W10）</h2>
+<p><code>setType</code> 运行时切换标签类型：芯片底/边/字色全部在 paint 期按当前 type 从 token 派生，换 type 零特判——repaint 即生效（此前换色系只能销毁重建）；可关闭标签的 × 墨随之重刷（与 setEffect 同口径）。配套 <code>getType()</code> 读口。type 为 null 抛 IllegalArgumentException。</p>
+<pre><code>import org.swelement.ui.AstTag;
+
+AstTag tag = new AstTag("运行中", AstTag.Type.SUCCESS, false);
+tag.setType(AstTag.Type.DANGER);      // 运行时换色系：DANGER 红系芯片（repaint 即生效）
+tag.setText("停机");                   // 文字与类型可独立变更
+AstTag.Type t = tag.getType();        // → DANGER</code></pre>
 <h2>Tag 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>getText</td><td>获取标记文字</td><td>—</td><td>String</td></tr>
 <tr><td>setText</td><td>设置标记文字</td><td>String t</td><td>void</td></tr>
+<tr><td>setType / getType</td><td>运行时类型切换（W10：paint 期按 type 派生色，repaint 即生效；null 抛 IAE）/ 当前类型</td><td>Type type / —</td><td>void / Type</td></tr>
 <tr><td>close</td><td>关闭标记</td><td>Runnable onClosed</td><td>void</td></tr>
 </table></div>
 <div class="page" id="page_components_textarea"><h1>TextArea 多行文本输入框</h1>

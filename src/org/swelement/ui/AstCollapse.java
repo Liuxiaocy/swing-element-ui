@@ -386,7 +386,7 @@ public class AstCollapse extends AstAbstractComponent {
             arrowPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             // 整条标题栏（含标题文字与箭头）都要可点击。
             // 注意：Swing **不做鼠标事件冒泡** —— 事件只派给最深的那个组件，点在标题文字上时
-            // 命中的的是 JLabel 而不是 header，所以监听器必须同时装在 lbl 上，
+            // 命中的是 JLabel 而不是 header，所以监听器必须同时装在 lbl 上，
             // 否则只有箭头（以及标题栏空白处）能点，点文字毫无反应。
             // W10-T1：事件期读**字段**（CollapseItem.this.index）而非构造参数——参数被匿名类
             // 捕获即固化，removeItem 后的重标定将失效（点击会 toggle 到错误索引/越界）。
