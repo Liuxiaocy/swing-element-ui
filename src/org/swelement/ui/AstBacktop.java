@@ -13,6 +13,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
+import java.awt.event.KeyEvent;
 
 /**
  * Backtop 回顶按钮 — 绑定滚动容器，纵向滚动超过阈值时浮现，点击平滑回到顶部（AntD BackTop 对齐）。
@@ -154,8 +155,11 @@ public class AstBacktop extends AstFloatButton {
         setVisible(bound != null && bound.getVerticalScrollBar().getValue() > visibilityHeight);
     }
 
-    /** 回顶：未绑定 no-op；值 ≤0 直落；平滑关直跳；平滑开一次性 Animator 插值（from 点击时捕获）。 */
-    void backToTop() {
+    /**
+     * 回顶（公开口，W11-T2 键盘可达性：程序化回顶入口——鼠标/键盘/程序三通道同源）：
+     * 未绑定 no-op；值 ≤0 直落；平滑关直跳；平滑开一次性 Animator 插值（from 点击时捕获）。
+     */
+    public void backToTop() {
         if (bound == null) return;
         final JScrollBar bar = bound.getVerticalScrollBar();
         final int from = bar.getValue();
@@ -188,6 +192,14 @@ public class AstBacktop extends AstFloatButton {
         assert threw : "negative visibilityHeight must throw";
         bt0.setVisibilityHeight(200);
         assert bt0.getVisibilityHeight() == 200 : "阈值可设";
+        // W11-T2：backToTop 必须为 public（程序化回顶公开口——结构钉，反射对修饰符断言）
+        try {
+            assert java.lang.reflect.Modifier.isPublic(
+                    AstBacktop.class.getMethod("backToTop").getModifiers())
+                    : "[API FAIL AstBacktop] backToTop() 应为 public";
+        } catch (NoSuchMethodException nsm) {
+            throw new AssertionError("[API FAIL AstBacktop] backToTop() 方法缺失", nsm);
+        }
         bt0.backToTop();   // 未 bind：no-op 不抛
 
         final Throwable[] err = {null};
@@ -235,6 +247,26 @@ public class AstBacktop extends AstFloatButton {
                                 System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
                                 bt.getWidth() / 2, bt.getHeight() / 2, 1, false, java.awt.event.MouseEvent.BUTTON1));
                         assert bar.getValue() == 0 : "直跳模式应即刻归零";
+
+                        // W11-T2 键盘派发钉（Ruling-4 dispatchEvent 直派形态）：SPACE/ENTER →
+                        // 基类 ACTION_ACTIVATE → doClick → onActionPerformed 钩子（FloatButton 派发）
+                        // → fireClicked → 构造监听 → backToTop()。直跳模式下断言即刻归零（确定性）。
+                        bar.setValue(1500);
+                        AwaitUtil.edtAwait(() -> bt.isVisible(), 2000, "键盘钉前置：深滚应可见");
+                        bt.requestFocusInWindow();
+                        AwaitUtil.edtAwait(() -> bt.isFocusOwner(), 3000, "Backtop 键盘钉前置：应获焦点");
+                        bt.dispatchEvent(new KeyEvent(bt, KeyEvent.KEY_PRESSED,
+                                System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                        assert bar.getValue() == 0
+                                : "[KEYBOARD FAIL AstBacktop] SPACE 应派发 backToTop, value=" + bar.getValue();
+                        bar.setValue(1500);
+                        AwaitUtil.edtAwait(() -> bt.isVisible(), 2000, "键盘钉前置（ENTER）：深滚应可见");
+                        bt.requestFocusInWindow();   // 归零后隐藏过：可见恢复后需再取焦点
+                        AwaitUtil.edtAwait(() -> bt.isFocusOwner(), 3000, "Backtop 键盘钉前置（ENTER）：应获焦点");
+                        bt.dispatchEvent(new KeyEvent(bt, KeyEvent.KEY_PRESSED,
+                                System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                        assert bar.getValue() == 0
+                                : "[KEYBOARD FAIL AstBacktop] ENTER 应派发 backToTop, value=" + bar.getValue();
 
                         // unbind 幂等 + 断联
                         bt.unbind(); bt.unbind();

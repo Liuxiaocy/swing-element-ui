@@ -5,6 +5,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
@@ -64,6 +65,8 @@ public class AstDropdown extends AstInteractiveComponent {
     private final ArrayList<ItemRow> rows;
     /** 菜单是否处于展开状态。 */
     private boolean open;
+    /** 键盘导航高亮行（rows 下标；-1 = 无。W11-T2，AstContextMenu activeIndex 同语义）。 */
+    int activeRow = -1;
     /** 每行高度（像素）。评审批 D：36→32（S-12 选项行高档）。 */
     private static final int ROW_H = 32;
     /** 菜单项行左右内距（间距 S3/R1：14→16 = getSpaceMd() 尺码档，静态常量直取）。 */
@@ -108,10 +111,36 @@ public class AstDropdown extends AstInteractiveComponent {
         // 菜单内容与弹层边缘留白（间距 S3：上下 6→8 = getSpaceSm()，菜单项不贴弹层顶/底边）：
         // 左/右为 0 —— 菜单项行自带 16px 左右内距（ROW_PAD_X）。
         popup.getContent().setBorder(BorderFactory.createEmptyBorder(PANEL_VPAD, 0, PANEL_VPAD, 0));
-        popup.setDismissListener(new Runnable() { public void run() { open = false; }});
+        popup.setDismissListener(new Runnable() { public void run() {
+            open = false;
+            setKbdActive(-1);   // 外部点击/Esc 关闭收口：键盘高亮复位（W11-T2）
+        }});
         this.scrollView = new JPanel();
         scrollView.setLayout(new BoxLayout(scrollView, BoxLayout.Y_AXIS));
         scrollView.setOpaque(false);
+        // W11-T2 弹层键盘导航（AstContextMenu MenuPanel 装载段照抄形态：WHEN_FOCUSED 绑定 +
+        // ActionMap 动作；show 后 scrollView 取得焦点）：↑↓ 循环移高亮、ENTER 触发+收起、ESC 收起。
+        // 弹层关闭键位不变——绑定只在 scrollView 持有焦点时解析（仅 showDropdown 后发生），
+        // 关闭态焦点在 invoker（AstButton 既有 Space/Enter 激活），容器不参与 Tab 顺序。
+        scrollView.setFocusable(true);
+        InputMap kbdIm = scrollView.getInputMap(JComponent.WHEN_FOCUSED);
+        kbdIm.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "astdd-down");
+        kbdIm.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), "astdd-up");
+        kbdIm.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "astdd-enter");
+        kbdIm.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "astdd-esc");
+        ActionMap kbdAm = scrollView.getActionMap();
+        kbdAm.put("astdd-down", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (open) moveActive(1); }
+        });
+        kbdAm.put("astdd-up", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (open) moveActive(-1); }
+        });
+        kbdAm.put("astdd-enter", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { triggerActive(); }
+        });
+        kbdAm.put("astdd-esc", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { hideDropdown(); }
+        });
         this.rows = new ArrayList<ItemRow>(items.length);
         for (Item it : items) {
             ItemRow row = new ItemRow(it);
@@ -161,21 +190,42 @@ public class AstDropdown extends AstInteractiveComponent {
     /**
      * 手动展开下拉菜单。
      * 如果菜单已展开则不执行任何操作。
+     * <p>W11-T2 键盘可达性：展开后首项高亮（activeRow = 首个可导航行，AstContextMenu
+     * 「弹出即首项激活」同款）且菜单面板取得焦点（↑↓/Enter/Esc 键盘绑定挂面板
+     * WHEN_FOCUSED）。</p>
      */
     public void showDropdown() {
         if (open) return;
         open = true;
         updatePopupPrefSize();
         popup.show(this, dir);
+        setKbdActive(firstNavigableRow());   // 弹出即首项高亮
+        focusMenuWhenShown();                // 键盘可达（真实按键走 WHEN_FOCUSED 绑定）
+    }
+
+    /**
+     * 弹层面板聚焦（W11-T2）：开场快照动画期间 content 被临时隐藏（AnimatedPopup
+     * {@code beginOpen} 语义——快照期 {@code isSnapshotAnimating()==true}），隐藏组件
+     * 不可聚焦，立即 {@code requestFocusInWindow} 必然失败——invokeLater 轮询至快照
+     * 结束再请求焦点；期间弹层被关闭（{@code !open}）则放弃。
+     */
+    private void focusMenuWhenShown() {
+        if (!open) return;
+        if (popup.isSnapshotAnimating()) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { focusMenuWhenShown(); } });
+            return;
+        }
+        scrollView.requestFocusInWindow();
     }
 
     /**
      * 手动收起下拉菜单（带滑出动画）。
-     * 如果菜单已收起则不执行任何操作。
+     * 如果菜单已收起则不执行任何操作。收起时键盘高亮复位（activeRow = -1）。
      */
     public void hideDropdown() {
         if (!open) return;
         open = false;
+        setKbdActive(-1);
         popup.hideWithAnimation(null);
     }
 
@@ -186,6 +236,67 @@ public class AstDropdown extends AstInteractiveComponent {
      * @return 若下拉菜单处于展开状态返回 {@code true}，否则返回 {@code false}
      */
     public boolean isOpen() { return open; }
+
+    /**
+     * 首个可导航行索引（W11-T2 键盘导航；无可导航行时 -1）。
+     */
+    private int firstNavigableRow() {
+        for (int i = 0; i < rows.size(); i++) if (isRowNavigable(i)) return i;
+        return -1;
+    }
+
+    /**
+     * 键盘导航行可达性（T3 禁用概念接入点）：当前全部行可导航。T3 引入禁用项时在本方法
+     * 返回 false（或在子类覆写），{@link #moveActive(int)} 的循环移动将自动跳过禁用行
+     * （AstContextMenu.moveActive 跳分隔线同构）——本任务不实现禁用语义。
+     *
+     * @param i rows 下标
+     * @return 该行是否可被键盘高亮
+     */
+    boolean isRowNavigable(int i) { return true; }
+
+    /**
+     * ↑↓ 循环移动键盘高亮（跳过不可导航行；AstContextMenu.moveActive 同款循环语义）。
+     * 高亮视觉复用行的既有 hover 通道（goTo 1f/0f——与鼠标 hover 同一绘制路径与对比度口径）。
+     *
+     * @param delta 移动方向（1 = ↓，-1 = ↑）
+     */
+    private void moveActive(int delta) {
+        int n = rows.size();
+        if (n == 0) return;
+        int i = activeRow;
+        for (int step = 0; step < n; step++) {          // 至多绕一圈
+            i = ((i + delta) % n + n) % n;              // 循环（↑ 从 0 绕到末尾）
+            if (isRowNavigable(i)) { setKbdActive(i); return; }
+        }
+    }
+
+    /**
+     * 置键盘高亮行（i = -1 复位）：旧行 hover 通道回落、新行淡入（同一绘制路径）。
+     *
+     * @param i rows 下标（-1 = 无高亮）
+     */
+    private void setKbdActive(int i) {
+        if (i == activeRow) return;
+        if (activeRow >= 0 && activeRow < rows.size()) rows.get(activeRow).setKbdHover(false);
+        activeRow = i;
+        if (i >= 0 && i < rows.size()) rows.get(i).setKbdHover(true);
+    }
+
+    /**
+     * 触发当前键盘高亮行（ENTER）：执行菜单项动作并收起菜单（ItemRow.mousePressed
+     * 同一契约——action 为 null 的占位项仅收起不触发）。
+     */
+    private void triggerActive() {
+        if (!open) return;
+        int i = activeRow;
+        if (i < 0 || i >= rows.size()) return;
+        Item it = rows.get(i).item;
+        if (it.action != null) {
+            it.action.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, it.label));
+        }
+        hideDropdown();
+    }
 
     /**
      * 设置触发按钮文字（不含下拉箭头后缀）。
@@ -327,7 +438,13 @@ public class AstDropdown extends AstInteractiveComponent {
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
             }
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDropdown.ItemRow idle");
-            assertContrast(textColor, bg, "AstDropdown.ItemRow hover-text");
+            // W11-T2 修复：半透明淡染底必须先合成到底色再断言（luminance 不计 α——原断言把
+            // α18 淡染当生主色比，仅 hover=0/1 两个端点侥幸通过；键盘高亮动画首次触发真实
+            // 中间态重绘后暴露）。合成面与 hoverInk() 派生底同源，全动画区间端点 ≥4.5 保证。
+            Color bgOpaque = (hover > 0.01f)
+                    ? ElementTheme.composite(bg, theme().getFillBlank())
+                    : bg;
+            assertContrast(textColor, bgOpaque, "AstDropdown.ItemRow hover-text");
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
             // Update JLabel foreground so text matches hover lerp
@@ -337,6 +454,17 @@ public class AstDropdown extends AstInteractiveComponent {
 
         /** 菜单项不是切换型控件：点击执行动作后菜单关闭，不维持 selected 状态。 */
         @Override protected boolean isToggleMode() { return false; }
+
+        /**
+         * 键盘高亮驱动（W11-T2）：复用本行既有 hover 动画通道（与鼠标 hover 同一绘制路径
+         * 与对比度口径——外层 setKbdActive 经本方法淡入/回落，禁用/启用态与鼠标路径一致）。
+         *
+         * @param on true = 键盘高亮淡入，false = 回落
+         */
+        void setKbdHover(boolean on) {
+            if (!isEnabled()) return;
+            anim.goTo("hover", on ? 1f : 0f);
+        }
 
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
 
@@ -506,6 +634,84 @@ public class AstDropdown extends AstInteractiveComponent {
             jf.dispose(); jf2.dispose();
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- W11-T2 弹层键盘导航钉（AstContextMenu 移植：InputMap/ActionMap 装载照抄形态）：
+        //      ↑↓ 移高亮（循环）、ENTER 触发 action + 收起、ESC 收起；弹层关闭键位不变。
+        //      Ruling-4 dispatchEvent 直派形态（真窗 + 焦点 + KEY_PRESSED 直派）；
+        //      独立块 + finally 收窗——断言失败不得挂死自检 JVM（err2 块同款纪律）。----
+        final Throwable[] kbdErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (GraphicsEnvironment.isHeadless()) return;
+                final JFrame[] kf = {null};
+                try {
+                    final int[] kbdFired = {0};
+                    final AstDropdown kdd = new AstDropdown("键盘菜单", new Item[]{
+                        new Item("甲", new ActionListener() { public void actionPerformed(ActionEvent e) { kbdFired[0]++; }}),
+                        new Item("乙", null),   // 占位项（action null）：ENTER 仅收起不触发
+                        new Item("丙", new ActionListener() { public void actionPerformed(ActionEvent e) { kbdFired[0] += 10; }})
+                    });
+                    JFrame f = new JFrame("AstDropdown KBD SC");
+                    kf[0] = f;
+                    f.getContentPane().setLayout(new FlowLayout());
+                    f.getContentPane().add(kdd);
+                    f.setSize(400, 200);
+                    f.setVisible(true);
+                    kdd.showDropdown();
+                    assert kdd.isOpen() : "键盘钉前置：弹层展开";
+                    AwaitUtil.edtAwait(() -> kdd.scrollView.isFocusOwner(), 3000, "Dropdown 键盘钉前置：弹层面板应获焦");
+                    assert kdd.activeRow == 0 : "展开即首项高亮, got " + kdd.activeRow;
+                    InputMap kim = kdd.scrollView.getInputMap(JComponent.WHEN_FOCUSED);
+                    assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) != null : "DOWN 绑定存在";
+                    assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0)) != null : "UP 绑定存在";
+                    assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)) != null : "ENTER 绑定存在";
+                    assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0)) != null : "ESC 绑定存在";
+                    Component kbdTarget = kdd.scrollView;
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                    assert kdd.activeRow == 1 : "↓ 应到乙, got " + kdd.activeRow;
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                    assert kdd.activeRow == 2 : "↓ 应到丙, got " + kdd.activeRow;
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED));
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED));
+                    assert kdd.activeRow == 0 : "↑×2 应回甲, got " + kdd.activeRow;
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                    assert kdd.activeRow == 1 : "前置：高亮乙（占位项）";
+                    // ENTER 占位项：无 action → 仅收起、不触发（变异钉：删 ENTER 绑定 → 触发钉红）
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                    assert !kdd.isOpen() : "ENTER（占位项）应收起";
+                    assert kbdFired[0] == 0 : "占位项 ENTER 不得触发动作, fired=" + kbdFired[0];
+                    assert kdd.activeRow == -1 : "收起后高亮复位, got " + kdd.activeRow;
+                    // 重开 → 高亮复位首项 → ENTER 甲：触发 + 收起
+                    kdd.showDropdown();
+                    AwaitUtil.edtAwait(() -> kdd.scrollView.isFocusOwner(), 3000, "重开弹层面板应再获焦");
+                    assert kdd.activeRow == 0 : "重开高亮复位首项, got " + kdd.activeRow;
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                    assert kbdFired[0] == 1 : "ENTER 应触发首项动作, fired=" + kbdFired[0];
+                    assert !kdd.isOpen() : "ENTER 触发后应收起";
+                    // 重开 → ↑ 从首项循环到末项（ContextMenu 同款循环语义）→ ESC 收起
+                    kdd.showDropdown();
+                    AwaitUtil.edtAwait(() -> kdd.scrollView.isFocusOwner(), 3000, "重开（ESC 用例）弹层面板应再获焦");
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED));
+                    assert kdd.activeRow == 2 : "↑ 首项应循环到末项丙, got " + kdd.activeRow;
+                    kbdTarget.dispatchEvent(new KeyEvent(kbdTarget, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED));
+                    assert !kdd.isOpen() : "ESC 应收起";
+                    // 弹层关闭键位不变：invoker 承担焦点与 Space/Enter 激活（AstButton 既有通道），容器不参与
+                    assert !kdd.isFocusable() : "容器不应参与 Tab 顺序（既有口径不变）";
+                } finally {
+                    if (kf[0] != null) kf[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { kbdErr[0] = t; }
+        if (kbdErr[0] != null) throw new RuntimeException(kbdErr[0]);
         // --- 回归：弹层尺寸随内容调整（阴影外扩不得压缩内容区，长菜单项不截断）---
         final Throwable[] err2 = {null};
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {

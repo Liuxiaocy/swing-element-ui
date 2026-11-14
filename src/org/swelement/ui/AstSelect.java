@@ -394,6 +394,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (field != null) installPress(field);
         installFocusDismiss();
         installKeyboardNav();   // V2 键盘导航：ActionMap 常驻（InputMap 绑定随弹层开关动态装卸）
+        syncKbdBindings();      // W11-T2：初始装载闭合态展开键（DOWN/ENTER/SPACE）——此后随弹层开关切换
 
         optionList.setOpaque(false);
         // P3-③ 弹层窗口化：null 布局 + {@link #layoutWindow()} 手动 setBounds 定位（Ruling-1）——
@@ -1045,12 +1046,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 收起下拉。
+     * 收起下拉（公开口，W11-T2 键盘可达性：程序化开合与自动化测试入口）。
      * <p>
      * <b>多选模式不会在选择项时调用它</b> —— 按用户要求，多选只在「失焦 / 点击弹层外部 / Esc」
      * 时才收起（单选仍在选中后立即收起）。
      */
-    private void hidePopup() {
+    public void hidePopup() {
         if (!popupShown) return;
         popup.setVisible(false);
         popupClosed();
@@ -1059,12 +1060,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
-     * 展开下拉弹层：重建选项列表，播放箭头动画。
+     * 展开下拉弹层（公开口，W11-T2 键盘可达性）：重建选项列表，播放箭头动画。
      * <p>V2 键盘导航打开序：绑定就位 → 激活恢复（当前选中项若在 entries 中可见，否则首个
      * 可选条目）→ 激活行滚动入窗 → 既有窗口化（scrollActiveIntoView 内已触发换窗，此调用
      * 与 P3-③ 打开即有可见行的兜底口径一致）。</p>
      */
-    private void showPopup() {
+    public void showPopup() {
         rebuildList(filterable ? field.getText() : null);
         if (remoteProvider != null) {                     // W2-3：远程模式打开即以当前输入取数
             scheduleRemoteFetch(filterable ? field.getText() : "");
@@ -1095,6 +1096,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     }
 
     /**
+     * 弹层是否展开（公开口，W11-T2 键盘可达性：与 {@link #showPopup()}/{@link #hidePopup()}
+     * 配套的可见态查询——自动化测试与程序化联动入口）。
+     *
+     * @return true 表示下拉弹层当前展开
+     */
+    public boolean isPopupVisible() { return popupShown; }
+
+    /**
      * 键盘导航键位随弹层开关动态装卸（V2，Ruling-1 安装口径，报告记录）：
      * <ul>
      *   <li><b>组件层 {@code WHEN_ANCESTOR_OF_FOCUSED_COMPONENT} 单一安装</b>：JDK8
@@ -1106,7 +1115,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      *   <li><b>field 层仅 ENTER（filterable）</b>：field 自有 ENTER 绑定会先于祖先层命中并截停，
      *       弹层期间必须覆盖为选择动作；LAF 原值保存、弹层关闭逐位恢复（不得永久覆盖 LAF 键位）。</li>
      * </ul>
-     * 弹层未开 = 绑定不存在 = 方向键不被消费（事件正常流向其他组件，spec §2「弹层开着才消费」）。
+     * 弹层未开 = 导航键（UP）不装载不被消费；W11-T2 起闭合态常驻装载 DOWN/ENTER/SPACE →
+     * astselect-open（展开弹层，与鼠标点开等价——键盘可达性审计缺陷修复）。
      */
     private void syncKbdBindings() {
         InputMap im = getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
@@ -1115,6 +1125,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         KeyStroke down = KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0);
         KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
         KeyStroke esc = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
+        KeyStroke space = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0);
         if (popupShown) {
             im.put(esc, "astselect-close");   // ESC 随弹层装卸（二审修复回归：构造期净空对遗留）
             im.put(up, "astselect-up");
@@ -1130,8 +1141,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         } else {
             im.remove(esc);
             im.remove(up);
-            im.remove(down);
-            im.remove(enter);
+            // W11-T2 闭合态展开键：DOWN/ENTER/SPACE 常驻装载为 astselect-open（闭合态按下 →
+            // 展开弹层——与鼠标点开等价）；UP 不装载（开合语义向上无意义）。弹层开态的
+            // 既有键位（up/down/enter/esc → 导航/选择/关闭）零变化，装载切换仍由本方法统一收口。
+            im.put(down, "astselect-open");
+            im.put(enter, "astselect-open");
+            im.put(space, "astselect-open");
             if (fim != null && fieldEnterSaved) {
                 if (savedFieldEnter != null) fim.put(enter, savedFieldEnter);   // 原绑定逐位放回
                 else fim.remove(enter);
@@ -1151,6 +1166,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         });
         getActionMap().put("astselect-down", new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) { if (popupShown) moveActive(1); }
+        });
+        // W11-T2 闭合态展开：闭合态按下 DOWN/ENTER/SPACE → 展开弹层（开态守卫 no-op，
+        // 键位由 syncKbdBindings 随弹层开关切换到导航/选择绑定）
+        getActionMap().put("astselect-open", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { if (!popupShown) showPopup(); }
         });
         AbstractAction enter = new AbstractAction() {
             @Override public void actionPerformed(ActionEvent e) { enterActive(); }
@@ -2929,14 +2949,38 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 for (int i = 0; i < 4; i++) knav.addOption(new AstSelect.Option("南方" + i, "s" + i, "组乙", false));
                 p.add(knav, BorderLayout.NORTH);
                 f.validate();
-                // ⑺ 弹层未开：UP/DOWN/ENTER 绑定不存在（结构证不消费/不劫持）+ Action 守卫直驱无效
+                // ⑺ W11-T2 闭合态展开键：UP 仍不装载（开合语义向上无意义）；DOWN/ENTER/SPACE
+                //    装载为闭合态展开绑定（astselect-open）；导航 Action 守卫不变（直驱无效）。
+                //    行为钉为 Ruling-4 dispatchEvent 直派形态（真窗 + 焦点 + KEY_PRESSED 直派）。
                 InputMap kim = knav.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
                 assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0)) == null : "弹层未开 UP 绑定不应存在";
-                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) == null : "弹层未开 DOWN 绑定不应存在";
-                assert kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)) == null : "弹层未开 ENTER 绑定不应存在";
+                assert "astselect-open".equals(kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)))
+                        : "弹层未开 DOWN 应装载闭合态展开绑定, got " + kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0));
+                assert "astselect-open".equals(kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)))
+                        : "弹层未开 ENTER 应装载闭合态展开绑定, got " + kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+                assert "astselect-open".equals(kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0)))
+                        : "弹层未开 SPACE 应装载闭合态展开绑定, got " + kim.get(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0));
                 runSelectAction(knav, "astselect-down");
                 assert knav.getActiveIndex() == -1
                         : "弹层未开直驱 DOWN 不得移动激活行, got " + knav.getActiveIndex();
+                // 公开三口钉：isPopupVisible 与 popupShown 同源；showPopup/hidePopup 幂等开合
+                assert !knav.isPopupVisible() : "闭合态 isPopupVisible 应为 false";
+                // 行为钉：SPACE → 展开（闭合态展开钉——变异：删 syncKbdBindings 闭合态键装载 → 此处红）
+                knav.requestFocusInWindow();
+                AwaitUtil.edtAwait(() -> knav.isFocusOwner(), 3000, "Select 闭合态键钉前置：应获焦点");
+                knav.dispatchEvent(new KeyEvent(knav, KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                assert knav.isPopupVisible() : "[KEYBOARD FAIL AstSelect] 闭合态 SPACE 应展开弹层";
+                knav.hidePopup();
+                knav.dispatchEvent(new KeyEvent(knav, KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                assert knav.isPopupVisible() : "[KEYBOARD FAIL AstSelect] 闭合态 DOWN 应展开弹层";
+                knav.hidePopup();
+                knav.dispatchEvent(new KeyEvent(knav, KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                assert knav.isPopupVisible() : "[KEYBOARD FAIL AstSelect] 闭合态 ENTER 应展开弹层";
+                knav.hidePopup();
+                assert !knav.isPopupVisible() : "hidePopup 公开口应收起";
                 // 打开：绑定就位 + 激活首个可选条目（组甲标题之后 n0，entries 坐标 1）
                 knav.dispatchEvent(new java.awt.event.MouseEvent(knav, java.awt.event.MouseEvent.MOUSE_PRESSED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));
@@ -2958,8 +3002,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                         : "↓ 应跳过分组标题组乙(5) 到 s0(6), got " + knav.getActiveIndex();
                 knav.hidePopup();
                 assert !knav.popupShown && knav.getActiveIndex() == -1 : "关闭后激活行复位";
-                assert knav.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
-                        .get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) == null : "关闭后 DOWN 绑定应卸下";
+                assert "astselect-open".equals(knav.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                        .get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)))
+                        : "关闭后 DOWN 应回挂闭合态展开绑定（W11-T2 起闭合态常驻装载）";
                 // 重开（无选中 → 复位首项）→ ↑ 首项循环到末项 s3（entries 9）
                 knav.dispatchEvent(new java.awt.event.MouseEvent(knav, java.awt.event.MouseEvent.MOUSE_PRESSED,
                         System.currentTimeMillis(), 0, 10, 10, 0, false));

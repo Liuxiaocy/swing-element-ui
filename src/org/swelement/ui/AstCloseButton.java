@@ -2,11 +2,13 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -118,6 +120,16 @@ public class AstCloseButton extends AstInteractiveComponent {
      */
     @Override
     protected boolean isToggleMode() { return false; }
+
+    /**
+     * 键盘激活派发（W11-T2 键盘可达性）：Space/Enter 经基类
+     * {@code ACTION_ACTIVATE → doClick → performAction → onActionPerformed} 通道到达本钩子，
+     * 与鼠标按下路径（mousePressed → fireClicked）同源分发——键盘激活不再无响应。
+     * <p>fireClicked 自带 interactive/enabled 守卫：不可交互或禁用时 no-op
+     * （doClick 层的 {@code !isEnabled()} 早退为此处的双保险）。</p>
+     */
+    @Override
+    protected void onActionPerformed() { fireClicked(); }
 
     /**
      * 设置 × 符号的默认颜色。
@@ -427,6 +439,49 @@ public class AstCloseButton extends AstInteractiveComponent {
                 && Math.abs(((cOn >> 8) & 0xFF) - hOn.hoverColor.getGreen()) <= 10
                 && Math.abs((cOn & 0xFF) - hOn.hoverColor.getBlue()) <= 10
                 : "hover=1 时 × 中心应为 hoverColor " + hOn.hoverColor + "（颜色插值保留），got " + Integer.toHexString(cOn);
+
+        // ---- W11-T2 键盘激活派发钉（Ruling-4：本机 Robot 合成输入被反作弊钩子吞，
+        //      一律走 dispatchEvent 直派先例——AstSelect selfCheck MouseEvent 直派同款，此为 KeyEvent 版：
+        //      真窗 + requestFocusInWindow + 组件直派 KEY_PRESSED → 基类 ACTION_ACTIVATE 绑定 →
+        //      doClick → performAction → onActionPerformed 钩子 → fireClicked）----
+        final Throwable[] kbdErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (GraphicsEnvironment.isHeadless()) return;
+                final JFrame[] kf = {null};
+                try {
+                    AstCloseButton kb = new AstCloseButton(20);
+                    final int[] kFired = {0};
+                    kb.addActionListener(e -> kFired[0]++);
+                    JFrame f = new JFrame("AstCloseButton KBD SC");
+                    f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                    f.getContentPane().setLayout(new FlowLayout());
+                    f.getContentPane().add(kb);
+                    f.pack();
+                    f.setVisible(true);
+                    kf[0] = f;
+                    kb.requestFocusInWindow();
+                    AwaitUtil.edtAwait(() -> kb.isFocusOwner(), 3000, "CloseButton 键盘钉前置：应获焦点");
+                    kb.dispatchEvent(new KeyEvent(kb, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                    assert kFired[0] == 1
+                            : "[KEYBOARD FAIL AstCloseButton] SPACE 应经基类钩子派发 fireClicked, fired=" + kFired[0];
+                    kb.dispatchEvent(new KeyEvent(kb, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                    assert kFired[0] == 2
+                            : "[KEYBOARD FAIL AstCloseButton] ENTER 应经基类钩子派发 fireClicked, fired=" + kFired[0];
+                    kb.setEnabled(false);
+                    kb.dispatchEvent(new KeyEvent(kb, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                    assert kFired[0] == 2
+                            : "[KEYBOARD FAIL AstCloseButton] 禁用态键盘激活不得派发, fired=" + kFired[0];
+                    kb.setEnabled(true);
+                } finally {
+                    if (kf[0] != null) kf[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { kbdErr[0] = t; }
+        if (kbdErr[0] != null) throw new RuntimeException(kbdErr[0]);
 
         System.out.println("AstCloseButton self-check OK");
     }

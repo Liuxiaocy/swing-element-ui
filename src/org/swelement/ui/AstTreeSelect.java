@@ -6,6 +6,7 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -13,6 +14,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
@@ -679,10 +681,10 @@ public void clearSelection() {
     }
 
     /**
-     * 展开弹层：重建内容（搜索框 / 树 / 空态）与尺寸，播放箭头动画；
-     * filterable 时焦点进搜索框（键入即过滤）。
+     * 展开弹层（公开口，W11-T2 键盘可达性）：重建内容（搜索框 / 树 / 空态）与尺寸，
+     * 播放箭头动画；filterable 时焦点进搜索框（键入即过滤）。
      */
-    private void showPopup() {
+    public void showPopup() {
         rebuildPopupLayout();
         popup.show(this, 0, getHeight());
         popupShown = true;
@@ -692,9 +694,9 @@ public void clearSelection() {
     }
 
     /**
-     * 收起弹层（淡出）并复位箭头。
+     * 收起弹层（公开口，W11-T2 键盘可达性；淡出）并复位箭头。
      */
-    private void hidePopup() {
+    public void hidePopup() {
         if (!popupShown) return;
         popupShown = false;
         popup.setVisible(false);
@@ -892,6 +894,35 @@ public void clearSelection() {
     @Override protected boolean isToggleMode() { return false; }
 
     /**
+     * 键盘激活派发（W11-T2 键盘可达性）：Space/Enter 经基类
+     * {@code ACTION_ACTIVATE → doClick → performAction → onActionPerformed} 通道到达本钩子，
+     * 闭合态按下即展开弹层——与鼠标点开等价（键盘激活不再无响应）。开态守卫 no-op：
+     * 弹层开着时 Space/Enter 不做任何事（既有开态键位零变化；弹层内树/搜索框各自导航）。
+     */
+    @Override
+    protected void onActionPerformed() {
+        if (!popupShown) showPopup();
+    }
+
+    /**
+     * 闭合态展开键（W11-T2，结构对齐 AstSelect 闭合态装载口径）：DOWN 在触发框聚焦时
+     * 展开弹层（AstSelect 的 DOWN→showPopup 同款）。装载在基类 WHEN_FOCUSED InputMap
+     * （基类 installKeyboardSupport 经本钩子转发 im），开态由 Action 守卫 no-op。
+     *
+     * @param im 触发框的 WHEN_FOCUSED InputMap（基类转发）
+     */
+    @Override
+    protected void installArrowKeyBindings(InputMap im) {
+        KeyStroke down = KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0);
+        im.put(down, "asttreeselect-open");
+        getActionMap().put("asttreeselect-open", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) {
+                if (!popupShown) showPopup();
+            }
+        });
+    }
+
+    /**
      * 绘制触发框：圆角边框（AstSelect 同款）+ 路径/占位文本（超宽省略号）+
      * 右侧旋转 caret / 清空 ×（随动画进度切换）。
      *
@@ -966,9 +997,17 @@ public void clearSelection() {
     AstTree.TreeNode currentView() { return viewRoot; }
 
     /**
-     * @return 弹层是否展开。selfCheck 用。
+     * @return 弹层是否展开。selfCheck 用（包私有历史口径 → 委托 W11-T2 公开口）。
      */
-    boolean isPopupShown() { return popupShown; }
+    boolean isPopupShown() { return isPopupVisible(); }
+
+    /**
+     * 弹层是否展开（公开口，W11-T2 键盘可达性：与 {@link #showPopup()}/{@link #hidePopup()}
+     * 配套的可见态查询——AstSelect.isPopupVisible 同形）。
+     *
+     * @return true 表示弹层当前展开
+     */
+    public boolean isPopupVisible() { return popupShown; }
 
     /**
      * @return 弹层内树组件（无树时为 null）。selfCheck 用。
@@ -1182,6 +1221,34 @@ public void clearSelection() {
                     live.clearOnClick();
                     assert live.getSelected() == null && live.getSelectedPath().isEmpty()
                             : "清空 × 路径应清空选中";
+
+                    // ⑤g W11-T2 闭合态键盘展开钉（Ruling-4 dispatchEvent 直派形态：真窗+焦点+直派）：
+                    //    SPACE/ENTER（基类 ACTION_ACTIVATE → doClick → onActionPerformed 钩子）与
+                    //    DOWN（installArrowKeyBindings 装载的 asttreeselect-open）都应展开弹层；
+                    //    弹层开时既有键位零变化（开态 SPACE 守卫 no-op、不二次开）。
+                    assert !live.isPopupVisible() : "键盘钉前置：弹层应为闭合态";
+                    live.requestFocusInWindow();
+                    AwaitUtil.edtAwait(() -> live.isFocusOwner(), 3000, "TreeSelect 键盘钉前置：应获焦点");
+                    live.dispatchEvent(new KeyEvent(live, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                    assert live.isPopupVisible() : "[KEYBOARD FAIL AstTreeSelect] 闭合态 SPACE 应展开弹层";
+                    live.hidePopup();
+                    live.dispatchEvent(new KeyEvent(live, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                    assert live.isPopupVisible() : "[KEYBOARD FAIL AstTreeSelect] 闭合态 ENTER 应展开弹层";
+                    live.hidePopup();
+                    live.dispatchEvent(new KeyEvent(live, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                    assert live.isPopupVisible() : "[KEYBOARD FAIL AstTreeSelect] 闭合态 DOWN 应展开弹层";
+                    // 开态守卫：SPACE 不再触发二次开/关（onActionPerformed 仅闭合态动作）
+                    live.dispatchEvent(new KeyEvent(live, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                    assert live.isPopupVisible() : "开态 SPACE 应保持弹层展开（守卫 no-op）";
+                    live.dispatchEvent(new KeyEvent(live, KeyEvent.KEY_PRESSED,
+                            System.currentTimeMillis(), 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                    assert live.isPopupVisible() : "开态 DOWN 应保持弹层展开（守卫 no-op）";
+                    live.hidePopup();
+                    assert !live.isPopupVisible() : "hidePopup 公开口应收起";
                 } finally {
                     if (holder[0] != null) { holder[0].dispose(); holder[0] = null; }
                 }

@@ -2,11 +2,13 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -151,6 +153,20 @@ public class AstFloatButton extends AstInteractiveComponent {
         for (ActionListener l : new ArrayList<ActionListener>(listeners)) {
             l.actionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "click"));
         }
+    }
+
+    /**
+     * 键盘激活派发（W11-T2 键盘可达性）：Space/Enter 经基类
+     * {@code ACTION_ACTIVATE → doClick → performAction → onActionPerformed} 通道到达本钩子，
+     * 与鼠标点击路径（mouseClicked → fireClicked）同源分发。
+     * <p>fireClicked 本身无守卫（鼠标路径依赖基类监听层的 isEnabled 守卫），故此处显式加
+     * isEnabled 守卫——禁用态键盘激活 no-op（doClick 层的 {@code !isEnabled()} 早退为双保险）。
+     * 子类（AstBacktop）经构造注册的 ActionListener 同通道受益。</p>
+     */
+    @Override
+    protected void onActionPerformed() {
+        if (!isEnabled()) return;
+        fireClicked();
     }
 
     /** M3-14：惰性 AccessibleJComponent + 语义名 = tooltip。 */
@@ -323,6 +339,43 @@ public class AstFloatButton extends AstInteractiveComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
+
+        // ---- ⑤ W11-T2 键盘激活派发钉（Ruling-4 dispatchEvent 直派形态：真窗 + 焦点 +
+        //      KEY_PRESSED 直派 → 基类 ACTION_ACTIVATE → doClick → onActionPerformed 钩子 →
+        //      fireClicked；禁用态守卫（isEnabled）下不得派发）----
+        if (!GraphicsEnvironment.isHeadless()) {
+            final JFrame[] kf = {null};
+            try {
+                JFrame f = new JFrame("AstFloatButton KBD SC");
+                f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                f.getContentPane().setLayout(new FlowLayout());
+                AstFloatButton kfb = new AstFloatButton(AstIcon.Type.CARET_UP, "键盘");
+                final int[] kFired = {0};
+                kfb.addActionListener(e -> kFired[0]++);
+                f.getContentPane().add(kfb);
+                f.pack();
+                f.setVisible(true);
+                kf[0] = f;
+                kfb.requestFocusInWindow();
+                AwaitUtil.edtAwait(() -> kfb.isFocusOwner(), 3000, "FloatButton 键盘钉前置：应获焦点");
+                kfb.dispatchEvent(new KeyEvent(kfb, KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                assert kFired[0] == 1
+                        : "[KEYBOARD FAIL AstFloatButton] SPACE 应经基类钩子派发 fireClicked, fired=" + kFired[0];
+                kfb.dispatchEvent(new KeyEvent(kfb, KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_ENTER, '\n'));
+                assert kFired[0] == 2
+                        : "[KEYBOARD FAIL AstFloatButton] ENTER 应经基类钩子派发 fireClicked, fired=" + kFired[0];
+                kfb.setEnabled(false);
+                kfb.dispatchEvent(new KeyEvent(kfb, KeyEvent.KEY_PRESSED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+                assert kFired[0] == 2
+                        : "[KEYBOARD FAIL AstFloatButton] 禁用态键盘激活不得派发, fired=" + kFired[0];
+                kfb.setEnabled(true);
+            } finally {
+                if (kf[0] != null) kf[0].dispose();
+            }
+        }
     }
 
     /**
