@@ -795,7 +795,11 @@ public class AstForm extends AstContainerComponent {
      * <ul>
      *   <li>label 未命中（含 null）抛 {@link IllegalArgumentException}——与
      *       setFieldVisible/setFieldError/focusField 等 requireField 族同一先例；</li>
+     *   <li>重名 label 取先登记者（fieldByLabel 口径——与 getErrors 聚合/valueByLabel
+     *       取值同口径）；</li>
      *   <li>rules 为 null 与 {@code addField} 同宽容口径（视为空规则数组）；</li>
+     *   <li>清除面覆盖该字段全部错误态：规则校验错误与服务端注入错误
+     *       （{@link #setFieldError(String, String)}）同存于字段错误态，替换时一并清除；</li>
      *   <li>必填星号按 addField 时的规则渲染，本方法不重渲——替换后需要星号联动的场景
      *       请重新 addField（或 AstDynamicForm rebuild）。</li>
      * </ul>
@@ -839,6 +843,9 @@ public class AstForm extends AstContainerComponent {
      *       identity 去重幂等）——匿名实例直接内联进注册参数则无外部强引用，GC 后静默
      *       失效，请保持外部引用（AstSwitch/AstCheckbox 的 B6 注册口同口径）；</li>
      *   <li>回调线程跟随值变化源线程（组件交互路径为 EDT，程序赋值请按 Swing 惯例在 EDT）；</li>
+     *   <li>单监听器异常隔离（修复轮 1，ThemeManager.fireThemeChanged 同款）：监听器抛
+     *       RuntimeException 被捕获并 System.err 留痕（附监听器类名）——不影响其余监听器、
+     *       不窜出值变化调用链；</li>
      *   <li>同值赋值是否触发随各件监听口既有语义（AstInput/AstTextArea 同值也发事件；
      *       AstSwitch/AstCheckbox/AstRate/AstTriStateCheckBox 同值早退不触发）；</li>
      *   <li>重名 label 的字段行各自独立触发（事件 label 相同，值取各自行的当前值）；
@@ -853,13 +860,26 @@ public class AstForm extends AstContainerComponent {
         fieldChangeListeners.add(listener);
     }
 
-    /** 广播字段值变化（适配器落点）：新值经既有取值通道（FormValueProvider 优先）读取，与
-     *  {@link #getValues()} 值面同源。 */
+    /**
+     * 广播字段值变化（适配器落点）：新值经既有取值通道（FormValueProvider 优先）读取，
+     * 与 {@link #getValues()} 值面同源。
+     * <p>单监听器异常隔离（修复轮 1）：WeakListenerList javadoc 明文「单监听器异常隔离
+     * 由消费方在广播循环承担」，照 {@code ThemeManager.fireThemeChanged} 先例逐监听器
+     * try/catch + System.err 留痕附监听器类名——业务监听器抛 RuntimeException 不得吞掉
+     * 其余监听器，也不得窜入 Swing 文本事件分发链（AstInput/AstTextArea 的 fire 在
+     * DocumentListener 钩内）。
+     */
     private void fireFieldChange(FormField f) {
         if (fieldChangeListeners.liveCount() == 0) return;
         String value = extractValue(f.input);
         for (java.util.function.BiConsumer<String, String> l : fieldChangeListeners.snapshot()) {
-            l.accept(f.label, value);
+            try {
+                l.accept(f.label, value);
+            } catch (RuntimeException e) {
+                // 单个监听器异常不影响其他——但留痕（ThemeManager 批二十一复审同款：
+                // 空 catch 零日志禁止；B7 附监听器类名，半构造僵尸/真缺陷一眼定位）
+                System.err.println("[AstForm] field change listener " + l.getClass().getName() + " threw: " + e);
+            }
         }
     }
 
@@ -2500,6 +2520,12 @@ public class AstForm extends AstContainerComponent {
         srThrew = false;
         try { srf.setFieldRules(null); } catch (IllegalArgumentException e) { srThrew = true; }
         assert srThrew : "setFieldRules(null) 应 IAE";
+        // 服务端注入错误（setFieldError）随规则替换一并清除（修复轮 1 javadoc 口径钉）：
+        // 规则错误与服务端错误同存于字段错误态，替换时一并清除
+        srf.setFieldError("邮箱", "服务端占用");
+        assert srf.getErrors().containsKey("邮箱") : "前置：setFieldError 注入错误应入态";
+        srf.setFieldRules("邮箱", new RequiredRule());
+        assert !srf.getErrors().containsKey("邮箱") : "规则替换应连同服务端注入错误一并清除";
 
         // ---- W13-T1（2026-11-15）②：addFieldChangeListener 异构 provider 件适配——
         //      provider 件值变化 → 回调 (label, 新值=getFormValue 口径)；非 provider 裸件
@@ -2551,6 +2577,32 @@ public class AstForm extends AstContainerComponent {
         assert got.contains("框架=swing") : "AstAutoComplete setFormValue 应经内嵌 AstInput 通道回调, got " + got;
         // null 监听宽容忽略（WeakListenerList 语义，与 ThemeManager 同口径）
         lc.addFieldChangeListener(null);
+
+        // ---- W13-T1 修复轮 1（2026-11-16）③：单监听器异常隔离钉（照 ThemeManager
+        //      fireThemeChanged 先例）——监听器一抛 RuntimeException：不得吞掉其余监听器，
+        //      也不得窜出 setText 调用链（AstInput/AstTextArea 的 fire 在 DocumentListener
+        //      钩内，异常窜入会打断 Swing 文本事件分发）----
+        final java.util.List<String> iso = new ArrayList<String>();
+        final java.util.function.BiConsumer<String, String> isoBoom =
+                new java.util.function.BiConsumer<String, String>() {
+                    public void accept(String label, String value) {
+                        iso.add("boom");
+                        throw new RuntimeException("listener-boom");
+                    }
+                };
+        final java.util.function.BiConsumer<String, String> isoNext =
+                new java.util.function.BiConsumer<String, String>() {
+                    public void accept(String label, String value) { iso.add("next:" + label); }
+                };
+        lc.addFieldChangeListener(isoBoom);
+        lc.addFieldChangeListener(isoNext);
+        try {
+            lcName.setText("隔离值");
+        } catch (RuntimeException e) {
+            throw new AssertionError("监听器异常应被隔离，不得窜出 setText 调用链", e);
+        }
+        assert iso.contains("boom") && iso.contains("next:名称")
+                : "第一监听器抛异常后第二监听器仍应收到回调, got " + iso;
 
         System.out.println("AstForm self-check OK");
     }
