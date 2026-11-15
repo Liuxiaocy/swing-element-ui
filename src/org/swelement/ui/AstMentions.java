@@ -13,11 +13,14 @@ import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Mentions 提及输入（F8 · 2026-10-29）——`@` 触发弹人选列表、键盘/鼠标选择、插入高亮提及。
@@ -31,10 +34,21 @@ import java.util.function.Consumer;
  *
  * <p>交互：键入 `@` 后紧跟文字实时过滤；↑/↓ 移动激活行；Enter 选中（替换 `@xx` 为
  * `@全名 `）；Esc/失焦收起；鼠标点击同径。提及人名走 {@link MentionListener} 回调。</p>
+ *
+ * <p>W12-T2（2026-11-15）新增：</p>
+ * <ul>
+ *   <li>对象载荨：{@link #setItems(List, Function)}——名单 key（名字）不变，对象旁路存储
+ *       （名字→对象），{@link #getMentionedItems()} 与 {@link #getMentioned()} 同序回对象本体；</li>
+ *   <li>{@link #setEnabled(boolean)} 级联内层文本区（审计 P1：组合层禁用原先不达 textArea）；</li>
+ *   <li>{@link #setSearchListener(BiConsumer)}——远程检索通道：输入变化即回调
+ *       （当前全文 + 候选回填 sink），sink 可异步（任意线程）回填候选名单。</li>
+ * </ul>
  */
 public class AstMentions extends AstAbstractComponent {
-    /** 候选项列表。 */
+    /** 候选项列表（名单 key——@ 触发/过滤/提及匹配均按名字，W12-T2 对象模式下为提炼名）。 */
     private final List<String> items = new ArrayList<String>();
+    /** W12-T2：对象载荨旁路存储（名字 → 对象本体；字符串模式恒为空）。 */
+    private final LinkedHashMap<String, Object> itemObjects = new LinkedHashMap<String, Object>();
     /** 文本输入区。 */
     private final JTextArea textArea = new JTextArea(3, 24);
     /** 弹层。 */
@@ -61,6 +75,12 @@ public class AstMentions extends AstAbstractComponent {
     private boolean suppressDoc = false;
     /** 已识别的提及集合。 */
     private final Set<String> mentioned = new LinkedHashSet<String>();
+    /** W12-T2：搜索监听（独占槽语义，null = 未设）——输入变化即回调（当前全文 + 候选回填 sink）。 */
+    private BiConsumer<String, Consumer<List<String>>> searchListener;
+    /** W12-T2：search sink（候选名单回填口——可从任意线程调用，内部编排至 EDT；复用单实例防逐次新建）。 */
+    private final Consumer<List<String>> searchSink = new Consumer<List<String>>() {
+        public void accept(List<String> names) { applySearchResults(names); }
+    };
 
     /**
      * 创建提及输入。
@@ -127,7 +147,7 @@ public class AstMentions extends AstAbstractComponent {
     }
 
     /**
-     * 设置候选列表。
+     * 设置候选列表。字符串模式——对象旁路映射清空。
      *
      * @param names 候选（null 元素 IAE）
      */
@@ -137,6 +157,115 @@ public class AstMentions extends AstAbstractComponent {
             if (n == null) throw new IllegalArgumentException("item must not be null");
             items.add(n);
         }
+        itemObjects.clear();
+    }
+
+    /**
+     * 设置对象候选列表（W12-T2 对象载荨）：候选以对象本体存储，{@code nameFn} 提炼名单 key——
+     * `@` 触发/过滤/提及匹配仍按提炼名字（名单 key 不变），对象旁路存储（名字 → 对象），
+     * {@link #getMentionedItems()} 按名单序回对象。重复名字保留首个（同 key 后到覆盖无意义）。
+     * 构建-落库两段式：校验失败时既有候选零污染。
+     *
+     * @param objs   候选对象列表，null 视为清空
+     * @param nameFn 对象 → 名字提炼函数，不能为 null
+     * @param <T>    候选对象类型
+     * @throws IllegalArgumentException objs 含 null 元素、提炼名字为 null 或 nameFn 为 null 时抛出
+     */
+    public <T> void setItems(List<T> objs, Function<T, String> nameFn) {
+        if (nameFn == null) throw new IllegalArgumentException("name function must not be null");
+        List<String> names = new ArrayList<String>();
+        LinkedHashMap<String, Object> map = new LinkedHashMap<String, Object>();
+        if (objs != null) {
+            for (T o : objs) {
+                if (o == null) throw new IllegalArgumentException("item must not be null");
+                String n = nameFn.apply(o);
+                if (n == null) throw new IllegalArgumentException("item name must not be null");
+                if (map.containsKey(n)) continue;
+                map.put(n, o);
+                names.add(n);
+            }
+        }
+        items.clear();
+        items.addAll(names);
+        itemObjects.clear();
+        itemObjects.putAll(map);
+    }
+
+    /**
+     * 获取当前已提及的对象列表（W12-T2 对象载荨）：与 {@link #getMentioned()} 同序
+     * （名单序，逐位对应名字），仅含经对象通道（{@link #setItems(List, Function)}）载入的
+     * 名字——字符串模式/程序文本直写的名字无对象映射，跳过。
+     *
+     * @return 拷贝列表（字符串模式为空列表），不为 null
+     */
+    public List<Object> getMentionedItems() {
+        List<Object> out = new ArrayList<Object>();
+        for (String n : mentioned) {
+            Object o = itemObjects.get(n);
+            if (o != null) out.add(o);
+        }
+        return out;
+    }
+
+    /**
+     * 设置启用/禁用状态（W12-T2，2026-11-15）：级联内层文本区——组合层 super.setEnabled
+     * 只灰化容器，不级联则内层 {@code JTextArea} 仍可编辑（审计 P1；
+     * {@link AstInput#setEnabled(boolean)} :1111 先例）。
+     *
+     * @param enabled true 启用，false 禁用
+     */
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        textArea.setEnabled(enabled);
+    }
+
+    // ==================== W12-T2（2026-11-15）：search 监听（远程检索通道） ====================
+
+    /**
+     * 设置搜索监听（W12-T2，独占槽语义）：文本变化（键入与程序 {@link #setText} 皆触发，
+     * EDT 上回调）即以 <b>（当前全文, 候选回填 sink）</b> 调用——通讯录人数很多时的远程
+     * 检索通道（API 完整性审计 P1 对应 search 事件）：业务侧拿全文自行提取/发起检索，
+     * 完成后（任意线程、任意时机）调 {@code sink.accept(候选名单)} 回填候选并重算触发态。
+     * <ul>
+     *   <li>sink 回填等价 {@link #setItems(String...)}（字符串模式——远程检索回名字）；
+     *       null 项宽容忽略（远程回包不完全受信，与 setItems 直设的 IAE 严格口区分）；</li>
+     *   <li>sink 回填<b>不回环</b>再派本监听（一次输入恰一次回调）；回填时若 `@` 触发态
+     *       仍激活则按新名单重算过滤视图并开/收弹层；</li>
+     *   <li>独占槽：重复 set 替换先前监听器；{@code setSearchListener(null)} 清除
+     *       （{@link #setSubmitListener} 同款）。</li>
+     * </ul>
+     *
+     * @param l 搜索监听器（当前全文, 候选回填 sink），null = 清除
+     */
+    public void setSearchListener(BiConsumer<String, Consumer<List<String>>> l) {
+        searchListener = l;
+    }
+
+    /** search 派发（输入变化；EDT）：负载 = 当前全文 + 复用 sink（回填口见 {@link #setSearchListener}）。 */
+    private void fireSearch() {
+        BiConsumer<String, Consumer<List<String>>> l = searchListener;
+        if (l == null) return;
+        l.accept(textArea.getText(), searchSink);
+    }
+
+    /**
+     * search sink 落地（W12-T2）：候选名单回填（null 项宽容忽略）并重算触发态；
+     * 可从任意线程调用——非 EDT 经 {@link SwingUtilities#invokeLater} 编排。
+     */
+    private void applySearchResults(final List<String> names) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { applySearchResults(names); } });
+            return;
+        }
+        List<String> clean = new ArrayList<String>();
+        if (names != null) {
+            for (String n : names) {
+                if (n != null) clean.add(n);
+            }
+        }
+        setItems(clean.toArray(new String[0]));
+        refreshTriggerState();
     }
 
     /**
@@ -235,8 +364,14 @@ public class AstMentions extends AstAbstractComponent {
         onTextChanged();   // suppress 后手动触发一次
     }
 
-    /** 文本变更 → 检测 @ 触发。 */
+    /** 文本变更 → 检测 @ 触发 + search 派发（W12-T2：触发态重算与 search 派发拆分——sink 回填复用前者防回环）。 */
     private void onTextChanged() {
+        refreshTriggerState();
+        fireSearch();
+    }
+
+    /** 触发态重算（@ 检测 / 过滤视图 / 弹层开关 / 提及集合——不含 search 派发）：onTextChanged 与 sink 回填共用。 */
+    private void refreshTriggerState() {
         String text = textArea.getText();
         int caret = Math.min(textArea.getCaretPosition(), text.length());
         triggerStart = detectTrigger(text, caret);
@@ -526,9 +661,111 @@ public class AstMentions extends AstAbstractComponent {
         } catch (Throwable t) { t3Err[0] = t; }
         if (t3Err[0] != null) throw new RuntimeException(t3Err[0]);
 
+        // ---- W12-T2（2026-11-15）钉：对象载荨 + setEnabled 级联 + setSearchListener ----
+
+        // 对象载荨：setItems(List<T>,Function)——名单 key（名字）不变，对象旁路存储；
+        // getMentionedItems() 与 getMentioned() 同序逐位对应
+        {
+            AstMentions mo = new AstMentions();
+            final ScPerson zhang = new ScPerson("张三");
+            final ScPerson li = new ScPerson("李四");
+            java.util.List<ScPerson> withNull = new ArrayList<ScPerson>();
+            withNull.add(zhang);
+            withNull.add(null);
+            boolean oThrew = false;
+            try {
+                mo.setItems(withNull, new java.util.function.Function<ScPerson, String>() {
+                    public String apply(ScPerson p) { return p.name; }
+                });
+            } catch (IllegalArgumentException e) { oThrew = true; }
+            assert oThrew : "T2 对象 setItems null 元素应 IAE";
+            oThrew = false;
+            java.util.List<ScPerson> people = new ArrayList<ScPerson>();
+            people.add(zhang);
+            people.add(li);
+            try { mo.setItems(people, null); } catch (IllegalArgumentException e) { oThrew = true; }
+            assert oThrew : "T2 对象 setItems null 提炼函数应 IAE";
+            mo.setItems(people, new java.util.function.Function<ScPerson, String>() {
+                public String apply(ScPerson p) { return p.name; }
+            });
+            mo.setText("请 @张三 今天处理 @李四 的工单");
+            assert mo.getMentioned().equals(java.util.Arrays.asList("张三", "李四"))
+                    : "T2 名单口 getMentioned() 零变化, got " + mo.getMentioned();
+            java.util.List<Object> got = mo.getMentionedItems();
+            assert got.size() == 2 && got.get(0) == zhang && got.get(1) == li
+                    : "T2 getMentionedItems 应与名单同序回对象本体, got " + got;
+            // 字符串模式：对象映射清空（两口互切零残留）
+            mo.setItems("王五");
+            mo.setText("hello @王五");
+            assert mo.getMentioned().contains("王五") : "T2 字符串口名单口回归, got " + mo.getMentioned();
+            assert mo.getMentionedItems().isEmpty()
+                    : "T2 字符串模式对象映射应为空, got " + mo.getMentionedItems();
+        }
+
+        // setEnabled 级联（审计 P1：组合层禁用原先不达 textArea）
+        {
+            AstMentions men = new AstMentions();
+            men.setEnabled(false);
+            assert !men.isEnabled() : "T2 外层应禁用";
+            assert !men.textArea.isEnabled() : "T2 setEnabled(false) 应级联内层 textArea";
+            men.setEnabled(true);
+            assert men.isEnabled() && men.textArea.isEnabled() : "T2 恢复启用应级联";
+        }
+
+        // setSearchListener（远程检索通道）：输入即回调（当前全文 + 候选回填 sink）；
+        // sink 回填候选并重算触发态（不回环再派 search）；null 项宽容忽略；独占槽 + null 清除
+        {
+            final AstMentions ms = new AstMentions();
+            final java.util.List<String> searchGot = new ArrayList<String>();
+            final java.util.List<java.util.function.Consumer<List<String>>> sinks =
+                    new ArrayList<java.util.function.Consumer<List<String>>>();
+            ms.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<List<String>>>() {
+                public void accept(String text, java.util.function.Consumer<List<String>> sink) {
+                    searchGot.add(text);
+                    sinks.add(sink);
+                }
+            });
+            ms.setText("呼叫 @张");   // 输入触发：items 空也回调（远程检索模式首屏）
+            assert searchGot.size() == 1 && "呼叫 @张".equals(searchGot.get(0))
+                    : "T2 输入应回调 search 监听（当前全文）, got " + searchGot;
+            // sink 异步回填（远程检索完成）→ 候选替换 + @张 触发态重算
+            //（sink 可从任意线程调用——本钉自主线程调，内部编排 EDT，故条件等待而非立即断言）
+            sinks.get(0).accept(java.util.Arrays.asList("张三丰", "张无忌"));
+            AwaitUtil.edtAwait(() -> ms.view.size() == 2, 3000, "T2 sink 回填后 @张 视图应为回填候选");
+            assert "张三丰".equals(ms.view.get(0)) && "张无忌".equals(ms.view.get(1))
+                    : "T2 sink 回填后 @张 视图应为回填候选, got " + ms.view;
+            assert searchGot.size() == 1 : "T2 sink 回填不应回环再派 search, got " + searchGot;
+            // null 项宽容忽略（远程回包不完全受信）——回填后按新名单过滤
+            sinks.get(0).accept(java.util.Arrays.asList("赵六", null));
+            ms.setText("呼叫 @赵");
+            AwaitUtil.edtAwait(() -> ms.view.size() == 1 && "赵六".equals(ms.view.get(0)),
+                    3000, "T2 sink null 项应忽略且名单已替换");
+            assert ms.view.size() == 1 && "赵六".equals(ms.view.get(0))
+                    : "T2 sink null 项应忽略且名单已替换, got " + ms.view;
+            assert searchGot.size() == 2 && "呼叫 @赵".equals(searchGot.get(1))
+                    : "T2 二次输入应再次回调, got " + searchGot;
+            // 独占槽：二次 set 替换；null 清除
+            ms.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<List<String>>>() {
+                public void accept(String text, java.util.function.Consumer<List<String>> sink) { }
+            });
+            searchGot.clear();
+            ms.setText("再输入");
+            assert searchGot.isEmpty() : "T2 setSearchListener 独占槽应替换先前监听";
+            ms.setSearchListener(null);
+            ms.setText("清除后");
+            assert searchGot.isEmpty() : "T2 setSearchListener(null) 应清除";
+        }
+
         System.out.println("AstMentions self-check OK");
     }
 
     /** 自检入口。 */
     public static void main(String[] args) { new AstMentions().selfCheck(); }
+
+    /** W12-T2 自检用对象载体（toString 刻意 ≠ 名字——防实现误用 toString 当名单 key）。 */
+    private static final class ScPerson {
+        final String name;
+        ScPerson(String name) { this.name = name; }
+        @Override public String toString() { return "person@" + System.identityHashCode(this); }
+    }
 }

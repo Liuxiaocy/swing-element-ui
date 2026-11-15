@@ -7,6 +7,7 @@ import org.swelement.core.PopupPositioner;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AwaitUtil;
+import org.swelement.framework.util.Debouncer;
 
 import javax.swing.*;
 import javax.swing.ScrollPaneConstants;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * 自动完成输入 — 包装既有 {@link AstInput}，按当前文本包含匹配候选并在输入框下方
@@ -37,6 +39,13 @@ import java.util.function.Consumer;
  *   <li>W9 表单集成：{@link #getFormValue()} = 选中项值（未选中时为当前输入文本——确认候选即
  *       回写进内嵌输入框文本，两态同一通道）；{@link #setInvalid(boolean)} 红框同步内层输入框；
  *       {@link #setEnabled(boolean)} 连动内嵌输入框</li>
+ *   <li>W12-T2 对象候选：{@link #setSuggestions(List, Function)}——候选以对象本体存储、
+ *       提炼函数提炼展示/匹配文案（字符串两口走恒等提炼零变化）；完成回调双轨——既有
+ *       {@code Consumer<String>} 广播提炼值（零破坏），{@link #addObjectCompletionListener(Consumer)}
+ *       回对象本体</li>
+ *   <li>W12-T2 候选提供器：{@link #setSuggestionProvider(Function)}——输入经
+ *       {@link Debouncer} 防抖（{@code theme().getDelayDebounce()} 档，窗口内连续输入只取末次）
+ *       后在后台线程拉取候选，结果 EDT 回填按既有 contains 口径过滤展示</li>
  * </ul>
  *
  * <p>用法示例：
@@ -72,12 +81,22 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     private final AstInput input;
     /** 内嵌文本组件（AstInput 的输入行，挂接监听用）。 */
     private final JTextComponent editor;
-    /** 全量候选。 */
-    private final List<String> suggestions = new ArrayList<String>();
-    /** 当前浮层内候选（前缀匹配 + 截断后）。 */
+    /** 全量候选（W12-T2 泛化：对象模式存对象本体，字符串模式存 String——提炼函数恒等时两态同构）。 */
+    private final List<Object> suggestions = new ArrayList<Object>();
+    /** 当前浮层内候选（前缀匹配 + 截断后，提炼文案）。 */
     private final List<String> filtered = new ArrayList<String>();
-    /** 完成监听器。 */
+    /** 当前浮层内候选的对象本体（W12-T2：与 {@link #filtered} 逐位平行——choose 回对象用）。 */
+    private final List<Object> filteredObjects = new ArrayList<Object>();
+    /** 对象 → 文案提炼函数（W12-T2 泛化；字符串模式恒等 {@link #IDENTITY_LABEL}）。 */
+    private Function<Object, String> labelFn = IDENTITY_LABEL;
+    /** 完成监听器（提炼值广播——既有口零变化）。 */
     private final List<Consumer<String>> completionListeners = new ArrayList<Consumer<String>>();
+    /** 对象完成监听器（W12-T2：确认候选后回对象本体——对象模式回载入对象，字符串模式回 String 文案）。 */
+    private final List<Consumer<Object>> objectCompletionListeners = new ArrayList<Consumer<Object>>();
+    /** 恒等提炼（W12-T2：字符串候选即文案）。 */
+    private static final Function<Object, String> IDENTITY_LABEL = new Function<Object, String>() {
+        @Override public String apply(Object o) { return (String) o; }
+    };
     /** 当前档位镜像（布局 T12：AstInput 无档位读口，本地镜像供 getSizeTier 读回）。
      *  仅经本组件 {@code setSize(int)} / {@code setSize(SizeTier)} 写入时准确——
      *  直接调用内嵌 {@link AstInput#setSize(int)} 会绕过镜像产生漂移。 */
@@ -95,6 +114,12 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     private String matchedPrefix = "";
     /** 回写文本守卫：choose→setText 触发的 DocumentEvent 不再刷新弹层。 */
     private boolean updatingText = false;
+    /** W12-T2：候选提供器（null = 未设；非空时文本变化走防抖 + 后台线程取数，静态匹配被接管）。 */
+    private Function<String, List<String>> suggestionProvider;
+    /** W12-T2：provider 防抖器（懒建，{@code theme().getDelayDebounce()} 档——AstSearchInput liveDebouncer 同款）。 */
+    private Debouncer providerDebouncer;
+    /** W12-T2：provider 取数代次（每次输入递增；慢查询返回时代次不匹配即陈旧结果，EDT 上丢弃）。 */
+    private int providerGeneration;
 
     /**
      * 构造自动完成包装器。
@@ -132,7 +157,7 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
                 else if (k == KeyEvent.VK_UP) { moveSelection(-1); e.consume(); }
                 else if (k == KeyEvent.VK_ENTER) {
                     if (selectedIndex >= 0 && selectedIndex < filtered.size()) {
-                        choose(filtered.get(selectedIndex));
+                        choose(filtered.get(selectedIndex), filteredObjects.get(selectedIndex));
                         e.consume();
                     }
                 }
@@ -157,11 +182,12 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     }
 
     /**
-     * 设置候选列表（varargs 形式）。
+     * 设置候选列表（varargs 形式）。字符串模式——提炼函数复位为恒等（候选即文案）。
      *
      * @param items 候选项，可为 null
      */
     public void setSuggestions(String... items) {
+        labelFn = IDENTITY_LABEL;
         suggestions.clear();
         if (items != null) {
             for (String s : items) if (s != null && !suggestions.contains(s)) suggestions.add(s);
@@ -170,7 +196,57 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     }
 
     /**
-     * 添加完成监听器：用户通过 Enter 或点击确认某条候选后回调选中值。
+     * 设置对象候选列表（W12-T2）：候选以对象本体存储，{@code labelFn} 提炼展示/匹配文案——
+     * contains 匹配、弹层文案、回写文本均按提炼文案（同文案视为重复保留首个；null 对象项与
+     * null 文案项忽略）。既有 {@link #setSuggestions(List)} / {@link #setSuggestions(String...)}
+     * 两口零变化（字符串走恒等提炼——内部候选模型泛化的恒等同构）。
+     * <p>完成回调双轨：既有 {@link #addCompletionListener(Consumer)} 广播提炼值（零破坏）；
+     * {@link #addObjectCompletionListener(Consumer)} 回对象本体。</p>
+     *
+     * @param items   候选对象列表，null 视为清空
+     * @param labelFn 对象 → 文案提炼函数，不能为 null
+     * @param <T>     候选对象类型
+     * @throws IllegalArgumentException labelFn 为 null 时抛出
+     */
+    public <T> void setSuggestions(List<T> items, Function<T, String> labelFn) {
+        if (labelFn == null) throw new IllegalArgumentException("label function must not be null");
+        this.labelFn = adapt(labelFn);
+        suggestions.clear();
+        if (items != null) {
+            for (T t : items) {
+                if (t == null) continue;
+                String label = this.labelFn.apply(t);
+                if (label == null || label.isEmpty()) continue;
+                if (hasLabel(label)) continue;
+                suggestions.add(t);
+            }
+        }
+        refresh();
+    }
+
+    /** T 型提炼函数适配 Object 域（元素均经本类 API 写入，运行期类型安全）。 */
+    @SuppressWarnings("unchecked")
+    private static <T> Function<Object, String> adapt(final Function<T, String> f) {
+        return new Function<Object, String>() {
+            @Override public String apply(Object o) { return f.apply((T) o); }
+        };
+    }
+
+    /** 候选是否已有同文案项（对象模式按提炼文案去重——与字符串模式 contains 去重同语义）。 */
+    private boolean hasLabel(String label) {
+        for (Object o : suggestions) {
+            String s = labelOf(o);
+            if (label.equals(s)) return true;
+        }
+        return false;
+    }
+
+    /** 提炼文案（对象 → 展示/匹配文案；字符串模式恒等）。 */
+    private String labelOf(Object o) { return labelFn.apply(o); }
+
+    /**
+     * 添加完成监听器：用户通过 Enter 或点击确认某条候选后回调选中值（提炼值——W12-T2
+     * 对象模式下为提炼文案，既有语义零变化；对象本体走 {@link #addObjectCompletionListener}）。
      *
      * @param l 监听器回调，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
@@ -187,6 +263,89 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
      */
     public void removeCompletionListener(Consumer<String> l) {
         completionListeners.remove(l);
+    }
+
+    /**
+     * 添加对象完成监听（W12-T2）：用户通过 Enter 或点击确认某条候选后回调<b>对象本体</b>——
+     * 对象模式（{@link #setSuggestions(List, Function)}）回载入的对象实例；字符串模式 /
+     * 取数结果回 String 文案本身。既有 {@link #addCompletionListener(Consumer)}（提炼值
+     * 广播）零破坏，两回调同一确认动作各自派发。
+     *
+     * @param l 监听器回调，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addObjectCompletionListener(Consumer<Object> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        objectCompletionListeners.add(l);
+    }
+
+    /** 移除对象完成监听（W12-T2）。null/未注册无操作。 */
+    public void removeObjectCompletionListener(Consumer<Object> l) {
+        objectCompletionListeners.remove(l);
+    }
+
+    // ==================== W12-T2（2026-11-15）：候选提供器（防抖 + 后台线程） ====================
+
+    /**
+     * 设置候选提供器（W12-T2，远程候选模式）：非 null 后文本变化不再走静态即时匹配，而是经
+     * {@link Debouncer} 防抖（{@code theme().getDelayDebounce()} 档——窗口内连续输入只取末次，
+     * 再次输入重置计时）后在<b>后台守护线程</b>调用 {@code provider.apply(当前输入文本)}，
+     * 结果在 EDT 回填为候选并按既有 contains 口径过滤展示。
+     * <ul>
+     *   <li>线程：provider 在后台线程执行——须自行保证线程安全；回调抛出异常时本次取数作废
+     *       （不弹层，UI 保持原状）；</li>
+     *   <li>收敛：慢查询返回前若输入已变（取数代次不匹配）或 provider 已取消，陈旧结果直接
+     *       丢弃；空文本（trim 后）不取数并收层（与静态口径一致）；</li>
+     *   <li>共存：provider 非空期间 {@link #setSuggestions} 仍可预置候选，但每次取数结果会
+     *       覆盖之（回填即字符串恒等模式）；</li>
+     *   <li>{@code setSuggestionProvider(null)} 取消远程模式并放弃未决取数，回到纯静态候选。</li>
+     * </ul>
+     *
+     * @param provider 候选提供器（当前输入文本 → 候选文案列表；null/空列表 = 无候选），null 取消
+     */
+    public void setSuggestionProvider(Function<String, List<String>> provider) {
+        this.suggestionProvider = provider;
+        if (provider == null && providerDebouncer != null) providerDebouncer.cancel();
+    }
+
+    /** provider 模式调度（EDT）：防抖提交取数（空文本取消未决取数并收层——静态空文本不弹同口径）。 */
+    private void scheduleProviderFetch() {
+        String q = input.getText();
+        if (q.trim().isEmpty()) {
+            if (providerDebouncer != null) providerDebouncer.cancel();
+            hidePopup();
+            return;
+        }
+        if (!isDisplayable()) return;
+        if (providerDebouncer == null) providerDebouncer = new Debouncer(theme().getDelayDebounce());
+        final int gen = ++providerGeneration;
+        final String query = q;
+        providerDebouncer.call(new Runnable() { public void run() { fetchSuggestionsAsync(query, gen); } });
+    }
+
+    /** 防抖到期（EDT）：后台守护线程执行 provider，结果经 EDT 回填（陈元代次丢弃）。 */
+    private void fetchSuggestionsAsync(final String query, final int gen) {
+        final Function<String, List<String>> provider = suggestionProvider;
+        if (provider == null) return;
+        Thread worker = new Thread(new Runnable() { public void run() {
+            List<String> result;
+            try { result = provider.apply(query); }
+            catch (Throwable t) { return; }   // 提供器异常：本次取数作废（UI 保持原状）
+            final List<String> res = result;
+            SwingUtilities.invokeLater(new Runnable() { public void run() {
+                if (gen != providerGeneration || suggestionProvider == null) return;   // 陈旧结果 / 已取消
+                labelFn = IDENTITY_LABEL;   // 取数结果即文案——回填恒等模式
+                suggestions.clear();
+                if (res != null) {
+                    for (String s : res) {
+                        if (s != null && !suggestions.contains(s)) suggestions.add(s);
+                    }
+                }
+                refreshStatic();
+            }});
+        }}, "ast-autocomplete-provider");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /**
@@ -275,40 +434,63 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     // ==================== 匹配与浮层 ====================
 
     /**
-     * 计算当前应展示的候选：与 AstInput 建议同匹配口径——先 trim、再做
+     * 计算当前应展示的候选：与 AstInput 建议同匹配口径——按提炼文案先 trim、再做
      * {@link java.util.Locale#ROOT} 忽略大小写的 contains 匹配，按候选原顺序最多取
-     * {@value #MAX_ITEMS} 条。
+     * {@value #MAX_ITEMS} 条（W12-T2 泛化：对象按提炼文案匹配，对象本体平行回填 outObjs）。
      * <p>与 AstInput 的差异仅在空文本（trim 后）：AstInput 返回全部建议，
      * 此处返回空列表不弹浮层（弹空建议无意义，需输入后再匹配）。</p>
      *
-     * @return 匹配结果，不为 null
+     * @param outLabels 匹配文案回填（原顺序、上限内），不为 null
+     * @param outObjs   与 outLabels 逐位平行的对象本体回填，不为 null
      */
-    List<String> computeFiltered() {
-        if (suggestions.isEmpty()) return Collections.emptyList();
+    private void computeFilteredInto(List<String> outLabels, List<Object> outObjs) {
+        if (suggestions.isEmpty()) return;
         String p = input.getText().trim();
-        if (p.isEmpty()) return Collections.emptyList(); // 空文本不弹（AstInput 此处返回全量；弹空建议无意义）
+        if (p.isEmpty()) return; // 空文本不弹（AstInput 此处返回全量；弹空建议无意义）
         String lp = p.toLowerCase(java.util.Locale.ROOT);
-        List<String> out = new ArrayList<String>();
-        for (String s : suggestions) {
+        for (Object o : suggestions) {
+            String s = labelOf(o);
+            if (s == null) continue;
             if (s.toLowerCase(java.util.Locale.ROOT).contains(lp)) {
-                out.add(s);
-                if (out.size() >= MAX_ITEMS) break;
+                outLabels.add(s);
+                outObjs.add(o);
+                if (outLabels.size() >= MAX_ITEMS) break;
             }
         }
-        return out;
     }
 
-    /** 文本变化统一入口：刷新候选浮层（未挂载 / 回写守卫时跳过）。 */
+    /**
+     * 计算当前应展示的候选（文案列表）：对象通道见 {@link #computeFilteredInto}。
+     *
+     * @return 匹配结果（提炼文案），不为 null
+     */
+    List<String> computeFiltered() {
+        List<String> labels = new ArrayList<String>();
+        computeFilteredInto(labels, new ArrayList<Object>());
+        return labels;
+    }
+
+    /** 文本变化统一入口：provider 模式走防抖取数，否则静态即时刷新（回写守卫时跳过）。 */
     private void refresh() {
         if (updatingText) return;
+        if (suggestionProvider != null) { scheduleProviderFetch(); return; }
+        refreshStatic();
+    }
+
+    /** 静态候选路径（原 refresh 体）：按当前文本过滤 + 弹层（未挂载时跳过）。 */
+    private void refreshStatic() {
         if (!isDisplayable()) return;
-        List<String> f = computeFiltered();
+        List<String> labels = new ArrayList<String>();
+        List<Object> objs = new ArrayList<Object>();
+        computeFilteredInto(labels, objs);
         filtered.clear();
-        filtered.addAll(f);
+        filtered.addAll(labels);
+        filteredObjects.clear();
+        filteredObjects.addAll(objs);
         selectedIndex = -1;
-        if (f.isEmpty()) { hidePopup(); return; }
+        if (labels.isEmpty()) { hidePopup(); return; }
         try {
-            rebuildItems(f, input.getText());
+            rebuildItems(labels, objs, input.getText());
             if (popup.getParent() == null) {
                 popup.show(input, AnimatedPopup.Direction.BELOW);
             } else {
@@ -337,14 +519,15 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
         return popup;
     }
 
-    /** 重建候选行内容并按条数自适应浮层尺寸。 */
-    private void rebuildItems(List<String> items, String prefix) {
+    /** 重建候选行内容并按条数自适应浮层尺寸（objs 与 items 逐位平行——行携带对象本体）。 */
+    private void rebuildItems(List<String> items, List<Object> objs, String prefix) {
         getPopup(); // 确保 popup + items 面板已创建（幂等）
         this.matchedPrefix = prefix == null ? "" : prefix;
         itemsPanel.removeAll();
-        for (String s : items) {
+        for (int i = 0; i < items.size(); i++) {
+            String s = items.get(i);
             int idx = indexOfIgnoreCase(s, matchedPrefix);
-            itemsPanel.add(new CompletionItem(s, idx, idx >= 0 ? matchedPrefix.length() : 0));
+            itemsPanel.add(new CompletionItem(s, objs.get(i), idx, idx >= 0 ? matchedPrefix.length() : 0));
         }
         int h = Math.min(items.size() * ITEM_HEIGHT, MAX_ITEMS * ITEM_HEIGHT);
         JScrollPane sp = (JScrollPane) popup.getContent().getComponent(0);
@@ -391,13 +574,15 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     }
 
     /**
-     * 确认选择：回写文本（守卫刷新）、收起浮层、焦点与光标归还输入框、回调完成监听器。
+     * 确认选择：回写文本（守卫刷新）、收起浮层、焦点与光标归还输入框、回调完成监听器
+     * 双轨（提炼值 + 对象本体，W12-T2）。
      */
-    private void choose(String value) {
+    private void choose(String value, Object payload) {
         updatingText = true;
         try { input.setText(value); } finally { updatingText = false; }
         hidePopup();
         for (Consumer<String> l : completionListeners) l.accept(value);
+        for (Consumer<Object> l : objectCompletionListeners) l.accept(payload);
         editor.requestFocusInWindow();
         try { editor.setCaretPosition(editor.getDocument().getLength()); } catch (Exception ignored) {}
     }
@@ -434,15 +619,18 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
 
     /**
      * 单条候选行：自绘 hover/键盘高亮背景 + 分段文本
-     * （匹配前缀 = 加粗 + primary 加深色，其余 = textRegular），点击确认回写。
+     * （匹配前缀 = 加粗 + primary 加深色，其余 = textRegular），点击确认回写
+     * （W12-T2：行携带对象本体 payload——确认时经 choose 回对象完成口）。
      */
     private class CompletionItem extends JPanel {
         final String value;
+        final Object payload;   // W12-T2：与 value 对应的对象本体（字符串模式 = String 本身）
         final int matchStart;   // contains 匹配的起始索引（-1 = 无匹配段，不高亮）
         final int matchLen;
 
-        CompletionItem(String v, int matchStart, int matchLen) {
+        CompletionItem(String v, Object payload, int matchStart, int matchLen) {
             this.value = v;
+            this.payload = payload;
             this.matchStart = matchStart;
             this.matchLen = matchLen;
             setLayout(null);
@@ -450,7 +638,9 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
             setFocusable(false);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
-                public void mousePressed(MouseEvent e) { choose(CompletionItem.this.value); }
+                public void mousePressed(MouseEvent e) {
+                    choose(CompletionItem.this.value, CompletionItem.this.payload);
+                }
                 public void mouseEntered(MouseEvent e) {
                     hoveredRow = CompletionItem.this;
                     anim.goTo("rowHover", 1f);
@@ -553,10 +743,11 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
         assert indexOfIgnoreCase("JavaFX", "xyz") == -1 : "未命中 -1";
         assert indexOfIgnoreCase("JavaFX", "") == -1 : "空前缀不高亮（-1）";
         assert indexOfIgnoreCase("Spring Framework", "frame") == 7 : "中段命中";
-        CompletionItem ci = new CompletionItem("JavaFX", 2, 2);
+        CompletionItem ci = new CompletionItem("JavaFX", "JavaFX", 2, 2);
         assert ci.matchStart == 2 && ci.matchLen == 2 && ci.matchStart + ci.matchLen <= 5
                 : "CompletionItem 匹配段构造: start=" + ci.matchStart + " len=" + ci.matchLen;
-        CompletionItem noMatch = new CompletionItem("JavaFX", -1, 0);
+        assert "JavaFX".equals(ci.payload) : "CompletionItem 应携带对象本体 payload（W12-T2）";
+        CompletionItem noMatch = new CompletionItem("JavaFX", "JavaFX", -1, 0);
         assert noMatch.matchStart == -1 : "未命中项不高亮";
         // ---- 布局 T12：档位透传内嵌 AstInput（默认档行为零变化）----
         AstInput tin = new AstInput("档位");
@@ -777,6 +968,175 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
             assert ac9.isEnabled() && ac9.getInput().isEnabled() : "W9 setFieldEnabled(true) 应恢复内层";
         }
 
+        // ==================== W12-T2（2026-11-15）钉：对象候选 + setSuggestionProvider 防抖 ====================
+
+        // ---- T2 对象口参数校验与宽容口径（离屏可测）----
+        {
+            AstAutoComplete ac2 = new AstAutoComplete(new AstInput("校验"));
+            java.util.List<ScItem> base = new ArrayList<ScItem>();
+            base.add(new ScItem("OnlyOne", 1));
+            boolean fnThrew = false;
+            try { ac2.setSuggestions(base, null); } catch (IllegalArgumentException e) { fnThrew = true; }
+            assert fnThrew : "T2 对象候选 null 提炼函数应 IAE";
+            java.util.List<ScItem> withNull = new ArrayList<ScItem>();
+            withNull.add(new ScItem("OnlyOne", 1));
+            withNull.add(null);   // null 对象项忽略（与字符串口 null 单项忽略同语义）
+            ac2.setSuggestions(withNull, new java.util.function.Function<ScItem, String>() {
+                public String apply(ScItem s) { return s.label; }
+            });
+            ac2.input.setText("only");
+            List<String> f2 = ac2.computeFiltered();
+            assert f2.size() == 1 && "OnlyOne".equals(f2.get(0)) : "T2 null 对象项应忽略, got " + f2;
+            ac2.input.setText("bean");
+            assert ac2.computeFiltered().isEmpty() : "T2 匹配必须按提炼文案而非 toString（ScItem.toString=bean#n）";
+        }
+
+        // ---- T2 对象候选钉：setSuggestions(List<T>,Function)——提炼文案驱动匹配/弹层/回写；
+        //      完成回调双轨：既有 Consumer<String> 广播提炼值（零破坏），新增对象口回对象本体。
+        //      真窗 + 内层 editor 获焦前置（KEY 直派 DKFM 路由口径——W12-T1 裁定）----
+        {
+            final Throwable[] t2Err = {null};
+            final javax.swing.JFrame[] t2F = {null};
+            final AstAutoComplete[] t2Ac = {null};
+            final AstInput[] t2In = {null};
+            final Object[] fxRef = {null};
+            final java.util.List<Object> objGot = new ArrayList<Object>();
+            final java.util.List<String> labelGot = new ArrayList<String>();
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (GraphicsEnvironment.isHeadless()) return;
+                    try {
+                        AstInput in = new AstInput("T2对象候选");
+                        AstAutoComplete ac = new AstAutoComplete(in);
+                        ScItem fx = new ScItem("JavaFX", 10);
+                        fxRef[0] = fx;
+                        java.util.List<ScItem> objs = new ArrayList<ScItem>();
+                        objs.add(fx);
+                        objs.add(new ScItem("Swing", 20));
+                        objs.add(new ScItem("JavaSE", 30));
+                        ac.setSuggestions(objs, new java.util.function.Function<ScItem, String>() {
+                            public String apply(ScItem s) { return s.label; }
+                        });
+                        ac.addObjectCompletionListener(new java.util.function.Consumer<Object>() {
+                            public void accept(Object o) { objGot.add(o); }
+                        });
+                        ac.addCompletionListener(new java.util.function.Consumer<String>() {
+                            public void accept(String s) { labelGot.add(s); }
+                        });
+                        t2Ac[0] = ac; t2In[0] = in;
+                        javax.swing.JFrame f = new javax.swing.JFrame("AC T2 obj");
+                        t2F[0] = f;
+                        f.getContentPane().setLayout(new BorderLayout());
+                        f.getContentPane().add(ac, BorderLayout.NORTH);
+                        f.setSize(320, 120);
+                        f.setVisible(true);
+                        ac.editor.requestFocusInWindow();
+                    } catch (Throwable t) { t2Err[0] = t; }
+                }});
+                if (t2Err[0] != null) throw new RuntimeException(t2Err[0]);
+                AwaitUtil.edtAwait(() -> t2Ac[0].editor.isFocusOwner(), 3000,
+                        "T2 对象候选钉前置：内层 editor 获焦");
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        AstAutoComplete ac = t2Ac[0]; AstInput in = t2In[0];
+                        in.setText("Java");   // contains 匹配提炼文案：JavaFX/JavaSE（"Swing" 不含）
+                        assert ac.popup != null && ac.popup.getParent() != null
+                                : "T2 对象候选：'Java' 应弹出候选浮层";
+                        assert ac.itemsPanel.getComponentCount() == 2
+                                : "T2 对象候选：'Java' 按提炼文案命中 2 条, got " + ac.itemsPanel.getComponentCount();
+                        CompletionItem row = (CompletionItem) ac.itemsPanel.getComponent(0);
+                        assert "JavaFX".equals(row.value)
+                                : "T2 弹层应显示提炼文案 JavaFX（而非 toString）, got " + row.value;
+                        assert ac.filteredObjects.get(0) == fxRef[0]
+                                : "T2 对象通道应与文案平行存对象本体";
+                        // 键盘 ↓ + Enter：回写提炼文案，完成回调双轨（对象本体 + 提炼值）
+                        long ts = System.currentTimeMillis();
+                        ac.editor.dispatchEvent(new KeyEvent(ac.editor, KeyEvent.KEY_PRESSED, ts, 0, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED));
+                        assert ac.selectedIndex == 0 : "T2 ↓ 应选中第 1 条, got " + ac.selectedIndex;
+                        ac.editor.dispatchEvent(new KeyEvent(ac.editor, KeyEvent.KEY_PRESSED, ts, 0, KeyEvent.VK_ENTER, '\n'));
+                        assert "JavaFX".equals(in.getText()) : "T2 Enter 应回写提炼文案, got " + in.getText();
+                        assert objGot.size() == 1 && objGot.get(0) == fxRef[0]
+                                : "T2 对象完成口应回对象本体, got " + objGot;
+                        assert labelGot.size() == 1 && "JavaFX".equals(labelGot.get(0))
+                                : "T2 既有 Consumer<String> 口应广播提炼值（零破坏）, got " + labelGot;
+                    } catch (Throwable t) { t2Err[0] = t; }
+                }});
+                if (t2Err[0] != null) throw new RuntimeException(t2Err[0]);
+            } catch (Throwable t) { t2Err[0] = t; }
+            finally {
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (t2Ac[0] != null) { t2Ac[0].hidePopup(); if (t2Ac[0].popup != null) t2Ac[0].popup.setVisible(false); }
+                    if (t2F[0] != null) t2F[0].dispose();
+                }}); } catch (Throwable ignore) { /* 不掩盖原始断言错误 */ }
+            }
+            if (t2Err[0] != null) throw new RuntimeException(t2Err[0]);
+        }
+
+        // ---- T2 provider 钉：setSuggestionProvider——防抖窗口内连续输入收敛至末次查询 +
+        //      provider 于后台线程执行 + 结果防抖后上屏（删防抖/EDT 直调即红）----
+        {
+            final Throwable[] t2pErr = {null};
+            final javax.swing.JFrame[] t2pF = {null};
+            final AstAutoComplete[] t2pAc = {null};
+            final AstInput[] t2pIn = {null};
+            final java.util.List<String> queries = java.util.Collections.synchronizedList(new ArrayList<String>());
+            final java.util.List<Boolean> queryOnEdt = java.util.Collections.synchronizedList(new ArrayList<Boolean>());
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (GraphicsEnvironment.isHeadless()) return;
+                    AstInput in = new AstInput("T2provider");
+                    AstAutoComplete ac = new AstAutoComplete(in);
+                    ac.setSuggestionProvider(new java.util.function.Function<String, java.util.List<String>>() {
+                        public java.util.List<String> apply(String q) {
+                            queries.add(q);
+                            queryOnEdt.add(Boolean.valueOf(SwingUtilities.isEventDispatchThread()));
+                            try { Thread.sleep(40); } catch (InterruptedException ignore) { Thread.currentThread().interrupt(); }
+                            return java.util.Arrays.asList("res-" + q + "-a", "res-" + q + "-b");
+                        }
+                    });
+                    t2pAc[0] = ac; t2pIn[0] = in;
+                    javax.swing.JFrame f = new javax.swing.JFrame("AC T2 provider");
+                    t2pF[0] = f;
+                    f.getContentPane().setLayout(new BorderLayout());
+                    f.getContentPane().add(ac, BorderLayout.NORTH);
+                    f.setSize(360, 140);
+                    f.setVisible(true);
+                }});
+                // 防抖窗口内连续两次输入（setText = remove+insert 双文档事件——末次 insert 才生效）
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    t2pIn[0].setText("ab");
+                    t2pIn[0].setText("abc");
+                }});
+                AwaitUtil.edtAwait(() -> queries.size() >= 1, 3000, "T2 provider：防抖窗口后应发起取数");
+                AwaitUtil.edtAwait(() -> t2pAc[0].popup != null && t2pAc[0].popup.getParent() != null
+                        && t2pAc[0].itemsPanel.getComponentCount() == 2,
+                        3000, "T2 provider：候选应在防抖窗口后上屏");
+                assert queries.size() == 1 && "abc".equals(queries.get(0))
+                        : "T2 provider 防抖应收敛至末次查询, got " + queries;
+                assert queryOnEdt.size() == 1 && !queryOnEdt.get(0).booleanValue()
+                        : "T2 provider 应在后台线程执行（非 EDT）, got " + queryOnEdt;
+                assert t2pAc[0].filtered.size() == 2 && "res-abc-a".equals(t2pAc[0].filtered.get(0))
+                        : "T2 provider 结果应作为候选上屏, got " + t2pAc[0].filtered;
+                // setSuggestionProvider(null)：回静态模式——立即过滤不再取数
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    t2pAc[0].setSuggestionProvider(null);
+                    t2pIn[0].setText("res");
+                }});
+                assert queries.size() == 1 : "T2 取消 provider 后不得再取数, got " + queries;
+                assert t2pAc[0].popup != null && t2pAc[0].popup.getParent() != null
+                        : "T2 取消 provider 后应回静态即时过滤";
+                assert t2pAc[0].itemsPanel.getComponentCount() == 2
+                        : "T2 静态模式应对上次取数结果即时过滤";
+            } catch (Throwable t) { t2pErr[0] = t; }
+            finally {
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (t2pAc[0] != null) { t2pAc[0].hidePopup(); if (t2pAc[0].popup != null) t2pAc[0].popup.setVisible(false); }
+                    if (t2pF[0] != null) t2pF[0].dispose();
+                }}); } catch (Throwable ignore) { /* 不掩盖原始断言错误 */ }
+            }
+            if (t2pErr[0] != null) throw new RuntimeException(t2pErr[0]);
+        }
+
         System.out.println("AstAutoComplete self-check OK");
     }
 
@@ -810,5 +1170,13 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
             }
         }
         return null;
+    }
+
+    /** W12-T2 自检用对象候选载体（toString 刻意 ≠ 提炼文案——防实现误用 toString 匹配）。 */
+    private static final class ScItem {
+        final String label;
+        final int id;
+        ScItem(String label, int id) { this.label = label; this.id = id; }
+        @Override public String toString() { return "bean#" + id; }
     }
 }
