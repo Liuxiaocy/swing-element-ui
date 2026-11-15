@@ -405,6 +405,13 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
                     toggleNodeSelection(n);   // W12-T4 多选：翻转 + 弹层保持（Element tree-select 同款）
                     return;
                 }
+                if (!isNodeSelectable(n)) {
+                    // 修复轮 1：单选拒绝路径同步清除 AstTree 点击的瞬时选中标记（对齐多选
+                    // toggleNodeSelection 拒绝行为——否则禁用/被拒行高亮跨弹层会话残留）；
+                    // 弹层保持打开（禁用点击 = 无动作语义，与多选一致）
+                    syncMasterSelection();
+                    return;
+                }
                 applySelection(n);
                 resetFilter();      // 选中即收起，筛选词不残留到下次打开
                 hidePopup();
@@ -501,8 +508,10 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     /**
      * 按节点实例集合设置选中（W12-T4 替换语义——以给定集合为准重建选中集）。
      * <p>null / 空集合 → 清空；不可选节点（disabled / 谓词拒≠）被剔除；
-     * 单选模式下至多保留首个；重复项按实例去重（Node 未覆写 equals，同实例去重）。
-     * 集合实际变化时触发多选回调（{@link #addNodesSelectionListener}）。</p>
+     * 单选模式下至多保留首个（集合收敛为 size ≤ 1，仅首个元素生效——等价单值
+     * {@link #setSelected(Node)} 语义）；重复项按实例去重（Node 未覆写 equals，同实例去重）。
+     * 集合实际变化时触发回调：多选走 {@link #addNodesSelectionListener}（集合快照）；
+     * 单选走既有路径回调且按路径串判等同值守卫（重名兄弟切换路径串相等不触发）。</p>
      *
      * @param nodes 选中节点集合（null 视为清空；null 元素按不可选剔除）
      */
@@ -772,13 +781,15 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         }
         if (!multiple && next.size() > 1) next.subList(1, next.size()).clear();   // 单选收敛
         List<Node> before = new ArrayList<Node>(selectedNodes);
+        String oldPath = getSelectedPath();
         selectedNodes.clear();
         selectedNodes.addAll(next);
         syncMasterSelection();
         updateDisplay();
-        if (sameNodeSet(before, next)) return;   // 同值守卫：集合未实际变化不触发（原口径）
+        if (sameNodeSet(before, next)) return;   // 同值守卫：集合未实际变化不触发（双模式）
         if (!multiple) {
             String newPath = getSelectedPath();
+            if (oldPath.equals(newPath)) return;   // 修复轮 1：单选守卫回退原体「路径串判等」口径
             if (selectionListener != null) selectionListener.accept(newPath);                                      // legacy 槽先（原体）
             for (java.util.function.Consumer<String> l : selectionListeners.snapshot()) l.accept(newPath);   // A5 多播
         } else {
@@ -2019,6 +2030,70 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             assert fm.getSelectedNodes().isEmpty() : "全段不匹配应清空（单选口径集合版）";
             fm.setFormValue(null);
             assert fm.getSelectedNodes().isEmpty() : "setFormValue(null) 清空（原口径）";
+
+            // ---- ⑩ 修复轮 1：单选弹层点击禁用节点——瞬时标记清除 + 弹层保持（无跨会话残留）----
+            mDis.setDisabled(true);
+            final AstTreeSelect sr = new AstTreeSelect(mRoot);
+            sr.setSelected(mA);
+            final Throwable[] srErr = {null};
+            final JFrame[] srHolder = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame f = new JFrame("TreeSelect SingleReject SC");
+                        f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                        JPanel p = new JPanel(new BorderLayout());
+                        p.add(sr, BorderLayout.NORTH);
+                        f.setContentPane(p);
+                        f.setSize(340, 240);
+                        f.setLocation(-3000, -3000);
+                        f.setVisible(true);
+                        f.validate();
+                        srHolder[0] = f;
+                        sr.showPopup();
+                        assert sr.isPopupShown() : "前置：单选弹层展开";
+                        AstTree pt7 = sr.treeView();
+                        // 行 4 = 禁（depth 1，label 区 x=80）
+                        pt7.dispatchEvent(new MouseEvent(pt7, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 80, 2 + 4 * 26 + 13, 1, false));
+                        assert sr.getSelected() == mA : "单选点击禁用节点不得改选";
+                        AstTree.TreeNode srDis = sr.masterByNode.get(mDis);
+                        assert srDis != null && !srDis.isSelected()
+                                : "单选拒绝路径应清除 AstTree 瞬时选中标记（不残留高亮）";
+                        assert sr.isPopupShown() : "单选禁用点击弹层保持（无动作语义，与多选一致）";
+                        // 重开弹层无残留（评审指出既有禁用钉只打在多选实例——本钉补单选面）
+                        sr.hidePopup();
+                        sr.showPopup();
+                        assert sr.masterByNode.get(mDis).isSelected() == false : "重开弹层禁用行无残留高亮";
+                        assert sr.getSelected() == mA : "重开后选中不变";
+                        sr.hidePopup();
+                    } finally {
+                        if (srHolder[0] != null) { srHolder[0].dispose(); srHolder[0] = null; }
+                    }
+                }});
+            } catch (Throwable t) { srErr[0] = t; }
+            finally {
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (srHolder[0] != null) { srHolder[0].dispose(); srHolder[0] = null; }
+                } }); } catch (Throwable ignored) { }
+            }
+            if (srErr[0] != null) throw new RuntimeException(srErr[0]);
+
+            // ---- ⑪ 修复轮 1 Minor：单选同值守卫 = 路径串判等（重名兄弟切换同串不触发）----
+            Node dupRoot = new Node("D根");
+            Node dupA = new Node("同名");
+            Node dupB = new Node("同名");
+            dupRoot.addChild(dupA);
+            dupRoot.addChild(dupB);
+            AstTreeSelect dup = new AstTreeSelect(dupRoot);
+            dup.setSelected(dupA);
+            final List<String> dupFired = new ArrayList<String>();
+            dup.setSelectionListener(new Consumer<String>() {
+                public void accept(String p) { dupFired.add(p); }
+            });
+            dup.setSelected(dupB);
+            assert dup.getSelected() == dupB : "前提：重名兄弟切换身份确实变化";
+            assert dupFired.isEmpty() : "重名兄弟切换路径串相等不应触发（原体判等口径）, got " + dupFired;
         }
 
         System.out.println("AstTreeSelect self-check OK");
