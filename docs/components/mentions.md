@@ -63,8 +63,9 @@ m.setSubmitListener(null);       // 清除（此后 Enter 不再派发提交）
 `setItems(List<T>, Function<T, String>)` 注册**对象名单**：`@` 交互仍按名字（Function 提炼），
 `getMentionedItems()` 按**名单序**回已提及的**对象本体**——业务侧拿到真实载荷新通道。
 
-- `getMentioned()`（既有）回**名字**列表；`getMentionedItems()` 回**对象**列表——两口径同序
-  逐位对应（javadoc 写死），按需取用；
+- `getMentioned()`（既有）回**名字**列表；`getMentionedItems()` 回**对象**列表——对象通道下
+  两口径同序逐位对应（javadoc 写死），按需取用；**字符串模式（`setItems(String...)`）无对象
+  映射——回空列表**（探针实证；仅经对象通道载入的名字有映射，程序文本直写同跳过）；
 - 重复名字保留首个对象映射（同 key 后到覆盖无意义）；
 - `setEnabled(boolean)` 覆写级联内嵌文本区（W12-T2）：`AstForm.setFieldEnabled` 对本组件真正生效。
 
@@ -115,7 +116,7 @@ m.setSearchListener(null);   // 清除
 | `setItems(String...)` | 候选列表（null 元素 IAE） |
 | `setItems(List&lt;T&gt;, Function&lt;T, String&gt;)` | 对象名单（W12-T2）：@ 交互按提炼名，getMentionedItems() 同序回对象本体；重复名字保留首个映射 |
 | `getMentioned()` | 当前已提及**名字**名单 |
-| `getMentionedItems()` | 当前已提及**对象**列表（W12-T2）：与 getMentioned() 同序逐位对应；字符串名单回字符串本体 |
+| `getMentionedItems()` | 当前已提及**对象**列表（W12-T2）：对象通道下与 getMentioned() 同序逐位对应；字符串模式（setItems(String...)）无对象映射——回**空列表** |
 | `setEnabled(boolean)` | 启用 / 禁用（W12-T2 覆写级联内嵌文本区——AstForm.setFieldEnabled 真正生效） |
 | `setSearchListener(BiConsumer&lt;String, Consumer&lt;List&lt;String&gt;&gt;&gt;)` | 远程检索监听（W12-T2，独占槽）：文本变化回调 (全文, sink)，sink 任意线程回填候选名单（不回环）；null 清除 |
 | `addMentionListener(Consumer<List<String>>)` | 注册提及变更监听（A5 真追加弱引用多播，注册序触发；null 抛 IAE——A5 前为覆盖式单槽强持、null 清除） |

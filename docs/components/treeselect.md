@@ -87,10 +87,11 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 - **集合回调**：`addNodesSelectionListener(Consumer<List<Node>>)`（A5 弱引用多播）——集合
   实际变化才回调，载荷为选中集合快照；**仅多选触发**（单选路径回调通道不变——
   `addSelectionListener` 的路径口径；多选模式下路径回调静默，单路径载荷语义歧义）。
-- **表单值口径（如实转述 javadoc）**：多选下 `getSelectedPath()` / `getFormValue()` 为各选中
+- **表单值口径**：多选下 `getSelectedPath()` / `getFormValue()` 为各选中
   节点路径用**逗号连接**——节点 label 含逗号时该串无法无损拆分回填（AstSelect 同口径既有
-  局限），程序回填请用 `setSelectedNodes` / `setSelectedPath`（多选下为**并入**语义，不移除
-  既有选中）。
+  局限）。程序回填按意图选口（探针实证口径）：**并入选中**用 `setSelectedPath`
+  （多选下为并入，不移除既有选中）；**整体替换**用 `setSelectedNodes` 或 `setFormValue`
+  （两者均为替换语义——以给定集合/可解析段为准重建选中集）。
 
 ```java
 import org.swelement.ui.AstTreeSelect;
@@ -164,7 +165,7 @@ String form = ts.getFormValue();               // 多选 = 各选中路径逗号
 | addSelectionListener / removeSelectionListener | 注册 / 注销选中路径变化监听（A5 弱引用多播，注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用；多选模式下路径回调静默） | Consumer&lt;String&gt; l | void |
 | setSelectionListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;String&gt; l | void |
 | getFormValue | 表单值 = getSelectedPath（多选 = 各选中路径逗号连接——label 含逗号无法无损拆回，见「多选与节点可选性」） | — | String |
-| setFormValue | 表单回填 = setSelectedPath（null 按清空；多选下为并入语义） | String v | void |
+| setFormValue | 表单回填（null 按清空）：单选转发 setSelectedPath；多选下为**替换**语义（以可解析段为准重建选中集，全段不匹配→清空）——并入选中用 setSelectedPath（多选下为并入），整体替换用 setSelectedNodes（替换语义） | String v | void |
 | setInvalid | 校验失败红框 | boolean inv | void |
 | setSize | 尺寸档位（触发框高 40/32/28） | int tier | void |
 

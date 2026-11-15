@@ -642,8 +642,10 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
 
     /**
      * 表单回填；null 视为清空（AstSelect 同口径）。多选模式下按 "," 分段解析
-     * （每段一条完整路径），可解析段并入选中集（不可选段剔除），<b>全段不匹配 → 清空</b>
-     * （单选「任一段不匹配 → 清空」口径的集合版）；单选模式转发
+     * （每段一条完整路径），<b>替换语义</b>——以可解析段为准重建选中集（不可选段剔除、
+     * 既有选中一并替换），<b>全段不匹配 → 清空</b>；并入选中（不移除既有选中）请用
+     * {@link #setSelectedPath(String)}（多选下为并入）、整体替换用
+     * {@link #setSelectedNodes(java.util.Collection)}；单选模式转发
      * {@link #setSelectedPath(String)}。
      *
      * @param v 表单值
