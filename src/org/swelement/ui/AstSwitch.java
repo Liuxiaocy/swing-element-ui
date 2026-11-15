@@ -28,6 +28,10 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>hover 反馈（S-1 终审悬空项）：1px 轨道描边（primary 派生 ≥3.0，同批 A 焦点描边
  *       语言；1.5px 焦点描边画在其上，同现时焦点不被遮盖）</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
+ *   <li>翻转前拦截（W13-T3）：{@code #setBeforeChange(Predicate)} 五路翻转入口中
+ *       点击/拖拽落定/键盘空格三路受拦截（拒绝则该次翻转不发生、回调不触发），
+ *       程序式 setSelected/setFormValue 不约束；veto 是单次否决，与
+ *       {@code #setEnabled(boolean)} 持续禁用语义相互独立</li>
  *   <li>滑块拖动默认<b>关闭</b>（mac 批 3 反馈裁定不需要拖动）：{@link #setDraggable(boolean)}
  *       传 true 才启用——按住滑块拖动时位置连续跟手（拖动因子 0-1），松开按过半判定
  *       开/关并动画归位；关闭时拖动手势不进入拖动逻辑，按下/释放按普通点击处理，
@@ -61,6 +65,12 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     private int pressX;
     /** 是否启用滑块拖动手势。默认 false（mac 批 3 反馈裁定）。 */
     private boolean draggable = false;
+
+    /** W13-T3：翻转前拦截谓词（null = 无拦截）。仅约束交互翻转三路（见 setBeforeChange javadoc）。 */
+    private java.util.function.Predicate<Boolean> beforeChange;
+    /** W13-T3：交互翻转窗口标志——点击释放/拖拽落定/键盘 doClick 三路窗口内置 true，
+     *  程序式 setSelected/setFormValue 不进窗口（不受约束的关键）。 */
+    private boolean interactionToggle;
 
     /**
      * 初始化组件，注册滑杆切换动画。
@@ -125,6 +135,66 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         changeListeners.remove(l);
     }
 
+    // ==================== 翻转前拦截（W13-T3 beforeChange，Element UI before-change 口径） ====================
+
+    /**
+     * 设置翻转前拦截谓词（W13-T3）。
+     * <p><b>五路翻转入口，前三路拦截、后两路不约束</b>（javadoc 写死）：</p>
+     * <ul>
+     *   <li><b>鼠标点击</b>（按下/释放走基类 performAction）——拦截</li>
+     *   <li><b>拖拽落定</b>（{@link #setDraggable(boolean)} 启用下松开按过半判定）——拦截，
+     *       被拒时滑块动画弹回原侧，状态与回调均不变</li>
+     *   <li><b>键盘空格 / Enter</b>（键绑定动作 → {@link #doClick()}）——拦截</li>
+     *   <li>程序式 {@link #setSelected(boolean)}——<b>不约束</b>（照常翻转）</li>
+     *   <li>程序式 {@link #setFormValue(String)}——<b>不约束</b>（照常翻转）</li>
+     * </ul>
+     * <p>谓词入参为<b>拟翻转到的目标状态</b>（true=开 / false=关）；返回 true 放行本次翻转，
+     * 返回 false 拦截——该次翻转不发生（状态、ItemListener / {@code addChangeListener} 回调
+     * 均不变）。拟翻转目标与当前状态相同时本就不翻转、不询问谓词。</p>
+     * <p><b>veto ≠ 禁用</b>（与 {@link #setEnabled(boolean)} 区分，写死）：拦截是<b>单次</b>
+     * 否决当次翻转，不改变组件 enabled 状态——veto 后下一次放行的翻转照常发生；
+     * 禁用是持续态（一切交互翻转均不发生），但两者对程序式设置均无约束。
+     * {@link #doClick()} 为键盘激活/用户点击的程序等价入口，归入交互翻转面（受拦截）。</p>
+     *
+     * @param guard 拦截谓词，null = 清除拦截（无拦截，既有行为）
+     */
+    public void setBeforeChange(java.util.function.Predicate<Boolean> guard) {
+        this.beforeChange = guard;
+    }
+
+    /** 查询当前翻转前拦截谓词（W13-T3 伴随读口；null = 无拦截）。 */
+    public java.util.function.Predicate<Boolean> getBeforeChange() { return beforeChange; }
+
+    /**
+     * 翻转统一拦截点（W13-T3）：仅当处于交互翻转窗口（点击释放 / 拖拽落定 / 键盘 doClick
+     * 三路内置，见 {@link #interactionToggle}）且 beforeChange 拒绝目标态时，本次翻转被
+     * veto——静默返回，状态与回调均不变。程序式调用（含 {@link #setFormValue(String)}）
+     * 不进窗口、不受约束（javadoc 写死口径）。
+     */
+    @Override
+    public void setSelected(boolean sel) {
+        if (interactionToggle && beforeChange != null && sel != isSelected()
+                && !beforeChange.test(sel)) {
+            return;   // veto：本次交互翻转被拦截——状态与回调均不变
+        }
+        super.setSelected(sel);
+    }
+
+    /**
+     * 键盘激活（Space/Enter 键绑定动作）与程序点击共用入口（W13-T3）：进入交互翻转
+     * 窗口后走基类 doClick——翻转经 {@link #setSelected(boolean)} 统一拦截点，
+     * beforeChange 在此判定。
+     */
+    @Override
+    public void doClick() {
+        interactionToggle = true;
+        try {
+            super.doClick();
+        } finally {
+            interactionToggle = false;
+        }
+    }
+
     // ==================== 滑块拖动（Radiance JSwitch selection-factor 参考，默认关闭） ====================
 
     /**
@@ -182,14 +252,30 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                 onActiveChanged(false);
                 boolean target = dragMoved ? dragFactor > 0.5f : !isSelected();
                 if (target != isSelected()) {
-                    setSelected(target); // onSelectedChanged → goTo 动画归位
-                } else {
-                    // 未改变状态（拖回原侧/原位松手）：也要从拖动位置动画归位
-                    anim.goTo("slide", target ? 0.95f : 0.05f);
+                    // W13-T3：拖拽落定翻转进入交互窗口——beforeChange 在 setSelected
+                    // 统一拦截点判定，拒绝即不翻转（状态与回调均不变）
+                    interactionToggle = true;
+                    try { setSelected(target); } finally { interactionToggle = false; }
                 }
+                // 归位：一律回到「实际状态」对应位置——原位/拖回原侧松手与 veto 弹回都经此条；
+                // 翻转成功时与 onSelectedChanged 的 goTo 同目标（playTo 续接，无视觉差异）
+                anim.goTo("slide", isSelected() ? 0.95f : 0.05f);
                 e.consume();
                 return;
             }
+        }
+        if (beforeChange != null && isEnabled()
+                && e.getID() == MouseEvent.MOUSE_RELEASED && SwingUtilities.isLeftMouseButton(e)) {
+            // W13-T3：普通点击（非拖拽）释放——交互翻转窗口内走基类 mouseReleased→
+            // performAction→setSelected，beforeChange 在统一拦截点判定（拒绝即不翻转，
+            // 按压视觉复位等基类收尾照常执行，无 sticky 残留）
+            interactionToggle = true;
+            try {
+                super.processMouseEvent(e);
+            } finally {
+                interactionToggle = false;
+            }
+            return;
         }
         super.processMouseEvent(e);
     }
@@ -753,6 +839,100 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
             d.setEnabled(true);
         } finally {
             Animator.setAnimationsEnabled(prevAnim);
+        }
+
+        // ---- W13-T3：beforeChange 五路翻转拦截钉（点击/拖拽落定/键盘空格三路拦；程序 setSelected/setFormValue 不拦）----
+        // 动画禁用：goTo 立即落终值，弹回断言确定性
+        boolean prevBcAnim = Animator.isAnimationsEnabled();
+        Animator.setAnimationsEnabled(false);
+        try {
+            AstSwitch bs = new AstSwitch();
+            bs.setSize(bs.getPreferredSize());
+            assert bs.beforeChange == null : "默认 beforeChange 应为 null（无拦截）";
+            final java.util.List<Boolean> bcGot = new java.util.ArrayList<Boolean>();
+            final java.util.function.Consumer<Boolean> bcCl = new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean v) { bcGot.add(v); }
+            };
+            bs.addChangeListener(bcCl);
+            // 谓词：拒绝一切翻转（返回 false = 拦截该次交互翻转）
+            java.util.function.Predicate<Boolean> denyAll = new java.util.function.Predicate<Boolean>() {
+                public boolean test(Boolean v) { return false; }
+            };
+            bs.setBeforeChange(denyAll);
+            assert bs.beforeChange == denyAll : "setBeforeChange 应生效";
+
+            // 几何（同拖动自检公式，48×26 → w=47,h=25,knob=21）
+            int bw = bs.getWidth() - 1, bh = bs.getHeight() - 1;
+            int bKnob = bh - 4, bMinX = 2, bMaxX = bw - bKnob - 3;
+            int bMy = bh / 2;
+            int bxThumbLo = bMinX + Math.round(0.05f * (bMaxX - bMinX)) + bKnob / 2;
+            int bxTrackRight = Math.min(bs.getWidth() - 2, bMaxX + bKnob / 2 + 6);
+            long bNow = System.currentTimeMillis();
+
+            // ① 点击路：非 thumb 区按下/释放 → 不翻转、回调不触发
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_PRESSED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_RELEASED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            assert !bs.isSelected() : "① beforeChange 拒绝时点击不应翻转";
+            assert !bs.dragging : "① 点击不应进入拖动态";
+            assert bcGot.isEmpty() : "① 拦截时回调不应触发, got " + bcGot;
+
+            // ② 拖拽落定路：thumb 按下 → 拖过半程 → 释放 → 不翻转且 slide 弹回关位
+            bs.setDraggable(true);
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_PRESSED, bNow, 0, bxThumbLo, bMy, 1, false, MouseEvent.BUTTON1));
+            assert bs.dragging : "② 前置：veto 下 thumb 按下仍应进入拖动态（落定才判 veto）";
+            int bx80 = bMinX + Math.round(0.8f * (bMaxX - bMinX)) + bKnob / 2;
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_DRAGGED, bNow, 0, bx80, bMy, 1, false, MouseEvent.BUTTON1));
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_RELEASED, bNow, 0, bx80, bMy, 1, false, MouseEvent.BUTTON1));
+            assert !bs.dragging && !bs.isSelected() : "② beforeChange 拒绝时拖拽落定不应翻转";
+            assert Math.abs(bs.anim.getProgress("slide") - 0.05f) <= 0.01f
+                    : "② 拦截后 slide 应弹回关位 0.05, got " + bs.anim.getProgress("slide");
+            assert bcGot.isEmpty() : "② 拦截时回调不应触发, got " + bcGot;
+            bs.setDraggable(false);
+
+            // ③ 键盘路：Space 绑定动作直驱（W12-T1 fireKey 先例，不依赖焦点派发）→ 不翻转
+            Object bcKeyName = bs.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0));
+            javax.swing.Action bcKeyAction = bs.getActionMap().get(bcKeyName);
+            assert bcKeyAction != null : "③ Space 键绑定应存在";
+            bcKeyAction.actionPerformed(new java.awt.event.ActionEvent(bs, 0, "space"));
+            assert !bs.isSelected() : "③ beforeChange 拒绝时键盘空格不应翻转";
+            assert bcGot.isEmpty() : "③ 拦截时回调不应触发, got " + bcGot;
+
+            // ④ 程序 setSelected / setFormValue 不受约束（javadoc 写死口径）
+            bs.setSelected(true);
+            assert bs.isSelected() : "④ 程序 setSelected 不应被 beforeChange 约束";
+            assert bcGot.size() == 1 && bcGot.get(0) == Boolean.TRUE : "④ 程序翻转应照常触发回调, got " + bcGot;
+            bs.setFormValue("false");
+            assert !bs.isSelected() : "④ 程序 setFormValue 不应被 beforeChange 约束";
+
+            // ⑤ veto≠禁用：换允许谓词后交互翻转恢复；setEnabled(false) 仍独立生效
+            bs.setBeforeChange(new java.util.function.Predicate<Boolean>() {
+                public boolean test(Boolean v) { return true; }
+            });
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_PRESSED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_RELEASED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            assert bs.isSelected() : "⑤ 允许谓词下点击应恢复翻转（veto 是单次拦截非持续禁用）";
+            bs.setEnabled(false);
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_PRESSED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_RELEASED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            assert bs.isSelected() : "⑤ setEnabled(false) 禁用下点击仍不翻转（禁用语义独立）";
+            bs.setEnabled(true);
+
+            // ⑥ null predicate = 清除拦截
+            bs.setBeforeChange(null);
+            assert bs.beforeChange == null : "⑥ setBeforeChange(null) 应清除拦截";
+            bs.setSelected(false);
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_PRESSED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            bs.dispatchEvent(new MouseEvent(bs, MouseEvent.MOUSE_RELEASED, bNow, 0, bxTrackRight, bMy, 1, false, MouseEvent.BUTTON1));
+            assert bs.isSelected() : "⑥ 清除拦截后点击应照常翻转";
+            assert bcGot.size() == 5 && bcGot.get(0) == Boolean.TRUE && bcGot.get(1) == Boolean.FALSE
+                    && bcGot.get(2) == Boolean.TRUE && bcGot.get(3) == Boolean.FALSE
+                    && bcGot.get(4) == Boolean.TRUE
+                    : "⑥ 回调序列应 [T,F,T,F,T]（veto 段零事件）, got " + bcGot;
+            bs.removeChangeListener(bcCl);
+            bs.anim.stopAll();
+        } finally {
+            Animator.setAnimationsEnabled(prevBcAnim);
         }
 
         assertKeyboardAccessible(this, "AstSwitch");

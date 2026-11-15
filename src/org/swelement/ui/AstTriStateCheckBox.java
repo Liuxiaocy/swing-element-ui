@@ -35,6 +35,12 @@ import java.awt.image.BufferedImage;
  * <b>交互：</b>继承 {@link AstInteractiveComponent} 复用 hover/active/focus 动画与键盘可达；
  * 非切换模式（{@link #isToggleMode()} = false，基类二值 selected 翻转不适用三态），
  * 状态循环在 {@link #onActionPerformed()} 中驱动。
+ * <p><b>标签文本（W13-T3）：</b>{@link #AstTriStateCheckBox(String)} 构造与 {@link #setText(String)}
+ * 支持带标签形态——方框靠左 + 右侧标签文本（AstCheckbox 文本形态同款字体/配色），首选宽随
+ * 文本拓宽（垫 + 框 + 8px 间隙 + 文本宽 + 垫，高度仍 24，S-14 热区不缩）；无标签维持纯方框
+ * 24×24 居中形态（既有口径零变化）。AccessibleName 合成规则（写死）：有标签 =
+ * 「标签，状态名」（标签 + 全角逗号 + 三态名，随状态循环联动）；无标签 = 纯三态状态键
+ * （W13-T3 之前口径零变化，回归面）。
  * <p><b>表单值契约（W9）：</b>{@code getFormValue()} 三态枚举字符串——"true"（SELECTED）/
  * "false"（UNSELECTED）/"null"（INDETERMINATE）；{@code setFormValue(String)} 按字符串映射
  * 三态，未知串（含 null）映射 null 态（INDETERMINATE），不抛。
@@ -49,18 +55,57 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
     /** 组件四周留白（px）。评审批 D S-14 热区：整体首选 24×24（框 16 + 透明垫 4），
      *  原 20×20 低于 WCAG 2.5.8 热区下限；视觉方框仍 16px 居中不变。 */
     private static final int INSET = 4;
+    /** W13-T3：方框与标签文本间距（px），与 AstCheckbox 的 16+8→文本 x=24 同口径。 */
+    private static final int TEXT_GAP = 8;
 
     /** 当前状态 */
     private State state = State.UNSELECTED;
     /** W9 表单校验无效标志（setInvalid）：1px invalidInk 边框（DatePicker setInvalid 先例）。 */
     private boolean invalid = false;
+    /** W13-T3：标签文本（null 归一为空串——构造与 setText 双处守卫，getText 恒非 null）。 */
+    private String text = "";
 
     /**
-     * 构造三态复选框，初始状态为 {@link State#UNSELECTED}。
+     * 构造三态复选框（无标签形态），初始状态为 {@link State#UNSELECTED}。
      */
     public AstTriStateCheckBox() {
         super();
         updateAccessibleName();
+    }
+
+    /**
+     * 构造带标签文本的三态复选框（W13-T3），初始状态为 {@link State#UNSELECTED}。
+     * 方框靠左 + 右侧标签文本（首选宽随文本拓宽，高度仍 24）；AccessibleName
+     * 合成为「标签，状态名」（见 {@link #updateAccessibleName()} 写死规则）。
+     *
+     * @param text 标签文本，null 归一为空串（即无标签形态，getText 恒非 null）
+     */
+    public AstTriStateCheckBox(String text) {
+        super();
+        this.text = text == null ? "" : text;
+        updateAccessibleName();
+    }
+
+    /**
+     * 获取标签文本（W13-T3）。
+     *
+     * @return 标签文本，恒非 null（null 入参已归一为空串）
+     */
+    public String getText() { return text; }
+
+    /**
+     * 设置标签文本（W13-T3）：null 归一为空串（即回到无标签 24×24 形态）。
+     * 联动 AccessibleName 重合成并重排版重绘；空串恢复既有无标签口径（零变化）。
+     *
+     * @param text 新标签文本，null 归一为空串
+     */
+    public void setText(String text) {
+        String t = text == null ? "" : text;
+        if (t.equals(this.text)) return;
+        this.text = t;
+        updateAccessibleName();
+        revalidate();
+        repaint();
     }
 
     /**
@@ -77,13 +122,20 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName = 选中态键（无标签文案，三态各用
-     * a11y.unselected / a11y.partial / a11y.selected），构造与 setState 处联动更新。
+     * M3-14 无障碍基础：AccessibleName 规则（W13-T3 写死）——
+     * <ul>
+     *   <li>无标签（text 为空串）：纯三态状态键（a11y.unselected / a11y.partial /
+     *       a11y.selected），与 W13-T3 之前口径<b>零变化</b>（回归面）</li>
+     *   <li>有标签：合成「标签，状态名」（标签 + 全角逗号 + 三态名，AstCheckbox 同款）</li>
+     * </ul>
+     * 构造、setText 与 setState 处联动更新。
      */
     private void updateAccessibleName() {
         String key = state == State.SELECTED ? "a11y.selected"
                 : state == State.INDETERMINATE ? "a11y.partial" : "a11y.unselected";
-        getAccessibleContext().setAccessibleName(AstMessages.get(key));
+        String stateName = AstMessages.get(key);
+        getAccessibleContext().setAccessibleName(
+                text.isEmpty() ? stateName : text + "，" + stateName);
     }
 
     /**
@@ -234,10 +286,15 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
     // ==================== 绘制 ====================
 
     /**
-     * 返回首选尺寸：方框 16px + 四周 4px 透明垫 = 24×24（评审批 D S-14 热区下限）。
+     * 返回首选尺寸：无标签为方框 16px + 四周 4px 透明垫 = 24×24（评审批 D S-14 热区下限）；
+     * 有标签（W13-T3）为 垫 + 框 + 8px 间隙 + 文本宽 + 垫，高度仍 24（热区不缩）。
      */
     @Override
-    public Dimension getPreferredSize() { return new Dimension(BOX + INSET * 2, BOX + INSET * 2); }
+    public Dimension getPreferredSize() {
+        if (text.isEmpty()) return new Dimension(BOX + INSET * 2, BOX + INSET * 2);
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        return new Dimension(INSET + BOX + TEXT_GAP + fm.stringWidth(text) + INSET, BOX + INSET * 2);
+    }
 
     /**
      * 最小尺寸 = 首选尺寸（三态复选框不压缩）。
@@ -247,13 +304,17 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
 
     /**
      * 绘制三态复选框：圆角方框 + 状态符号（对勾/短横线），符号 alpha 随动画过渡。
+     * 有标签（W13-T3）时方框靠左、右侧绘制标签文本（AstCheckbox 文本形态同款：
+     * 主题基础字体，启用 textRegular / 禁用 textDisabled 灰化——WCAG 1.4.3 disabled 豁免）；
+     * 无标签时方框居中（既有口径零变化）。
      */
     @Override
     protected void paintComponent(Graphics g) {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
         Graphics2D g2 = createGraphics(g);
-        int x = (w - BOX) / 2, y = (h - BOX) / 2;
+        int x = text.isEmpty() ? (w - BOX) / 2 : INSET;
+        int y = (h - BOX) / 2;
         int arc = Math.max(4, theme().getRadiusSmall() * 2);
         RoundRectangle2D box = new RoundRectangle2D.Float(x, y, BOX, BOX, arc, arc);
 
@@ -295,6 +356,14 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
         g2.setColor(border);
         g2.setStroke(new BasicStroke(1f));
         g2.draw(box);
+
+        // W13-T3：标签文本（方框右侧，8px 间隙；垂直居中——与 AstCheckbox 同式）
+        if (!text.isEmpty()) {
+            g2.setFont(theme().getFontBase());
+            FontMetrics fm = g2.getFontMetrics();
+            g2.setColor(enabled ? theme().getTextRegular() : theme().getTextDisabled());
+            g2.drawString(text, x + BOX + TEXT_GAP, (h - fm.getHeight()) / 2f + fm.getAscent());
+        }
         g2.dispose();
     }
 
@@ -575,6 +644,66 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
                     : "W9 setInvalid(true) 边框色应为 invalidInk, got " + cb9.getBorder();
             cb9.setInvalid(false);
             assert cb9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
+        }
+
+        // ---- W13-T3：文本形态钉（(String text) 构造 / setText / 绘制含文本 / a11y 合成「标签，状态名」）----
+        {
+            AstTriStateCheckBox tc = new AstTriStateCheckBox("全选");
+            // a11y 合成规则（javadoc 写死）：有标签 = 标签 + "，" + 状态名（AstCheckbox 同款）
+            assert ("全选，" + AstMessages.get("a11y.unselected")).equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签初始 accessibleName 应为 全选，未选中, got " + tc.getAccessibleContext().getAccessibleName();
+            // 状态循环联动合成名（三态各一）
+            tc.doClick();
+            assert ("全选，" + AstMessages.get("a11y.partial")).equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签半选 accessibleName 应为 全选，半选中, got " + tc.getAccessibleContext().getAccessibleName();
+            tc.doClick();
+            assert ("全选，" + AstMessages.get("a11y.selected")).equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签选中 accessibleName 应为 全选，已选中, got " + tc.getAccessibleContext().getAccessibleName();
+            tc.doClick();
+            assert ("全选，" + AstMessages.get("a11y.unselected")).equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签回未选 accessibleName 应为 全选，未选中, got " + tc.getAccessibleContext().getAccessibleName();
+            // 首选尺寸：文本拓宽（高度保持 24——S-14 热区不变；无 text 的 24×24 回归面由组③既有钉承担）
+            FontMetrics tfm = tc.getFontMetrics(theme().getFontBase());
+            int expTextW = INSET + BOX + TEXT_GAP + tfm.stringWidth("全选") + INSET;
+            assert tc.getPreferredSize().width == expTextW
+                    : "带标签首选宽应为 垫+框+间隙+文本宽+垫, got " + tc.getPreferredSize().width
+                      + " expect " + expTextW;
+            assert tc.getPreferredSize().height == BOX + INSET * 2
+                    : "带标签首选高应保持 24（S-14 热区）, got " + tc.getPreferredSize().height;
+            // setText 更新标签：a11y 合成名与首选宽联动
+            tc.setText("反选");
+            assert ("反选，" + AstMessages.get("a11y.unselected")).equals(tc.getAccessibleContext().getAccessibleName())
+                    : "setText 后 accessibleName 应为 反选，未选中, got " + tc.getAccessibleContext().getAccessibleName();
+            int expNewW = INSET + BOX + TEXT_GAP + tfm.stringWidth("反选") + INSET;
+            assert tc.getPreferredSize().width == expNewW
+                    : "setText 后首选宽应随新文本变化, got " + tc.getPreferredSize().width + " expect " + expNewW;
+            // setText(null) 归一空串 → 回归既有「无 text」口径（纯三态键 + 24×24，零变化）
+            tc.setText(null);
+            assert "".equals(tc.getText()) && tc.getPreferredSize().width == BOX + INSET * 2
+                    && tc.getPreferredSize().height == BOX + INSET * 2
+                    : "setText(null) 应归一空串并回到 24×24, got " + tc.getText() + " " + tc.getPreferredSize();
+            assert AstMessages.get("a11y.unselected").equals(tc.getAccessibleContext().getAccessibleName())
+                    : "无 text 应维持既有三态键口径（零变化回归）, got " + tc.getAccessibleContext().getAccessibleName();
+            // 构造 null 文本归一空串，getText 恒非 null（AstCheckbox 同款守卫）
+            AstTriStateCheckBox tn = new AstTriStateCheckBox(null);
+            assert "".equals(tn.getText()) : "构造 null 文本应归一空串";
+            assert AstMessages.get("a11y.unselected").equals(tn.getAccessibleContext().getAccessibleName())
+                    : "构造 null 文本 a11y 应为纯状态键, got " + tn.getAccessibleContext().getAccessibleName();
+            // 绘制级钉：文本区（x ≥ 垫+框+间隙）出现墨迹，框区仍为三态绘制（组③已覆盖无 text 形态）
+            tc.setText("全选");
+            tc.setSize(tc.getPreferredSize());
+            BufferedImage tbi = new BufferedImage(tc.getWidth(), tc.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            paintOffscreen(tc, tbi);
+            int textX0 = INSET + BOX + TEXT_GAP;
+            int inkCnt = 0;
+            for (int yy = 0; yy < tbi.getHeight(); yy++)
+                for (int xx = textX0; xx < tbi.getWidth(); xx++)
+                    if (((tbi.getRGB(xx, yy) >>> 24) & 0xFF) > 100) inkCnt++;
+            assert inkCnt >= 20 : "带标签应绘制文本墨迹, ink px=" + inkCnt;
+            // 文本 AA（WCAG 2.1 最高优先级）：textRegular 对 fillBlank ≥4.5（禁用灰化为豁免场景不断言）
+            assertContrast(theme().getTextRegular(), theme().getFillBlank(),
+                    "AstTriStateCheckBox 文本 on fillBlank");
+            tc.anim.stopAll();
         }
 
         System.out.println("AstTriStateCheckBox self-check OK");

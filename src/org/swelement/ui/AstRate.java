@@ -14,7 +14,8 @@ import java.util.function.Consumer;
 
 /**
  * 评分组件 — Element UI Rate 的 Java 实现。
- * 支持星星个数、半星、hover 预览、只读模式、清除。
+ * 支持星星个数、半星、hover 预览、只读模式、只读展示值（W13-T3：另立存储绕过
+ * setValue 精度断言，显示串精确展示任意小数）、清除。
  *
  * 用法：
  *   AstRate rate = new AstRate(5, true); // 5星，允许半星
@@ -30,6 +31,9 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     private float value;
     private boolean allowHalf;
     private boolean readOnly;
+    /** W13-T3：只读展示值覆盖（另立存储，不经 {@link #setValue(float)} 精度断言；null = 无覆盖。
+     *  仅只读态可写（非只读态调用抛 IAE），退出只读联动清除。真实值 getValue/getFormValue 不受影响。 */
+    private Float displayValue;
     private Consumer<Float> valueListener;
     /** A5：值变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Float>> valueListeners =
@@ -151,13 +155,25 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName = a11y.star（当前分值，整数不带小数点/
-     * 半星一位小数，口径同 {@link #getFormValue()}），构造与 setValue 处联动更新。
+     * M3-14 无障碍基础：AccessibleName = a11y.star（当前分值）。显示串三分支（W13-T3 写死）：
+     * <ul>
+     *   <li>只读展示值覆盖（{@link #setDisplayValue(float)}）：任意小数精确展示（如 "3.7"，
+     *       整数展示值同样不带小数点，与既有口径一致）</li>
+     *   <li>整数：不带小数点（"4"）——既有口径</li>
+     *   <li>半星：一位小数（"3.5"）——既有口径</li>
+     * </ul>
+     * 后两支口径同 {@link #getFormValue()}（无展示覆盖时零变化）；构造、setValue 与
+     * setDisplayValue 处联动更新。
      */
     private void updateAccessibleName() {
-        getAccessibleContext().setAccessibleName(
-                AstMessages.getFmt("a11y.star", value == (long) value
-                        ? String.valueOf((long) value) : String.valueOf(value)));
+        String shown;
+        if (displayValue != null) {
+            shown = displayValue == Math.floor(displayValue)
+                    ? String.valueOf(displayValue.longValue()) : String.valueOf(displayValue);
+        } else {
+            shown = value == (long) value ? String.valueOf((long) value) : String.valueOf(value);
+        }
+        getAccessibleContext().setAccessibleName(AstMessages.getFmt("a11y.star", shown));
     }
 
     /**
@@ -218,6 +234,8 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     /**
      * 表单值：当前评分的数字串（取值域 [0, max]，见 {@link #setValue(float)}）。
      * 整数值不带小数点（"4"），半星值一位小数（"3.5"）。
+     * W13-T3：只读展示值覆盖（{@link #setDisplayValue(float)}）不影响表单值——
+     * 仍为真实评分值（展示语义仅及绘制与 AccessibleName）。
      */
     @Override
     public String getFormValue() {
@@ -272,10 +290,41 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
 
     /**
      * 设置只读模式，只读时用户交互无效。
+     * W13-T3 联动：退出只读（false）清除只读展示值覆盖（{@link #setDisplayValue(float)}），
+     * 显示回退真实评分值；进入只读不改动既有展示覆盖。
      *
      * @param ro true 设为只读
      */
-    public void setReadOnly(boolean ro) { this.readOnly = ro; repaint(); }
+    public void setReadOnly(boolean ro) {
+        this.readOnly = ro;
+        if (!ro && displayValue != null) {
+            displayValue = null;
+            updateAccessibleName();
+        }
+        repaint();
+    }
+
+    /**
+     * 设置只读展示值（W13-T3）。
+     * <p><b>读语义落定（写死）：</b>仅 {@link #setReadOnly(boolean)} 只读态下允许调用——
+     * 非只读态调用抛 {@link IllegalArgumentException}（与 {@link #setValue(float)} 严格校验
+     * 口径一致）；退出只读（{@code setReadOnly(false)}）联动清除展示覆盖。</p>
+     * <p><b>另立存储、绕过精度断言：</b>展示值写入独立字段（{@code displayValue}），不经
+     * {@link #setValue(float)} 的 0.5 步进校验——[0, max] 内任意小数合法（如 3.7；越界仍抛
+     * IAE）。{@link #getValue()} / {@link #getFormValue()} 不受影响，仍返回真实评分值。</p>
+     * <p><b>展示口径：</b>绘制按半星粒度取档（如 3.7 → 三颗全星 + 第四颗半星，与 3.5 真值
+     * 逐像素一致）；AccessibleName 显示串精确展示任意小数（如「3.7 星」）。</p>
+     *
+     * @param v 展示值（[0, max] 内任意小数）
+     * @throws IllegalArgumentException 非只读态调用，或值越界 [0, max] 时抛出
+     */
+    public void setDisplayValue(float v) {
+        if (!readOnly) throw new IllegalArgumentException("setDisplayValue requires readOnly mode");
+        if (v < 0 || v > max) throw new IllegalArgumentException("value out of range");
+        displayValue = v;
+        updateAccessibleName();
+        repaint();
+    }
 
     /**
      * 启停联动（批 B）：hover 中被禁用时 mouseExited 的 readOnly/禁用早退不再有机会清
@@ -383,14 +432,17 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hoverAnim = anim.getProgress("hover");
-        float displayValue = (hoverValue >= 0 && !readOnly) ? hoverValue : value;
+        // W13-T3：只读展示值覆盖（另立存储，半星粒度取档绘制）；hover 预览仅非只读生效，
+        // 与展示覆盖互斥（只读态 hoverValue 恒 -1，双保险）
+        float shown = (hoverValue >= 0 && !readOnly) ? hoverValue
+                : (displayValue != null ? displayValue : value);
         for (int i = 0; i < max; i++) {
             float cx = 2 + i * (starSize + gap) + starSize / 2f;
             float cy = 2 + starSize / 2f;
             float starVal = i + 1; // this star represents full value up to i+1
             float filled;
-            if (displayValue >= starVal) filled = 1f;
-            else if (displayValue >= starVal - 0.5f) filled = 0.5f;
+            if (shown >= starVal) filled = 1f;
+            else if (shown >= starVal - 0.5f) filled = 0.5f;
             else filled = 0f;
             // 批 B：渐出判定消费记忆星——mouseExited 后 hoverValue=-1 但 hoverBandIdx 记住
             // 原 hover 星，缩放随 goTo(0f) 渐回 1.0 而非瞬跳（与 hoverStarDirtyBounds 同源）
@@ -561,6 +613,72 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
         ifvp.setFormValue("3.7");
         assert fvpInt.getValue() == 4f : "非半星模式应对齐最近整数, got " + fvpInt.getValue();
         assert "4".equals(ifvp.getFormValue()) : "整数格式化, got " + ifvp.getFormValue();
+
+        // ---- W13-T3：setDisplayValue 只读展示值钉（另立存储绕过 setValue 精度断言 + 显示串第三分支）----
+        {
+            AstRate dv = new AstRate(5, true, 2.5f);
+            // 非只读态调用 → IAE（读语义落定，javadoc 写死）
+            boolean dvThrew = false;
+            try { dv.setDisplayValue(3.7f); } catch (IllegalArgumentException e) { dvThrew = true; }
+            assert dvThrew : "非只读态 setDisplayValue 应 IAE";
+            assert dv.getValue() == 2.5f : "IAE 后真实值不被破坏";
+            // 只读态：任意小数展示值（绕过 setValue 的 0.5 步进精度断言）
+            dv.setReadOnly(true);
+            dv.setDisplayValue(3.7f);
+            assert dv.getValue() == 2.5f : "展示值应另立存储，不写回真实值, got " + dv.getValue();
+            // 显示串第三分支：a11y 星名精确展示任意小数 "3.7"
+            assert AstMessages.getFmt("a11y.star", "3.7").equals(dv.getAccessibleContext().getAccessibleName())
+                    : "只读展示值 a11y 应为 3.7 星, got " + dv.getAccessibleContext().getAccessibleName();
+            // 精度断言未破：setValue(3.7) 仍 IAE
+            dvThrew = false;
+            try { dv.setValue(3.7f); } catch (IllegalArgumentException e) { dvThrew = true; }
+            assert dvThrew : "setValue 任意小数仍应 IAE（精度断言未破）";
+            assert dv.getValue() == 2.5f : "setValue IAE 后真实值不被破坏";
+            // 表单值不受展示覆盖影响（getFormValue 仍真实值 "2.5"）
+            assert "2.5".equals(((FormValueProvider) dv).getFormValue())
+                    : "展示覆盖不应影响表单值, got " + ((FormValueProvider) dv).getFormValue();
+            // 整数展示值：显示串不带小数点（既有口径一致）
+            dv.setDisplayValue(4f);
+            assert AstMessages.getFmt("a11y.star", "4").equals(dv.getAccessibleContext().getAccessibleName())
+                    : "整数展示值 a11y 应为 4 星, got " + dv.getAccessibleContext().getAccessibleName();
+            // 越界 IAE 且显示串/真实值不被破坏
+            dvThrew = false;
+            try { dv.setDisplayValue(6f); } catch (IllegalArgumentException e) { dvThrew = true; }
+            assert dvThrew : "展示值 > max 应 IAE";
+            dvThrew = false;
+            try { dv.setDisplayValue(-0.5f); } catch (IllegalArgumentException e) { dvThrew = true; }
+            assert dvThrew : "展示值 < 0 应 IAE";
+            assert AstMessages.getFmt("a11y.star", "4").equals(dv.getAccessibleContext().getAccessibleName())
+                    : "越界 IAE 后显示串不被破坏";
+            assert dv.getValue() == 2.5f : "越界 IAE 后真实值不被破坏";
+            // 绘制钉：3.7 展示 == 3.5 真值逐像素（半星粒度取档：3 全星 + 第 4 星半星）
+            dv.setDisplayValue(3.7f);
+            AstRate ref = new AstRate(5, true, 3.5f);
+            ref.setReadOnly(true);
+            dv.setSize(dv.getPreferredSize());
+            ref.setSize(ref.getPreferredSize());
+            java.awt.image.BufferedImage dvImg = new java.awt.image.BufferedImage(
+                    dv.getWidth(), dv.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dvG = dvImg.createGraphics();
+            try { dv.paint(dvG); } finally { dvG.dispose(); }
+            java.awt.image.BufferedImage refImg = new java.awt.image.BufferedImage(
+                    ref.getWidth(), ref.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D refG = refImg.createGraphics();
+            try { ref.paint(refG); } finally { refG.dispose(); }
+            assert dvImg.getWidth() == refImg.getWidth() && dvImg.getHeight() == refImg.getHeight()
+                    : "绘制钉前置：两实例尺寸应一致";
+            assert AstTabs.samePixelsInRect(dvImg, refImg, 0, 0, dvImg.getWidth() - 1, dvImg.getHeight() - 1)
+                    : "3.7 展示绘制应与 3.5 真值逐像素一致（半星粒度取档）";
+            // setReadOnly(false) 联动清除展示覆盖，回真实值
+            dv.setReadOnly(false);
+            assert AstMessages.getFmt("a11y.star", "2.5").equals(dv.getAccessibleContext().getAccessibleName())
+                    : "退出只读应清除展示覆盖回真实值 2.5, got " + dv.getAccessibleContext().getAccessibleName();
+            dvThrew = false;
+            try { dv.setDisplayValue(1f); } catch (IllegalArgumentException e) { dvThrew = true; }
+            assert dvThrew : "退出只读后 setDisplayValue 应再次 IAE";
+            dv.anim.stopAll();
+            ref.anim.stopAll();
+        }
 
         AstRate r = this;
         assert r.getValue() == 2.5f : "value 2.5";
