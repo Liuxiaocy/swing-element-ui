@@ -292,6 +292,51 @@ public final class InputPages {
                 ShowcaseSections.interactionArea(AstMessages.get("demo.mentions.submit-hint"),
                         row(null, ms, submitEcho))
         ));
+
+        // ---- 对象提及（W12-T2）：setItems(List<T>, Function) 名单提炼——@ 交互仍按名字，
+        //      getMentionedItems() 与 getMentioned() 同序回对象本体（业务拿到真实载荷新通道）----
+        final AstMentions mo = new AstMentions();
+        java.util.List<AstTransfer.Item> staff = new java.util.ArrayList<AstTransfer.Item>();
+        staff.add(new AstTransfer.Item("E-1001", "陈志强"));
+        staff.add(new AstTransfer.Item("E-1002", "林晓芸"));
+        staff.add(new AstTransfer.Item("E-1003", "赵国栋"));
+        mo.setItems(staff, new java.util.function.Function<AstTransfer.Item, String>() {
+            public String apply(AstTransfer.Item it) { return it.label; }
+        });
+        final JLabel objEcho = lbl(AstMessages.get("demo.mentions.w12-obj-init"));
+        final java.util.function.Consumer<java.util.List<String>> objMentionEcho =
+                new java.util.function.Consumer<java.util.List<String>>() {
+            public void accept(java.util.List<String> names) {
+                StringBuilder sb = new StringBuilder();
+                for (Object it : mo.getMentionedItems()) {   // 对象通道：与 names 同序回本体
+                    if (sb.length() > 0) sb.append("、");
+                    sb.append(((AstTransfer.Item) it).key);
+                }
+                objEcho.setText(names.isEmpty()
+                        ? AstMessages.get("demo.mentions.w12-obj-init")
+                        : AstMessages.getFmt("demo.mentions.w12-obj-echo", sb.toString()));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详上文 echo）
+        mo.putClientProperty("demo.a5.mentionObjEcho", objMentionEcho);
+        mo.addMentionListener(objMentionEcho);
+
+        // ---- 远程检索通道（W12-T2）：setSearchListener（独占槽）——文本变化即回调
+        //      (全文, sink)，完成后任意线程 sink.accept(候选名单) 回填（回填不回环）----
+        mo.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<java.util.List<String>>>() {
+            public void accept(String text, java.util.function.Consumer<java.util.List<String>> sink) {
+                // 演示：本地通讯录按全文 contains 简单检索（真实场景替换为远程查询）
+                java.util.List<String> hits = new java.util.ArrayList<String>();
+                for (AstTransfer.Item it : staff) {
+                    if (it.label.contains(text) || it.key.contains(text)) hits.add(it.label);
+                }
+                sink.accept(hits);   // 等价 setItems 名单回填（null 项宽容忽略）
+            }
+        });
+        p.add(section(AstMessages.get("demo.mentions.w12-obj-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.mentions.w12-obj-tip"),
+                        row(null, mo, objEcho))
+        ));
         return p;
     }
 
@@ -379,6 +424,23 @@ public final class InputPages {
         p.add(section(AstMessages.get("demo.input.addon-section"),
                 row(null, domain, lbl(AstMessages.get("demo.input.addon-hint")))
         ));
+
+        // ---- 只读编辑开关（W12-T1）：setEditable(false) 停输入不禁用——isEditable 读回 ----
+        final AstInput roInput = new AstInput(AstMessages.get("demo.input.w12-ro-ph"));
+        roInput.setColumns(12);
+        roInput.setText("WO-2609-018");
+        final AstButton roToggle = new AstButton(AstMessages.get("demo.input.w12-ro-toggle"));
+        final JLabel roEcho = lbl(AstMessages.get("demo.input.w12-ro-edit"));
+        roToggle.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                boolean next = !roInput.isEditable();
+                roInput.setEditable(next);   // 只读=停输入（文本仍可选中复制），与 setEnabled(false) 禁用区分
+                roEcho.setText(AstMessages.get(next
+                        ? "demo.input.w12-ro-edit" : "demo.input.w12-ro-readonly"));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input.w12-ro-tip"),
+                row(null, roInput, roToggle, roEcho)));
         return p;
     }
     /** 明暗对照单元（AstInput 页）：默认 / 禁用两枚输入框。 */
@@ -440,6 +502,21 @@ public final class InputPages {
         advRow.add(advEcho);
         p.add(section(AstMessages.get("demo.search.advint-title"),
                 lbl(AstMessages.get("demo.search.advint-hint")), advRow));
+
+        // ---- 禁用级联（W12-T1）：setEnabled(false) 同步内嵌 input+button 双口——
+        //      单独禁内层任何一口的漏配不再出现（T1 selfCheck 双口断言同口径）。----
+        final AstSearchInput cascadeSi = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
+        cascadeSi.setColumns(18);
+        final AstButton siDisable = new AstButton(AstMessages.get("demo.search.w12-disable"));
+        final AstButton siEnable = new AstButton(AstMessages.get("demo.search.w12-enable"));
+        siDisable.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { cascadeSi.setEnabled(false); }
+        });
+        siEnable.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { cascadeSi.setEnabled(true); }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.search.w12-tip"),
+                row(null, cascadeSi, siDisable, siEnable)));
         return p;
     }
     private static JComponent demoTextArea() {
@@ -461,6 +538,18 @@ public final class InputPages {
         bad.setInvalid(true);
         p.add(section(AstMessages.get("demo.textarea.invalid-section"),
                 row(null, bad, lbl(AstMessages.get("demo.textarea.invalid-hint")))
+        ));
+
+        // ---- 字数上限与只读（W12-T1）：setMaxLength 截断+右下角计数 / setEditable(false) 只读 ----
+        AstTextArea limited = new AstTextArea(AstMessages.get("demo.textarea.w12-limit-ph"), 3, 16);
+        limited.setMaxLength(10);   // 超限输入截为前缀，右下角出现「当前/上限」计数
+        limited.setText(AstMessages.get("demo.textarea.w12-limit-text"));
+        AstTextArea ro = new AstTextArea(AstMessages.get("demo.textarea.w12-ro-ph"), 3, 14);
+        ro.setText(AstMessages.get("demo.textarea.w12-ro-text"));
+        ro.setEditable(false);      // 只读：停输入不禁用（内容仍可选中复制）
+        p.add(section(AstMessages.get("demo.textarea.w12-section"),
+                row(null, limited, lbl(AstMessages.get("demo.textarea.w12-limit-hint")),
+                        ro, lbl(AstMessages.get("demo.textarea.w12-ro-hint")))
         ));
         return p;
     }
@@ -575,7 +664,42 @@ public final class InputPages {
         // ---- 高级交互（2026-10-23 二期）提示节 ----
         p.add(section(AstMessages.get("demo.input-number.advint-title"),
                 lbl(AstMessages.get("demo.input-number.advint-hint"))));
+
+        // ---- 量程/步进运行时调整 + 可空语义（W12-T1/T5）：setRange·setStep 即时生效；
+        //      clear() 显式进空态（占位显示、getFormValue ""），getValueOrNull 判空——
+        //      写值（步进/输入）恒解除空态。----
+        final AstInputNumber dynNum = new AstInputNumber(0, 100, 1, 10);
+        dynNum.setPlaceholder(AstMessages.get("demo.input-number.w12-ph"));
+        final JLabel numEcho2 = lbl(echoNum(dynNum));
+        final AstButton rangeBtn = new AstButton(AstMessages.get("demo.input-number.w12-range"));
+        rangeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                dynNum.setRange(0, 10);   // 运行时收窄量程：越界值经 setValue 通道滚动钳制回边界
+                dynNum.setStep(2);
+                numEcho2.setText(echoNum(dynNum));
+            }
+        });
+        final AstButton numClear = new AstButton(AstMessages.get("demo.input-number.w12-clear"));
+        numClear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                dynNum.clear();   // 显式进空态：占位显示、getFormValue ""、getValueOrNull null
+                numEcho2.setText(echoNum(dynNum));
+            }
+        });
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        final java.util.function.Consumer<Double> onNumValue2 = new java.util.function.Consumer<Double>() {
+            public void accept(Double v) { numEcho2.setText(echoNum(dynNum)); }
+        };
+        dynNum.putClientProperty("demo.a5.numEcho2", onNumValue2);
+        dynNum.addValueListener(onNumValue2);
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input-number.w12-tip"),
+                row(null, dynNum, rangeBtn, numClear, numEcho2)));
         return p;
+    }
+    /** W12-T5 数字可空回显：getValueOrNull 空/非空两态一行（getFormValue 同屏对照）。 */
+    private static String echoNum(AstInputNumber n) {
+        Double v = n.getValueOrNull();
+        return AstMessages.getFmt("demo.input-number.w12-echo", v, n.getFormValue());
     }
     /** 明暗对照单元（AstInputNumber 页）：正常 / 禁用两枚数字输入。 */
     private static JComponent inputNumberCompareUnit() {
@@ -666,6 +790,21 @@ public final class InputPages {
         advSel.setPreferredSize(new Dimension(320, advSel.getPreferredSize().height));
         p.add(section(AstMessages.get("demo.select.advint-title"),
                 lbl(AstMessages.get("demo.select.advint-hint")), advSel));
+
+        // ---- 多选回显 + 占位（W12-T3）：setSelectedValues 按值集合替换回填（未匹配忽略）；
+        //      getSelectedValues 读回值集；单选空选择显示 setPlaceholder 占位文本 ----
+        AstSelect valueSel = new AstSelect(true, false);
+        valueSel.addOption(new AstSelect.Option(AstMessages.get("demo.select.w12-op-grind"), "grind"));
+        valueSel.addOption(new AstSelect.Option(AstMessages.get("demo.select.w12-op-assemble"), "assemble"));
+        valueSel.addOption(new AstSelect.Option(AstMessages.get("demo.select.w12-op-inspect"), "inspect"));
+        valueSel.setSelectedValues(java.util.Arrays.asList("grind", "inspect"));   // 按值回填两项
+        AstSelect phSel = new AstSelect(new String[]{AstMessages.get("demo.city.beijing"),
+                AstMessages.get("demo.city.shanghai"), AstMessages.get("demo.city.guangzhou")});
+        phSel.setPlaceholder(AstMessages.get("demo.select.w12-ph"));
+        p.add(section(AstMessages.get("demo.select.w12-section"),
+                row(null, valueSel, lbl(AstMessages.get("demo.select.w12-values-hint"))),
+                row(null, phSel, lbl(AstMessages.get("demo.select.w12-ph-hint")))
+        ));
         return p;
     }
     /** 明暗对照单元（AstSelect 页）：单选默认值 + 多选两枚。 */
@@ -726,6 +865,53 @@ public final class InputPages {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.autocomplete.form-tip"),
                 row(null, acForm, acValidate, acFormEcho)
+        ));
+
+        // ---- 对象候选（W12-T2）：setSuggestions(List<T>, Function) 提炼文案——弹层显示提炼值，
+        //      addObjectCompletionListener 回对象本体（字符串通道 addCompletionListener 同存双轨）；
+        //      下行 provider 键入停顿防抖后取候选（contains 过滤仍生效——如实口径）----
+        AstInput eqIn = new AstInput(AstMessages.get("demo.autocomplete.w12-obj-ph"));
+        eqIn.setColumns(16);
+        AstAutoComplete eqAc = new AstAutoComplete(eqIn);
+        java.util.List<AstTransfer.Item> eqs = new java.util.ArrayList<AstTransfer.Item>();
+        eqs.add(new AstTransfer.Item("EQ-001", "SMT 贴片机-01"));
+        eqs.add(new AstTransfer.Item("EQ-002", "SMT 贴片机-02"));
+        eqs.add(new AstTransfer.Item("EQ-010", "AOI 检测机-01"));
+        eqs.add(new AstTransfer.Item("EQ-020", "回流焊-01"));
+        eqAc.setSuggestions(eqs, new java.util.function.Function<AstTransfer.Item, String>() {
+            public String apply(AstTransfer.Item it) { return it.label; }
+        });
+        final JLabel eqEcho = lbl(AstMessages.get("demo.autocomplete.w12-obj-init"));
+        final java.util.function.Consumer<Object> onEqCompletion = new java.util.function.Consumer<Object>() {
+            public void accept(Object v) {
+                eqEcho.setText(AstMessages.getFmt("demo.autocomplete.w12-obj-echo",
+                        ((AstTransfer.Item) v).key, ((AstTransfer.Item) v).label));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        eqAc.putClientProperty("demo.a5.eqEcho", onEqCompletion);
+        eqAc.addObjectCompletionListener(onEqCompletion);
+        p.add(section(AstMessages.get("demo.autocomplete.w12-obj-section"),
+                row(null, eqAc, eqEcho)
+        ));
+
+        // ---- 远程候选供给器（W12-T2）：setSuggestionProvider 后台防抖取候选（结果仍按
+        //      contains 过滤、至多 8 条——与本地候选同管道，如实口径见 docs）----
+        AstInput remoteIn = new AstInput(AstMessages.get("demo.autocomplete.w12-provider-ph"));
+        remoteIn.setColumns(16);
+        AstAutoComplete remoteAc = new AstAutoComplete(remoteIn);
+        remoteAc.setSuggestionProvider(new java.util.function.Function<String, java.util.List<String>>() {
+            public java.util.List<String> apply(String keyword) {
+                java.util.List<String> out = new java.util.ArrayList<String>();
+                String[] pool = {"WO-2609-018", "WO-2609-021", "WO-2610-001", "WO-2611-005"};
+                for (String s : pool) {
+                    if (s.contains(keyword)) out.add(s);   // 模拟服务端检索
+                }
+                return out;
+            }
+        });
+        p.add(section(AstMessages.get("demo.autocomplete.w12-provider-section"),
+                row(null, remoteAc, lbl(AstMessages.get("demo.autocomplete.w12-provider-hint")))
         ));
         return p;
     }
@@ -1083,10 +1269,50 @@ public final class InputPages {
         p.add(section(AstMessages.get("demo.datepicker.shortcut-section"),
                 row(null, scDp, lbl(AstMessages.get("demo.datepicker.shortcut-hint")))
         ));
+
+        // ---- 粒度面板 + 直输（W12-T4）：setPickerType 月/年/周面板——值序列化随粒度
+        //      （既有选中保留，重新格式化）；setEditable(true) 触发框换直输编辑框，
+        //      ENTER 经 setFormValue 通道解析落值 ----
+        final AstDatePicker gran = new AstDatePicker();
+        gran.setDate(LocalDate.of(2026, 8, 21));
+        final AstSegmented typeSeg = new AstSegmented();
+        typeSeg.addItem(AstMessages.get("demo.date-picker.w12-day"));
+        typeSeg.addItem(AstMessages.get("demo.date-picker.w12-month"));
+        typeSeg.addItem(AstMessages.get("demo.date-picker.w12-year"));
+        typeSeg.addItem(AstMessages.get("demo.date-picker.w12-week"));
+        typeSeg.setSelectedIndex(0);
+        final JLabel granEcho = lbl(AstMessages.getFmt("demo.date-picker.w12-echo",
+                gran.getFormValue(), AstMessages.get("demo.date-picker.w12-edit-off")));
+        typeSeg.addSelectionListener(new java.util.function.IntConsumer() {
+            public void accept(int index) {
+                gran.setPickerType(index == 1 ? AstDatePicker.PickerType.MONTH
+                        : index == 2 ? AstDatePicker.PickerType.YEAR
+                        : index == 3 ? AstDatePicker.PickerType.WEEK
+                        : AstDatePicker.PickerType.DAY);
+                granEcho.setText(granEchoText(gran));
+            }
+        });
+        final AstButton editBtn = new AstButton(AstMessages.get("demo.date-picker.w12-edit-btn"));
+        editBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                gran.setEditable(!gran.isEditable());
+                granEcho.setText(granEchoText(gran));
+            }
+        });
+        p.add(section(AstMessages.get("demo.date-picker.w12-section"),
+                row(null, gran, typeSeg, editBtn, granEcho),
+                lbl(AstMessages.get("demo.date-picker.w12-hint"))
+        ));
         // ---- 高级交互（2026-10-23 二期）提示节 ----
         p.add(section(AstMessages.get("demo.date-picker.advint-title"),
                 lbl(AstMessages.get("demo.date-picker.advint-hint"))));
         return p;
+    }
+    /** W12-T4 粒度回显：getFormValue（按当前粒度序列化）+ 直输开/关两态。 */
+    private static String granEchoText(AstDatePicker dp) {
+        return AstMessages.getFmt("demo.date-picker.w12-echo", dp.getFormValue(),
+                AstMessages.get(dp.isEditable()
+                        ? "demo.date-picker.w12-edit-on" : "demo.date-picker.w12-edit-off"));
     }
     /** 明暗对照单元（AstDatePicker 页）：默认 / 带初值两枚。 */
     private static JComponent datePickerCompareUnit() {
@@ -1134,11 +1360,45 @@ public final class InputPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
         liveTp.putClientProperty("demo.a5.timeEcho", onTime);
         liveTp.addTimeChangeListener(onTime);
+
+        // 区间两面板广播（W12-T5）：起始/结束面板选值各广播一次（载荷区分侧别 START/END）
+        final JLabel rangeEcho = lbl(AstMessages.get("demo.time-picker.w12-range-init"));
+        final java.util.function.BiConsumer<AstTimePicker.RangeSide, int[]> onRange =
+                new java.util.function.BiConsumer<AstTimePicker.RangeSide, int[]>() {
+            public void accept(AstTimePicker.RangeSide side, int[] hms) {
+                rangeEcho.setText(AstMessages.getFmt("demo.time-picker.w12-range-echo",
+                        side.name(), String.format("%02d:%02d:%02d", hms[0], hms[1], hms[2])));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        shiftTp.putClientProperty("demo.a5.timeRangeEcho", onRange);
+        shiftTp.addTimeRangeChangeListener(onRange);
         p.add(section(AstMessages.get("demo.time-picker.range-section"),
-                row(null, shiftTp, tpRangeOn, lbl(AstMessages.get("demo.time-picker.range-hint"))),
+                row(null, shiftTp, tpRangeOn, lbl(AstMessages.get("demo.time-picker.range-hint")), rangeEcho),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.tip"),
                     row(null, liveTp, tpEcho))
         ));
+
+        // ---- 可空语义（W12-T5）：clear() 显式进空态（占位显示、getFormValue ""、isEmpty true）；
+        //      setTime/弹层选值恒解除空态——判空以 isEmpty/getValueOrNull 为准 ----
+        final AstTimePicker emptyTp = new AstTimePicker(true);
+        emptyTp.setPlaceholder(AstMessages.get("demo.time-picker.w12-ph"));
+        final JLabel emptyEcho = lbl(emptyEchoText(emptyTp));
+        final AstButton tpClear = new AstButton(AstMessages.get("demo.time-picker.w12-clear"));
+        tpClear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                emptyTp.clear();
+                emptyEcho.setText(emptyEchoText(emptyTp));
+            }
+        });
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        final java.util.function.Consumer<int[]> onEmptyTime = new java.util.function.Consumer<int[]>() {
+            public void accept(int[] hms) { emptyEcho.setText(emptyEchoText(emptyTp)); }
+        };
+        emptyTp.putClientProperty("demo.a5.emptyTimeEcho", onEmptyTime);
+        emptyTp.addTimeChangeListener(onEmptyTime);
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.w12-tip"),
+                row(null, emptyTp, tpClear, emptyEcho)));
 
         // ---- 表单集成（W9 FormValueProvider）：机器格式单值 "HH:mm[:ss]" / 区间 "start~end" ----
         final AstForm tpForm = new AstForm();
@@ -1175,6 +1435,13 @@ public final class InputPages {
                 row(null, tpForm, tpValsBtn, tpFillBtn, tpFormEcho)
         ));
         return p;
+    }
+    /** W12-T5 可空回显：isEmpty 两态一行（空=占位+getFormValue ""；非空=格式化时间）。 */
+    private static String emptyEchoText(AstTimePicker tp) {
+        if (tp.isEmpty()) return AstMessages.get("demo.time-picker.w12-empty");
+        int[] t = tp.getTime();
+        return AstMessages.getFmt("demo.time-picker.w12-value",
+                String.format("%02d:%02d:%02d", t[0], t[1], t[2]));
     }
     /** 明暗对照单元（AstTimePicker 页）：含秒 / 不含秒两枚。 */
     private static JComponent timePickerCompareUnit() {
@@ -1268,6 +1535,49 @@ public final class InputPages {
         multiCas.addSelectionListener(onPath);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.cascader.tip"),
                 row(null, multiCas, casEcho)));
+
+        // ---- 值通道 + checkStrictly（W12-T3）：Option(label, value) 带值构造——勾选后
+        //      getSelectedValues 回值集、getCheckedOptions 回 Option 对象（null 值按 label 兜底）；
+        //      setCheckStrictly(true) 任意级可选、父子勾选不联动 ----
+        AstCascader.Option ws = new AstCascader.Option(AstMessages.get("demo.region.east"), "EAST");
+        AstCascader.Option wsh = new AstCascader.Option(AstMessages.get("demo.region.shanghai"), "SH");
+        wsh.addChild(new AstCascader.Option(AstMessages.get("demo.region.pudong"), "PUDONG"));
+        wsh.addChild(new AstCascader.Option(AstMessages.get("demo.region.xuhui"), "XUHUI"));
+        ws.addChild(wsh);
+        ws.addChild(new AstCascader.Option(AstMessages.get("demo.region.hangzhou"), "HZ"));
+        List<AstCascader.Option> valOpts = new ArrayList<AstCascader.Option>();
+        valOpts.add(ws);
+        final AstCascader valCas = new AstCascader(valOpts, 3);
+        valCas.setMultiple(true);
+        final JLabel valEcho = lbl(AstMessages.get("demo.cascader.w12-values-init"));
+        final AstButton valRead = new AstButton(AstMessages.get("demo.cascader.w12-read"));
+        valRead.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                valEcho.setText(AstMessages.getFmt("demo.cascader.w12-values-echo",
+                        valCas.getSelectedValues(),
+                        Integer.valueOf(valCas.getCheckedOptions().size())));
+            }
+        });
+        final AstSwitch strictlyOn = new AstSwitch();
+        strictlyOn.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                valCas.setCheckStrictly(strictlyOn.isSelected());   // 父级行补画勾选框
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.cascader.w12-tip"),
+                row(null, valCas, strictlyOn, lbl(AstMessages.get("demo.cascader.w12-strictly")), valRead, valEcho)));
+
+        // ---- 空构造异步模式（W12-T3 契约变化）：无选项空面板可开——setOptions 灌入后可用
+        //      （选项异步加载场景；灌入清空既有选中/勾选状态）----
+        final AstCascader asyncCas = new AstCascader(new ArrayList<AstCascader.Option>(), 3);
+        final AstButton loadBtn = new AstButton(AstMessages.get("demo.cascader.w12-load"));
+        loadBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                asyncCas.setOptions(cascaderSampleOptions());   // 全量替换根选项（防御拷贝+重装配）
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.cascader.w12-async-tip"),
+                row(null, asyncCas, loadBtn)));
         return p;
     }
     /** 级联样例数据（华东/华南两级树）：档位行与对照单元各自新建，避免共享 Option 树。 */
@@ -1326,6 +1636,55 @@ public final class InputPages {
         p.add(section(AstMessages.get("demo.tree-select.filter-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.tree-select.hint"),
                         row(null, fts, tsEcho))
+        ));
+
+        // ---- 多选（W12-T4）：翻转语义点选 + 触发框标签流（× 移除）；徐汇禁用（不可选）、
+        //      根节点经可选谓词拒绝；addNodesSelectionListener 集合快照回显（仅多选触发）----
+        AstTreeSelect.Node mEast = new AstTreeSelect.Node(AstMessages.get("demo.region.east"));
+        AstTreeSelect.Node mSh = new AstTreeSelect.Node(AstMessages.get("demo.region.shanghai"));
+        AstTreeSelect.Node pudong = new AstTreeSelect.Node(AstMessages.get("demo.region.pudong"));
+        AstTreeSelect.Node xuhui = new AstTreeSelect.Node(AstMessages.get("demo.region.xuhui"));
+        xuhui.setDisabled(true);   // 禁用节点：弹层不高亮不可点、程序写入口一并拒绝
+        mSh.addChild(pudong);
+        mSh.addChild(xuhui);
+        mEast.addChild(mSh);
+        mEast.addChild(new AstTreeSelect.Node(AstMessages.get("demo.region.hangzhou")));
+        final AstTreeSelect mts = new AstTreeSelect(mEast);
+        mts.setMultiple(true);
+        mts.setNodeSelectable(new java.util.function.Predicate<AstTreeSelect.Node>() {
+            public boolean test(AstTreeSelect.Node n) { return n != mEast; }   // 根节点不可选（谓词拒≠）
+        });
+        final JLabel nodesEcho = lbl(AstMessages.get("demo.tree-select.w12-init"));
+        final java.util.function.Consumer<java.util.List<AstTreeSelect.Node>> onNodes =
+                new java.util.function.Consumer<java.util.List<AstTreeSelect.Node>>() {
+            public void accept(java.util.List<AstTreeSelect.Node> nodes) {
+                StringBuilder sb = new StringBuilder();
+                for (AstTreeSelect.Node n : nodes) {
+                    if (sb.length() > 0) sb.append("、");
+                    sb.append(n.label);
+                }
+                nodesEcho.setText(AstMessages.getFmt("demo.tree-select.w12-echo",
+                        Integer.valueOf(nodes.size()), sb.toString()));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        mts.putClientProperty("demo.a5.treeNodesEcho", onNodes);
+        mts.addNodesSelectionListener(onNodes);
+        final AstButton fillNodes = new AstButton(AstMessages.get("demo.tree-select.w12-fill"));
+        fillNodes.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 程序回填（替换语义）：禁用/谓词拒的节点被剔除——只落可选集；
+                // 集合实际变化经 addNodesSelectionListener 回显（上方 echo）
+                java.util.List<AstTreeSelect.Node> pick = new java.util.ArrayList<AstTreeSelect.Node>();
+                pick.add(pudong);
+                pick.add(mSh);
+                pick.add(xuhui);   // 禁用 → 剔除
+                mts.setSelectedNodes(pick);
+            }
+        });
+        p.add(section(AstMessages.get("demo.tree-select.w12-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tree-select.w12-tip"),
+                        row(null, mts, fillNodes, nodesEcho))
         ));
         return p;
     }
@@ -1695,6 +2054,15 @@ public final class InputPages {
         p.add(row(null, scan));
         p.add(row(null, fixed(log, 860, 130)));
         p.add(row(null, lbl(AstMessages.get("demo.scanfield.dedup-hint"))));
+
+        // ---- 异常信号脉冲（W12-T1）：signalError 触发与空码同款 danger 派生墨三峰脉冲
+        //      （≈450ms 后自动复位——isPulseActive 既有观测口）——上位系统驳回条码时的视觉反馈。----
+        final AstButton sigBtn = new AstButton(AstMessages.get("demo.scanfield.w12-signal"));
+        sigBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { scan.signalError(); }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.scanfield.w12-tip"),
+                row(null, sigBtn)));
         return p;
     }
     private static JComponent demoDynamicForm() {

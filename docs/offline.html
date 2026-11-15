@@ -2193,6 +2193,43 @@ form.addField("负责工位", station, new AstForm.RequiredRule());   // W9：�
 String value = station.getFormValue();   // 确认候选后 = 候选文本；未选中时 = 当前输入
 station.setFormValue("AOI-01");          // 回填：不弹建议层
 boolean ok = form.validateField("负责工位");</code></pre>
+<h2>对象候选（W12-T2）</h2>
+<p><code>setSuggestions(List&lt;T&gt;, Function&lt;T, String&gt;)</code> 注册<strong>对象候选</strong>：弹层显示提炼文案（Function 提炼），完成回调回<strong>对象本体</strong>——<code>addObjectCompletionListener(Consumer&lt;Object&gt;)</code> 是对象通道，既有 <code>addCompletionListener(Consumer&lt;String&gt;)</code> 字符串通道<strong>同存双轨</strong>（两条通道各自收齐；纯字符串候选时对象通道回调的即原字符串）。移除用 <code>removeObjectCompletionListener</code>。<strong>如实口径（过滤不变）</strong>：无论静态候选还是 provider 取回的候选，结果仍按既有 contains 口径过滤（先 trim、忽略大小写，至多 8 条）——对象候选只扩展载荷新通道，不改变匹配管线。</p>
+<pre><code>import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstInput;
+import org.swelement.ui.AstTransfer;
+
+AstInput in = new AstInput("输入设备名");
+AstAutoComplete ac = new AstAutoComplete(in);
+java.util.List&lt;AstTransfer.Item&gt; eqs = new java.util.ArrayList&lt;&gt;();
+eqs.add(new AstTransfer.Item("EQ-001", "SMT 贴片机-01"));
+eqs.add(new AstTransfer.Item("EQ-010", "AOI 检测机-01"));
+ac.setSuggestions(eqs, it -&gt; it.label);   // 弹层显示提炼文案
+// 强引用持有（A5 弱引用多播）
+final java.util.function.Consumer&lt;Object&gt; onObj = v -&gt; {
+    AstTransfer.Item it = (AstTransfer.Item) v;
+    System.out.println("选中对象: " + it.key + " / " + it.label);   // 回对象本体
+};
+ac.addObjectCompletionListener(onObj);
+ac.removeObjectCompletionListener(onObj);   // 成对注销</code></pre>
+<h2>远程候选供给器（W12-T2）</h2>
+<p><code>setSuggestionProvider(Function&lt;String, List&lt;String&gt;&gt;)</code> 进入远程候选模式：文本变化经 Debouncer 防抖（主题 delayDebounce 档）后在<strong>后台守护线程</strong>调用 provider，结果 EDT 回填并按既有 contains 口径过滤展示（与静态候选同管线）。</p>
+<ul>
+<li>provider 在后台线程执行——须自行保证线程安全；回调抛异常本次取数作废（不弹层）；</li>
+<li>收敛：慢查询返回前输入已变（代次不匹配）或 provider 已取消，陈旧结果丢弃；空文本（trim 后）不取数并收层；</li>
+<li>共存：provider 非空期间 <code>setSuggestions</code> 仍可预置候选，但每次取数结果会覆盖之；</li>
+<li><code>setSuggestionProvider(null)</code> 取消远程模式并放弃未决取数，回到纯静态候选。</li>
+</ul>
+<pre><code>import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstInput;
+
+AstInput in = new AstInput("输入工单号");
+AstAutoComplete ac = new AstAutoComplete(in);
+ac.setSuggestionProvider(keyword -&gt; {
+    // 后台线程执行：替换为远程检索；返回 null/空列表 = 无候选
+    return java.util.Arrays.asList("WO-2609-018", "WO-2609-021");
+});
+ac.setSuggestionProvider(null);   // 取消远程模式</code></pre>
 <h2>Autocomplete 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -2204,8 +2241,12 @@ boolean ok = form.validateField("负责工位");</code></pre>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>setSuggestions(List&lt;String&gt;)</code> / <code>setSuggestions(String...)</code></td><td>设置候选列表（null 单项忽略）</td></tr>
-<tr><td><code>addCompletionListener(Consumer&lt;String&gt;)</code></td><td>确认选择回调（null 抛 IAE）</td></tr>
+<tr><td><code>setSuggestions(List&lt;T&gt;, Function&lt;T, String&gt;)</code></td><td>对象候选（W12-T2）：弹层显示提炼文案、完成回调回对象本体（经 addObjectCompletionListener）；String 候选走恒等提炼零变化</td></tr>
+<tr><td><code>addCompletionListener(Consumer&lt;String&gt;)</code></td><td>确认选择回调（null 抛 IAE）——字符串通道，与对象通道双轨同存</td></tr>
 <tr><td><code>removeCompletionListener(Consumer&lt;String&gt;)</code></td><td>移除回调</td></tr>
+<tr><td><code>addObjectCompletionListener(Consumer&lt;Object&gt;)</code></td><td>对象完成回调（W12-T2）：确认候选回对象本体（纯字符串候选即原字符串）；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用</td></tr>
+<tr><td><code>removeObjectCompletionListener(Consumer&lt;Object&gt;)</code></td><td>注销对象完成回调（null/未注册无操作）</td></tr>
+<tr><td><code>setSuggestionProvider(Function&lt;String, List&lt;String&gt;&gt;)</code></td><td>远程候选供给器（W12-T2）：防抖 + 后台线程取候选，EDT 按 contains 过滤回填；null 取消远程模式</td></tr>
 <tr><td><code>getInput()</code></td><td>取被包装的输入框</td></tr>
 <tr><td><code>setSize(int)</code> / <code>setSize(SizeTier)</code></td><td>尺寸档位（非法档抛 IAE，SizeTier 为类型安全入口）</td></tr>
 <tr><td><code>getSizeTier()</code></td><td>查询当前尺寸档位</td></tr>
@@ -3239,24 +3280,67 @@ cascader.hideCascader();                    // 收起</code></pre>
 <tr><td>placeholder</td><td>占位符文本</td><td>String</td><td>—</td><td>「请选择」（i18n）</td></tr>
 <tr><td>sizeTier</td><td>触发框尺寸档位</td><td>int</td><td>SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL</td><td>SIZE_DEFAULT</td></tr>
 </table>
+<h2>值通道与单项禁用（W12-T3）</h2>
+<p><code>Option(label, value)</code> 带值构造后，选中/勾选结果可经<strong>值通道</strong>与<strong>对象通道</strong>读回：<code>getSelectedValues()</code>——单选为路径末级 Option 的 value（null 允许 = 值即 label，按 label 兜底）、多选为每条勾选项一条（树先序，与 <code>getSelectedPaths()</code> 同序）；<code>getCheckedOptions()</code>——选中 Option 对象列表（树内同实例，checkStrictly 下父级勾选同样在列）。<code>Option.setDisabled(true)</code>：该项不可选（面板点击 / 键盘 Enter / → 均拦截、hover 不高亮），就地置位无需实例替换；禁用项仍可被程序回填（<code>setSelectedPath(s)</code>）置为选中（表单只读回填场景）；多选面板禁用行的勾选框与文字同走禁用墨（W12-T6 抛光——AstCheckbox 禁用视觉同语言）。</p>
+<pre><code>import org.swelement.ui.AstCascader;
+
+AstCascader.Option east = new AstCascader.Option("华东区", "EAST");
+AstCascader.Option sh = new AstCascader.Option("上海", "SH");
+AstCascader.Option pd = new AstCascader.Option("浦东", "PUDONG");
+pd.setDisabled(true);                        // 单项禁用：面板点击/键盘均拦截
+sh.addChild(pd);
+sh.addChild(new AstCascader.Option("徐汇", "XUHUI"));
+east.addChild(sh);
+
+AstCascader cascader = new AstCascader(java.util.Arrays.asList(east), 3);
+cascader.setMultiple(true);
+// 勾选「上海/徐汇」后：
+java.util.List&lt;Object&gt; values = cascader.getSelectedValues();    // ["XUHUI"]
+java.util.List&lt;AstCascader.Option&gt; opts = cascader.getCheckedOptions();  // [徐汇 Option 实例]</code></pre>
+<h2>checkStrictly 任意级可选（W12-T3）</h2>
+<p><code>setCheckStrictly(true)</code>（仅多选勾选模式生效）：<strong>任意级可选、父子勾选互不联动</strong>——面板点击父级 = 勾选该项并展开下一列（非严格下父级仅导航）、键盘 Enter 父级同面板勾选、勾选父级照常触发 selectionListener；勾选父级不自动勾选子级，勾选子级也不影响父级。切换回 false 时清理父级勾选残留（勾选集不变量：非严格模式全为叶级）；弹层开着时立即重建列。单选模式无父子联动概念（设置保留但无效果）。</p>
+<pre><code>import org.swelement.ui.AstCascader;
+
+AstCascader cascader = new AstCascader(java.util.Arrays.asList(
+        new AstCascader.Option("广东", "GD")), 3);
+cascader.setMultiple(true);
+cascader.setCheckStrictly(true);             // 任意级可选、父子不联动
+boolean strictly = cascader.isCheckStrictly();
+cascader.setCheckStrictly(false);            // 关闭并清理父级勾选残留</code></pre>
+<h2>空构造异步模式（W12-T3 契约变化）</h2>
+<p><strong>构造契约变化（随 CHANGELOG 声明）</strong>：<code>options</code> 传<strong>空列表</strong>不再抛 <code>IllegalArgumentException</code>，进入「异步模式」——无选项空面板（可展开），供选项异步加载场景；<code>setOptions(List)</code> 全量替换根选项（防御拷贝 + 重装配）后可用。<strong>灌入清空既有选中/勾选状态</strong>（旧树 Option 引用不再属于新选项集），程序写值语义不广播 selectionListener；弹层开着时立即重建列并重算尺寸。null / 含 null 项仍抛 IAE（与构造同口径）。</p>
+<pre><code>import java.util.ArrayList;
+import java.util.Arrays;
+import org.swelement.ui.AstCascader;
+
+// 契约变化：空列表构造合法（异步模式），此前抛 IllegalArgumentException
+AstCascader async = new AstCascader(new ArrayList&lt;AstCascader.Option&gt;(), 3);
+async.showCascader();                        // 空面板可展开
+// 异步取数完成后灌入（清空既有选中/勾选状态）：
+async.setOptions(Arrays.asList(new AstCascader.Option("广东", "GD")));
+async.setOptions(null);                      // 仍抛 IAE（与构造同口径）</code></pre>
 <h2>Cascader 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
-<tr><td>AstCascader</td><td>构造级联选择器（null / 空列表 / 含 null 项 / levels &amp;lt; 1 抛 IAE）</td><td>List&amp;lt;Option&amp;gt; options, int levels</td><td>构造器</td></tr>
+<tr><td>AstCascader</td><td>构造级联选择器（null / 含 null 项 / levels &amp;lt; 1 抛 IAE；<strong>空列表允许</strong>——W12-T3 契约变化：进入「异步模式」空面板，setOptions 灌入后可用）</td><td>List&amp;lt;Option&amp;gt; options, int levels</td><td>构造器</td></tr>
 <tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选择监听（A5 弱引用多播，注册序触发；单选叶完成 / 多选勾选 ON 时触发，参数为完整路径；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt; l</td><td>void</td></tr>
 <tr><td>getSelectedPath</td><td>当前选中路径标签（多选返回首条勾选路径；未选为空表）</td><td>—</td><td>List&amp;lt;String&amp;gt;</td></tr>
-<tr><td>getSelectedPaths</td><td>全部选中路径（多选每条勾选叶一条完整路径，树先序）</td><td>—</td><td>List&amp;lt;List&amp;lt;String&amp;gt;&amp;gt;</td></tr>
+<tr><td>getSelectedPaths</td><td>全部选中路径（多选每条勾选叶一条完整路径，树先序；W12-T3 checkStrictly 下父级勾选同样入路径——父子各自独立）</td><td>—</td><td>List&amp;lt;List&amp;lt;String&amp;gt;&amp;gt;</td></tr>
+<tr><td>getSelectedValues</td><td>选中值列表（W12-T3 值通道）：单选路径末级 value / 多选每条勾选一条（树先序）；null 值按 label 兜底</td><td>—</td><td>List&amp;lt;Object&amp;gt;</td></tr>
+<tr><td>getCheckedOptions</td><td>选中 Option 对象列表（W12-T3 对象通道）：单选路径末级 / 多选勾选集（树内同实例；checkStrictly 父级勾选在列）</td><td>—</td><td>List&amp;lt;Option&amp;gt;</td></tr>
+<tr><td>setOptions</td><td>全量替换根选项（W12-T3 异步模式配套）：防御拷贝 + 重装配，<strong>清空既有选中/勾选状态</strong>，不广播 selectionListener；null / 含 null 项抛 IAE</td><td>List&amp;lt;Option&amp;gt; options</td><td>void</td></tr>
 <tr><td>setMultiple / isMultiple</td><td>切换多选（清空当前选中）/ 查询多选</td><td>boolean multiple / —</td><td>void / boolean</td></tr>
+<tr><td>setCheckStrictly / isCheckStrictly</td><td>任意级可选开关（W12-T3）：true = 父子勾选互不联动、父级可勾（仅多选生效）；false 清理父级勾选残留</td><td>boolean strictly / —</td><td>void / boolean</td></tr>
 <tr><td>clear</td><td>清空选中 / 勾选，触发框回占位符</td><td>—</td><td>void</td></tr>
 <tr><td>showCascader / hideCascader / toggle</td><td>展开 / 收起 / 开关弹层</td><td>—</td><td>void</td></tr>
 <tr><td>isOpen</td><td>弹层是否打开</td><td>—</td><td>boolean</td></tr>
 <tr><td>setPlaceholder</td><td>设置占位符（null 抛 IAE）</td><td>String s</td><td>void</td></tr>
 <tr><td>getFormValue</td><td>表单取值（单选 <code>" / "</code> 连接；多选 <code>,</code> 分隔）</td><td>—</td><td>String</td></tr>
-<tr><td>setFormValue</td><td>表单值写回（暂不支持回填，忽略入参仅清空选中）</td><td>String v</td><td>void</td></tr>
+<tr><td>setFormValue</td><td>表单值写回（A2 起真回填：getFormValue 逆函数、替换语义；空串 / null 清空；不广播 selectionListener）</td><td>String v</td><td>void</td></tr>
 <tr><td>setInvalid</td><td>校验失败红框开关</td><td>boolean inv</td><td>void</td></tr>
 <tr><td>setSize</td><td>尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）</td><td>int t 或 SizeTier tier</td><td>void</td></tr>
 </table>
-<p>选项模型 <code>AstCascader.Option</code>：<code>Option(String label)</code>（公开终态字段 <code>label</code>）、<code>addChild(Option)</code>、<code>getChildren()</code>、<code>hasChildren()</code>。</p>
+<p>选项模型 <code>AstCascader.Option</code>：<code>Option(String label)</code>（值即 label）/ <code>Option(String label, Object value)</code>（W12-T3 值通道，null 值允许 = 值即 label——值通道按 label 兜底）、公开终态字段 <code>label</code> / <code>value</code>、<code>setDisabled(boolean)</code> / <code>isDisabled()</code>（W12-T3 单项禁用）、<code>addChild(Option)</code>、<code>getChildren()</code>、<code>hasChildren()</code>。</p>
 <h2>弹层键盘（W3-3b · 2026-10-26）</h2>
 <p>↑/↓ 移动当前列激活行（clamp 不环绕）；→ 展开有子项（进列、游标归零）或直接选定叶子；</p>
 <p>← 回上一级（游标回位该级路径项）；Enter = 激活项点击（有子展开、叶子选定——单值收起、</p>
@@ -4334,7 +4418,27 @@ rp.setFormValue("2026-08-01  至  2026-08-10");</code></pre>
 <tr><td>getDateRange</td><td>获取区间起止（非区间模式抛 <code>IllegalStateException</code>）</td><td>—</td><td>LocalDate[2]</td></tr>
 <tr><td>setShortcuts</td><td>设置区间快捷列（null 数组/元素 IAE；空数组清空；仅区间模式渲染）</td><td>DateShortcut...</td><td>void</td></tr>
 <tr><td>getShortcuts</td><td>读取快捷项（拷贝，未设置为空数组）</td><td>—</td><td>DateShortcut[]</td></tr>
+<tr><td>setPickerType / getPickerType</td><td>选择粒度（W12-T4）：DAY / MONTH / YEAR / WEEK——面板、键盘形态与值序列化随粒度变化；既有选中保留重新格式化；开着的弹层立即收起；仅单值通道生效；null 抛 IAE</td><td>PickerType type / —</td><td>void / PickerType</td></tr>
+<tr><td>setEditable / isEditable</td><td>直输开关（W12-T4）：true 触发框换直输编辑框——ENTER 经 setFormValue 按粒度解析落值；false 换回按钮触发框</td><td>boolean b / —</td><td>void / boolean</td></tr>
 </table>
+<h2>粒度面板与直输（W12-T4）</h2>
+<p><code>setPickerType(PickerType)</code> 切换选择粒度：<code>DAY</code>（默认日面板）/ <code>MONTH</code>（月面板，12 格）/ <code>YEAR</code>（年面板，12 年跨段）/ <code>WEEK</code>（周面板，ISO 周行）。面板、键盘形态与<strong>值序列化</strong>随粒度变化——<code>getFormValue()</code> 单值通道按粒度返回 <code>YYYY-MM-DD</code> / <code>YYYY-MM</code> / <code>yyyy</code> / ISO <code>YYYY-Www</code>；<code>setFormValue</code> 同序解析（MONTH 落该月 1 日、YEAR 落 1 月 1 日、WEEK 落该周代表日，解析失败清空）。<strong>既有选中不丢</strong>：切换粒度保留当前选中 LocalDate，仅显示/表单值按新粒度重新格式化；开着的弹层立即收起。粒度仅作用于单值通道。<code>setEditable(true)</code> 触发框换<strong>直输编辑框</strong>（ENTER 按当前粒度解析落值）。</p>
+<pre><code>import org.swelement.ui.AstDatePicker;
+import java.time.LocalDate;
+
+AstDatePicker mp = new AstDatePicker();
+mp.setDate(LocalDate.of(2026, 8, 21));
+mp.setPickerType(AstDatePicker.PickerType.MONTH);   // 月面板，值 "YYYY-MM"
+String mv = mp.getFormValue();                      // "2026-08"（既有选中 8-21 保留）
+
+AstDatePicker wp = new AstDatePicker();
+wp.setPickerType(AstDatePicker.PickerType.WEEK);    // 周面板（ISO 周行），值 "YYYY-Www"
+wp.setFormValue("2026-W34");                        // 按周解析落值（落该周代表日）
+
+AstDatePicker di = new AstDatePicker();
+di.setPickerType(AstDatePicker.PickerType.MONTH);
+di.setEditable(true);                               // 直输：ENTER 按粒度解析落值
+boolean editable = di.isEditable();</code></pre>
 <h2>快捷选项（W1-2 · 2026-10-26）</h2>
 <p>区间弹层左侧可加快捷列——点选即<strong>按点击时刻求值</strong>完成一次区间选择并收起弹层</p>
 <p>（报表查询最高频路径省 6-8 次点击；「近 7 天」相对点击日而非构造日）。</p>
@@ -4360,7 +4464,7 @@ rp.setShortcuts(DateShortcut.today(), DateShortcut.lastNDays(30), DateShortcut.t
 <tr><td>setSize</td><td>设置尺寸档位（0/1/2 = LARGE/DEFAULT/SMALL）</td><td>int t</td><td>void</td></tr>
 <tr><td>showDatePicker / hideDatePicker / toggle</td><td>弹出 / 收起 / 切换面板</td><td>—</td><td>void</td></tr>
 <tr><td>isOpen</td><td>面板是否展开</td><td>—</td><td>boolean</td></tr>
-<tr><td>getFormValue / setFormValue</td><td>表单值存取（区间形如 <code>start~end</code>）</td><td>String v</td><td>String / void</td></tr>
+<tr><td>getFormValue / setFormValue</td><td>表单值存取：单值按粒度序列化/解析（DAY <code>YYYY-MM-DD</code> / MONTH <code>YYYY-MM</code> 落月 1 日 / YEAR <code>yyyy</code> 落 1 月 1 日 / WEEK ISO <code>YYYY-Www</code> 落周代表日，解析失败清空）；区间形如 <code>start~end</code>（不受粒度影响）</td><td>String v</td><td>String / void</td></tr>
 </table>
 <h2>高级交互（2026-10-23）</h2>
 <ul>
@@ -6067,6 +6171,15 @@ tag.setSuggestions(Arrays.asList("java", "javascript", "python", "rust"));</code
 
 AstInput disabledInput = new AstInput("请输入内容");
 disabledInput.setEnabled(false);</code></pre>
+<h2>只读编辑（W12-T1）</h2>
+<p><code>setEditable(false)</code> 停输入<strong>不禁用</strong>：键盘输入被拦、外观保持常态、文本仍可选中复制——与 <code>setEnabled(false)</code> 的禁用态（灰化、不响应）区分，适合「值由程序写入、操作员不可改」的回显场景；<code>isEditable()</code> 读回（默认 true）。</p>
+<pre><code>import org.swelement.ui.AstInput;
+
+AstInput wo = new AstInput("工单号");
+wo.setText("WO-2609-018");
+wo.setEditable(false);              // 只读：停输入不禁用
+boolean editable = wo.isEditable(); // false
+wo.setEditable(true);               // 恢复可编辑</code></pre>
 <h2>Input 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -6087,6 +6200,7 @@ disabledInput.setEnabled(false);</code></pre>
 <tr><td>setSuggestions</td><td>设置输入建议候选项（数组）</td><td>String... items</td><td>void</td></tr>
 <tr><td>setSuggestions</td><td>设置输入建议候选项（列表）</td><td>List&amp;lt;String&amp;gt; items</td><td>void</td></tr>
 <tr><td>setShowSuggestionsOnFocus</td><td>聚焦是否立即展开全部候选</td><td>boolean</td><td>void</td></tr>
+<tr><td>setEditable / isEditable</td><td>只读开关（W12-T1）：false 停输入不禁用——文本仍可选中复制，外观保持常态（与 setEnabled 禁用态区分）；isEditable 读回</td><td>boolean editable / —</td><td>void / boolean</td></tr>
 <tr><td>setSize</td><td>切换尺寸档位</td><td>int tier</td><td>void</td></tr>
 <tr><td>setEnabled</td><td>启用/禁用</td><td>boolean</td><td>void</td></tr>
 </table></div>
@@ -6119,6 +6233,33 @@ String value = num.getFormValue();
 num.setInvalid(true);         // 校验失败红框
 num.setDisabled(true);        // 禁用
 num.setEnabled(true);         // 重新启用</code></pre>
+<h2>运行时量程与步进（W12-T1）</h2>
+<p><code>setRange(min, max)</code> 运行时收窄/放宽量程（<code>min &gt; max</code> 抛 IAE、量程越界抛 IAE——与构造器同口径）：当前值越界经 setValue 通道滚动钳制回边界；<code>setStep(s)</code> 调步进（≤ 0 抛 IAE）；<code>getMin()</code> / <code>getMax()</code> / <code>getStep()</code> 读回。</p>
+<pre><code>import org.swelement.ui.AstInputNumber;
+
+AstInputNumber num = new AstInputNumber(0, 100, 1, 50);
+num.setRange(0, 10);            // 收窄量程：50 越界滚动钳制回 10（触发监听器）
+num.setStep(2);                 // 步进改 2
+double min = num.getMin();      // 0
+double max = num.getMax();      // 10
+double step = num.getStep();    // 2</code></pre>
+<h2>可空语义（W12-T5）</h2>
+<p><strong>构造恒有值</strong>（<code>getValueOrNull()</code> 构造恒非 null，既有调用方零破坏）；<code>clear()</code> <strong>显式进空态</strong>——<code>getValueOrNull()</code> 返回 null、<code>getFormValue()</code> 返回 <code>""</code>、输入框文本清空显示占位（<code>setPlaceholder</code> 自定义，默认空白；null 抛 IAE，<code>getPlaceholder()</code> 读回）。<strong>写值通道恒解除空态</strong>：setValue / 步进 / 键盘 / 滚轮 / 失焦回车成功解析任一路径均出空态。</p>
+<ul>
+<li><strong>判空用 <code>getValueOrNull()</code></strong>：空态下底层 value 保持遗留值（不归 0），<code>getValue()</code> 空态返回遗留值不可依赖；</li>
+<li><strong>两口径分离</strong>：数值通道 <code>setValue</code> 无空串概念；表单通道 <code>setFormValue(String)</code> <strong>空串例外进空态</strong>（W12-T5 契约变化——原 empty→0）；null → 0、非法非空 → 0 原口径不变；空态下编辑回交通道空白/垃圾提交维持空态（显示、getFormValue、a11y 三态一致）。</li>
+</ul>
+<pre><code>import org.swelement.ui.AstInputNumber;
+
+AstInputNumber num = new AstInputNumber(0, 100, 1, 10);
+num.setPlaceholder("可留空");        // 空态占位（null 抛 IAE）
+num.clear();                         // 显式进空态
+Double v = num.getValueOrNull();     // null
+String fv = num.getFormValue();      // ""（W12-T5 契约变化：原 "0"）
+num.setValue(7);                     // 写值恒解除空态
+num.getValueOrNull();                // 7.0
+num.setFormValue("");                // 空串 → 空态（契约变化）
+num.setFormValue(null);              // null → 0（原口径不变）</code></pre>
 <h2>InputNumber 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -6134,13 +6275,19 @@ num.setEnabled(true);         // 重新启用</code></pre>
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>AstInputNumber</td><td>构造数字输入框（整数精度）</td><td>double min, double max, double step, int initial</td><td>构造器</td></tr>
 <tr><td>AstInputNumber</td><td>构造数字输入框，指定小数精度</td><td>double min, double max, double step, double initial, int precision</td><td>构造器</td></tr>
-<tr><td>getValue</td><td>获取当前数值</td><td>—</td><td>double</td></tr>
-<tr><td>setValue</td><td>设置数值（按精度归一并钳制，触发监听器）</td><td>double v</td><td>void</td></tr>
+<tr><td>getValue</td><td>获取当前数值（空态返回底层遗留值<strong>不可依赖</strong>——判空用 getValueOrNull）</td><td>—</td><td>double</td></tr>
+<tr><td>getValueOrNull</td><td>获取数值或 null（W12-T5 可空语义）：空态 null、其余与 getValue 同源——判空唯一入口</td><td>—</td><td>Double</td></tr>
+<tr><td>clear</td><td>显式进空态（W12-T5）：getValueOrNull null、getFormValue ""、文本清空不触发监听</td><td>—</td><td>void</td></tr>
+<tr><td>setValue</td><td>设置数值（按精度归一并钳制，触发监听器）：任何写值<strong>恒解除空态</strong>（空态同值解除不误触）</td><td>double v</td><td>void</td></tr>
+<tr><td>setRange</td><td>运行时量程（W12-T1，min &gt; max / 量程越界抛 IAE——构造器同口径）：当前值越界经 setValue 通道滚动钳制</td><td>double min, double max</td><td>void</td></tr>
+<tr><td>setStep</td><td>运行时步进（W12-T1，≤ 0 抛 IAE）</td><td>double s</td><td>void</td></tr>
+<tr><td>getMin / getMax / getStep</td><td>读回量程下界 / 上界 / 步进（W12-T1）</td><td>—</td><td>double</td></tr>
+<tr><td>setPlaceholder / getPlaceholder</td><td>空态占位文字（W12-T5）：默认空白；null 抛 IAE / 读回生效占位</td><td>String s / —</td><td>void / String</td></tr>
 <tr><td>addValueListener / removeValueListener</td><td>注册 / 注销值变化监听器（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;Double&amp;gt; l</td><td>void</td></tr>
 <tr><td>setDisabled / setEnabled</td><td>禁用 / 启用（联动文本框与步进按钮）</td><td>boolean d / boolean enabled</td><td>void</td></tr>
 <tr><td>setSize</td><td>尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）</td><td>int t 或 SizeTier tier</td><td>void</td></tr>
-<tr><td>getFormValue</td><td>表单取值（整数返回干净整数串）</td><td>—</td><td>String</td></tr>
-<tr><td>setFormValue</td><td>表单值写回（解析失败设为 0）</td><td>String v</td><td>void</td></tr>
+<tr><td>getFormValue</td><td>表单取值（整数返回干净整数串；<strong>空态返回 ""</strong>——W12-T5）</td><td>—</td><td>String</td></tr>
+<tr><td>setFormValue</td><td>表单值写回：<strong>空串例外进空态</strong>（W12-T5 契约变化——原 empty→0）；null → 0、解析失败设为 0（原口径不变）</td><td>String v</td><td>void</td></tr>
 <tr><td>setInvalid</td><td>校验失败红框开关</td><td>boolean inv</td><td>void</td></tr>
 </table>
 <h2>高级交互（2026-10-23）</h2>
@@ -6652,13 +6799,48 @@ new javax.swing.JPanel().add(mentions);</code></pre>
 <li>↑/↓ 移动 / Enter 选中 / Esc 关闭 / 鼠标点击同径</li>
 <li>选中后替换 <code>@xx</code> 为 <code>@全名 </code>（含尾空格）</li>
 </ul>
+<h2>对象提及（W12-T2）</h2>
+<p><code>setItems(List&lt;T&gt;, Function&lt;T, String&gt;)</code> 注册<strong>对象名单</strong>：<code>@</code> 交互仍按名字（Function 提炼），<code>getMentionedItems()</code> 按<strong>名单序</strong>回已提及的<strong>对象本体</strong>——业务侧拿到真实载荷新通道。</p>
+<ul>
+<li><code>getMentioned()</code>（既有）回<strong>名字</strong>列表；<code>getMentionedItems()</code> 回<strong>对象</strong>列表——两口径同序逐位对应，按需取用；</li>
+<li>重复名字保留首个对象映射（同 key 后到覆盖无意义）；</li>
+<li><code>setEnabled(boolean)</code> 覆写级联内嵌文本区（W12-T2）：<code>AstForm.setFieldEnabled</code> 对本组件真正生效。</li>
+</ul>
+<pre><code>import org.swelement.ui.AstMentions;
+import org.swelement.ui.AstTransfer;
+import java.util.Arrays;
+
+AstMentions m = new AstMentions();
+java.util.List&lt;AstTransfer.Item&gt; staff = Arrays.asList(
+        new AstTransfer.Item("E-1001", "陈志强"),
+        new AstTransfer.Item("E-1002", "林晓芸"));
+m.setItems(staff, it -&gt; it.label);          // 名单提炼：@ 候选仍按名字
+// 文本中 @ 提及两人后：
+java.util.List&lt;String&gt; names = m.getMentioned();           // ["陈志强", "林晓芸"]
+java.util.List&lt;Object&gt; objs = m.getMentionedItems();       // [Item(E-1001), Item(E-1002)]——同序回对象
+m.setEnabled(false);                        // 级联内嵌文本区</code></pre>
+<h2>远程检索通道（W12-T2）</h2>
+<p><code>setSearchListener(BiConsumer&lt;String, Consumer&lt;List&lt;String&gt;&gt;&gt;)</code>（独占槽语义）：文本变化（键入与程序 <code>setText</code> 皆触发，EDT 上回调）即以 <strong>(当前全文, 候选回填 sink)</strong> 调用——通讯录人数很多时的远程检索通道。业务侧拿全文自行提取/发起检索，完成后（<strong>任意线程、任意时机</strong>）调 <code>sink.accept(候选名单)</code> 回填候选并重算触发态；sink 回填等价 <code>setItems(String...)</code>（null 项宽容忽略）、<strong>不回环</strong>再派本监听；独占槽：重复 set 替换、null 清除。</p>
+<pre><code>import org.swelement.ui.AstMentions;
+import java.util.Arrays;
+
+AstMentions m = new AstMentions();
+m.setSearchListener((text, sink) -&gt; {
+    // 后台检索后任意线程回填（演示同步返回）
+    sink.accept(Arrays.asList("陈志强", "林晓芸"));
+});
+m.setSearchListener(null);   // 清除</code></pre>
 <h2>方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstMentions()</code></td><td>构造</td></tr>
 <tr><td><code>setItems(String...)</code></td><td>候选列表（null 元素 IAE）</td></tr>
+<tr><td><code>setItems(List&lt;T&gt;, Function&lt;T, String&gt;)</code></td><td>对象名单（W12-T2）：@ 交互按提炼名，getMentionedItems() 同序回对象本体；重复名字保留首个映射</td></tr>
+<tr><td><code>getMentioned()</code></td><td>当前已提及<strong>名字</strong>名单</td></tr>
+<tr><td><code>getMentionedItems()</code></td><td>当前已提及<strong>对象</strong>列表（W12-T2）：与 getMentioned() 同序逐位对应；字符串名单回字符串本体</td></tr>
+<tr><td><code>setEnabled(boolean)</code></td><td>启用 / 禁用（W12-T2 覆写级联内嵌文本区——AstForm.setFieldEnabled 真正生效）</td></tr>
+<tr><td><code>setSearchListener(BiConsumer&lt;String, Consumer&lt;List&lt;String&gt;&gt;&gt;)</code></td><td>远程检索监听（W12-T2，独占槽）：文本变化回调 (全文, sink)，sink 任意线程回填候选名单（不回环）；null 清除</td></tr>
 <tr><td><code>addMentionListener(Consumer&lt;List&lt;String&gt;&gt;)</code></td><td>提及变更回调</td></tr>
-<tr><td><code>getMentioned()</code></td><td>当前已提及名单</td></tr>
 <tr><td><code>getText()</code> / <code>setText(String)</code></td><td>全文读写</td></tr>
 </table>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstMentions</code></p><h2>Enter 提交（W11）</h2>
@@ -7956,6 +8138,13 @@ scan.setAutoRefocus(true);                              // 提交后清空并重
 AstScanField fastGun = new AstScanField("快速连扫工位");
 fastGun.setDuplicateWindowMs(1000);   // 枪速快、防误扫要求高 → 调大窗口
 fastGun.setDuplicateWindowMs(0);      // 0 = 关闭去重（同码重复回调）</code></pre>
+<h2>signalError 异常信号（W12-T1）</h2>
+<p><code>signalError()</code> 公开触发与空码提交同款的视觉反馈：danger 派生墨边框三峰脉冲（Animator 驱动 150ms×3 ≈ 450ms 后自动复位）。用于上位系统驳回条码（如批次不存在、状态不允许）时给操作员即时反馈——不影响已输入文本、不触发监听器；脉冲进行中可用既有 <code>isPulseActive()</code> 观测。</p>
+<pre><code>import org.swelement.ui.AstScanField;
+
+AstScanField station = new AstScanField("扫描批次条码");
+station.signalError();                 // 上位驳回：三峰脉冲反馈（≈450ms 自动复位）
+boolean pulsing = station.isPulseActive();</code></pre>
 <h2>ScanField 方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
@@ -7964,6 +8153,7 @@ fastGun.setDuplicateWindowMs(0);      // 0 = 关闭去重（同码重复回调�
 <tr><td><code>setDuplicateWindowMs(long)</code></td><td>同码去重窗口（ms）：默认 500；0 = 关闭；负值抛 IllegalArgumentException（消息附值）</td></tr>
 <tr><td><code>setAutoRefocus(boolean)</code></td><td>提交/接受后清空并重聚焦内层文本域（默认 true）</td></tr>
 <tr><td><code>isPulseActive()</code></td><td>空码脉冲是否进行中（动画完成回调自动复位）</td></tr>
+<tr><td><code>signalError()</code></td><td>异常信号脉冲（W12-T1）：公开触发与空码同款 danger 派生墨三峰脉冲（≈450ms 后自动复位）——上位系统驳回条码时的视觉反馈；不影响已输入文本</td></tr>
 <tr><td><code>clear()</code></td><td>清空输入文本（提交路径与业务共用）</td></tr>
 </table>
 <h2>V1 边界</h2>
@@ -8174,6 +8364,13 @@ search.setShowButton(false);   // 隐藏右侧按钮，仅回车触发；首选�
 
 AstSearchInput search = new AstSearchInput("搜索关键词");
 search.setLiveSearchEnabled(true);   // 键入停顿去抖后触发回调（默认关；回车/按钮仍即时触发）</code></pre>
+<h2>禁用级联（W12-T1）</h2>
+<p><code>setEnabled(false)</code> 覆写级联<strong>双口</strong>：内嵌输入框与右侧搜索按钮同步禁用——内层不再可键入、按钮不可点（此前只置外层 enabled 位，内层仍可编辑）；<code>setEnabled(true)</code> 双口一并恢复。表单只读场景 <code>AstForm.setFieldEnabled</code> 对本组件真正生效。</p>
+<pre><code>import org.swelement.ui.AstSearchInput;
+
+AstSearchInput search = new AstSearchInput("搜索关键词");
+search.setEnabled(false);   // 输入框 + 搜索按钮同步禁用
+search.setEnabled(true);    // 双口一并恢复</code></pre>
 <h2>SearchInput 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -8190,6 +8387,7 @@ search.setLiveSearchEnabled(true);   // 键入停顿去抖后触发回调（默�
 <tr><td><code>isShowButton()</code> / <code>setShowButton(boolean)</code></td><td>按钮显隐</td></tr>
 <tr><td><code>setLiveSearchEnabled(boolean)</code> / <code>isLiveSearchEnabled()</code></td><td>实时搜索开关</td></tr>
 <tr><td><code>setColumns(int)</code></td><td>内嵌输入框列数</td></tr>
+<tr><td><code>setEnabled(boolean)</code></td><td>启用 / 禁用（W12-T1 覆写级联双口）：同步内嵌输入框与搜索按钮——内层不再可键入、按钮不可点（AstForm.setFieldEnabled 真正生效）</td></tr>
 </table>
 <p>回调契约：收当前输入文本，不 trim、不清空——搜索语义保留关键词以便修改。</p>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstSearchInput</code></p></div>
@@ -8477,12 +8675,33 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 <tr><td>group</td><td>分组名称</td><td>String</td><td>—</td><td>null</td></tr>
 <tr><td>disabled</td><td>是否禁用</td><td>boolean</td><td>—</td><td>false</td></tr>
 </table>
+<h2>多选回显与占位（W12-T3）</h2>
+<p><code>setSelectedValues(Collection&lt;?&gt;)</code> 按<strong>值集合</strong>回填选中（替换语义：先清空再置命中项，与 <code>setFormValue</code> 同构）；未匹配的 value <strong>忽略不抛</strong>，null / 空集合 = 清空；命中多项全部置入（匹配按 <code>Object.equals</code>，null 值 null 安全匹配）。<code>getSelectedValues()</code> 读回选中值列表（选中序 = options 定义序）。</p>
+<p><code>setPlaceholder(String)</code> 为单选<strong>空选择</strong>设置占位文本（textPlaceholder 墨，a11y 与显示区同源刷新），<code>getPlaceholder()</code> 读回显式值或 i18n 回落（「请选择」）。<strong>filterable 单选下占位不可见</strong>——显示区让位给筛选输入框（占位语义以非 filterable 单选为准）；多选模式同样不生效（空态维持「已选 N 项」概要）。</p>
+<pre><code>import org.swelement.ui.AstSelect;
+import java.util.Arrays;
+
+AstSelect ops = new AstSelect(true, false);
+ops.addOption(new AstSelect.Option("打磨", "grind"));
+ops.addOption(new AstSelect.Option("装配", "assemble"));
+ops.addOption(new AstSelect.Option("检测", "inspect"));
+ops.setSelectedValues(Arrays.asList("grind", "inspect"));   // 按值回填（替换语义）
+java.util.List&lt;Object&gt; picked = ops.getSelectedValues();    // ["grind", "inspect"]
+ops.setSelectedValues(null);                                // null = 清空
+
+AstSelect line = new AstSelect(new String[]{"SMT-01", "SMT-02"});
+line.setPlaceholder("请选择产线");                           // 单选空选择显示
+String ph = line.getPlaceholder();                          // 读回（null 回落 i18n「请选择」）</code></pre>
 <h2>Select 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>addOption</td><td>添加选项</td><td>Option o</td><td>void</td></tr>
 <tr><td>getSelectedValue</td><td>获取选中值（单选）</td><td>—</td><td>Object</td></tr>
 <tr><td>setSelectedValue</td><td>设置选中值（单选）</td><td>Object value</td><td>void</td></tr>
+<tr><td>setSelectedValues</td><td>按值集合回填（W12-T3）：替换语义（先清空再置命中项，与 setFormValue 同构）；未匹配忽略不抛、null/空集合清空；经统一写点广播选中变化</td><td>Collection&amp;lt;?&amp;gt; values</td><td>void</td></tr>
+<tr><td>getSelectedValues</td><td>选中值列表（W12-T3，选中序 = options 定义序）</td><td>—</td><td>List&amp;lt;Object&amp;gt;</td></tr>
+<tr><td>setPlaceholder</td><td>设置占位文本（W12-T3）：单选空选择显示（textPlaceholder 墨）；filterable 单选不可见（显示区让位筛选输入框）、多选不生效；null = 回落 i18n「请选择」</td><td>String p</td><td>void</td></tr>
+<tr><td>getPlaceholder</td><td>生效占位文本（W12-T3）：显式值或 i18n 回落——与显示区/a11y 同源</td><td>—</td><td>String</td></tr>
 <tr><td>getSelectedIndex</td><td>获取选中索引</td><td>—</td><td>int</td></tr>
 <tr><td>setSelectedIndex</td><td>设置选中索引</td><td>int i</td><td>void</td></tr>
 <tr><td>getSelected</td><td>获取所有选中项</td><td>—</td><td>List\&lt;Option\&gt;</td></tr>
@@ -9840,6 +10059,16 @@ int tier = tall.getSizeTier();</code></pre>
 remark.setFormValue("第一批次\n复检合格");   // null 视为空串
 remark.setInvalid(true);                    // 校验失败红描边
 remark.setEnabled(false);                   // 禁用（联动内嵌 JTextArea）</code></pre>
+<h2>字数上限与只读（W12-T1）</h2>
+<p><code>setMaxLength(int)</code> 一旦传入正整数，立即对内嵌 JTextArea 挂 DocumentFilter 截断超长输入（保留前缀），并在面板下方右对齐渲染 <code>当前/上限</code> 字数计数（<code>maxLength == 0</code> 时隐藏、布局零变化）；<code>setEditable(false)</code> 只读停输入<strong>不禁用</strong>（文本仍可选中复制，与 <code>setEnabled(false)</code> 区分），<code>isEditable()</code> 读回。</p>
+<pre><code>import org.swelement.ui.AstTextArea;
+
+AstTextArea remark = new AstTextArea("限 10 字备注", 3, 16);
+remark.setMaxLength(10);             // 超限输入截为前缀；右下角出现字数计数
+remark.setText("设备点检正常");       // 6 字 → 计数 "6/10"
+remark.setEditable(false);           // 只读：停输入不禁用
+boolean editable = remark.isEditable();
+remark.setMaxLength(0);              // 解除限制并隐藏计数</code></pre>
 <h2>TextArea 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -9854,6 +10083,8 @@ remark.setEnabled(false);                   // 禁用（联动内嵌 JTextArea�
 <tr><td>AstTextArea</td><td>构造多行文本输入框</td><td>String placeholder, int rows, int columns</td><td>构造器</td></tr>
 <tr><td>getText</td><td>获取全部文本（含换行）</td><td>—</td><td>String</td></tr>
 <tr><td>setText</td><td>设置文本</td><td>String t</td><td>void</td></tr>
+<tr><td>setMaxLength</td><td>最大长度（W12-T1）：&gt;0 挂 DocumentFilter 截断超长输入（保留前缀）并在下方右对齐渲染字数计数；0 解除并隐藏</td><td>int max</td><td>void</td></tr>
+<tr><td>setEditable / isEditable</td><td>只读开关（W12-T1）：false 停输入不禁用——文本仍可选中复制（与 setEnabled 禁用态区分）；isEditable 读回</td><td>boolean editable / —</td><td>void / boolean</td></tr>
 <tr><td>setSize / getSizeTier</td><td>尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）/ 查询档位</td><td>int t 或 SizeTier tier / —</td><td>void / int</td></tr>
 <tr><td>setEnabled</td><td>启用 / 禁用（联动内嵌 JTextArea）</td><td>boolean enabled</td><td>void</td></tr>
 <tr><td>getFormValue</td><td>表单取值（等同 getText）</td><td>—</td><td>String</td></tr>
@@ -9957,6 +10188,28 @@ rp.setTimeRange(9, 0, 0, 14, 30, 0);         // 结束必须严格晚于开始�
 int[][] range = rp.getTimeRange();            // {{9,0,0}, {14,30,0}}
 boolean isRange = rp.isRangeMode();</code></pre>
 <p>区间模式下 <code>getTime()</code> 不可用（抛 <code>IllegalStateException</code>），请改用 <code>getTimeRange()</code>；非区间模式下调用 <code>getTimeRange()</code> 同样抛 <code>IllegalStateException</code>。</p>
+<h2>可空语义与区间广播（W12-T5）</h2>
+<p><strong>可空语义（更新 W9「无空态」口径）</strong>：构造<strong>恒有值</strong>（<code>isEmpty() == false</code>，既有调用方零破坏）；<code>clear()</code> <strong>显式进空态</strong>——<code>isEmpty() == true</code>、<code>getFormValue()</code> 返回 <code>""</code>、触发框显示占位文字（默认 <code>--:--:--</code> / 关秒构造 <code>--:--</code>，<code>setPlaceholder</code> 自定义、null 抛 IAE、<code>getPlaceholder()</code> 读回）；<code>setTime</code> / <code>setTimeRange</code> / 弹层选值<strong>恒解除空态</strong>；判空以 <code>isEmpty()</code> 为准——空态下 <code>getTime()</code> 返回构造初值 {0,0,0} 恒非 null（不可依赖，判空勿用 getTime）。</p>
+<p>表单通道 <code>setFormValue(String)</code>：<strong>空串例外进空态</strong>（W12-T5 契约变化，随 CHANGELOG 声明——原复位构造初值）；null / 非法非空串仍按宽容口径复位构造初值（非空），不抛。</p>
+<p>区间两面板广播：<code>addTimeRangeChangeListener(BiConsumer&lt;RangeSide, int[]&gt;)</code>（A5 弱引用多播）——起始/结束面板各选值时各广播一次，载荷侧别 <code>RangeSide.START</code> / <code>RangeSide.END</code> 区分起止、<code>int[]{时,分,秒}</code> 为该侧新值；<strong>每监听器独立数组</strong>（防交叉篡改）；仅弹层选时路径回调，程序写值（setTimeRange）不广播；<code>removeTimeRangeChangeListener</code> 注销（幂等），add(null) 抛 IAE。</p>
+<pre><code>import org.swelement.ui.AstTimePicker;
+import org.swelement.ui.AstTimePicker.RangeSide;
+
+AstTimePicker tp = new AstTimePicker();
+tp.setPlaceholder("请选择时间");            // null 抛 IAE；getPlaceholder() 读回
+tp.clear();                                 // 显式进空态
+boolean empty = tp.isEmpty();               // true
+String fv = tp.getFormValue();              // ""（W12-T5 契约变化：原复位 00:00:00）
+tp.setTime(9, 30, 0);                       // 写值恒解除空态
+empty = tp.isEmpty();                       // false
+
+AstTimePicker rp = new AstTimePicker();
+rp.setRangeMode(true);
+// 强引用持有（A5 弱引用多播——匿名 lambda 请保持外部引用）
+final java.util.function.BiConsumer&lt;RangeSide, int[]&gt; onRange =
+        (side, hms) -&gt; System.out.println(side + " 面板选值 " + hms[0] + ":" + hms[1] + ":" + hms[2]);
+rp.addTimeRangeChangeListener(onRange);     // 起始/结束面板各广播一次（载荷带侧别）
+rp.removeTimeRangeChangeListener(onRange);  // 成对注销（幂等）</code></pre>
 <h2>禁用项说明</h2>
 <p>结束面板中被置灰的项使用静音灰渲染，并在选择时直接拦截（不会更新已选值）。受 WCAG 2.1 对 inactive 组件的对比度豁免，禁用项不做 AA 对比度断言，其余文字状态（触发框文字、面板项文字）仍满足 AA。</p>
 <h2>TimePicker 属性</h2>
@@ -9975,15 +10228,19 @@ boolean isRange = rp.isRangeMode();</code></pre>
 <tr><td>isRangeMode</td><td>是否处于区间模式</td><td>—</td><td>boolean</td></tr>
 <tr><td>setTimeRange</td><td>设置区间起止（end 必须严格晚于 start，否则抛 <code>IllegalArgumentException</code>）</td><td>int sh,int sm,int ss,int eh,int em,int es</td><td>void</td></tr>
 <tr><td>getTimeRange</td><td>获取区间起止（非区间模式抛 <code>IllegalStateException</code>）</td><td>—</td><td>int[2][3]</td></tr>
+<tr><td>clear</td><td>显式进空态（W12-T5）：单值 hasValue=false；区间清两侧全未选；getFormValue 回 ""、触发框显示占位</td><td>—</td><td>void</td></tr>
+<tr><td>isEmpty</td><td>是否空态（W12-T5）：单值 = !hasValue（构造恒 false）；区间 = 两侧全未选</td><td>—</td><td>boolean</td></tr>
+<tr><td>setPlaceholder / getPlaceholder</td><td>空态占位文字（W12-T5）：默认 <code>--:--:--</code> / 关秒构造 <code>--:--</code>；null 抛 IAE / 读回生效占位</td><td>String s / —</td><td>void / String</td></tr>
+<tr><td>addTimeRangeChangeListener / removeTimeRangeChangeListener</td><td>区间两面板广播（W12-T5，A5 弱引用多播，注册序触发）：起始/结束面板各选值各广播一次——载荷 <code>RangeSide</code>（START/END 侧别）+ <code>int[]{时,分,秒}</code> 每监听器独立数组；仅弹层选时路径回调，程序写值不广播；add(null) 抛 IAE、remove 幂等；弱引用——匿名 lambda 请保持外部引用</td><td>BiConsumer&amp;lt;RangeSide, int[]&amp;gt; l</td><td>void</td></tr>
 <tr><td>showPicker / hidePicker / toggle</td><td>弹出 / 收起 / 切换面板（A2：禁用时 showPicker / toggle 无操作）</td><td>—</td><td>void</td></tr>
 <tr><td>isOpen</td><td>面板是否展开</td><td>—</td><td>boolean</td></tr>
-<tr><td>getFormValue / setFormValue</td><td>表单值读写（W9 FormValueProvider）：机器格式——单值 "HH:mm[:ss]"（含秒构造恒含秒）、区间 "start~end"（ASCII ~，未选侧省略；显示层 " ~ " 不进表单值）；回填 null/空/非法复位构造初值不抛（无空态——未选以省略表达）；区间双侧走 setTimeRange 收口不变量</td><td>— / String v</td><td>String / void</td></tr>
+<tr><td>getFormValue / setFormValue</td><td>表单值读写（W9 FormValueProvider）：机器格式——单值 "HH:mm[:ss]"（含秒构造恒含秒）、区间 "start~end"（ASCII ~，未选侧省略；显示层 " ~ " 不进表单值）；回填 null/非法复位构造初值不抛；<strong>空串例外进空态</strong>（W12-T5 契约变化——isEmpty true、getFormValue ""，原复位构造初值）；区间双侧走 setTimeRange 收口不变量</td><td>— / String v</td><td>String / void</td></tr>
 <tr><td>setInvalid</td><td>校验无效红框（W9 FormInvalidMarker）：1px invalidInk 边框（danger 派生 ≥3:1），false 移除</td><td>boolean inv</td><td>void</td></tr>
 <tr><td>setEnabled</td><td>启用 / 禁用（A2：禁用时点击与 showPicker / toggle 不弹出，开着的弹层立即收起；setTime / setTimeRange 不受影响）</td><td>boolean enabled</td><td>void</td></tr>
 </table>
 <h2>表单集成（W9）</h2>
 <p><code>AstTimePicker</code> 实现 <code>FormValueProvider</code> / <code>FormInvalidMarker</code>——放进 <code>AstForm.addField</code> 参与统一校验/取值/回填（W9 前未实现 provider，放进表单在取初值时抛 IAE）。值契约：<code>getFormValue()</code> 始终用机器格式——单值 "HH:mm[:ss]"（含秒构造恒含秒，与显示格式化同源）；区间 "start~end"（ASCII 波浪号，未选侧省略：全未选 "" / 仅起始 "start~"）——显示层的 " ~ " 分隔只用于绘制，不进表单值。</p>
-<p><strong>无空态语义（写死）</strong>：时间模型恒有值（无 DatePicker 式空态）——未选以省略表达；回填 setFormValue(String) 时 null / 空串 / 非法串按宽容口径<strong>复位构造初值</strong>（单值 00:00:00 或 00:00、区间清空选择），<strong>不抛</strong>（reset 回填宽容口径）。区间双侧回填走 setTimeRange 公开口收口不变量：end ≤ start 落入复位分支（不抛、回位初值）；仅起始侧 "start~" 无公开单侧口，直写与 DatePicker 半区间先例一致。setInvalid(true) 亮 1px invalidInk 边框（danger 派生 ≥3:1）。</p>
+<p><strong>可空语义（W12-T5 更新——原「无空态」口径失效）</strong>：时间模型构造<strong>恒有值</strong>（<code>isEmpty()</code> 构造恒 false，既有调用方零破坏），空态只经 <code>clear()</code> 或 <code>setFormValue("")</code> 显式进入——空态下触发框显示占位文字、<code>getFormValue()</code> 返回 <code>""</code>（W12-T5 契约变化：原空态概念不存在、未选以省略表达）。回填 setFormValue(String)：<strong>空串例外进空态</strong>；null / 非法非空串按宽容口径<strong>复位构造初值</strong>（单值 00:00:00 或 00:00、区间清空选择，复位恒非空），<strong>不抛</strong>（reset 回填宽容口径）。区间双侧回填走 setTimeRange 公开口收口不变量：end ≤ start 落入复位分支（不抛、回位初值）；仅起始侧 "start~" 无公开单侧口，直写与 DatePicker 半区间先例一致。setInvalid(true) 亮 1px invalidInk 边框（danger 派生 ≥3:1）。</p>
 <pre><code>import org.swelement.ui.AstForm;
 import org.swelement.ui.AstTimePicker;
 
@@ -10581,6 +10838,38 @@ ts.addSelectionListener(new java.util.function.Consumer&lt;String&gt;() {
 });</code></pre>
 <h2>与级联选择器的差异</h2>
 <p><code>AstCascader</code> 为多列并排面板逐级导航（省→市→区逐列展开，适合层级固定、逐级浏览）；<code>AstTreeSelect</code> 为单面板内嵌整棵树（展开/折叠自由，任意层级节点可直接点选，支持关键词过滤，适合部门树 / 分类树等深层级、按名检索的场景）。</p>
+<h2>多选与节点可选性（W12-T4）</h2>
+<p><code>setMultiple(true)</code> 开启多选：弹层树点击为<strong>翻转</strong>语义（选中⇄取消，弹层保持打开），触发框渲染已选标签（AstTag 可关闭，点 × 移除该选中）；单选行为零变化。模式切换最小破坏：单→多保留当前选中为集合唯一元素，多→单保留首个选中、其余丢弃，切换本身不触发任何回调。</p>
+<ul>
+<li><strong>集合写读</strong>：<code>setSelectedNodes(Collection&lt;Node&gt;)</code> 按节点实例替换选中集（null / 空集合清空；不可选节点被剔除；重复项按实例去重）；<code>getSelectedNodes()</code> 回选中集合快照（选中序拷贝）。</li>
+<li><strong>节点禁用</strong>：<code>Node.setDisabled(true)</code> 禁用节点——弹层点击与程序写入口均在选中写点单点收口拒绝（不高亮、不入选）；既有选中不因禁用变更回退。已知边界：禁用节点行级<strong>灰墨渲染通道</strong>属 AstTree 渲染面，本波未加（行外观不变、仅选择被拦——灰墨视觉登记长尾）。</li>
+<li><strong>可选谓词</strong>：<code>setNodeSelectable(Predicate&lt;Node&gt;)</code>——test 返回 false 的节点不可选（与禁用叠加判定，任一拒绝即不可选）；谓词/禁用变更<strong>不回退</strong>既有选中，仅新写入口被拒；<code>getNodeSelectable()</code> 读回（未设置为 null）。</li>
+<li><strong>集合回调</strong>：<code>addNodesSelectionListener(Consumer&lt;List&lt;Node&gt;&gt;)</code>（A5 弱引用多播）——集合实际变化才回调，载荷为选中集合快照；<strong>仅多选触发</strong>（单选路径回调通道不变——<code>addSelectionListener</code> 的路径口径；多选模式下路径回调静默，单路径载荷语义歧义）。</li>
+<li><strong>表单值口径（如实转述 javadoc）</strong>：多选下 <code>getSelectedPath()</code> / <code>getFormValue()</code> 为各选中节点路径用<strong>逗号连接</strong>——节点 label 含逗号时该串无法无损拆分回填（AstSelect 同口径既有局限），程序回填请用 <code>setSelectedNodes</code> / <code>setSelectedPath</code>（多选下为<strong>并入</strong>语义，不移除既有选中）。</li>
+</ul>
+<pre><code>import org.swelement.ui.AstTreeSelect;
+import java.util.Arrays;
+
+AstTreeSelect.Node east = new AstTreeSelect.Node("华东区");
+AstTreeSelect.Node sh = new AstTreeSelect.Node("上海");
+AstTreeSelect.Node pudong = new AstTreeSelect.Node("浦东");
+AstTreeSelect.Node xuhui = new AstTreeSelect.Node("徐汇");
+xuhui.setDisabled(true);                      // 禁用：不可选（选择被拦；灰墨渲染登记长尾）
+sh.addChild(pudong);
+sh.addChild(xuhui);
+east.addChild(sh);
+east.addChild(new AstTreeSelect.Node("杭州市"));
+
+AstTreeSelect ts = new AstTreeSelect(east);
+ts.setMultiple(true);                          // 多选：翻转语义 + 标签流
+ts.setNodeSelectable(n -&gt; n != east);          // 谓词拒根节点（可选）
+ts.setSelectedNodes(Arrays.asList(pudong, sh, xuhui));  // 实例写入：禁用的徐汇被剔除
+java.util.List&lt;AstTreeSelect.Node&gt; sel = ts.getSelectedNodes();  // [浦东, 上海]
+// 强引用持有（A5 弱引用多播）
+final java.util.function.Consumer&lt;java.util.List&lt;AstTreeSelect.Node&gt;&gt; onNodes =
+        nodes -&gt; System.out.println("选中 " + nodes.size() + " 项");
+ts.addNodesSelectionListener(onNodes);         // 仅多选触发；removeNodesSelectionListener 注销
+String form = ts.getFormValue();               // 多选 = 各选中路径逗号连接</code></pre>
 <h2>TreeSelect 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -10601,9 +10890,16 @@ ts.addSelectionListener(new java.util.function.Consumer&lt;String&gt;() {
 <tr><td>setFilterable</td><td>开启/关闭弹层搜索框实时过滤</td><td>boolean filterable</td><td>void</td></tr>
 <tr><td>isFilterable</td><td>是否开启筛选</td><td>—</td><td>boolean</td></tr>
 <tr><td>setPlaceholder</td><td>设置占位符（null 抛 IAE）</td><td>String s</td><td>void</td></tr>
-<tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选中路径变化回调（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;String&amp;gt; l</td><td>void</td></tr>
-<tr><td>getFormValue</td><td>表单值 = getSelectedPath</td><td>—</td><td>String</td></tr>
-<tr><td>setFormValue</td><td>表单回填 = setSelectedPath（null 按清空）</td><td>String v</td><td>void</td></tr>
+<tr><td>getPlaceholder</td><td>占位符文本（i18n 回落「请选择」）</td><td>—</td><td>String</td></tr>
+<tr><td>setMultiple / isMultiple</td><td>多选开关（W12-T4）：翻转语义点选 + 触发框标签流；切换保留选中（单→多留唯一元素 / 多→单留首个），不触发回调</td><td>boolean m / —</td><td>void / boolean</td></tr>
+<tr><td>setSelectedNodes</td><td>按节点实例集合设置选中（W12-T4 替换语义）：null/空清空、不可选节点剔除、实例去重；集合实际变化走多选回调</td><td>Collection&amp;lt;Node&amp;gt; nodes</td><td>void</td></tr>
+<tr><td>getSelectedNodes</td><td>选中集合快照（选中序拷贝；单选模式 0 或 1 个元素）</td><td>—</td><td>List&amp;lt;Node&amp;gt;</td></tr>
+<tr><td>setNodeSelectable / getNodeSelectable</td><td>可选谓词（W12-T4）：test=false 不可选（与 Node.disabled 叠加判定）；变更不回退既有选中；null 恢复全可选 / 读回（未设置为 null）</td><td>Predicate&amp;lt;Node&amp;gt; p / —</td><td>void / Predicate&amp;lt;Node&amp;gt;</td></tr>
+<tr><td>addNodesSelectionListener</td><td>注册多选变化监听（W12-T4，A5 弱引用多播）：<strong>仅多选触发</strong>——集合实际变化才回调（集合快照）；单选路径回调通道不变；add(null) 抛 IAE</td><td>Consumer&amp;lt;List&amp;lt;Node&amp;gt;&amp;gt; l</td><td>void</td></tr>
+<tr><td>removeNodesSelectionListener</td><td>注销多选变化监听（null/未注册无操作）</td><td>Consumer&amp;lt;List&amp;lt;Node&amp;gt;&amp;gt; l</td><td>void</td></tr>
+<tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选中路径变化回调（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；多选模式下路径回调静默）</td><td>Consumer&amp;lt;String&amp;gt; l</td><td>void</td></tr>
+<tr><td>getFormValue</td><td>表单值 = getSelectedPath（多选 = 各选中路径逗号连接——label 含逗号无法无损拆回，见「多选与节点可选性」）</td><td>—</td><td>String</td></tr>
+<tr><td>setFormValue</td><td>表单回填 = setSelectedPath（null 按清空；多选下为并入语义）</td><td>String v</td><td>void</td></tr>
 <tr><td>setInvalid</td><td>校验失败红框</td><td>boolean inv</td><td>void</td></tr>
 <tr><td>setSize</td><td>尺寸档位（触发框高 40/32/28）</td><td>int tier</td><td>void</td></tr>
 </table>
@@ -10613,6 +10909,7 @@ ts.addSelectionListener(new java.util.function.Consumer&lt;String&gt;() {
 <tr><td>label</td><td>节点显示文本（构造必填，null 抛 IAE）</td><td>String</td></tr>
 <tr><td>children</td><td>子节点列表（可后续 addChild 追加）</td><td>List&amp;lt;Node&amp;gt;</td></tr>
 <tr><td>data</td><td>自由业务载荷（组件不解释）</td><td>Object</td></tr>
+<tr><td>disabled</td><td>禁用标志（W12-T4）：setDisabled(true) 禁用节点不可选（弹层点击与程序写入口单点收口拒绝）；既有选中不因禁用变更回退；行级灰墨渲染通道属 AstTree 渲染面，登记长尾</td><td>setDisabled(boolean) / isDisabled()</td></tr>
 <tr><td>addChild</td><td>追加子节点（null 抛 IAE）</td><td>void</td></tr>
 <tr><td>hasChildren</td><td>是否有子节点</td><td>boolean</td></tr>
 </table><h2>键盘操作与弹层三口（W11）</h2>

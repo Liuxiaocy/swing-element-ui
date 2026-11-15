@@ -70,6 +70,54 @@ java.util.function.Consumer<String> onPath = path -> { /* 选中路径变化回�
 ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽 setSelectionListener 已弃用
 ```
 
+## 多选与节点可选性（W12-T4）
+
+`setMultiple(true)` 开启多选：弹层树点击为**翻转**语义（选中⇄取消，弹层保持打开），触发框
+渲染已选标签（AstTag 可关闭，点 × 移除该选中）；单选行为零变化。模式切换最小破坏：
+单→多保留当前选中为集合唯一元素，多→单保留首个选中、其余丢弃，切换本身不触发任何回调。
+
+- **集合写读**：`setSelectedNodes(Collection<Node>)` 按节点实例替换选中集（null / 空集合清空；
+  不可选节点被剔除；重复项按实例去重）；`getSelectedNodes()` 回选中集合快照（选中序拷贝）。
+- **节点禁用**：`Node.setDisabled(true)` 禁用节点——弹层点击与程序写入口均在选中写点单点收口
+  拒绝（不高亮、不入选）；**既有选中不因禁用变更回退**。已知边界：禁用节点行级**灰墨渲染
+  通道**属 AstTree 渲染面，本波未加（行外观不变、仅选择被拦——灰墨视觉登记长尾）。
+- **可选谓词**：`setNodeSelectable(Predicate<Node>)`——test 返回 false 的节点不可选（与禁用
+  叠加判定，任一拒绝即不可选）；谓词/禁用变更**不回退**既有选中，仅新写入口被拒；
+  `getNodeSelectable()` 读回（未设置为 null）。
+- **集合回调**：`addNodesSelectionListener(Consumer<List<Node>>)`（A5 弱引用多播）——集合
+  实际变化才回调，载荷为选中集合快照；**仅多选触发**（单选路径回调通道不变——
+  `addSelectionListener` 的路径口径；多选模式下路径回调静默，单路径载荷语义歧义）。
+- **表单值口径（如实转述 javadoc）**：多选下 `getSelectedPath()` / `getFormValue()` 为各选中
+  节点路径用**逗号连接**——节点 label 含逗号时该串无法无损拆分回填（AstSelect 同口径既有
+  局限），程序回填请用 `setSelectedNodes` / `setSelectedPath`（多选下为**并入**语义，不移除
+  既有选中）。
+
+```java
+import org.swelement.ui.AstTreeSelect;
+import java.util.Arrays;
+
+AstTreeSelect.Node east = new AstTreeSelect.Node("华东区");
+AstTreeSelect.Node sh = new AstTreeSelect.Node("上海");
+AstTreeSelect.Node pudong = new AstTreeSelect.Node("浦东");
+AstTreeSelect.Node xuhui = new AstTreeSelect.Node("徐汇");
+xuhui.setDisabled(true);                      // 禁用：不可选（选择被拦；灰墨渲染登记长尾）
+sh.addChild(pudong);
+sh.addChild(xuhui);
+east.addChild(sh);
+east.addChild(new AstTreeSelect.Node("杭州市"));
+
+AstTreeSelect ts = new AstTreeSelect(east);
+ts.setMultiple(true);                          // 多选：翻转语义 + 标签流
+ts.setNodeSelectable(n -> n != east);          // 谓词拒根节点（可选）
+ts.setSelectedNodes(Arrays.asList(pudong, sh, xuhui));  // 实例写入：禁用的徐汇被剔除
+java.util.List<AstTreeSelect.Node> sel = ts.getSelectedNodes();  // [浦东, 上海]
+// 强引用持有（A5 弱引用多播）
+final java.util.function.Consumer<java.util.List<AstTreeSelect.Node>> onNodes =
+        nodes -> System.out.println("选中 " + nodes.size() + " 项");
+ts.addNodesSelectionListener(onNodes);         // 仅多选触发；removeNodesSelectionListener 注销
+String form = ts.getFormValue();               // 多选 = 各选中路径逗号连接
+```
+
 ## 与级联选择器的差异
 
 `AstCascader` 为多列并排面板逐级导航（省→市→区逐列展开，适合层级固定、逐级浏览）；`AstTreeSelect` 为单面板内嵌整棵树（展开/折叠自由，任意层级节点可直接点选，支持关键词过滤，适合部门树 / 分类树等深层级、按名检索的场景）。
@@ -106,10 +154,17 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 | setFilterable | 开启/关闭弹层搜索框实时过滤 | boolean filterable | void |
 | isFilterable | 是否开启筛选 | — | boolean |
 | setPlaceholder | 设置占位符（null 抛 IAE） | String s | void |
-| addSelectionListener / removeSelectionListener | 注册 / 注销选中路径变化监听（A5 弱引用多播，注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;String&gt; l | void |
+| getPlaceholder | 占位符文本（i18n 回落「请选择」） | — | String |
+| setMultiple / isMultiple | 多选开关（W12-T4）：翻转语义点选 + 触发框标签流；切换保留选中（单→多留唯一元素 / 多→单留首个），不触发回调 | boolean m / — | void / boolean |
+| setSelectedNodes | 按节点实例集合设置选中（W12-T4 替换语义）：null/空清空、不可选节点剔除、实例去重；集合实际变化走多选回调 | Collection&lt;Node&gt; nodes | void |
+| getSelectedNodes | 选中集合快照（选中序拷贝；单选模式 0 或 1 个元素） | — | List&lt;Node&gt; |
+| setNodeSelectable / getNodeSelectable | 可选谓词（W12-T4）：test=false 不可选（与 Node.disabled 叠加判定）；变更不回退既有选中；null 恢复全可选 / 读回（未设置为 null） | Predicate&lt;Node&gt; p / — | void / Predicate&lt;Node&gt; |
+| addNodesSelectionListener | 注册多选变化监听（W12-T4，A5 弱引用多播）：**仅多选触发**——集合实际变化才回调（集合快照）；单选路径回调通道不变；add(null) 抛 IAE | Consumer&lt;List&lt;Node&gt;&gt; l | void |
+| removeNodesSelectionListener | 注销多选变化监听（null/未注册无操作） | Consumer&lt;List&lt;Node&gt;&gt; l | void |
+| addSelectionListener / removeSelectionListener | 注册 / 注销选中路径变化监听（A5 弱引用多播，注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用；多选模式下路径回调静默） | Consumer&lt;String&gt; l | void |
 | setSelectionListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;String&gt; l | void |
-| getFormValue | 表单值 = getSelectedPath | — | String |
-| setFormValue | 表单回填 = setSelectedPath（null 按清空） | String v | void |
+| getFormValue | 表单值 = getSelectedPath（多选 = 各选中路径逗号连接——label 含逗号无法无损拆回，见「多选与节点可选性」） | — | String |
+| setFormValue | 表单回填 = setSelectedPath（null 按清空；多选下为并入语义） | String v | void |
 | setInvalid | 校验失败红框 | boolean inv | void |
 | setSize | 尺寸档位（触发框高 40/32/28） | int tier | void |
 
@@ -120,5 +175,6 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 | label | 节点显示文本（构造必填，null 抛 IAE） | String |
 | children | 子节点列表（可后续 addChild 追加） | List&lt;Node&gt; |
 | data | 自由业务载荷（组件不解释） | Object |
+| disabled | 禁用标志（W12-T4）：setDisabled(true) 禁用节点不可选（弹层点击与程序写入口单点收口拒绝）；既有选中不因禁用变更回退；行级灰墨渲染通道属 AstTree 渲染面，登记长尾 | setDisabled(boolean) / isDisabled() |
 | addChild | 追加子节点（null 抛 IAE） | void |
 | hasChildren | 是否有子节点 | boolean |

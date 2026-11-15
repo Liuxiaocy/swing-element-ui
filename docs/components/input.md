@@ -141,6 +141,22 @@ AstInput disabledInput = new AstInput("请输入内容");
 disabledInput.setEnabled(false);
 ```
 
+## 只读编辑（W12-T1）
+
+`setEditable(false)` 停输入**不禁用**：键盘输入被拦、外观保持常态、文本仍可选中复制——
+与 `setEnabled(false)` 的禁用态（灰化、不响应）区分，适合「值由程序写入、操作员不可改」
+的回显场景；`isEditable()` 读回（默认 true）。
+
+```java
+import org.swelement.ui.AstInput;
+
+AstInput wo = new AstInput("工单号");
+wo.setText("WO-2609-018");
+wo.setEditable(false);              // 只读：停输入不禁用
+boolean editable = wo.isEditable(); // false
+wo.setEditable(true);               // 恢复可编辑
+```
+
 ## Input 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -163,6 +179,7 @@ disabledInput.setEnabled(false);
 | setSuggestions | 设置输入建议候选项（数组） | String... items | void |
 | setSuggestions | 设置输入建议候选项（列表） | List&lt;String&gt; items | void |
 | setShowSuggestionsOnFocus | 聚焦是否立即展开全部候选 | boolean | void |
+| setEditable / isEditable | 只读开关（W12-T1）：false 停输入不禁用——文本仍可选中复制，外观保持常态（与 setEnabled 禁用态区分）；isEditable 读回 | boolean editable / — | void / boolean |
 | setSize | 切换尺寸档位 | int tier | void |
 | setEnabled | 启用/禁用 | boolean | void |
 | addActionListener / removeActionListener | 回车提交监听（A1）：Enter 触发，事件源为 AstInput；建议浮层高亮期 Enter 选建议、不触发；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE | ActionListener l | void |

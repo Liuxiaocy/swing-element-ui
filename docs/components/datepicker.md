@@ -72,6 +72,41 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 - **日历格**：见上「悬停格」（`"dayHover"` 通道，120ms）。
   日历面板会被弹层 reparent，**不在** `AstDatePicker` 的组件树内，因此它持有**自己的** `AnimationManager`（owner = 面板本身）；否则动画 tick 只会重绘外层组件，日历不会刷新。
 
+## 粒度面板与直输（W12-T4）
+
+`setPickerType(PickerType)` 切换选择粒度：`DAY`（默认日面板）/ `MONTH`（月面板，12 格）/
+`YEAR`（年面板，12 年跨段）/ `WEEK`（周面板，ISO 周行）。面板、键盘形态与**值序列化**随粒度
+变化——`getFormValue()` 单值通道按粒度返回 `YYYY-MM-DD` / `YYYY-MM` / `yyyy` / ISO `YYYY-Www`；
+`setFormValue` 同序解析（MONTH 落该月 1 日、YEAR 落 1 月 1 日、WEEK 落该周代表日，解析失败
+清空）。**既有选中不丢**：切换粒度保留当前选中 LocalDate，仅显示/表单值按新粒度重新格式化；
+开着的弹层立即收起（下次打开按新粒度装配面板）。粒度仅作用于单值通道——区间模式设置后对
+表单值/面板无影响。`setPickerType(null)` 抛 IAE。
+
+`setEditable(true)` 触发框换**直输编辑框**（`isEditable()` 读回，默认 false）：ENTER 经
+`setFormValue` 通道按当前粒度解析落值，点击编辑框开合弹层；`setEditable(false)` 换回按钮触发框。
+
+```java
+import org.swelement.ui.AstDatePicker;
+import java.time.LocalDate;
+
+AstDatePicker mp = new AstDatePicker();
+mp.setDate(LocalDate.of(2026, 8, 21));
+mp.setPickerType(AstDatePicker.PickerType.MONTH);   // 月面板，值 "YYYY-MM"
+String mv = mp.getFormValue();                      // "2026-08"（既有选中 8-21 保留）
+
+AstDatePicker yp = new AstDatePicker();
+yp.setPickerType(AstDatePicker.PickerType.YEAR);    // 年面板（12 年跨段），值 "yyyy"
+AstDatePicker wp = new AstDatePicker();
+wp.setPickerType(AstDatePicker.PickerType.WEEK);    // 周面板（ISO 周行），值 "YYYY-Www"
+wp.setFormValue("2026-W34");                        // 按周解析落值（落该周代表日）
+
+AstDatePicker di = new AstDatePicker();
+di.setPickerType(AstDatePicker.PickerType.MONTH);
+di.setEditable(true);                               // 直输：ENTER 按粒度解析落值
+boolean editable = di.isEditable();
+di.setEditable(false);                              // 换回按钮触发框
+```
+
 ## AstDatePicker 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -99,7 +134,9 @@ rp.setFormValue("2026-08-01  至  2026-08-10");
 | setSize | 设置尺寸档位（0/1/2 = LARGE/DEFAULT/SMALL） | int t | void |
 | showDatePicker / hideDatePicker / toggle | 弹出 / 收起 / 切换面板（A2：禁用时 showDatePicker / toggle 无操作） | — | void |
 | isOpen | 面板是否展开 | — | boolean |
-| getFormValue / setFormValue | 表单值存取（区间形如 `start~end`） | String v | String / void |
+| getFormValue / setFormValue | 表单值存取：单值按粒度序列化/解析（DAY `YYYY-MM-DD` / MONTH `YYYY-MM` 落月 1 日 / YEAR `yyyy` 落 1 月 1 日 / WEEK ISO `YYYY-Www` 落周代表日，解析失败清空）；区间形如 `start~end`（不受粒度影响） | String v | String / void |
+| setPickerType / getPickerType | 选择粒度（W12-T4）：DAY / MONTH / YEAR / WEEK——面板、键盘形态与值序列化随粒度变化；既有选中保留重新格式化；开着的弹层立即收起；仅单值通道生效；null 抛 IAE | PickerType type / — | void / PickerType |
+| setEditable / isEditable | 直输开关（W12-T4）：true 触发框换直输编辑框——ENTER 经 setFormValue 按粒度解析落值；false 换回按钮触发框 | boolean b / — | void / boolean |
 | setEnabled | 启用 / 禁用（A2：级联触发框；禁用时点击与 showDatePicker / toggle 不弹出，开着的弹层立即收起；值设置不受影响） | boolean enabled | void |
 | setDisabledDate | 日期禁用谓词（A2：返回 true 的日期不可选；null 清除；见「日期禁用」节） | Predicate\<LocalDate\> p | void |
 | setMinDate | 可选下界便捷重载（A2：当天可选，null = 不限；**覆盖** setDisabledDate 谓词，与 setMaxDate 边界组合） | LocalDate min | void |

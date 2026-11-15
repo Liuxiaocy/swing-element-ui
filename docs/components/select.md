@@ -160,6 +160,36 @@ groupSelect.addOption(new AstSelect.Option("北京", "beijing", "城市名", fal
 groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", false));
 ```
 
+## 多选回显与占位（W12-T3）
+
+`setSelectedValues(Collection<?>)` 按**值集合**回填选中（替换语义：先清空再置命中项，
+与 `setFormValue` 同构）；未匹配的 value **忽略不抛**，null / 空集合 = 清空；命中多项全部置入
+（匹配按 `Object.equals`，null 值 null 安全匹配）。`getSelectedValues()` 读回选中值列表
+（选中序 = options 定义序）。单选模式下命中多项时 `getSelectedValue()` 返回首个。
+
+`setPlaceholder(String)` 为单选**空选择**设置占位文本（textPlaceholder 墨，a11y 与显示区
+同源刷新），`getPlaceholder()` 读回显式值或 i18n 回落（「请选择」）。**filterable 单选下
+占位不可见**——显示区让位给筛选输入框（占位语义以非 filterable 单选为准）；多选模式
+同样不生效（空态维持「已选 N 项」概要）。
+
+```java
+import org.swelement.ui.AstSelect;
+import java.util.Arrays;
+
+AstSelect ops = new AstSelect(true, false);
+ops.addOption(new AstSelect.Option("打磨", "grind"));
+ops.addOption(new AstSelect.Option("装配", "assemble"));
+ops.addOption(new AstSelect.Option("检测", "inspect"));
+ops.setSelectedValues(Arrays.asList("grind", "inspect"));   // 按值回填（替换语义）
+java.util.List<Object> picked = ops.getSelectedValues();    // ["grind", "inspect"]
+ops.setSelectedValues(null);                                // null = 清空
+
+AstSelect line = new AstSelect(new String[]{"SMT-01", "SMT-02"});
+line.setPlaceholder("请选择产线");                           // 单选空选择显示
+String ph = line.getPlaceholder();                          // 读回（null 回落 i18n「请选择」）
+```
+
+
 ## Select 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -189,6 +219,10 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 | addOption | 添加选项 | Option o | void |
 | getSelectedValue | 获取选中值（单选） | — | Object |
 | setSelectedValue | 设置选中值（单选） | Object value | void |
+| setSelectedValues | 按值集合回填（W12-T3）：替换语义（先清空再置命中项，与 setFormValue 同构）；未匹配忽略不抛、null/空集合清空；经统一写点广播选中变化 | Collection&lt;?&gt; values | void |
+| getSelectedValues | 选中值列表（W12-T3，选中序 = options 定义序） | — | List&lt;Object&gt; |
+| setPlaceholder | 设置占位文本（W12-T3）：单选空选择显示（textPlaceholder 墨）；**filterable 单选不可见**（显示区让位筛选输入框）、多选不生效；null = 回落 i18n「请选择」 | String p | void |
+| getPlaceholder | 生效占位文本（W12-T3）：显式值或 i18n 回落——与显示区/a11y 同源 | — | String |
 | getSelectedIndex | 获取选中索引 | — | int |
 | setSelectedIndex | 设置选中索引 | int i | void |
 | getSelected | 获取所有选中项 | — | List\<Option\> |

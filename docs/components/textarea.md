@@ -67,6 +67,24 @@ boolean focused = note.isFocusOwner();             // 镜像内层焦点（外�
 | columns | 显示列数（字符数） | int | &gt; 0 | 构造参数 |
 | sizeTier | 尺寸档位（上下内边距 10 / 8 / 6） | int | SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL | SIZE_DEFAULT |
 
+## 字数上限与只读（W12-T1）
+
+`setMaxLength(int)` 一旦传入正整数，立即对内嵌 JTextArea 挂 DocumentFilter 截断超长输入
+（保留前缀），并在面板下方右对齐渲染 `当前/上限` 字数计数（`maxLength == 0` 时隐藏、布局零变化）；
+`setEditable(false)` 只读停输入**不禁用**（文本仍可选中复制，与 `setEnabled(false)` 区分），
+`isEditable()` 读回。
+
+```java
+import org.swelement.ui.AstTextArea;
+
+AstTextArea remark = new AstTextArea("限 10 字备注", 3, 16);
+remark.setMaxLength(10);             // 超限输入截为前缀；右下角出现字数计数
+remark.setText("设备点检正常");       // 6 字 → 计数 "6/10"
+remark.setEditable(false);           // 只读：停输入不禁用
+boolean editable = remark.isEditable();
+remark.setMaxLength(0);              // 解除限制并隐藏计数
+```
+
 ## TextArea 方法
 
 | 方法名 | 说明 | 参数 | 返回值 |
@@ -74,6 +92,8 @@ boolean focused = note.isFocusOwner();             // 镜像内层焦点（外�
 | AstTextArea | 构造多行文本输入框 | String placeholder, int rows, int columns | 构造器 |
 | getText | 获取全部文本（含换行） | — | String |
 | setText | 设置文本 | String t | void |
+| setMaxLength | 最大长度（W12-T1）：>0 挂 DocumentFilter 截断超长输入（保留前缀）并在下方右对齐渲染字数计数；0 解除并隐藏 | int max | void |
+| setEditable / isEditable | 只读开关（W12-T1）：false 停输入不禁用——文本仍可选中复制（与 setEnabled 禁用态区分）；isEditable 读回 | boolean editable / — | void / boolean |
 | setSize / getSizeTier | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）/ 查询档位 | int t 或 SizeTier tier / — | void / int |
 | setEnabled | 启用 / 禁用（联动内嵌 JTextArea） | boolean enabled | void |
 | getFormValue | 表单取值（等同 getText） | — | String |

@@ -77,12 +77,16 @@ cascader.hideCascader();                    // 收起
 
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
-| AstCascader | 构造级联选择器（null / 空列表 / 含 null 项 / levels &lt; 1 抛 IAE） | List&lt;Option&gt; options, int levels | 构造器 |
+| AstCascader | 构造级联选择器（null / 含 null 项 / levels &lt; 1 抛 IAE；**空列表允许**——W12-T3 契约变化：进入「异步模式」空面板，setOptions 灌入后可用） | List&lt;Option&gt; options, int levels | 构造器 |
 | addSelectionListener / removeSelectionListener | 注册 / 注销选择监听（A5 弱引用多播，注册序触发；单选叶完成 / 多选勾选 ON 时触发，参数为完整路径；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;List&lt;String&gt;&gt; l | void |
 | setSelectionListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;List&lt;String&gt;&gt; l | void |
 | getSelectedPath | 当前选中路径标签（多选返回首条勾选路径；未选为空表） | — | List&lt;String&gt; |
-| getSelectedPaths | 全部选中路径（多选每条勾选叶一条完整路径，树先序） | — | List&lt;List&lt;String&gt;&gt; |
+| getSelectedPaths | 全部选中路径（多选每条勾选叶一条完整路径，树先序；W12-T3 checkStrictly 下父级勾选同样入路径——父子各自独立） | — | List&lt;List&lt;String&gt;&gt; |
+| getSelectedValues | 选中值列表（W12-T3 值通道）：单选路径末级 value / 多选每条勾选一条（树先序）；null 值按 label 兜底 | — | List&lt;Object&gt; |
+| getCheckedOptions | 选中 Option 对象列表（W12-T3 对象通道）：单选路径末级 / 多选勾选集（树内同实例；checkStrictly 父级勾选在列） | — | List&lt;Option&gt; |
+| setOptions | 全量替换根选项（W12-T3 异步模式配套）：防御拷贝 + 重装配，**清空既有选中/勾选状态**，不广播 selectionListener；null / 含 null 项抛 IAE | List&lt;Option&gt; options | void |
 | setMultiple / isMultiple | 切换多选（清空当前选中）/ 查询多选 | boolean multiple / — | void / boolean |
+| setCheckStrictly / isCheckStrictly | 任意级可选开关（W12-T3）：true = 父子勾选互不联动、父级可勾（仅多选生效）；false 清理父级勾选残留 | boolean strictly / — | void / boolean |
 | clear | 清空选中 / 勾选，触发框回占位符 | — | void |
 | showCascader / hideCascader / toggle | 展开 / 收起 / 开关弹层（A2：禁用时 showCascader / toggle 无操作） | — | void |
 | isOpen | 弹层是否打开 | — | boolean |
@@ -95,7 +99,77 @@ cascader.hideCascader();                    // 收起
 | setInvalid | 校验失败红框开关 | boolean inv | void |
 | setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int t 或 SizeTier tier | void |
 
-选项模型 `AstCascader.Option`：`Option(String label)`（公开终态字段 `label`）、`addChild(Option)`、`getChildren()`、`hasChildren()`。
+选项模型 `AstCascader.Option`：`Option(String label)`（值即 label）/ `Option(String label, Object value)`（W12-T3 值通道，null 值允许 = 值即 label——值通道按 label 兜底）、公开终态字段 `label` / `value`、`setDisabled(boolean)` / `isDisabled()`（W12-T3 单项禁用）、`addChild(Option)`、`getChildren()`、`hasChildren()`。
+
+## 值通道与单项禁用（W12-T3）
+
+`Option(label, value)` 带值构造后，选中/勾选结果可经**值通道**与**对象通道**读回：
+
+- `getSelectedValues()`：选中值列表——单选为路径末级 Option 的 value（null 允许 = 值即
+  label，按 label 兜底）；多选为每条勾选项一条（树先序，与 `getSelectedPaths()` 同序）；
+- `getCheckedOptions()`：选中 Option 对象列表（树内同实例）——单选为路径末级、多选为勾选集
+  （checkStrictly 下父级勾选同样在列——父子各自独立）；
+- `Option.setDisabled(true)`：该项不可选（面板点击 / 键盘 Enter / → 均拦截、hover 不高亮），
+  就地置位无需实例替换；禁用项仍可被程序回填（`setSelectedPath(s)`）置为选中（表单只读回填
+  场景）；多选面板禁用行的勾选框与文字同走禁用墨（W12-T6 抛光——AstCheckbox 禁用视觉同语言）。
+
+```java
+import org.swelement.ui.AstCascader;
+
+AstCascader.Option east = new AstCascader.Option("华东区", "EAST");
+AstCascader.Option sh = new AstCascader.Option("上海", "SH");
+AstCascader.Option pd = new AstCascader.Option("浦东", "PUDONG");
+pd.setDisabled(true);                        // 单项禁用：面板点击/键盘均拦截
+sh.addChild(pd);
+sh.addChild(new AstCascader.Option("徐汇", "XUHUI"));
+east.addChild(sh);
+
+AstCascader cascader = new AstCascader(java.util.Arrays.asList(east), 3);
+cascader.setMultiple(true);
+// 勾选「上海/徐汇」后：
+java.util.List<Object> values = cascader.getSelectedValues();    // ["XUHUI"]
+java.util.List<AstCascader.Option> opts = cascader.getCheckedOptions();  // [徐汇 Option 实例]
+```
+
+## checkStrictly 任意级可选（W12-T3）
+
+`setCheckStrictly(true)`（仅多选勾选模式生效）：**任意级可选、父子勾选互不联动**——面板点击
+父级 = 勾选该项并展开下一列（非严格下父级仅导航）、键盘 Enter 父级同面板勾选、勾选父级照常
+触发 selectionListener；勾选父级不自动勾选子级，勾选子级也不影响父级。切换回 false 时清理
+父级勾选残留（勾选集不变量：非严格模式全为叶级）；弹层开着时立即重建列。单选模式无父子联动
+概念（设置保留但无效果）。
+
+```java
+import org.swelement.ui.AstCascader;
+
+AstCascader cascader = new AstCascader(java.util.Arrays.asList(
+        new AstCascader.Option("广东", "GD")), 3);
+cascader.setMultiple(true);
+cascader.setCheckStrictly(true);             // 任意级可选、父子不联动
+boolean strictly = cascader.isCheckStrictly();
+cascader.setCheckStrictly(false);            // 关闭并清理父级勾选残留
+```
+
+## 空构造异步模式（W12-T3 契约变化）
+
+**构造契约变化（随 CHANGELOG 声明）**：`options` 传**空列表**不再抛 `IllegalArgumentException`，
+进入「异步模式」——无选项空面板（可展开），供选项异步加载场景；`setOptions(List)` 全量替换
+根选项（防御拷贝 + 重装配）后可用。**灌入清空既有选中/勾选状态**（旧树 Option 引用不再属于
+新选项集），程序写值语义不广播 selectionListener；弹层开着时立即重建列并重算尺寸。
+null / 含 null 项仍抛 IAE（与构造同口径）。
+
+```java
+import java.util.ArrayList;
+import java.util.Arrays;
+import org.swelement.ui.AstCascader;
+
+// 契约变化：空列表构造合法（异步模式），此前抛 IllegalArgumentException
+AstCascader async = new AstCascader(new ArrayList<AstCascader.Option>(), 3);
+async.showCascader();                        // 空面板可展开
+// 异步取数完成后灌入（清空既有选中/勾选状态）：
+async.setOptions(Arrays.asList(new AstCascader.Option("广东", "GD")));
+async.setOptions(null);                      // 仍抛 IAE（与构造同口径）
+```
 
 ## 弹层键盘（W3-3b · 2026-10-26）
 

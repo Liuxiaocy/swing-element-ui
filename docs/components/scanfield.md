@@ -66,6 +66,21 @@ JComponent target = station.getFocusTarget();   // 内层文本域（扫码枪�
 station.refocus();                              // 弹窗/按钮操作后拉回扫码框
 ```
 
+### signalError 异常信号（W12-T1）
+
+`signalError()` 公开触发与空码提交同款的视觉反馈：danger 派生墨（`ensureContrast(danger,
+fillBase, 3.0)`，双主题对底 ≥3:1）边框三峰脉冲（Animator 驱动 150ms×3 ≈ 450ms 后自动复位）。
+用于上位系统驳回条码（如批次不存在、状态不允许）时给操作员即时反馈——不影响已输入文本、
+不触发监听器；脉冲进行中可用既有 `isPulseActive()` 观测。
+
+```java
+import org.swelement.ui.AstScanField;
+
+AstScanField station = new AstScanField("扫描批次条码");
+station.signalError();                 // 上位驳回：三峰脉冲反馈（≈450ms 自动复位）
+boolean pulsing = station.isPulseActive();
+```
+
 ### addActionListener 不支持（UOE）——扫码走 addScanListener
 
 AstScanField 覆写 `addActionListener` / `removeActionListener` 为**恒抛 UnsupportedOperationException**
@@ -84,6 +99,7 @@ AstScanField 覆写 `addActionListener` / `removeActionListener` 为**恒抛 Uns
 | `setDuplicateWindowMs(long)` | 同码去重窗口（ms）：默认 500；0 = 关闭；负值抛 IllegalArgumentException（消息附值） |
 | `setAutoRefocus(boolean)` | 提交/接受后清空并重聚焦内层文本域（默认 true） |
 | `isPulseActive()` | 空码脉冲是否进行中（动画完成回调自动复位） |
+| `signalError()` | 异常信号脉冲（W12-T1）：公开触发与空码同款 danger 派生墨三峰脉冲（≈450ms 后自动复位）——上位系统驳回条码时的视觉反馈；不影响已输入文本 |
 | `clear()` | 清空输入文本（提交路径与业务共用） |
 | `getFocusTarget()` | 焦点目标（A1）：内层文本域（JComponent）；autoRefocus 待扫（addNotify）与提交后重聚焦均经此 |
 | `refocus()` | 把焦点拉回扫码框（A1）：`getFocusTarget().requestFocusInWindow()`；窗口不可见时无操作 |

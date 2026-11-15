@@ -1333,7 +1333,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     g2.drawLine(l, cy, m, by);
                     g2.drawLine(m, by, r, ty);
                 } else {
-                    g2.setColor(checkboxInk());
+                    // W12-T6 抛光（T3 评审台账④）：禁用行未勾选框墨随文字走 disabledInk——
+                    // 勾选框与行文字同一禁用视觉（AstCheckbox 禁用环同语言，light 仍 #C0C4CC）；
+                    // 禁用态豁免对比度断言（WCAG inactive，同行文字口径）
+                    g2.setColor(option.disabled ? disabledInk() : checkboxInk());
                     g2.setStroke(new BasicStroke(1.5f));
                     g2.drawRoundRect(textX + 1, cbY + 1, CB_SIZE - 2, CB_SIZE - 2, 4, 4);
                 }

@@ -72,6 +72,54 @@ AstInputNumber qty = new AstInputNumber(1, 999, 1, 1);
 boolean requested = qty.requestFocusInWindow();   // 焦点直达内层文本框
 ```
 
+## 运行时量程与步进（W12-T1）
+
+`setRange(min, max)` 运行时收窄/放宽量程（`min > max` 抛 IAE、量程越界抛 IAE——与构造器同
+口径）：刻度联动步进边界，**当前值越界经 setValue 通道滚动钳制回边界**（越界回边界并按既有
+语义触发监听器、界内同值短路不误触）；`setStep(s)` 调步进（≤ 0 抛 IAE）；
+`getMin()` / `getMax()` / `getStep()` 读回。
+
+```java
+import org.swelement.ui.AstInputNumber;
+
+AstInputNumber num = new AstInputNumber(0, 100, 1, 50);
+num.setRange(0, 10);            // 收窄量程：50 越界滚动钳制回 10（触发监听器）
+num.setStep(2);                 // 步进改 2
+double min = num.getMin();      // 0
+double max = num.getMax();      // 10
+double step = num.getStep();    // 2
+```
+
+## 可空语义（W12-T5）
+
+**构造恒有值**（`getValueOrNull()` 构造恒非 null，既有调用方零破坏）；`clear()` **显式进空态**
+——`getValueOrNull()` 返回 null、`getFormValue()` 返回 `""`、输入框文本清空显示占位
+（`setPlaceholder` 自定义，默认空白；null 抛 IAE，`getPlaceholder()` 读回）。
+**写值通道恒解除空态**：`setValue(double)` / 步进 / 键盘 / 滚轮 / 失焦回车成功解析任一路径
+均出空态；空态下与底层遗留值同值的写入同样解除空态（数值未变化不触发监听器）。
+
+- **判空用 `getValueOrNull()`**：空态下底层 value 保持遗留值（不归 0——0 可能越出
+  [min, max] 钳制不变量），`getValue()` 空态返回遗留值**不可依赖**；
+- **两口径分离**：数值通道 `setValue` 无空串概念（任何写值恒非空）；表单/字符串通道
+  `setFormValue(String)` **空串例外进空态**（W12-T5 契约变化——原「empty→0」；null → 0、
+  非法非空 → 0 原口径不变）；空态下编辑回交通道（commitText）空白/垃圾提交**维持空态**
+  （显示、getFormValue、a11y 三态一致——显示仍空）。
+
+```java
+import org.swelement.ui.AstInputNumber;
+
+AstInputNumber num = new AstInputNumber(0, 100, 1, 10);
+num.setPlaceholder("可留空");        // 空态占位（null 抛 IAE）
+num.clear();                         // 显式进空态
+Double v = num.getValueOrNull();     // null
+String fv = num.getFormValue();      // ""（W12-T5 契约变化：原 "0"）
+boolean empty = (v == null);         // 判空以 getValueOrNull 为准
+num.setValue(7);                     // 写值恒解除空态
+num.getValueOrNull();                // 7.0
+num.setFormValue("");                // 空串 → 空态（契约变化）
+num.setFormValue(null);              // null → 0（原口径不变）
+```
+
 ## InputNumber 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -89,14 +137,20 @@ boolean requested = qty.requestFocusInWindow();   // 焦点直达内层文本框
 |--------|------|------|--------|
 | AstInputNumber | 构造数字输入框（整数精度） | double min, double max, double step, int initial | 构造器 |
 | AstInputNumber | 构造数字输入框，指定小数精度 | double min, double max, double step, double initial, int precision | 构造器 |
-| getValue | 获取当前数值 | — | double |
-| setValue | 设置数值（按精度归一并钳制，触发监听器） | double v | void |
+| getValue | 获取当前数值（空态返回底层遗留值**不可依赖**——判空用 getValueOrNull） | — | double |
+| getValueOrNull | 获取数值或 null（W12-T5 可空语义）：空态 null、其余与 getValue 同源——判空唯一入口 | — | Double |
+| clear | 显式进空态（W12-T5）：getValueOrNull null、getFormValue ""、文本清空不触发监听 | — | void |
+| setValue | 设置数值（按精度归一并钳制，触发监听器）：任何写值**恒解除空态**（空态同值解除不误触） | double v | void |
+| setRange | 运行时量程（W12-T1，min > max / 量程越界抛 IAE——构造器同口径）：当前值越界经 setValue 通道滚动钳制 | double min, double max | void |
+| setStep | 运行时步进（W12-T1，≤ 0 抛 IAE） | double s | void |
+| getMin / getMax / getStep | 读回量程下界 / 上界 / 步进（W12-T1） | — | double |
+| setPlaceholder / getPlaceholder | 空态占位文字（W12-T5）：默认空白；null 抛 IAE / 读回生效占位 | String s / — | void / String |
 | addValueListener / removeValueListener | 注册 / 注销值变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;Double&gt; l | void |
 | setValueListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener | Consumer&lt;Double&gt; l | void |
 | setDisabled / setEnabled | 禁用 / 启用（联动文本框与步进按钮） | boolean d / boolean enabled | void |
 | setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int t 或 SizeTier tier | void |
-| getFormValue | 表单取值（整数返回干净整数串） | — | String |
-| setFormValue | 表单值写回（解析失败设为 0） | String v | void |
+| getFormValue | 表单取值（整数返回干净整数串；**空态返回 ""**——W12-T5） | — | String |
+| setFormValue | 表单值写回：**空串例外进空态**（W12-T5 契约变化——原 empty→0）；null → 0、解析失败设为 0（原口径不变） | String v | void |
 | setInvalid | 校验失败红框开关 | boolean inv | void |
 | requestFocusInWindow / requestFocus / isFocusOwner / hasFocus | 焦点五件套转发内层文本组件（A1）；外层非 Tab 停靠点；点击装饰区即进入输入 | — / boolean temporary（requestFocus 重载） | boolean（`requestFocus()` 为 void） |
 

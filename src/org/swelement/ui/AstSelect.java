@@ -626,7 +626,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 设置占位文本（W12-T3）：单选模式空选择时显示区展示占位文本（textPlaceholder 墨，
      * 提示文字豁免对比度断言——AstInput/AstCascader 同口径），触发框 a11y AccessibleName
      * 与显示区同源刷新（{@link #updateDisplay()} 统一写点）；选中/清空/宽度重排既有链路自动联动。
-     * <p>多选模式无文本显示区（空态维持既有「已选 N 项」概要 a11y），占位不生效——语义以单选为准。</p>
+     * <p>多选模式无文本显示区（空态维持既有「已选 N 项」概要 a11y），占位不生效——语义以单选为准。
+     * filterable 单选同样不可见（W12-T6 抛光如实句，T3 评审台账④）：显示区让位给筛选输入框，
+     * 占位无处绘制——占位语义以非 filterable 单选为准；getPlaceholder 读回不受模式影响。</p>
      *
      * @param p 占位文本；null = 回落 i18n 键 cascader.placeholder（「请选择」）
      */

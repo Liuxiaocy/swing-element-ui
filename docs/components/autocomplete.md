@@ -65,6 +65,60 @@ station.setFormValue("AOI-01");          // 回填：不弹建议层
 boolean ok = form.validateField("负责工位");
 ```
 
+## 对象候选（W12-T2）
+
+`setSuggestions(List<T>, Function<T, String>)` 注册**对象候选**：弹层显示提炼文案（Function 提炼），
+完成回调回**对象本体**——`addObjectCompletionListener(Consumer<Object>)` 是对象通道，
+既有 `addCompletionListener(Consumer<String>)` 字符串通道**同存双轨**（两条通道各自收齐；
+纯字符串候选时对象通道回调的即原字符串）。移除用 `removeObjectCompletionListener`。
+
+**如实口径（过滤不变）**：无论静态候选还是 provider 取回的候选，结果仍按既有 contains
+口径过滤（先 trim、忽略大小写，至多 8 条）——对象候选只扩展载荷新通道，不改变匹配管线。
+
+```java
+import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstInput;
+
+AstInput in = new AstInput("输入设备名");
+AstAutoComplete ac = new AstAutoComplete(in);
+java.util.List<org.swelement.ui.AstTransfer.Item> eqs = new java.util.ArrayList<>();
+eqs.add(new org.swelement.ui.AstTransfer.Item("EQ-001", "SMT 贴片机-01"));
+eqs.add(new org.swelement.ui.AstTransfer.Item("EQ-010", "AOI 检测机-01"));
+ac.setSuggestions(eqs, it -> it.label);   // 弹层显示提炼文案
+// 强引用持有（A5 弱引用多播）
+final java.util.function.Consumer<Object> onObj = v -> {
+    org.swelement.ui.AstTransfer.Item it = (org.swelement.ui.AstTransfer.Item) v;
+    System.out.println("选中对象: " + it.key + " / " + it.label);   // 回对象本体
+};
+ac.addObjectCompletionListener(onObj);
+ac.removeObjectCompletionListener(onObj);   // 成对注销
+```
+
+## 远程候选供给器（W12-T2）
+
+`setSuggestionProvider(Function<String, List<String>>)` 进入远程候选模式：文本变化经 Debouncer
+防抖（主题 delayDebounce 档，窗口内连续输入只取末次）后在**后台守护线程**调用 provider，
+结果 EDT 回填并按既有 contains 口径过滤展示（与静态候选同管线）。
+
+- provider 在后台线程执行——须自行保证线程安全；回调抛异常本次取数作废（不弹层）；
+- 收敛：慢查询返回前输入已变（代次不匹配）或 provider 已取消，陈旧结果丢弃；
+  空文本（trim 后）不取数并收层；
+- 共存：provider 非空期间 `setSuggestions` 仍可预置候选，但每次取数结果会覆盖之；
+- `setSuggestionProvider(null)` 取消远程模式并放弃未决取数，回到纯静态候选。
+
+```java
+import org.swelement.ui.AstAutoComplete;
+import org.swelement.ui.AstInput;
+
+AstInput in = new AstInput("输入工单号");
+AstAutoComplete ac = new AstAutoComplete(in);
+ac.setSuggestionProvider(keyword -> {
+    // 后台线程执行：替换为远程检索；返回 null/空列表 = 无候选
+    return java.util.Arrays.asList("WO-2609-018", "WO-2609-021");
+});
+ac.setSuggestionProvider(null);   // 取消远程模式
+```
+
 ## Autocomplete 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -78,8 +132,12 @@ boolean ok = form.validateField("负责工位");
 | 方法 | 说明 |
 |---|---|
 | `setSuggestions(List<String>)` / `setSuggestions(String...)` | 设置候选列表（null 单项忽略） |
-| `addCompletionListener(Consumer<String>)` | 确认选择回调（null 抛 IAE） |
+| `setSuggestions(List<T>, Function<T, String>)` | 对象候选（W12-T2）：弹层显示提炼文案、完成回调回对象本体（经 addObjectCompletionListener）；String 候选走恒等提炼零变化 |
+| `addCompletionListener(Consumer<String>)` | 确认选择回调（null 抛 IAE）——字符串通道，与对象通道双轨同存 |
 | `removeCompletionListener(Consumer<String>)` | 移除回调 |
+| `addObjectCompletionListener(Consumer<Object>)` | 对象完成回调（W12-T2）：确认候选回对象本体（纯字符串候选即原字符串）；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用 |
+| `removeObjectCompletionListener(Consumer<Object>)` | 注销对象完成回调（null/未注册无操作） |
+| `setSuggestionProvider(Function<String, List<String>>)` | 远程候选供给器（W12-T2）：防抖 + 后台线程取候选，EDT 按 contains 过滤回填；null 取消远程模式 |
 | `getInput()` | 取被包装的输入框 |
 | `setSize(int)` / `setSize(SizeTier)` | 尺寸档位（非法档抛 IAE，SizeTier 为类型安全入口） |
 | `getSizeTier()` | 查询当前尺寸档位 |

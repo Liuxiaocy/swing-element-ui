@@ -67,10 +67,14 @@ boolean isRange = rp.isRangeMode();
 | isRangeMode | 是否处于区间模式 | — | boolean |
 | setTimeRange | 设置区间起止（end 必须严格晚于 start，否则抛 `IllegalArgumentException`） | int sh,int sm,int ss,int eh,int em,int es | void |
 | getTimeRange | 获取区间起止（非区间模式抛 `IllegalStateException`） | — | int[2][3] |
+| clear | 显式进空态（W12-T5）：单值 hasValue=false；区间清两侧全未选；getFormValue 回 ""、触发框显示占位 | — | void |
+| isEmpty | 是否空态（W12-T5）：单值 = !hasValue（构造恒 false）；区间 = 两侧全未选 | — | boolean |
+| setPlaceholder / getPlaceholder | 空态占位文字（W12-T5）：默认 `--:--:--` / 关秒构造 `--:--`；null 抛 IAE / 读回生效占位 | String s / — | void / String |
+| addTimeRangeChangeListener / removeTimeRangeChangeListener | 区间两面板广播（W12-T5，A5 弱引用多播，注册序触发）：起始/结束面板各选值各广播一次——载荷 `RangeSide`（START/END 侧别）+ `int[]{时,分,秒}` 每监听器独立数组；仅弹层选时路径回调，程序写值不广播；add(null) 抛 IAE、remove 幂等；弱引用——匿名 lambda 请保持外部引用 | BiConsumer\<RangeSide, int[]\> l | void |
+| setInvalid | 校验无效红框（W9 FormInvalidMarker）：1px invalidInk 边框（danger 派生 ≥3:1），false 移除 | boolean inv | void |
 | showPicker / hidePicker / toggle | 弹出 / 收起 / 切换面板（A2：禁用时 showPicker / toggle 无操作） | — | void |
 | isOpen | 面板是否展开 | — | boolean |
-| getFormValue / setFormValue | 表单值读写（W9 FormValueProvider）：机器格式——单值 "HH:mm[:ss]"（含秒构造恒含秒）、区间 "start~end"（ASCII ~，未选侧省略；显示层 " ~ " 不进表单值）；回填 null/空/非法复位构造初值不抛（无空态——未选以省略表达）；区间双侧走 setTimeRange 收口不变量 | — / String v | String / void |
-| setInvalid | 校验无效红框（W9 FormInvalidMarker）：1px invalidInk 边框（danger 派生 ≥3:1），false 移除 | boolean inv | void |
+| getFormValue / setFormValue | 表单值读写（W9 FormValueProvider）：机器格式——单值 "HH:mm[:ss]"（含秒构造恒含秒）、区间 "start~end"（ASCII ~，未选侧省略；显示层 " ~ " 不进表单值）；回填 null/非法复位构造初值不抛；**空串例外进空态**（W12-T5 契约变化——isEmpty true、getFormValue ""，原复位构造初值）；区间双侧走 setTimeRange 收口不变量 | — / String v | String / void |
 | setEnabled | 启用 / 禁用（A2：禁用时点击与 showPicker / toggle 不弹出，开着的弹层立即收起；setTime / setTimeRange 不受影响） | boolean enabled | void |
 
 ## 禁用态（setEnabled · A2 · 2026-11-08）
@@ -93,6 +97,43 @@ locked.setTime(8, 30, 0);              // 值设置不受禁用约束
 boolean open = locked.isOpen();        // false
 ```
 
+## 可空语义与区间广播（W12-T5）
+
+**可空语义（更新 W9「无空态」口径）**：构造**恒有值**（`isEmpty() == false`，既有调用方零破坏）；
+`clear()` **显式进空态**——`isEmpty() == true`、`getFormValue()` 返回 `""`、触发框显示占位文字
+（默认 `--:--:--` / 关秒构造 `--:--`，`setPlaceholder` 自定义、null 抛 IAE、`getPlaceholder()`
+读回）；`setTime` / `setTimeRange` / 弹层选值**恒解除空态**；判空以 `isEmpty()` 为准——空态下
+`getTime()` 返回构造初值 `{0,0,0}` 恒非 null（不可依赖，判空勿用 getTime）。
+
+表单通道 `setFormValue(String)`：**空串例外进空态**（W12-T5 契约变化，随 CHANGELOG 声明——
+原复位构造初值）；null / 非法非空串仍按宽容口径复位构造初值（非空），不抛。
+
+区间两面板广播：`addTimeRangeChangeListener(BiConsumer<RangeSide, int[]>)`（A5 弱引用多播）
+——起始/结束面板各选值时各广播一次，载荷侧别 `RangeSide.START` / `RangeSide.END` 区分起止、
+`int[]{时,分,秒}` 为该侧新值；**每监听器独立数组**（防交叉篡改）；仅弹层选时路径回调，
+程序写值（setTimeRange）不广播；`removeTimeRangeChangeListener` 注销（幂等），add(null) 抛 IAE。
+
+```java
+import org.swelement.ui.AstTimePicker;
+import org.swelement.ui.AstTimePicker.RangeSide;
+
+AstTimePicker tp = new AstTimePicker();
+tp.setPlaceholder("请选择时间");            // null 抛 IAE；getPlaceholder() 读回
+tp.clear();                                 // 显式进空态
+boolean empty = tp.isEmpty();               // true
+String fv = tp.getFormValue();              // ""（W12-T5 契约变化：原复位 00:00:00）
+tp.setTime(9, 30, 0);                       // 写值恒解除空态
+empty = tp.isEmpty();                       // false
+
+AstTimePicker rp = new AstTimePicker();
+rp.setRangeMode(true);
+// 强引用持有（A5 弱引用多播——匿名 lambda 请保持外部引用）
+final java.util.function.BiConsumer<RangeSide, int[]> onRange =
+        (side, hms) -> System.out.println(side + " 面板选值 " + hms[0] + ":" + hms[1] + ":" + hms[2]);
+rp.addTimeRangeChangeListener(onRange);     // 起始/结束面板各广播一次（载荷带侧别）
+rp.removeTimeRangeChangeListener(onRange);  // 成对注销（幂等）
+```
+
 ## 表单集成（W9）
 
 `AstTimePicker` 实现 `FormValueProvider` / `FormInvalidMarker`——放进 `AstForm.addField`
@@ -101,12 +142,14 @@ boolean open = locked.isOpen();        // false
 格式化同源）；区间 `"start~end"`（ASCII 波浪号，未选侧省略：全未选 `""` / 仅起始
 `"start~"`）——显示层的 `" ~ "` 分隔（两侧空白）只用于绘制，不进表单值。
 
-**无空态语义（写死）**：时间模型恒有值（无 DatePicker 式空态）——未选以省略表达；回填
-`setFormValue(String)` 时 null / 空串 / 非法串按宽容口径**复位构造初值**（单值 `00:00:00`
-或 `00:00`、区间清空选择），**不抛**（reset 回填宽容口径）。区间双侧回填走 `setTimeRange`
-公开口收口不变量：`end ≤ start` 落入复位分支（不抛、回位初值）；仅起始侧 `"start~"`
-无公开单侧口，直写与 DatePicker 半区间先例一致。`setInvalid(true)` 亮 1px invalidInk
-边框（danger 派生 ≥3:1，DatePicker 同口径）。
+**可空语义（W12-T5 更新——原「无空态」口径失效）**：时间模型构造**恒有值**（`isEmpty()` 构造恒
+false，既有调用方零破坏），空态只经 `clear()` 或 `setFormValue("")` 显式进入——空态下触发框
+显示占位文字、`getFormValue()` 返回 `""`（W12-T5 契约变化：原空态概念不存在、未选以省略表达）。
+回填 `setFormValue(String)`：**空串例外进空态**；null / 非法非空串按宽容口径**复位构造初值**
+（单值 `00:00:00` 或 `00:00`、区间清空选择，复位恒非空），**不抛**（reset 回填宽容口径）。
+区间双侧回填走 `setTimeRange` 公开口收口不变量：`end ≤ start` 落入复位分支（不抛、回位初值）；
+仅起始侧 `"start~"` 无公开单侧口，直写与 DatePicker 半区间先例一致。`setInvalid(true)` 亮
+1px invalidInk 边框（danger 派生 ≥3:1，DatePicker 同口径）。
 
 ```java
 import org.swelement.ui.AstForm;
