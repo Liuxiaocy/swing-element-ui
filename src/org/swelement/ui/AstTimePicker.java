@@ -30,16 +30,24 @@ import java.util.function.Consumer;
  *   // 关闭秒列（只选时:分）：
  *   AstTimePicker tp2 = new AstTimePicker(false);
  *
+ *   // 可空语义（W12-T5）：构造恒有值（00:00:00，零破坏）→ clear() 显式进空态
+ *   tp2.clear();
+ *   tp2.isEmpty();                    // true：空态
+ *   tp2.setPlaceholder("请选择时间");  // 空态触发框显示占位（默认 "--:--:--"/"--:--"）
+ *
  *   // 区间模式（固定时间范围）：
  *   AstTimePicker rp = new AstTimePicker();
  *   rp.setRangeMode(true);
  *   rp.setTimeRange(9, 0, 0, 14, 30, 0);          // start 必须严格早于 end
  *   int[][] range = rp.getTimeRange();            // {{9,0,0},{14,30,0}}
+ *   // 区间两面板选值广播（载荷区分起止侧）：
+ *   rp.addTimeRangeChangeListener((side, hms) -> System.out.println(side + ":" + hms[0]));  // 弱引用持有：匿名 lambda 需保持外部引用
  * }</pre>
  *
  * 设计：
  *  - 触发框：自绘 AstInput 风格，显示 HH:mm:ss（关闭秒列显示 HH:mm），右侧时钟图标；
- *    区间模式显示 "HH:mm:ss ~ HH:mm:ss"（未选侧显示 "--:--:--" 占位）。
+ *    区间模式显示 "HH:mm:ss ~ HH:mm:ss"（未选侧显示占位——默认 "--:--:--"/"--:--"，
+ *    可经 {@link #setPlaceholder} 定制；DatePicker 区间未选侧先例）。
  *  - 弹出面板：AnimatedPopup BELOW，白底圆角。
  *    单值模式：三列（或两列）JList，每列 7 行可见，当前值高亮 PRIMARY，底部"确定"关闭。
  *    区间模式：左"起始" + 右"结束"两块时间面板并排；先选起始再选结束；
@@ -51,12 +59,21 @@ import java.util.function.Consumer;
  *  - 表单值契约（W9）：{@code getFormValue()} 始终用机器格式——单值 "HH:mm[:ss]"（含秒构造含秒，
  *    同 displayText 单值格式化通道）、区间 "start~end"（ASCII 波浪号，未选侧省略——DatePicker 先例）；
  *    显示层的 " ~ " 分隔只用于绘制，不进表单值；{@code setFormValue(String)} 用
- *    DateTimeFormatter("HH:mm[:ss]") 解析回填，null/空串/非法串按宽容口径复位初值（单值 00:00:00 /
- *    区间清空选择），不抛。
+ *    DateTimeFormatter("HH:mm[:ss]") 解析回填，null/非法串按宽容口径复位初值（单值 00:00:00 /
+ *    区间清空选择），不抛；空串例外进空态（W12-T5 可空语义——getFormValue() 返回 ""、
+ *    isEmpty()==true、触发框显示占位）。
+ *  - 可空语义（W12-T5 统一模式）：构造恒有值（单值 00:00:00，既有调用方 getValue 恒非空零破坏）
+ *    → {@link #clear()} 显式进空态 → {@link #getFormValue()} 空态返回 "" → 触发框空态显示占位；
+ *    单值模式以 hasValue 标志承载（setTime/弹层选值置 true，clear 置 false），区间模式沿用
+ *    startSet/endSet 双标志（空态=两侧全未选）；{@link #getTime()} 恒非 null——空态返回构造初值
+ *    00:00:00（判空以 {@link #isEmpty()} 为准）。
  */
 public class AstTimePicker extends AstInteractiveComponent implements FormValueProvider, FormInvalidMarker {
     /** 当前选中的小时（0-23） */
     private int hour = 0, minute = 0, second = 0;
+    /** W12-T5 可空语义：单值模式「已有选值」标志——构造恒有值 true（零破坏）；setTime/弹层选值置 true，
+     *  {@link #clear()} 置 false（空态）。区间模式无此概念（空态=两侧全未选，沿用 startSet/endSet）。 */
+    private boolean hasValue = true;
     /** 区间模式标志 */
     private boolean rangeMode = false;
     /** 区间模式：开始时间 */
@@ -69,11 +86,28 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
     private static final int[] HMS_MAX = { 24, 60, 60 };
     /** 是否显示秒列 */
     private final boolean showSeconds;
+    /** W12-T5：空态占位文本（null = 默认 "--:--:--"/"--:--"，与区间未选侧既有文案同款——零 i18n 依赖）。 */
+    private String placeholder;
     /** 时间变化监听器 */
     private Consumer<int[]> timeChangeListener;
     /** A5：时间变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> timeChangeListeners =
             new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
+    /** W12-T5：区间选值多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<RangeSide, int[]>> timeRangeChangeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<RangeSide, int[]>>();
+
+    /**
+     * W12-T5：区间选值侧别（区间监听载荷——javadoc 写死：{@link #addTimeRangeChangeListener}
+     * 回调第一参为侧别、第二参为选中 {时,分,秒} 新数组；与单值路径
+     * {@link #addTimeChangeListener} 的 {@code Consumer<int[]>} 口径不混用）。
+     */
+    public enum RangeSide {
+        /** 起始侧面板选值 */
+        START,
+        /** 结束侧面板选值 */
+        END
+    }
     /** 弹出面板（AnimatedPopup） */
     private final AnimatedPopup popup;
     /** 弹层是否已懒注册到全局栈（首次 show 时）。 */
@@ -134,16 +168,16 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName = 触发框当前显示值（{@link #displayText()} 同源，
-     * 无占位态——时间恒有值）。构造与全部选值写点（setTime / setTimeRange / setRangeMode /
-     * 弹层 onPick 即时写值）联动刷新。
+     * M3-14 无障碍基础：AccessibleName = 触发框当前显示值（{@link #displayText()} 同源；
+     * W12-T5 空态=占位文本同源）。构造与全部选值写点（setTime / setTimeRange / setRangeMode /
+     * clear / 弹层 onPick 即时写值）联动刷新。
      */
     private void updateAccessibleName() {
         getAccessibleContext().setAccessibleName(displayText());
     }
 
     /**
-     * 设置选中时间。
+     * 设置选中时间。写值通道解除空态（W12-T5：hasValue 置 true）。
      *
      * @param h 小时（0-23）
      * @param m 分钟（0-59）
@@ -155,8 +189,94 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         if (m < 0 || m > 59) throw new IllegalArgumentException("minute out of range: " + m);
         if (s < 0 || s > 59) throw new IllegalArgumentException("second out of range: " + s);
         this.hour = h; this.minute = m; this.second = s;
+        this.hasValue = true;   // W12-T5：写值解除空态
         updateAccessibleName();   // M3-14：选值联动 AccessibleName
         repaint();
+    }
+
+    /**
+     * 清除选中（W12-T5 可空语义）：显式进空态。单值模式置 hasValue=false 且模型复位构造初值
+     * （{@link #getTime()} 仍返回 00:00:00 非 null——判空以 {@link #isEmpty()} 为准）；
+     * 区间模式清空起止两侧选择（等价两侧全未选）。程序写值语义：不广播
+     * {@link #addTimeChangeListener} / {@link #addTimeRangeChangeListener} 监听（与
+     * setTime/setTimeRange 程序写值不广播口径一致）。
+     */
+    public void clear() {
+        if (rangeMode) {
+            startSet = false; endSet = false;
+            startHour = 0; startMinute = 0; startSecond = 0;
+            endHour = 0; endMinute = 0; endSecond = 0;
+        } else {
+            hour = 0; minute = 0; second = 0;
+            hasValue = false;
+        }
+        updateAccessibleName();
+        repaint();
+    }
+
+    /**
+     * 判断是否处于空态（W12-T5 可空语义）。单值模式：构造后恒 false（构造恒有值零破坏）、
+     * {@link #clear()} / {@code setFormValue("")} 后 true、再次写值（setTime / 弹层选值）后 false；
+     * 区间模式：起止两侧全未选为 true（半选/全选为 false）。
+     *
+     * @return 空态返回 true
+     */
+    public boolean isEmpty() {
+        return rangeMode ? (!startSet && !endSet) : !hasValue;
+    }
+
+    /**
+     * 设置空态占位文本（W12-T5）：空态（含区间未选侧）触发框显示占位——textPlaceholder 墨
+     * （提示文字豁免对比度断言，AstInput/AstCascader 同口径）；显示与触发框 AccessibleName
+     * 同源（{@code displayText()} 单一来源）。
+     *
+     * @param s 占位文本，不能为 null；建议短文案（单值触发框宽固定 180，过长会被时钟图标裁切）
+     * @throws IllegalArgumentException 如果 s 为 null
+     */
+    public void setPlaceholder(String s) {
+        if (s == null) throw new IllegalArgumentException("placeholder must not be null");
+        this.placeholder = s;
+        updateAccessibleName();
+        repaint();
+    }
+
+    /**
+     * 获取生效占位文本（W12-T5 配对 getter）：显式 {@link #setPlaceholder} 值优先，
+     * null 回落默认 "--:--:--"（含秒构造）/"--:--"（关秒构造）——与显示/a11y 同一来源。
+     *
+     * @return 当前生效占位文本
+     */
+    public String getPlaceholder() { return effectivePlaceholder(); }
+
+    /** 生效占位文本单一来源（显示 + a11y 同源）：显式值优先，null 回落区间未选侧既有文案。 */
+    private String effectivePlaceholder() {
+        return placeholder != null ? placeholder : (showSeconds ? "--:--:--" : "--:--");
+    }
+
+    /**
+     * W12-T5：注册区间选值监听（多播，注册序触发）。仅区间弹层两面板 onPick 路径回调，
+     * 载荷第一参为侧别 {@link RangeSide}（START=起始面板 / END=结束面板）、第二参为选中
+     * {时,分,秒} 新数组（每监听器独立负载）；{@code setTimeRange} 程序写值不广播，
+     * 与单值路径 {@link #addTimeChangeListener}（{@code Consumer<int[]>}）口径不混用。
+     * null 抛 IAE。弱引用持有：匿名 lambda 需保持外部引用。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addTimeRangeChangeListener(java.util.function.BiConsumer<RangeSide, int[]> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        timeRangeChangeListeners.add(l);
+    }
+
+    /** W12-T5：注销区间选值监听。null/未注册无操作。 */
+    public void removeTimeRangeChangeListener(java.util.function.BiConsumer<RangeSide, int[]> l) {
+        timeRangeChangeListeners.remove(l);
+    }
+
+    /** W12-T5：区间选值广播单点收口（可变负载：每监听器独立 new int[]）。 */
+    private void fireTimeRangeChange(RangeSide side, int h, int m, int s) {
+        for (java.util.function.BiConsumer<RangeSide, int[]> l : timeRangeChangeListeners.snapshot())
+            l.accept(side, new int[]{ h, m, s });
     }
 
     /**
@@ -272,9 +392,9 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
      * 获取表单值（W9 表单值契约）：机器格式——单值 "HH:mm[:ss]"（含秒构造含秒，
      * 与 {@code displayText()} 单值格式化同源）；区间 "start~end"（ASCII 波浪号，
      * 未选侧省略——""（全未选）/ "start~"（仅起始），DatePicker 先例）。
-     * 时间模型恒有值（无 DatePicker 式空态）：未选以省略表达。
+     * W12-T5 可空语义：空态返回 ""（单值 hasValue=false / 区间两侧全未选）。
      *
-     * @return 机器格式时间串
+     * @return 机器格式时间串，空态为 ""
      */
     @Override public String getFormValue() {
         if (rangeMode) {
@@ -283,6 +403,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
             return fmtHMS(startHour, startMinute, startSecond) + RANGE_SEP_VALUE
                     + fmtHMS(endHour, endMinute, endSecond);
         }
+        if (!hasValue) return "";   // W12-T5：空态分支
         return fmtHMS(hour, minute, second);
     }
 
@@ -296,13 +417,16 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
      * 区间 "start~end"（显示层 " ~ " 的两侧空白经 trim 吸收）。区间双侧走 {@link #setTimeRange}
      * 公开口（不变量收口：end≤start 其 IAE「结束严格晚于开始」落入下方 catch → 复位初值，
      * DatePicker 区间回填走 setDateRange 同式；仅起始侧 "start~" 无公开单侧口，直写与
-     * DatePicker 半区间先例一致）。null/空串/非法串按宽容口径复位初值（单值 00:00:00 /
-     * 区间清空选择），不抛（reset 回填宽容口径——DatePicker 解析失败 clear() 先例）。
+     * DatePicker 半区间先例一致）。null/非法串按宽容口径复位初值（单值 00:00:00 /
+     * 区间清空选择），不抛（reset 回填宽容口径——DatePicker 解析失败 clear() 先例）；
+     * 空串例外进空态（W12-T5 可空语义新增分支——{@link #clear()}，DatePicker
+     * {@code null/empty → clear()} 同族口径；区间模式空串行为不变：两侧全未选）。
      *
      * @param v 表单值字符串
      */
     @Override public void setFormValue(String v) {
-        if (v == null || v.trim().isEmpty()) { resetToInitial(); return; }
+        if (v == null) { resetToInitial(); return; }          // W9 口径不变：null 复位构造初值（非空）
+        if (v.trim().isEmpty()) { clear(); return; }          // W12-T5 空串例外：显式进空态
         if (rangeMode) {
             String[] parts = v.trim().split("~");
             try {
@@ -327,7 +451,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         } catch (Exception parseFail) { resetToInitial(); }
     }
 
-    /** 表单回填宽容口径的「空态」：复位构造初值（单值 00:00:00；区间清空起止选择）。 */
+    /** 表单回填宽容口径的「复位构造初值」（恒非空——W12-T5）：单值 00:00:00 且 hasValue=true、区间清空起止选择。 */
     private void resetToInitial() {
         if (rangeMode) {
             startSet = false; endSet = false;
@@ -335,6 +459,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
             endHour = 0; endMinute = 0; endSecond = 0;
         } else {
             hour = 0; minute = 0; second = 0;
+            hasValue = true;   // W12-T5：复位构造初值=恒有值（与 clear() 空态区分）
         }
         updateAccessibleName();
         repaint();
@@ -467,20 +592,24 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
     /**
      * 触发框显示文案（绘制与首选宽测量共用一源，避免两套口径漂移）。
      *
-     * @return 单值 "HH:mm:ss"（关秒列 "HH:mm"）；区间 "start ~ end"，未选侧 "--:--:--"
+     * @return 单值 "HH:mm:ss"（关秒列 "HH:mm"），空态为占位（{@link #getPlaceholder()}——默认
+     *         "--:--:--"/"--:--"）；区间 "start ~ end"，未选侧占位（同占位来源——DatePicker
+     *         区间未选侧先例，默认值与历史 "--:--:--" 逐位一致）
      */
     private String displayText() {
         if (rangeMode) {
+            String ph = effectivePlaceholder();   // W12-T5：未选侧占位单一来源（默认同历史文案）
             String sf = startSet
                 ? (showSeconds ? String.format("%02d:%02d:%02d", startHour, startMinute, startSecond)
                                : String.format("%02d:%02d", startHour, startMinute))
-                : (showSeconds ? "--:--:--" : "--:--");
+                : ph;
             String ef = endSet
                 ? (showSeconds ? String.format("%02d:%02d:%02d", endHour, endMinute, endSecond)
                                : String.format("%02d:%02d", endHour, endMinute))
-                : (showSeconds ? "--:--:--" : "--:--");
+                : ph;
             return sf + " ~ " + ef;
         }
+        if (!hasValue) return effectivePlaceholder();   // W12-T5：空态显示占位
         return showSeconds
             ? String.format("%02d:%02d:%02d", hour, minute, second)
             : String.format("%02d:%02d", hour, minute);
@@ -502,7 +631,8 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         } else {
             TimePanel tp = new TimePanel(showSeconds, hour, minute, second, new TimePanel.Callback() {
                 /**
-                 * 单值模式选值回调：写入当前时分秒、重绘并通知 timeChangeListener。
+                 * 单值模式选值回调：写入当前时分秒、解除空态（W12-T5 hasValue=true）、
+                 * 重绘并通知 timeChangeListener。
                  *
                  * @param h 选中的小时（0-23）
                  * @param m 选中的分钟（0-59）
@@ -510,6 +640,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                  */
                 public void onPick(int h, int m, int s) {
                     hour = h; minute = m; second = s;
+                    hasValue = true;   // W12-T5：弹层选值解除空态
                     updateAccessibleName();   // M3-14：弹层选值即时联动 AccessibleName
                     repaint();
                     if (timeChangeListener != null) timeChangeListener.accept(new int[]{ h, m, s });   // legacy 槽先（原体）
@@ -556,8 +687,13 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         // 时间文字（displayText：与首选宽测量同源——修 2① 后两处不再各算一套）
         String text = displayText();
         if (en) {
-            g2.setColor(theme().getTextPrimary());
-            assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
+            if (isEmpty()) {
+                // W12-T5：空态占位 textPlaceholder 墨（提示文字豁免对比度断言，AstInput/AstCascader 同口径）
+                g2.setColor(theme().getTextPlaceholder());
+            } else {
+                g2.setColor(theme().getTextPrimary());
+                assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
+            }
         } else {
             g2.setColor(theme().getTextRegular());
             assertContrast(theme().getTextRegular(), theme().getFillBase(), "AstTimePicker 禁用态文字");
@@ -925,7 +1061,9 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
             startPanel = new TimePanel(showSeconds, picker.startHour, picker.startMinute, picker.startSecond,
                 new TimePanel.Callback() {
                     /**
-                     * 区间起始面板选值回调：写入开始时分秒、标记 startSet、重绘并重算结束面板置灰。
+                     * 区间起始面板选值回调：写入开始时分秒、标记 startSet、重绘并重算结束面板置灰；
+                     * W12-T5 补触发框 AccessibleName 联动（此前区间面板路径漏刷——最小修复申报）
+                     * 与区间选值广播（{@link RangeSide}#START 侧载荷）。
                      *
                      * @param h 选中的小时
                      * @param m 选中的分钟
@@ -933,7 +1071,9 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                      */
                     public void onPick(int h, int m, int s) {
                         picker.startHour = h; picker.startMinute = m; picker.startSecond = s; picker.startSet = true;
+                        picker.updateAccessibleName();   // W12-T5：区间面板选值联动触发框 AccessibleName
                         picker.repaint(); endPanel.recomputeDisabled();
+                        picker.fireTimeRangeChange(RangeSide.START, h, m, s);   // W12-T5：两面板广播
                     }
                     /**
                      * 区间起始面板确认回调：关闭弹层。
@@ -943,7 +1083,9 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
             endPanel = new TimePanel(showSeconds, picker.endHour, picker.endMinute, picker.endSecond,
                 new TimePanel.Callback() {
                     /**
-                     * 区间结束面板选值回调：写入结束时分秒、标记 endSet 并重绘。
+                     * 区间结束面板选值回调：写入结束时分秒、标记 endSet、重绘；W12-T5 补触发框
+                     * AccessibleName 联动（同起始侧最小修复申报）与区间选值广播
+                     * （{@link RangeSide}#END 侧载荷）。
                      *
                      * @param h 选中的小时
                      * @param m 选中的分钟
@@ -951,7 +1093,9 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                      */
                     public void onPick(int h, int m, int s) {
                         picker.endHour = h; picker.endMinute = m; picker.endSecond = s; picker.endSet = true;
+                        picker.updateAccessibleName();   // W12-T5：区间面板选值联动触发框 AccessibleName
                         picker.repaint();
+                        picker.fireTimeRangeChange(RangeSide.END, h, m, s);   // W12-T5：两面板广播
                     }
                     /**
                      * 区间结束面板确认回调：关闭弹层。
@@ -1294,6 +1438,8 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         // 弹层区间：含 2 个 TimePanel（秒列 6 个 JList）；结束侧早于开始项被禁用且不可选
         final Throwable[] err2 = { null };
         final JFrame[] holder2 = { null };
+        // W12-T5：区间两面板广播探针记录表（在 invokeAndWait 外声明，供广播钉断言）
+        final java.util.List<String> a5rOrder = new java.util.ArrayList<String>();
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -1303,6 +1449,13 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                     rpp.setRangeMode(true);
                     rpp.setTimeRange(9, 0, 0, 14, 0, 0); // start=09:00:00 end=14:00:00
                     cpn.add(rpp); jf.validate(); // 不 pack：保留 800×600
+                    // W12-T5：区间广播探针（载荷侧别区分起止侧；探针引用持至块尾——弱引用纪律）
+                    final java.util.function.BiConsumer<AstTimePicker.RangeSide, int[]> rProbe =
+                            new java.util.function.BiConsumer<AstTimePicker.RangeSide, int[]>() {
+                        /** 广播探针：记录 侧别:小时。 */
+                        public void accept(AstTimePicker.RangeSide side, int[] hms) { a5rOrder.add(side.name() + ":" + hms[0]); }
+                    };
+                    rpp.addTimeRangeChangeListener(rProbe);
                     rpp.showPicker();
                     try { Thread.sleep(60); } catch (Throwable ignore) {}
                     AnimatedPopup foundP = null;
@@ -1349,6 +1502,17 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                     endTp.selectColumn(0, 8); // h=8 ≤ start(09:00:00) 应禁用，不变
                     int afterH = endTp.getSelectedHour();
                     assert afterH == beforeH : "结束侧禁用项不应改变已选值 before=" + beforeH + " after=" + afterH;
+                    // W12-T5：区间两面板 onPick 广播钉（载荷侧别区分起止侧——BiConsumer 第一参=RangeSide、第二参={时,分,秒}）
+                    a5rOrder.clear();
+                    tps.get(0).selectColumn(0, 11);   // 起始面板选 11 时 → START 侧广播
+                    tps.get(1).selectColumn(0, 16);   // 结束面板选 16 时（晚于 start=11 合法）→ END 侧广播
+                    assert a5rOrder.equals(java.util.Arrays.asList("START:11", "END:16"))
+                            : "W12-T5 区间两面板应按侧别广播（载荷区分起止侧）, got " + a5rOrder;
+                    rpp.removeTimeRangeChangeListener(rProbe);
+                    rpp.removeTimeRangeChangeListener(rProbe);   // 幂等
+                    a5rOrder.clear();
+                    tps.get(0).selectColumn(0, 12);
+                    assert a5rOrder.isEmpty() : "W12-T5 removeTimeRangeChangeListener 后不再广播";
                     rpp.hidePicker();
                     // 不在此 dispose，交给 finally 兜底
                 } catch (Throwable ex) { err2[0] = ex; }
@@ -1361,6 +1525,11 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
             }}); } catch (Throwable ignored) { /* 不掩盖原始断言错误 */ }
         }
         if (err2[0] != null) throw new RuntimeException(err2[0]);
+
+        // W12-T5：addTimeRangeChangeListener(null) IAE（A5 样板同款）
+        boolean a5rThrew = false;
+        try { new AstTimePicker().addTimeRangeChangeListener(null); } catch (IllegalArgumentException e) { a5rThrew = true; }
+        assert a5rThrew : "W12-T5 addTimeRangeChangeListener(null) 应抛 IAE";
 
         assertKeyboardAccessible(this, "AstTimePicker");
 
@@ -1714,6 +1883,76 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                     : "W9 setInvalid(true) 边框色应为 invalidInk, got " + tp9.getBorder();
             tp9.setInvalid(false);
             assert tp9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
+        }
+
+        // ---- W12-T5（2026-11-15）可空语义钉：构造恒有值零破坏 + clear/isEmpty/占位 + setFormValue("") 空态 ----
+        {
+            // ① 构造恒有值零破坏钉（两种构造均非空态——既有调用方 getValue 恒非空零破坏）
+            assert !new AstTimePicker().isEmpty() : "W12-T5 构造恒有值：含秒构造 isEmpty 应 false";
+            assert !new AstTimePicker(false).isEmpty() : "W12-T5 构造恒有值：关秒构造 isEmpty 应 false";
+
+            // ② clear 钉：显式进空态——isEmpty + 表单值空串 + 占位显示（默认 "--:--:--"）
+            AstTimePicker tp5 = new AstTimePicker();
+            tp5.setTime(9, 30, 0);
+            assert !tp5.isEmpty() && "09:30:00".equals(tp5.getFormValue())
+                    : "W12-T5 前置：setTime 后非空";
+            tp5.clear();
+            assert tp5.isEmpty() : "W12-T5 clear 后 isEmpty 应 true";
+            assert "".equals(tp5.getFormValue())
+                    : "W12-T5 clear 后 getFormValue 应空串, got '" + tp5.getFormValue() + "'";
+            assert "--:--:--".equals(tp5.getPlaceholder())
+                    : "W12-T5 默认占位应为 --:--:--, got " + tp5.getPlaceholder();
+            assert "--:--:--".equals(tp5.displayText())
+                    : "W12-T5 空态触发框文案应与占位同源, got " + tp5.displayText();
+            // 占位墨钉：离屏绘制文字带应出现 textPlaceholder 墨、不出现 textPrimary 墨（空态显示接线）
+            int tp5H = tp5.getPreferredSize().height;
+            tp5.setSize(180, tp5H);
+            java.awt.image.BufferedImage img5 = paintTo(tp5);
+            assert inkNear(img5, theme().getSpaceMd(), 4, 90, tp5H - 4, theme().getTextPlaceholder(), 60)
+                    : "W12-T5 空态触发框应以 textPlaceholder 绘制占位";
+            assert !inkNear(img5, theme().getSpaceMd(), 4, 90, tp5H - 4, theme().getTextPrimary(), 30)
+                    : "W12-T5 空态触发框不应以 textPrimary 绘制";
+
+            // ③ setTime 后非空（写值通道解除空态）+ 空态 getTime 口径（构造初值）
+            tp5.setTime(9, 30, 0);
+            assert !tp5.isEmpty() : "W12-T5 setTime 后 isEmpty 应 false";
+            assert "09:30:00".equals(tp5.getFormValue()) : "W12-T5 setTime 后表单值恢复";
+            AstTimePicker tp5z = new AstTimePicker();
+            tp5z.clear();
+            int[] gt5 = tp5z.getTime();
+            assert gt5[0] == 0 && gt5[1] == 0 && gt5[2] == 0
+                    : "W12-T5 空态 getTime 返回构造初值 00:00:00（判空以 isEmpty 为准）";
+
+            // ④ setFormValue("") 进空态（新增分支）+ null/非法非空复位口径不变（W9 修复轮裁定）
+            tp5.setFormValue("");
+            assert tp5.isEmpty() && "".equals(tp5.getFormValue())
+                    : "W12-T5 setFormValue(\"\") 应进空态, got '" + tp5.getFormValue() + "'";
+            tp5.setFormValue("10:15:30");
+            assert "10:15:30".equals(tp5.getFormValue()) : "W12-T5 非空回填不受空态分支影响";
+            tp5.setFormValue("garbage");
+            assert !tp5.isEmpty() && "00:00:00".equals(tp5.getFormValue())
+                    : "W12-T5 非法非空仍复位构造初值（非空）";
+            tp5.setFormValue(null);
+            assert !tp5.isEmpty() && "00:00:00".equals(tp5.getFormValue())
+                    : "W12-T5 null 口径不变（复位构造初值）";
+
+            // ⑤ setPlaceholder 双口径（显式覆盖 / 默认 --:--）
+            AstTimePicker tp5p = new AstTimePicker(false);
+            assert "--:--".equals(tp5p.getPlaceholder()) : "W12-T5 关秒构造默认占位 --:--";
+            tp5p.setPlaceholder("请选择时间");
+            assert "请选择时间".equals(tp5p.getPlaceholder()) : "W12-T5 显式占位读回";
+            boolean tp5threw = false;
+            try { tp5p.setPlaceholder(null); } catch (IllegalArgumentException e) { tp5threw = true; }
+            assert tp5threw : "W12-T5 setPlaceholder(null) 应抛 IAE（DatePicker 先例）";
+
+            // ⑥ 区间模式 clear/isEmpty（区间空态即两侧全未选——区间无单值 hasValue 概念）
+            AstTimePicker tp5r = new AstTimePicker();
+            tp5r.setRangeMode(true);
+            assert tp5r.isEmpty() : "W12-T5 区间未选即空态";
+            tp5r.setTimeRange(9, 0, 0, 10, 0, 0);
+            assert !tp5r.isEmpty() : "W12-T5 区间已选非空";
+            tp5r.clear();
+            assert tp5r.isEmpty() && "".equals(tp5r.getFormValue()) : "W12-T5 区间 clear 清两侧回空态";
         }
 
         System.out.println("AstTimePicker self-check OK");

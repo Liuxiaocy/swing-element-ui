@@ -48,14 +48,26 @@ import java.util.function.Consumer;
  *
  * <p>实现 {@link FormValueProvider} / {@link FormInvalidMarker} 接口，支持表单集成。
  * 整数值提交时返回干净整数串（如 "50" 而非 "50.0"）。
+ *
+ * <p>可空语义（W12-T5 统一模式）：构造恒有值（既有调用方 getValue 恒非空零破坏）→
+ * {@link #clear()} 显式进空态 → {@link #getFormValue()} 空态返回 ""、{@link #getValueOrNull()}
+ * 返回 null → 输入区空态显示占位（{@link #setPlaceholder}，默认空白；textPlaceholder 墨）。
+ * 两口径分离（javadoc 写死）：表单通道 {@code setFormValue("")} 进空态；数值通道
+ * {@link #setValue(double)} 无空串概念——任何写值（setValue / 步进 / 键盘 / 滚轮 /
+ * 失焦回车解析）恒解除空态。
  */
 public class AstInputNumber extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
     /** 允许的最小值。 */
     private double min, /** 允许的最大值。 */ max, /** 步进值。 */ step;
     /** 小数位数，范围 [0, 6]。 */
     private int precision; // 小数位数
-    /** 当前值（始终在 [min, max] 范围内）。 */
+    /** 当前值（始终在 [min, max] 范围内；空态下为底层遗留值——判空用 {@link #getValueOrNull()}）。 */
     private double value;
+    /** W12-T5 可空语义：空态标志——构造恒有值 false（零破坏）；clear()/setFormValue("") 置 true，
+     *  任何写值通道（setValue 直达口）解除。 */
+    private boolean empty = false;
+    /** W12-T5：空态占位文本（null/空串 = 默认空白——输入区不显示占位）。 */
+    private String placeholder;
     /** 是否禁用。 */
     private boolean disabled;
     /** 值变化监听器。 */
@@ -140,7 +152,26 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         if (precision < 0 || precision > 6) throw new IllegalArgumentException("precision in [0,6]");
         this.min = min; this.max = max; this.step = step; this.precision = precision;
         this.value = clamp(initial);
-        this.field = new JTextField(format(value));
+        this.field = new JTextField(format(value)) {
+            /**
+             * W12-T5：空态占位绘制（AstInput paintPlaceholder 同款配方）——空态且输入区无文本
+             * 且未聚焦时叠画占位文本（textPlaceholder 墨，提示文字豁免对比度断言——AstInput
+             * 同口径；聚焦即隐藏，Ghost 文本惯例）。水平居中（输入区为 CENTER 对齐）。
+             */
+            @Override protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                if (empty && getText().isEmpty() && placeholder != null && !placeholder.isEmpty()
+                        && !isFocusOwner()) {
+                    Graphics2D pg = (Graphics2D) g.create();
+                    pg.setColor(theme().getTextPlaceholder());
+                    pg.setFont(getFont());
+                    FontMetrics fm = pg.getFontMetrics();
+                    pg.drawString(placeholder, (getWidth() - fm.stringWidth(placeholder)) / 2f,
+                            (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+                    pg.dispose();
+                }
+            }
+        };
         // A1（2026-11-08）：外层退出 Tab 停靠——焦点直达内层 field。
         // 须在 field 赋值后调用：AWT 内部可能查询覆写后的 isFocusOwner()，内层 null 即 NPE。
         setFocusable(false);
@@ -301,11 +332,60 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     }
 
     /**
-     * 获取当前数值。
+     * 获取当前数值。空态下返回底层遗留值（不可依赖——判空请用 {@link #getValueOrNull()}）。
      *
      * @return 当前值
      */
     public double getValue() { return value; }
+
+    /**
+     * 获取当前数值（可空读口，W12-T5）：空态（{@link #clear()} / {@code setFormValue("")} 后）
+     * 返回 null；其余与 {@link #getValue()} 同源（构造恒有值——既有调用方零破坏）。
+     *
+     * @return 当前值，空态为 null
+     */
+    public Double getValueOrNull() { return empty ? null : Double.valueOf(value); }
+
+    /**
+     * 清除数值（W12-T5 可空语义）：显式进空态——{@link #getValueOrNull()} 返回 null、
+     * {@link #getFormValue()} 返回 ""、输入区文本清空（空态且有占位时显示占位）。
+     * 空态下底层 value 保持遗留值（不归 0——0 可能越出 [min, max] 钳制不变量），
+     * 步进/键盘/滚轮等写值通道基于该遗留值经 {@link #setValue(double)} 解除空态。
+     * 不触发值监听器（数值未变化——监听器为值变化回调）。
+     */
+    public void clear() {
+        this.empty = true;
+        updateAccessibleName();
+        field.setText("");
+        field.repaint();
+    }
+
+    /**
+     * 设置空态占位文本（W12-T5）：空态（{@link #clear()} / {@code setFormValue("")} 后）且
+     * 输入区无文本且未聚焦时，输入区居中叠画占位——textPlaceholder 墨（提示文字豁免对比度
+     * 断言，AstInput paintPlaceholder 同口径）。
+     *
+     * @param s 占位文本，不能为 null
+     * @throws IllegalArgumentException 如果 s 为 null
+     */
+    public void setPlaceholder(String s) {
+        if (s == null) throw new IllegalArgumentException("placeholder must not be null");
+        this.placeholder = s;
+        updateAccessibleName();
+        field.repaint();
+    }
+
+    /**
+     * 获取生效占位文本（W12-T5 配对 getter）：显式 {@link #setPlaceholder} 值优先，null 回落 ""。
+     *
+     * @return 当前生效占位文本（默认空串=不显示占位）
+     */
+    public String getPlaceholder() { return effectivePlaceholder(); }
+
+    /** 生效占位文本单一来源（显示 + a11y 同源）：显式值优先，null 回落 ""（默认空白）。 */
+    private String effectivePlaceholder() {
+        return placeholder != null ? placeholder : "";
+    }
 
     /**
      * 设置数值，自动按 precision 归一并 clamp 到 [min, max] 范围内。
@@ -313,16 +393,23 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      * <p>
      * 精度归一保证「显示=取值」不变式：旧实现 commitText 直存 parse 值，
      * precision=0 时输入 50.123 显示 "50" 但 getValue()/getFormValue() 返回 50.123。
+     * <p>
+     * W12-T5 写值通道语义：任何写值（含与底层遗留值同值的短路路径）恒解除空态
+     * （构造恒有值——程序写值后 getValueOrNull 恒非空）；解除空态时数值未变化
+     * （同值短路）不触发监听器（监听器为值变化回调），数值变化路径照常触发。
      *
      * @param v 要设置的值
      */
     public void setValue(double v) {
         double factor = Math.pow(10, precision);
         double clamped = clamp(Math.round(v * factor) / factor);   // 先归一再 clamp，边界不越界
-        if (clamped == value) { field.setText(format(value)); return; }
+        if (clamped == value && !empty) { field.setText(format(value)); return; }   // W12-T5：空态下同值也须出空态
+        double prev = value;   // W12-T5：先留原值——判「数值是否真变化」须用写前值（写后 value==clamped 恒真）
         this.value = clamped;
+        this.empty = false;   // W12-T5：写值通道解除空态（setRange 重钳经本口同样解除）
         updateAccessibleName();   // M3-14：值变化联动 AccessibleName
         field.setText(format(value));
+        if (clamped == prev) return;   // W12-T5：空态同值出空态——数值未变化不误触监听器
         if (valueListener != null) valueListener.accept(value);                       // legacy 槽先（原体）
         for (java.util.function.Consumer<Double> l : valueListeners.snapshot()) l.accept(value);   // A5 多播
     }
@@ -384,33 +471,41 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
 
     /**
      * M3-14 无障碍基础：AccessibleName = a11y.value（当前值，格式与显示文本同源
-     * {@link #format(double)}），构造与 setValue 处联动更新。
-     * <p>注：本组件构造器不收 placeholder（无占位文案语义），焦点目标（内层文本域）
-     * 的语义名改用既有键 a11y.value 承载——与 AstSlider 同语义、未新增 i18n 键。</p>
+     * {@link #format(double)}），构造与 setValue/clear/setPlaceholder 处联动更新。
+     * <p>注：本组件构造器不收 placeholder（占位经 {@link #setPlaceholder} 后置），
+     * 焦点目标（内层文本域）的语义名改用既有键 a11y.value 承载——与 AstSlider 同语义、
+     * 未新增 i18n 键；W12-T5 空态 AccessibleName = 生效占位文本（AstInput「a11y=占位」
+     * 同口径，未设占位为空串——无值时不再谎报遗留值）。</p>
      */
     private void updateAccessibleName() {
         this.field.getAccessibleContext().setAccessibleName(
-                AstMessages.getFmt("a11y.value", format(value)));
+                empty ? effectivePlaceholder() : AstMessages.getFmt("a11y.value", format(value)));
     }
 
     /**
-     * 获取表单值。整数值返回干净整数串（如 "50"），小数返回浮点串。
+     * 获取表单值。整数值返回干净整数串（如 "50"），小数返回浮点串；
+     * 空态返回 ""（W12-T5 可空语义）。
      *
-     * @return 表单字符串值
+     * @return 表单字符串值，空态为 ""
      */
     @Override public String getFormValue() {
+        if (empty) return "";   // W12-T5：空态分支
         double v = getValue();
         // 整数值返回干净的整数串（"50" 而非 "50.0"），更符合表单提交语义
         if (Double.isFinite(v) && v == Math.rint(v)) return Long.toString((long) v);
         return Double.toString(v);
     }
     /**
-     * 设置表单值（字符串解析为 double，解析失败则设为 0）。
+     * 设置表单值（表单/字符串通道，W12-T5 两口径分离——javadoc 写死）：空串（含全空白）
+     * 显式进空态（{@link #clear()}——契约变化：原「空串→0」由可空语义替代，CHANGELOG 声明）；
+     * null 口径不变（数值通道复位 0）；非空串解析为 double（解析失败设 0）。
+     * 数值通道 {@link #setValue(double)} 无空串概念——任何写值恒解除空态。
      *
      * @param v 表单值字符串
      */
     @Override public void setFormValue(String v) {
-        try { setValue(v == null || v.isEmpty() ? 0 : Double.parseDouble(v)); }
+        if (v != null && v.trim().isEmpty()) { clear(); return; }   // W12-T5：空串进空态（表单通道）
+        try { setValue(v == null ? 0 : Double.parseDouble(v)); }
         catch (NumberFormatException e) { setValue(0); }
     }
     /**
@@ -506,10 +601,17 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     /**
      * 提交文本框内容：解析为 double 并 setValue，解析失败则恢复原值。
      * <p>缺陷6防御：禁用态下失焦/回车提交一律拒绝。</p>
+     * <p>W12-T5：空态下空白提交维持空态（不恢复遗留值文本——clear 后失焦不回填）；
+     * 非空态空白提交维持原口径（恢复旧值）。</p>
      */
     private void commitText() {
         if (!isEnabled()) return;
         String t = field.getText().trim();
+        if (t.isEmpty()) {
+            if (empty) return;            // W12-T5：空态维持空态
+            field.setText(format(value)); // 恢复（原口径）
+            return;
+        }
         try {
             double v = Double.parseDouble(t);
             setValue(v);
@@ -855,8 +957,81 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         assert fn2.getFormValue().equals("50") : "AstInputNumber.getFormValue";
         fn2.setFormValue("75");
         assert fn2.getFormValue().equals("75") : "AstInputNumber.setFormValue";
+        // W12-T5（2026-11-15）：setFormValue("") 进空态——原「empty→0」契约由可空语义替代（CHANGELOG 声明）
         fn2.setFormValue("");
-        assert fn2.getFormValue().equals("0") : "AstInputNumber empty->0";
+        assert "".equals(fn2.getFormValue()) && fn2.getValueOrNull() == null
+                : "W12-T5 setFormValue(\"\") 应进空态, got '" + fn2.getFormValue() + "'";
+        // null 口径不变（数值通道复位 0——setValue 数值通道恒出空态）
+        fn2.setFormValue(null);
+        assert "0".equals(fn2.getFormValue()) && fn2.getValueOrNull() == 0d
+                : "W12-T5 setFormValue(null) 口径不变（→0）, got '" + fn2.getFormValue() + "'";
+
+        // ---- W12-T5（2026-11-15）可空语义钉：构造恒有值 + clear/getValueOrNull/占位 + 写值出空态 ----
+        {
+            // ① 构造恒有值零破坏钉（既有调用方 getValue 恒非空零破坏；初值 0 也是「有值」）
+            AstInputNumber e5 = new AstInputNumber(0, 100, 1, 50);
+            assert e5.getValueOrNull() != null && e5.getValueOrNull() == 50d
+                    : "W12-T5 构造恒有值：getValueOrNull 应非空";
+            AstInputNumber e5z = new AstInputNumber(0, 100, 1, 0);
+            assert e5z.getValueOrNull() != null && e5z.getValueOrNull() == 0d
+                    : "W12-T5 构造初值 0 也是「有值」（空态只经 clear/setFormValue(\"\") 进入）";
+            // ② clear 钉：getValueOrNull null + 表单值空串 + field 文本空
+            e5.clear();
+            assert e5.getValueOrNull() == null : "W12-T5 clear 后 getValueOrNull 应 null";
+            assert "".equals(e5.getFormValue())
+                    : "W12-T5 clear 后 getFormValue 应空串, got '" + e5.getFormValue() + "'";
+            assert e5.field.getText().isEmpty() : "W12-T5 clear 后显示文本应空";
+            // ③ 写值通道解除空态（setValue 等价口后非空）
+            e5.setValue(7);
+            assert e5.getValueOrNull() != null && e5.getValueOrNull() == 7d
+                    : "W12-T5 setValue 后非空";
+            assert "7".equals(e5.getFormValue()) : "W12-T5 setValue 后表单值恢复";
+            // ③-b 空态同值 setValue：短路路径也必须出空态，但不误触监听器（数值未变）
+            AstInputNumber e5b = new AstInputNumber(0, 100, 1, 50);
+            final int[] e5fired = {0};
+            java.util.function.Consumer<Double> e5L = new java.util.function.Consumer<Double>() {
+                /** 计数回调。 */
+                public void accept(Double v) { e5fired[0]++; }
+            };
+            e5b.addValueListener(e5L);
+            e5b.clear();
+            e5b.setValue(50);   // 与底层遗留值同值——短路路径出空态
+            assert e5b.getValueOrNull() == 50d : "W12-T5 空态下同值 setValue 应出空态";
+            assert e5fired[0] == 0 : "W12-T5 出空态（数值未变）不应触发监听器, fired=" + e5fired[0];
+            // ④ 占位双口径 + 空态显示（textPlaceholder 墨，未聚焦离屏绘制）
+            AstInputNumber e5p = new AstInputNumber(0, 100, 1, 50);
+            assert "".equals(e5p.getPlaceholder()) : "W12-T5 默认占位为空串（输入区空白）";
+            e5p.setPlaceholder("请输入数量");
+            assert "请输入数量".equals(e5p.getPlaceholder()) : "W12-T5 显式占位读回";
+            boolean e5threw = false;
+            try { e5p.setPlaceholder(null); } catch (IllegalArgumentException ex) { e5threw = true; }
+            assert e5threw : "W12-T5 setPlaceholder(null) 应抛 IAE";
+            e5p.clear();
+            e5p.setSize(140, 32);
+            e5p.doLayout();
+            java.awt.image.BufferedImage e5img = new java.awt.image.BufferedImage(
+                    140, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D e5g = e5img.createGraphics();
+            e5g.setColor(Color.WHITE); e5g.fillRect(0, 0, 140, 32);
+            try { e5p.paint(e5g); } finally { e5g.dispose(); }
+            Color ph5 = theme().getTextPlaceholder();
+            int phHits = 0, prHits = 0;
+            for (int y = 8; y < 24; y++)
+                for (int x = BTN_W + 4; x < 140 - BTN_W - 4; x++) {
+                    Color p = new Color(e5img.getRGB(x, y));
+                    int dPh = Math.abs(p.getRed() - ph5.getRed())
+                            + Math.abs(p.getGreen() - ph5.getGreen())
+                            + Math.abs(p.getBlue() - ph5.getBlue());
+                    Color pr = theme().getTextPrimary();
+                    int dPr = Math.abs(p.getRed() - pr.getRed())
+                            + Math.abs(p.getGreen() - pr.getGreen())
+                            + Math.abs(p.getBlue() - pr.getBlue());
+                    if (dPh <= 60) phHits++;
+                    if (dPr <= 30) prHits++;
+                }
+            assert phHits >= 2 : "W12-T5 空态输入区应以 textPlaceholder 绘制占位, hits=" + phHits;
+            assert prHits == 0 : "W12-T5 空态输入区不应有值墨 textPrimary, hits=" + prHits;
+        }
 
         // 尺寸档位（R1）：高度 40/32/28
         AstInputNumber sz = new AstInputNumber(0, 100, 1, 50);
