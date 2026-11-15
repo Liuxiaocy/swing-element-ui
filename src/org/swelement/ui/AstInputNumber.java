@@ -421,7 +421,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      * <p>校验随构造器先例口径：{@code min > max} 与量程超 ±{@link #RANGE_LIMIT} 均抛
      * {@link IllegalArgumentException}（消息同构造器）。</p>
      * <p>设置后经既有 {@link #setValue(double)} 通道重钳当前值：越界即回 [min, max] 边界
-     * （监听器按 setValue 既有语义触发）；界内同值走 setValue 短路（不误触发监听器）。</p>
+     * （监听器按 setValue 既有语义触发）；界内同值非空态走 setValue 短路、空态则解除空态
+     * （两路径数值均未变化——不误触发监听器，W12-T5 写前留值判别）。</p>
      *
      * @param min 最小值
      * @param max 最大值
@@ -601,8 +602,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     /**
      * 提交文本框内容：解析为 double 并 setValue，解析失败则恢复原值。
      * <p>缺陷6防御：禁用态下失焦/回车提交一律拒绝。</p>
-     * <p>W12-T5：空态下空白提交维持空态（不恢复遗留值文本——clear 后失焦不回填）；
-     * 非空态空白提交维持原口径（恢复旧值）。</p>
+     * <p>W12-T5：空态下提交失败（空白/垃圾串）维持空态空显示——显示空文本、
+     * {@link #getFormValue()} 返回 ""、空态标志不解除（三态互恰，「显示=取值」不变式）；
+     * 非空态提交失败维持原口径（恢复旧值文本）。</p>
      */
     private void commitText() {
         if (!isEnabled()) return;
@@ -616,7 +618,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             double v = Double.parseDouble(t);
             setValue(v);
         } catch (NumberFormatException ex) {
-            field.setText(format(value)); // 恢复
+            // W12-T5 修复轮 1：空态垃圾提交维持空态（回填遗留值文本会造出「显示 50 /
+            // getFormValue "" / a11y 占位」三态互斥——破坏「显示=取值」不变式）
+            field.setText(empty ? "" : format(value)); // 恢复
         }
     }
 
@@ -1031,6 +1035,28 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
                 }
             assert phHits >= 2 : "W12-T5 空态输入区应以 textPlaceholder 绘制占位, hits=" + phHits;
             assert prHits == 0 : "W12-T5 空态输入区不应有值墨 textPrimary, hits=" + prHits;
+            // ⑤-b（修复轮 1）空态垃圾提交三态一致钉：键入非法串提交（回车→postActionEvent→
+            //     构造器 addActionListener→commitText→catch 路径）→ 维持空态——显示仍空 +
+            //     getFormValue 仍 "" + getValueOrNull 仍 null + a11y 仍占位（三态互恰，
+            //     「显示=取值」不变式——修复前 catch 回填遗留值文本与空态标志互斥）
+            AstInputNumber e5c = new AstInputNumber(0, 100, 1, 50);
+            e5c.setPlaceholder("请输入数量");
+            e5c.clear();
+            e5c.field.setText("abc");
+            e5c.field.postActionEvent();   // 真实提交路径（同步触发 ActionEvent→commitText）
+            assert e5c.field.getText().isEmpty()
+                    : "W12-T5 修复轮1 空态垃圾提交后显示应仍空, got '" + e5c.field.getText() + "'";
+            assert "".equals(e5c.getFormValue()) && e5c.getValueOrNull() == null
+                    : "W12-T5 修复轮1 空态垃圾提交后 getFormValue 应仍空串";
+            assert "请输入数量".equals(e5c.field.getAccessibleContext().getAccessibleName())
+                    : "W12-T5 修复轮1 空态垃圾提交后 a11y 应仍占位, got "
+                      + e5c.field.getAccessibleContext().getAccessibleName();
+            // 对照：非空态垃圾提交维持原口径（恢复旧值文本、值不变）
+            AstInputNumber e5d = new AstInputNumber(0, 100, 1, 50);
+            e5d.field.setText("abc");
+            e5d.field.postActionEvent();
+            assert "50".equals(e5d.field.getText()) && e5d.getValueOrNull() == 50d
+                    : "W12-T5 修复轮1 非空态垃圾提交应恢复旧值（原口径）, got '" + e5d.field.getText() + "'";
         }
 
         // 尺寸档位（R1）：高度 40/32/28
