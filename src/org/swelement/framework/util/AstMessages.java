@@ -337,6 +337,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.chart.brush-selected", "框选：选中 {0} 个点");
         DEFAULTS.put("demo.chart.burr", "毛刺");
         DEFAULTS.put("demo.chart.calendar-heatmap.section", "日历热力图（近 8 周活跃 · 对数色标热切换）");
+        DEFAULTS.put("demo.chart.calendar-heatmap.tip-toggle", "自定义悬浮文案");
+        DEFAULTS.put("demo.chart.calendar-heatmap.tip", "{0}：{1} 次");
         DEFAULTS.put("demo.chart.candle.section", "K 线图（涨跌配色 / dataZoom 缩放）");
         DEFAULTS.put("demo.chart.candle.title", "近 12 日 K 线（滑块缩放）");
         DEFAULTS.put("demo.chart.cashflow", "收支");

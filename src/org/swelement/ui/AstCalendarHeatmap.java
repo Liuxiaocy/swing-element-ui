@@ -4,9 +4,12 @@ import org.swelement.chart.CalendarHeatmapData;
 import org.swelement.chart.ColorScale;
 import org.swelement.chart.LinearColorScale;
 import org.swelement.core.Easing;
+import org.swelement.core.ScreenLayer;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AstMessages;
 
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.time.DayOfWeek;
@@ -17,7 +20,9 @@ import java.time.temporal.TemporalAdjusters;
  * 日历热力图（V3 spec §6）：GitHub 贡献图风格——列=ISO 周（左→右递增）、行=星期一~日（上→下）。
  * 月份标签顶部、星期标签左侧（垂直居中对齐所在行格子，格子下限 = 星期字高 + 2）；
  * 零值/无数据日淡灰底（fillBase 系派生，对画布底 ≥3:1 可辨）；未来日期（相对数据最大日期）
- * 不画；ColorScale 与 AstHeatmap 共享。动画："fade" 通道 400ms easeOut。
+ * 不画；ColorScale 与 AstHeatmap 共享。hover 单元格描边 + tooltip 浮层（文案可经
+ * {@link #setTooltipFormatter} 定制，W13 终审 I-1 平移姊妹件 AstHeatmap）+ Less/More 图例。
+ * 动画："fade" 通道 400ms easeOut。
  */
 public class AstCalendarHeatmap extends AstDisplayComponent {
 
@@ -42,9 +47,23 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
     private Point cellClickPress;
 
+    // ==================== tooltip（W13 终审 I-1 补遗——平移姊妹件 AstHeatmap :286-363） ====================
+
+    /** tooltip 浮层宿主（ScreenLayer 屏幕级浮层——不被 owner 窗口边界裁剪；showTip 建 / hideTip 销毁）。 */
+    private ScreenLayer tipLayer;
     /**
-     * 构造日历热力图：注册 fade 入场通道、装载数据与色阶，并安装 hover 单元格描边监听
-     * （对照 AstHeatmap 的 hover 反馈）。
+     * tooltip 文案定制器（null = 默认文案）：入参 (日期, 值) 与 {@link #addCellClickListener}
+     * 同 Integer 口径（无数据/零值 0、有值四舍五入）；异常不捕获——随被平移件 AstHeatmap
+     * 无捕获口径，沿事件线程传播。
+     */
+    private java.util.function.BiFunction<LocalDate, Integer, String> tooltipFormatter;
+    /** 最近一次 tooltip 文案捕获（showTip 入参原样）：离屏自检无 Window 祖先时浮层不建
+     *  （showTip 早退），文案仍可断言——⑨ 钉观测口（AstHeatmap ④ 局限的同款补法）。 */
+    private String lastTipTitle = "", lastTipValue = "";
+
+    /**
+     * 构造日历热力图：注册 fade 入场通道、装载数据与色阶，并安装 hover 单元格描边 +
+     * tooltip 浮层监听（对照 AstHeatmap 的 hover 反馈——W13 终审 I-1 补文字提示机制）。
      *
      * @param data 日期→值映射（null 拒绝，见 {@link #setData}）
      * @param scale 连续色阶（null 拒绝，见 {@link #setColorScale}）
@@ -53,12 +72,16 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
         setData(data);
         setColorScale(scale);
-        // 评审批 D：hover 单元格描边（对照 AstHeatmap 的 hover 反馈）
+        // 评审批 D：hover 单元格描边（对照 AstHeatmap 的 hover 反馈）；W13 终审 I-1：
+        // hover 变更时同步挂载/销毁 tooltip 浮层（showTipForDate——平移 AstHeatmap onMoved）
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
             @Override public void mouseMoved(java.awt.event.MouseEvent e) {
                 Point hit = cellAt(e.getX(), e.getY());
                 if (hit == null ? hoverCell != null : !hit.equals(hoverCell)) {
                     hoverCell = hit;
+                    LocalDate d = hit == null ? null : dateAt(e.getPoint());
+                    if (d != null) showTipForDate(e.getX(), e.getY(), d);
+                    else hideTip(); // 移出 / 命中未来格（不画不提示，与点击派发同口径）
                     repaint();
                 }
             }
@@ -66,6 +89,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseExited(java.awt.event.MouseEvent e) {
                 if (hoverCell != null) { hoverCell = null; repaint(); }
+                hideTip(); // 幂等——AstHeatmap mouseExited 同款
             }
             @Override public void mousePressed(java.awt.event.MouseEvent e) {
                 if (e.getButton() == java.awt.event.MouseEvent.BUTTON1) cellClickPress = e.getPoint(); // 点击起点（拖拽判据，W6 批次 B）
@@ -127,6 +151,25 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         return new Point(col, row);
     }
 
+    /**
+     * 组件坐标 → 命中日期（W13 终审 I-1 提公开，审计：点击位置查询——W12-T2 姊妹件
+     * AstHeatmap {@code cellAt(Point)} 提公开同款）：网格外、格间隙（GAP 带不归属任何格）、
+     * 未 paint（无网格几何）或未来日期格（相对数据最大日期，绘制侧不画——点击派发同口径）
+     * 返回 null；零值/无数据灰底格为一等公民正常命中。行列命中与 paint 绘制节距同几何
+     * （{@code cellPitch} 整除节距 floor 取格）；hover 描边/tooltip 与外部位点查询由此法共用。
+     *
+     * @param p 组件坐标点（null 返回 null）
+     * @return 命中格日期；无命中 null
+     */
+    public LocalDate dateAt(java.awt.Point p) {
+        if (p == null) return null;
+        Point cell = cellAt(p.x, p.y);
+        if (cell == null) return null;
+        LocalDate d = dateOfCell(cell);
+        if (d == null || d.isAfter(data.getMaxDate())) return null; // 未来格（不画）不命中
+        return d;
+    }
+
     // ==================== 单元格点击回调（W6 批次 B，T2） ====================
 
     private final org.swelement.core.WeakListenerList<
@@ -174,8 +217,153 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
         return v == null ? 0 : (int) Math.round(v.doubleValue());
     }
 
+    // ==================== tooltip 浮层（W13 终审 I-1 补遗——平移姊妹件 AstHeatmap :286-363） ====================
+
     /**
-     * 替换日期数据并重放 fade 入场动画。
+     * 设置 tooltip 文案定制器（W13 终审 I-1 补遗）：hover 日历格时浮层文案改为
+     * {@code apply(日期, 值)} 返回串（单串口径——浮层标题列承载，值列留空）。
+     * <ul>
+     *   <li>入参值口径与 {@link #addCellClickListener} 同款：无数据/零值日 0、有值日四舍五入取整。</li>
+     *   <li>{@code f} 为 null 回默认文案：标题列 = ISO 日期（{@link LocalDate#toString()}）、
+     *       值列 = 同口径取整值——平移姊妹件 AstHeatmap「标题 + 值」双列默认同款。</li>
+     *   <li>formatter 抛出异常不捕获（随被平移件 AstHeatmap 无捕获口径），沿事件线程传播；
+     *       定制器由组件强持有（字段引用，非 A5 弱监听面）。</li>
+     * </ul>
+     *
+     * @param f 文案定制器（null = 默认文案）
+     */
+    public void setTooltipFormatter(java.util.function.BiFunction<LocalDate, Integer, String> f) {
+        this.tooltipFormatter = f;
+    }
+
+    /** hover 格 → tooltip 文案（formatter 优先单串；null 回默认「ISO 日期 | 取整值」双列）并显示。 */
+    private void showTipForDate(int px, int py, LocalDate date) {
+        Integer v = Integer.valueOf(cellClickValue(data.get(date)));
+        if (tooltipFormatter != null) {
+            showTip(px, py, tooltipFormatter.apply(date, v), "");
+        } else {
+            showTip(px, py, date.toString(), String.valueOf(v));
+        }
+    }
+
+    /**
+     * 在命中点右下偏移 12px 处显示日历格 tooltip 浮层（先销毁旧层再建；无 Window 祖先
+     * 时早退——离屏自检常态，文案观测口 {@code lastTipTitle/lastTipValue} 仍已记录）。
+     * 平移姊妹件 AstHeatmap 同名机制（ScreenLayer 屏幕级浮层宿主，W13 终审 I-1）。
+     *
+     * @param px    命中点 x（组件坐标）
+     * @param py    命中点 y（组件坐标）
+     * @param title 标题（默认口径 = ISO 日期）
+     * @param value 值文本（默认口径 = 取整值；formatter 单串口径留空）
+     */
+    protected void showTip(int px, int py, String title, String value) {
+        hideTip();
+        lastTipTitle = title;   // 自检观测口：无窗早退前捕获——离屏文案断言锚点
+        lastTipValue = value;
+        Window w = SwingUtilities.getWindowAncestor(this);
+        if (w == null) return;
+        JComponent panel = new TipPanel(title, value);
+        Dimension pref = panel.getPreferredSize();
+        tipLayer = ScreenLayer.forOwner(w);
+        tipLayer.setContent(panel, pref.width, pref.height);
+        Point loc = new Point(px + 12, py + 12);
+        SwingUtilities.convertPointToScreen(loc, this);
+        tipLayer.setScreenLocation(loc.x, loc.y);
+        tipLayer.show();
+    }
+
+    /**
+     * 立即销毁 tooltip 浮层（幂等，无浮层时无操作）。
+     */
+    protected void hideTip() {
+        if (tipLayer != null) { tipLayer.dispose(); tipLayer = null; }
+    }
+
+    /**
+     * 组件离屏钩子：销毁 tooltip 浮层防止悬空引用，再交超类。
+     */
+    @Override
+    public void removeNotify() {
+        hideTip();
+        super.removeNotify();
+    }
+
+    /**
+     * 主题切换回调：隐藏 tooltip 并重绘（色阶为数据侧对象，不受主题影响）。
+     *
+     * @param oldTheme 切换前主题
+     * @param newTheme 切换后主题
+     */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
+                                  org.swelement.core.theme.Theme newTheme) {
+        hideTip();
+        repaint();
+    }
+
+    /** 日历格 tooltip 面板：标题 + 单值行（AstHeatmap TipPanel 平移——fillBlank 圆角底 + borderLight 描边）。 */
+    private static final class TipPanel extends JComponent {
+        private final String title;
+        private final String value;
+
+        TipPanel(String title, String value) {
+            this.title = title;
+            this.value = value;
+            setOpaque(false);
+        }
+
+        private org.swelement.core.theme.Theme theme() {
+            return org.swelement.core.theme.ThemeManager.getCurrent();
+        }
+
+        /**
+         * tooltip 面板首选尺寸：标题与值同行共宽 + Element 档左右内距 + 20px 呼吸位，
+         * 高 = caption 行高 + SM×2。
+         */
+        @Override
+        public Dimension getPreferredSize() {
+            org.swelement.core.theme.Theme t = theme();
+            FontMetrics fm = getFontMetrics(t.getFontCaption());
+            int w = fm.stringWidth(title) + fm.stringWidth(value) + t.getSpaceElement() * 2 + 20;
+            return new Dimension(w, fm.getHeight() + t.getSpaceSm() * 2);
+        }
+
+        /**
+         * 自绘 tooltip：fillBlank 圆角面板 + borderLight 描边，标题左对齐（textRegular）、
+         * 值右对齐（textPrimary）。
+         */
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                org.swelement.core.theme.Theme t = theme();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(t.getFillBlank());
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setColor(t.getBorderLight());
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, t.getRadiusBase() * 2, t.getRadiusBase() * 2);
+                g2.setFont(t.getFontCaption());
+                FontMetrics fm = g2.getFontMetrics();
+                int pad = t.getSpaceSm();
+                g2.setColor(t.getTextRegular());
+                g2.drawString(title, pad, pad + fm.getAscent());
+                g2.setColor(t.getTextPrimary());
+                g2.drawString(value, getWidth() - pad - fm.stringWidth(value), pad + fm.getAscent());
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    // 自检观测口（原样读出——AstHeatmap hideTipForTest 同款形态；文案/浮层显示态）
+    String tipTitleForTest() { return lastTipTitle; }
+    String tipValueForTest() { return lastTipValue; }
+    boolean tipShowingForTest() { return tipLayer != null && tipLayer.isShowing(); }
+
+    /**
+     * 替换日期数据并重放 fade 入场动画；tooltip 浮层随旧数据文案作废即销毁
+     * （AstHeatmap setData 同款）。
      *
      * @param d 新数据（null 抛 IAE）
      * @throws IllegalArgumentException d 为 null
@@ -183,6 +371,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     public final void setData(CalendarHeatmapData d) {
         if (d == null) throw new IllegalArgumentException("data cannot be null");
         this.data = d;
+        hideTip();
         anim.go("fade", 0f, 1f);
         repaint();
     }
@@ -513,6 +702,81 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                         + " cellCenter=" + row0Center;
             }
 
+            // ⑨ W13 终审 I-1 补遗钉：dateAt 提公开 + tooltip 文案机制（平移姊妹件
+            //    AstHeatmap :286-363 showTip/hideTip ScreenLayer 浮层）。离屏口径：
+            //    ScreenLayer 浮层需 Window 祖先（showTip 无窗早退——AstHeatmap ④ 同款
+            //    局限），文案观测口 = lastTip 捕获（showTip 入参原样）；「浮层真出现/
+            //    移出真隐藏」在 ⑧ 真窗段以 tipShowingForTest 钉（dispatchEvent 直派，
+            //    W11 R4 口径）。变异锚点：mouseMoved 的 tooltip 挂载（showTipForDate）。
+            {
+                // —— dateAt 正钉：已知格中心 → 该格日期（2026-01-26，i=21，与 ⑧ 正钉2 同日） ——
+                LocalDate at21 = start.plusDays(21);
+                int col21 = (int) java.time.temporal.ChronoUnit.WEEKS.between(start, at21);
+                int row21 = at21.getDayOfWeek().getValue() - 1;
+                Point p21 = new Point(origin.x + col21 * cal.cellPitch + cal.cellSize / 2,
+                        origin.y + row21 * cal.cellPitch + cal.cellSize / 2);
+                assert at21.equals(cal.dateAt(p21))
+                        : "⑨ dateAt 已知格中心应返回该格日期, got " + cal.dateAt(p21);
+                // —— dateAt 反钉1：网格外（左上标签带）null；反钉2：格间隙 null；反钉3：null 入参 null ——
+                assert cal.dateAt(new Point(2, 2)) == null : "⑨ dateAt 网格外应 null";
+                Point pGap = new Point(origin.x + col21 * cal.cellPitch + cal.cellSize + 1, p21.y);
+                assert cal.dateAt(pGap) == null : "⑨ dateAt 格间隙应 null";
+                assert cal.dateAt(null) == null : "⑨ dateAt null 入参应 null";
+                // —— dateAt 反钉4：未来格（绘制侧不画）不命中——AstHeatmap「空格不命中」同款口径 ——
+                LocalDate atF = d.getMaxDate().plusDays(1);
+                int colF = (int) java.time.temporal.ChronoUnit.WEEKS.between(start, atF);
+                int rowF = atF.getDayOfWeek().getValue() - 1;
+                if (colF >= 0 && rowF >= 0 && rowF <= 6 && atF.isAfter(d.getMaxDate())) {
+                    Point pF = new Point(origin.x + colF * cal.cellPitch + cal.cellSize / 2,
+                            origin.y + rowF * cal.cellPitch + cal.cellSize / 2);
+                    assert cal.dateAt(pF) == null
+                            : "⑨ dateAt 未来格应 null（不画不命中）, got " + cal.dateAt(pF);
+                }
+
+                // —— tooltip 默认口径：MOUSE_MOVED 直派（W11 R4）到 p21 →
+                //    「ISO 日期（标题列）+ 取整值（值列）」——AstHeatmap 标题/值双列默认同款 ——
+                cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
+                        java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                        p21.x, p21.y, 0, false));
+                assert at21.toString().equals(cal.tipTitleForTest())
+                        : "⑨ tooltip 默认标题应为 ISO 日期, got " + cal.tipTitleForTest();
+                assert String.valueOf(cellClickValue(d.get(at21))).equals(cal.tipValueForTest())
+                        : "⑨ tooltip 默认值应为模型值取整口径, got " + cal.tipValueForTest();
+
+                // —— formatter 钉：set → 换格 hover → 自定义文案；null → 回默认 ——
+                final String customTip = "自定义·终审I1";
+                cal.setTooltipFormatter(new java.util.function.BiFunction<LocalDate, Integer, String>() {
+                    public String apply(LocalDate dd, Integer vv) { return customTip + ":" + dd + "#" + vv; }
+                });
+                LocalDate at22 = start.plusDays(22); // 相邻格（col 3/row 1）——showTip 仅 hover 变更时触发
+                Point p22 = new Point(origin.x + col21 * cal.cellPitch + cal.cellSize / 2,
+                        origin.y + (row21 + 1) * cal.cellPitch + cal.cellSize / 2);
+                cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
+                        java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                        p22.x, p22.y, 0, false));
+                assert (customTip + ":" + at22 + "#" + cellClickValue(d.get(at22)))
+                        .equals(cal.tipTitleForTest())
+                        : "⑨ setTooltipFormatter 后应为自定义文案, got " + cal.tipTitleForTest();
+                assert "".equals(cal.tipValueForTest())
+                        : "⑨ formatter 单串口径值列应留空, got " + cal.tipValueForTest();
+                cal.setTooltipFormatter(null);
+                LocalDate at23 = start.plusDays(23);
+                Point p23 = new Point(origin.x + col21 * cal.cellPitch + cal.cellSize / 2,
+                        origin.y + (row21 + 2) * cal.cellPitch + cal.cellSize / 2);
+                cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
+                        java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                        p23.x, p23.y, 0, false));
+                assert at23.toString().equals(cal.tipTitleForTest())
+                        : "⑨ formatter 清除应回默认文案, got " + cal.tipTitleForTest();
+
+                // —— 移出隐藏钉：MOUSE_EXITED → hover 清 + tip 层销毁（离屏层未建，断言字段态） ——
+                cal.dispatchEvent(new java.awt.event.MouseEvent(cal,
+                        java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
+                assert cal.hoverCell == null : "⑨ 移出后 hover 应清";
+                assert cal.tipLayer == null : "⑨ 移出后 tooltip 层应销毁";
+                assert !cal.tipShowingForTest() : "⑨ 移出后浮层不应在显示";
+            }
+
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -638,6 +902,25 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                             : "⑧ 反钉3 Robot 拖拽应执行";
                     for (int i = 0; i < 5; i++) AstChart.pumpEdt();
                     assert hits8.size() == 3 : "⑧ 反钉3：拖拽释放不应派发, got " + hits8.size();
+                    // ⑧ tooltip 浮层钉（W13 终审 I-1；dispatchEvent 直派——W11 R4 口径，勿用
+                    //    Robot）：ScreenLayer 浮层仅真窗可建（离屏无 Window 祖先 showTip 早退，
+                    //    AstHeatmap ④ 同款局限），「出现/移出隐藏」观测口 = tipShowingForTest
+                    //    （ScreenLayer.isShowing）；文案口径已在 ⑨ 离屏覆盖，此处兼断默认标题。
+                    //    起点取正钉2 已知日格（col2/row2）——反钉3 拖拽后 hover 停在探针格，
+                    //    换格 hover 才触发 showTip（仅 hover 变更时挂载，AstHeatmap 同口径）。
+                    Point pTip8 = new Point(origin8.x + col2 * pitch8 + cell8 / 2,
+                            origin8.y + row2 * pitch8 + cell8 / 2);
+                    pin.dispatchEvent(new java.awt.event.MouseEvent(pin,
+                            java.awt.event.MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0,
+                            pTip8.x, pTip8.y, 0, false));
+                    for (int i = 0; i < 25 && !pin.tipShowingForTest(); i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert pin.tipShowingForTest() : "⑧ tooltip 浮层应在 hover 格出现（ScreenLayer）";
+                    assert expDate2.toString().equals(pin.tipTitleForTest())
+                            : "⑧ tooltip 默认标题应为 ISO 日期, got " + pin.tipTitleForTest();
+                    pin.dispatchEvent(new java.awt.event.MouseEvent(pin,
+                            java.awt.event.MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false));
+                    for (int i = 0; i < 25 && pin.tipShowingForTest(); i++) { AstChart.pumpEdt(); AstChart.nap(20); }
+                    assert !pin.tipShowingForTest() : "⑧ 移出后 tooltip 浮层应隐藏";
                 } finally {
                     if (pinFrame8 != null) {
                         AstChart.selfCheckParkCursor(robot8, pinFrame8); // 光标停左下角——防残留位注入后续真窗探针

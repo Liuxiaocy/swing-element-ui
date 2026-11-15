@@ -180,6 +180,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.swelement.demo.ShowcaseRegistry;
@@ -744,10 +745,28 @@ public final class ChartPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         cal.putClientProperty("demo.a5.calCellClick", onCalCell);
         cal.addCellClickListener(onCalCell);
+        // ---- 悬浮提示文案定制（W13 终审 I-1）：setTooltipFormatter——hover 日历格浮出
+        //      提示浮层；开关闭合 → formatter 产出「M月d日：N 次」，断开 → null 回默认
+        //      「ISO 日期 + 取整值」双列（formatter 字段为组件强持有，非 A5 弱监听面，
+        //      client property 仅循本页强持有纪律同款挂备） ----
+        final AstSwitch calTipFmt = new AstSwitch();
+        final BiFunction<LocalDate, Integer, String> onCalTip = new BiFunction<LocalDate, Integer, String>() {
+            public String apply(LocalDate date, Integer value) {
+                return AstMessages.getFmt("demo.chart.calendar-heatmap.tip", date, value);
+            }
+        };
+        cal.putClientProperty("demo.a5.calTipFmt", onCalTip);
+        calTipFmt.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                cal.setTooltipFormatter(calTipFmt.isSelected() ? onCalTip : null);
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.calendar-heatmap.section")));
         p.add(row(null, fixed(cal, CHART_W, 140)));
-        p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstCalendarHeatmap", cal), lbl(AstMessages.get("demo.chart.log-scale")), logScale, calEcho));
+        p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstCalendarHeatmap", cal),
+                lbl(AstMessages.get("demo.chart.log-scale")), logScale,
+                lbl(AstMessages.get("demo.chart.calendar-heatmap.tip-toggle")), calTipFmt, calEcho));
         p.add(chartCompare("AstCalendarHeatmap", new Supplier<JComponent>() {
             public JComponent get() { return newCalendarHeatmap(); }
         }, 440, 120));
