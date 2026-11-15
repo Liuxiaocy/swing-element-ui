@@ -65,19 +65,53 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         /** 选项标签文本 */
         public final String label;
 
+        /** 选项值（W12-T3，final）：null 允许 = 值即 label——getSelectedValues 值通道按 label 兜底
+         *  （javadoc 写死口径）；单参构造 value 即取 label。 */
+        public final Object value;
+
         /** 子选项列表 */
         private final List<Option> children = new ArrayList<Option>();
 
+        /** 是否禁用（W12-T3）：true = 不可选（面板点击/键盘均拦截）且不高亮——兄弟先例
+         *  AstSelect.setOptionDisabled 的单项语义（本类 Option 可变，就地置位无需实例替换）。 */
+        private boolean disabled = false;
+
         /**
-         * 创建选项。
+         * 创建选项（值即 label）。
          *
          * @param label 选项标签，不能为 null
          * @throws IllegalArgumentException 如果 label 为 null
          */
-        public Option(String label) {
+        public Option(String label) { this(label, label); }
+
+        /**
+         * 创建带值选项（W12-T3 值通道）。
+         *
+         * @param label 选项标签，不能为 null
+         * @param value 选项值；<b>null 允许 = 值即 label</b>（getSelectedValues 值通道按 label 兜底）
+         * @throws IllegalArgumentException 如果 label 为 null
+         */
+        public Option(String label, Object value) {
             if (label == null) throw new IllegalArgumentException("label must not be null");
             this.label = label;
+            this.value = value;
         }
+
+        /**
+         * 设置禁用态（W12-T3）：true = 该项不可选（面板点击/键盘 Enter/→ 均拦截、hover 不高亮）；
+         * 兄弟先例 AstSelect.setOptionDisabled 的单项语义口（本类 Option 可变——就地置位，
+         * 无需实例替换）。禁用项仍可被程序回填（setSelectedPath(s)）置为选中（表单只读回填场景）。
+         *
+         * @param disabled true = 禁用
+         */
+        public void setDisabled(boolean disabled) { this.disabled = disabled; }
+
+        /**
+         * 是否禁用。
+         *
+         * @return true = 禁用（默认 false）
+         */
+        public boolean isDisabled() { return disabled; }
 
         /**
          * 添加子选项。
@@ -113,6 +147,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 多选模式（B2）：叶级勾选，getSelectedPaths 返回多条完整路径；单选 API 行为见各方法 javadoc。 */
     private boolean multiple = false;
+
+    /** W12-T3 checkStrictly：任意级可选（父子勾选互不联动）——仅多选勾选模式生效（默认 false）。 */
+    private boolean checkStrictly = false;
 
     /** 多选已勾选叶节点集合（Option 同一实例身份；clear/setMultiple(false) 清空）。 */
     private final java.util.Set<Option> checkedLeaves = new java.util.LinkedHashSet<Option>();
@@ -201,13 +238,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /**
      * 创建级联选择器组件。
      *
-     * @param options 根选项列表，不能为 null 或空，且不能包含 null 元素
+     * @param options 根选项列表，不能为 null，且不能包含 null 元素；<b>空列表允许</b>
+     *                （W12-T3 契约变化：进入「异步模式」——无选项空面板，
+     *                {@link #setOptions(List)} 灌入后可用；供选项异步加载场景）
      * @param levels  最大级联层级数（必须 &gt;= 1）
      * @throws IllegalArgumentException 如果参数不满足要求
      */
     public AstCascader(List<Option> options, int levels) {
         if (options == null) throw new IllegalArgumentException("options must not be null");
-        if (options.isEmpty()) throw new IllegalArgumentException("options must have at least one entry");
         if (levels < 1) throw new IllegalArgumentException("levels must be >= 1");
         for (Option o : options) if (o == null) throw new IllegalArgumentException("option must not be null");
         this.rootOptions = new ArrayList<Option>(options);
@@ -276,6 +314,24 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /**
+     * 全量替换根选项（W12-T3，空构造「异步模式」配套）：防御拷贝替换 rootOptions 并重装配——
+     * <b>清空既有选中/勾选状态</b>（旧树 Option 引用不再属于新选项集，值/标签通道随之失效）；
+     * 弹层开着时立即重建列并重算尺寸。程序写值语义（不广播 selectionListener）。
+     *
+     * @param options 新根选项列表
+     * @throws IllegalArgumentException options 为 null 或含 null 元素（与构造同口径）
+     */
+    public void setOptions(List<Option> options) {
+        if (options == null) throw new IllegalArgumentException("options must not be null");
+        for (Option o : options) if (o == null) throw new IllegalArgumentException("option must not be null");
+        selectedPath.clear();
+        checkedLeaves.clear();
+        rootOptions.clear();
+        rootOptions.addAll(options);
+        refreshAfterBackfill();
+    }
+
+    /**
      * 设置选择变更监听器。
      *
      * @param l 选择监听器，接收选中路径的标签列表
@@ -320,6 +376,31 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     public boolean isMultiple() { return multiple; }
 
     /**
+     * 设置 checkStrictly 开关（W12-T3）：true = <b>任意级可选、父子勾选互不联动</b>——
+     * 面板点击父级 = 勾选该项并展开下一列（非严格下父级仅导航）、回显接受父级路径、
+     * 键盘 Enter 父级同面板勾选；勾选父级不自动勾选子级，勾选子级也不影响父级。
+     * 勾选父级照常触发 selectionListener（仅新增勾选广播，与叶级勾选同口径）。
+     * <p>仅多选（{@link #setMultiple(boolean)}）勾选模式生效——单选模式无父子联动概念，
+     * 设置保留但无效果。切换回 false 时清理父级勾选残留（勾选集不变量：非严格模式全为叶级）；
+     * 弹层开着时立即重建列（父级行补画勾选框）。</p>
+     *
+     * @param strictly true = 任意级可选（父子不联动）
+     */
+    public void setCheckStrictly(boolean strictly) {
+        if (this.checkStrictly == strictly) return;
+        this.checkStrictly = strictly;
+        if (!strictly) {
+            // 勾选集不变量恢复：非严格模式勾选集全为叶级——清理父级勾选残留
+            java.util.Iterator<Option> it = checkedLeaves.iterator();
+            while (it.hasNext()) if (it.next().hasChildren()) it.remove();
+        }
+        refreshAfterBackfill();
+    }
+
+    /** checkStrictly 开关回读（默认 false）。 */
+    public boolean isCheckStrictly() { return checkStrictly; }
+
+    /**
      * 获取当前全部选中路径（B2）。
      * <ul>
      *   <li>多选：每条勾选叶节点一条完整路径（树先序），如 {@code [["广东","广州","天河区"], ...]}；</li>
@@ -342,13 +423,57 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         return out;
     }
 
-    /** 先序收集勾选叶节点的完整标签路径（多选）。 */
+    /**
+     * 当前选中值列表（W12-T3 值通道，getSelectedPaths 的对象通道延伸）：
+     * {@link #getCheckedOptions()} 各项的 value（null 允许 = 值即 label——按 label 兜底）。
+     * <ul>
+     *   <li>单选：当前路径末级 Option 的 value（未选为空表；程序回填父级路径时即该父级）；</li>
+     *   <li>多选：每条勾选项一条（树先序，与 {@link #getSelectedPaths()} 同序）。</li>
+     * </ul>
+     *
+     * @return 选中值列表（防御性新集合）
+     */
+    public List<Object> getSelectedValues() {
+        List<Object> out = new ArrayList<Object>();
+        for (Option o : getCheckedOptions()) out.add(o.value != null ? o.value : o.label);
+        return out;
+    }
+
+    /**
+     * 当前选中项对象（W12-T3 对象通道，getSelectedPaths 的对象通道延伸）：
+     * <ul>
+     *   <li>单选：当前路径末级 Option（未选为空表）；</li>
+     *   <li>多选：勾选集（树先序，checkStrictly 下父级勾选同样在列——父子各自独立）。</li>
+     * </ul>
+     *
+     * @return 选中 Option 列表（防御性新集合，元素为树内同实例）
+     */
+    public List<Option> getCheckedOptions() {
+        List<Option> out = new ArrayList<Option>();
+        if (!multiple) {
+            if (!selectedPath.isEmpty()) out.add(selectedPath.get(selectedPath.size() - 1));
+            return out;
+        }
+        collectCheckedOptions(rootOptions, out);
+        return out;
+    }
+
+    /** 先序收集勾选项的完整标签路径（多选；W12-T3 checkStrictly 下父级勾选同样入路径——父子各自独立成路径；
+     *  非严格模式勾选集全为叶级，行为与旧「仅叶」口径逐位一致）。 */
     private void collectCheckedPaths(List<Option> opts, List<String> prefix, List<List<String>> out) {
         for (Option o : opts) {
             prefix.add(o.label);
+            if (checkedLeaves.contains(o)) out.add(new ArrayList<String>(prefix));   // 勾选（叶或 strictly 父级）→ 整条路径
             if (o.hasChildren()) collectCheckedPaths(o.getChildren(), prefix, out);
-            else if (checkedLeaves.contains(o)) out.add(new ArrayList<String>(prefix));
             prefix.remove(prefix.size() - 1);
+        }
+    }
+
+    /** 先序收集勾选 Option 实例（多选；与 collectCheckedPaths 同一遍历口径——getCheckedOptions 数据源）。 */
+    private void collectCheckedOptions(List<Option> opts, List<Option> out) {
+        for (Option o : opts) {
+            if (checkedLeaves.contains(o)) out.add(o);
+            if (o.hasChildren()) collectCheckedOptions(o.getChildren(), out);
         }
     }
 
@@ -469,7 +594,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     /** → 展开（有子且未到最深级）或选定/勾选（叶子）。 */
     private void expandKbd() {
         Option o = kbdActiveOption();
-        if (o == null) return;
+        if (o == null || o.disabled) return;   // W12-T3：禁用项键盘不可达（Enter/→ 均无效果，光标不前跳）
         if (o.hasChildren() && kbdLevel < levels - 1) {
             onColumnClick(kbdLevel, o);   // 展开路径（重建列 + relayout）
             kbdLevel++;
@@ -623,7 +748,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      *
      * <p><b>接受父级路径</b>（末级 Option 带子项的路径同样整条置为选中）——交互不可达态：
      * 单选弹层点父级只展开下一列、选中仅能达叶级，此为程序回填侧的放宽；多选侧
-     * {@link #setSelectedPaths(List)} 严守叶级（父级路径按未命中忽略）——两侧不对称为已知语义。</p>
+     * {@link #setSelectedPaths(List)} 严守叶级（父级路径按未命中忽略；checkStrictly 下父级
+     * 路径同样命中，W12-T3）——两侧不对称为已知语义。</p>
      *
      * <p>程序写值不广播 selectionListener（与 setDate/clear 家族口径一致）；
      * 禁用状态下照常可用（表单只读回填场景）。标签按 equals 精确匹配（不 trim）——
@@ -651,7 +777,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * 仅多选模式（单选模式抛 IllegalArgumentException）。
      *
      * <p>叶级口径与交互勾选/collectCheckedPaths 一致：末级 Option 有子项的父级路径
-     * 视为未命中忽略（getSelectedPaths 仅收叶，父级不参与往返恒等）。
+     * 视为未命中忽略（getSelectedPaths 仅收叶，父级不参与往返恒等）——
+     * <b>W12-T3 checkStrictly(true) 下父级路径同样命中入勾选集</b>（任意级可选、父子不联动）。
      * 标签按 equals 精确匹配（不 trim）——标签含首尾空白/空标签或含分隔符时用本 API 回填，
      * 而非 {@link #setFormValue(String)}（字符串回填逐段 trim、空段丢弃）。
      * 程序写值不广播 selectionListener（与 setDate/clear 家族口径一致）；禁用状态下照常可用。</p>
@@ -670,7 +797,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             List<Option> chain = matchPath(labels);
             if (chain == null || chain.isEmpty()) continue;   // 未命中：忽略
             Option last = chain.get(chain.size() - 1);
-            if (last.hasChildren()) continue;                 // 父级：按叶级口径忽略
+            // 父级：非严格按叶级口径忽略（原口径）；W12-T3 checkStrictly 下任意级可选——父级路径同样入勾选集
+            if (last.hasChildren() && !checkStrictly) continue;
             checkedLeaves.add(last);
             any = true;
         }
@@ -945,12 +1073,17 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * @param clicked 被点击的选项
      */
     void onColumnClick(int level, Option clicked) {
+        // W12-T3：禁用项不可选——面板点击/键盘 Enter（expandKbd）/直驱单点收口，不导航不勾选不高亮
+        if (clicked.disabled) return;
         // Truncate selectedPath to this level
         while (selectedPath.size() > level) selectedPath.remove(selectedPath.size() - 1);
         selectedPath.add(clicked);
         if (multiple) {
-            if (!clicked.hasChildren()) {
-                // 叶级勾选（B2）：切换勾选态，弹层保持打开，单选完成语义不触发
+            // W12-T3 checkStrictly：任意级可选——父级同样进勾选分支（勾选+展开，父子不联动）；
+            // 非严格维持叶级勾选语义（父级仅导航）
+            boolean checkable = !clicked.hasChildren() || checkStrictly;
+            if (checkable) {
+                // 叶级勾选（B2）/ strictly 父级勾选：切换勾选态，弹层保持打开，单选完成语义不触发
                 boolean nowChecked;
                 if (checkedLeaves.contains(clicked)) {
                     checkedLeaves.remove(clicked);
@@ -972,6 +1105,14 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                         for (Option o : selectedPath) path.add(o.label);
                         l.accept(path);
                     }
+                }
+                // strictly 父级：勾选同时保持导航展开（叶级走不进此分支——无子项）
+                if (clicked.hasChildren() && level < levels - 1) {
+                    rebuildColumns();
+                    updatePopupSize();
+                    popup.relayout();
+                    popup.revalidate();
+                    popup.repaint();
                 }
                 return;
             }
@@ -1116,13 +1257,13 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             setFont(theme().getFontSmall()); // S-9：选项行文字走主题字体（原 LAF 字体），small 档 14
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) {
-                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 1f); }
+                    if (isEnabled() && !option.disabled) { anim.stop("hover"); anim.goTo("hover", 1f); }   // W12-T3：禁用行不高亮
                 }
                 @Override public void mouseExited(MouseEvent e) {
-                    if (isEnabled()) { anim.stop("hover"); anim.goTo("hover", 0f); }
+                    if (isEnabled() && !option.disabled) { anim.stop("hover"); anim.goTo("hover", 0f); }
                 }
                 @Override public void mousePressed(MouseEvent e) {
-                    if (!isEnabled()) return;
+                    if (!isEnabled() || option.disabled) return;   // W12-T3：禁用项不可选（onColumnClick 顶层守卫同口径双保险）
                     onColumnClick(parent.level, option);
                 }
             });
@@ -1142,7 +1283,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             // 行底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
             Color bg = theme().getFillBlank();
             Color textColor = theme().getTextPrimary();
-            if (selected) {
+            if (option.disabled) {
+                // W12-T3 禁用行：不可选不高亮——无 hover 淡染、无选中底，文字走禁用墨
+                //（AstSelect.OptionRow 同语言：light 历史值 #C0C4CC 零变化 / dark 派生 ≥4.5；
+                //  禁用态豁免对比度断言，兄弟组件同口径）
+                textColor = disabledInk();
+            } else if (selected) {
                 bg = selectedBg();
                 textColor = Color.WHITE;
                 assertContrast(Color.WHITE, bg, "AstCascader selected row");
@@ -1169,9 +1315,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             FontMetrics fm = g2.getFontMetrics();
             int baseY = rowTextBaselineY(getHeight(), fm);
             int textX = theme().getSpaceMd();
-            // B2：多选叶级行首自绘勾选框（AstCheckbox 同款 14px 视觉语言）
-            boolean leafChecked = multiple && !option.hasChildren() && checkedLeaves.contains(option);
-            if (multiple && !option.hasChildren()) {
+            // B2：多选叶级行首自绘勾选框（AstCheckbox 同款 14px 视觉语言）；
+            // W12-T3 checkStrictly：父级行同样可勾（任意级可选——勾选框随行渲染）
+            boolean rowCheckable = multiple && (checkStrictly || !option.hasChildren());
+            boolean leafChecked = rowCheckable && checkedLeaves.contains(option);
+            if (rowCheckable) {
                 int cbY = (getHeight() - CB_SIZE) / 2;
                 if (leafChecked) {
                     Color cbFill = selectedBg();
@@ -1214,6 +1362,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         }
 
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
+
+        /** hover 动画进度探针（W12-T3 禁用行钉用：anim 为基类 protected，外部类经本口读取）。 */
+        float hoverAnimProgress() { return anim.getProgress("hover"); }
 
         @Override protected void selfCheck() { }
     }
@@ -1259,6 +1410,16 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /**
+     * 禁用项文字墨（W12-T3，AstSelect.disabledInk 同式）：light 保留历史值 #C0C4CC
+     * （零变化硬约束——禁用态豁免对比度断言）；dark 派生 {@code fadeUntilContrast(textRegular,
+     * fillBlank, 4.5)}——保留「比常规文字淡」的禁用语义且 ≥4.5:1。
+     */
+    Color disabledInk() {
+        if (!theme().isDark()) return new Color(0xC0C4CC);
+        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
      * 自检方法，验证组件功能正确性。
      *
      * <p>执行一系列断言测试，包括参数验证、级联选择、表单值获取、尺寸档位等。</p>
@@ -1280,8 +1441,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         boolean threw = false;
         try { new AstCascader(null, 3); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null options"; threw = false;
-        try { new AstCascader(new ArrayList<Option>(), 3); } catch (IllegalArgumentException e) { threw = true; }
-        assert threw : "empty options"; threw = false;
+        // W12-T3 契约变化（CHANGELOG 声明归 T6）：空列表构造不再抛 IAE——进入「异步模式」
+        // （无选项空面板），setOptions 灌入后可用；行为钉见尾部 W12-T3 块（原「empty options 抛 IAE」钉随改）
+        AstCascader emptyCtor = new AstCascader(new ArrayList<Option>(), 3);
+        assert emptyCtor != null : "空构造应可用（异步模式）";
         try { new AstCascader(Arrays.asList((Option)null), 3); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null option entry"; threw = false;
         try { new AstCascader(Arrays.asList(new Option("x")), 0); } catch (IllegalArgumentException e) { threw = true; }
@@ -1999,6 +2162,214 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             assert a5order.equals(java.util.Arrays.asList(
                     "旧:1:甲", "二:1:甲", "m一:1:甲", "m二:1:甲"))
                     : "多选勾选：legacy 先/多播注册序 + 每监听器独立负载（m一 clear 不得影响 m二）: " + a5order;
+        }
+
+        // ===== W12-T3：Option.value 值通道 / getSelectedValues / getCheckedOptions / Option.setDisabled
+        //      / setOptions+空构造放开（异步模式） / setCheckStrictly（任意级可选父子不联动）=====
+        {
+            // 值树：广东(prov-gd) → 广州(city-gz) → [天河区(th)/越秀区(yx)]；上海(value null) → 浦东新区(value null)
+            final Option vGd = new Option("广东", "prov-gd");
+            final Option vGz = new Option("广州", "city-gz");
+            final Option vTh = new Option("天河区", "th");
+            final Option vYx = new Option("越秀区", "yx");
+            vGz.addChild(vTh); vGz.addChild(vYx); vGd.addChild(vGz);
+            final Option vSh = new Option("上海", null);      // value null = 值即 label（javadoc 写死口径）
+            final Option vPd = new Option("浦东新区", null);  // null 值叶：通道回落 label
+            vSh.addChild(vPd);
+            final List<Option> vRoots = new ArrayList<Option>();
+            vRoots.add(vGd); vRoots.add(vSh);
+
+            // --- 值钉（面板勾选路径）：叶勾选 → getSelectedValues 回 value 集 / getCheckedOptions 回同实例对象 ---
+            AstCascader vc = new AstCascader(vRoots, 3);
+            vc.setMultiple(true);
+            vc.onColumnClick(0, vGd);
+            vc.onColumnClick(1, vGz);
+            vc.onColumnClick(2, vTh);
+            vc.onColumnClick(2, vYx);
+            assert vc.getSelectedValues().equals(java.util.Arrays.asList("th", "yx"))
+                    : "W12-T3 叶勾选值通道应回 value 集, got " + vc.getSelectedValues();
+            List<Option> cos = vc.getCheckedOptions();
+            assert cos.size() == 2 && cos.get(0) == vTh && cos.get(1) == vYx
+                    : "W12-T3 对象通道应回同实例 Option, got " + cos;
+            // null 值叶：通道回落 label
+            vc.onColumnClick(0, vSh);
+            vc.onColumnClick(1, vPd);
+            assert vc.getSelectedValues().equals(java.util.Arrays.asList("th", "yx", "浦东新区"))
+                    : "null 值应回落 label, got " + vc.getSelectedValues();
+
+            // --- 值钉（回显路径）：setSelectedPath 单选 → 值/对象同源 ---
+            AstCascader vs = new AstCascader(vRoots, 3);
+            assert vs.setSelectedPath(java.util.Arrays.asList("广东", "广州", "越秀区")) : "单选回显命中";
+            assert vs.getSelectedValues().equals(java.util.Collections.singletonList("yx"))
+                    : "单选值通道, got " + vs.getSelectedValues();
+            assert vs.getCheckedOptions().size() == 1 && vs.getCheckedOptions().get(0) == vYx
+                    : "单选对象通道应回同实例";
+
+            // --- setOptions(null) IAE ---
+            AstCascader ec3 = new AstCascader(new ArrayList<Option>(), 3);
+            boolean optNull = false;
+            try { ec3.setOptions(null); } catch (IllegalArgumentException e) { optNull = true; }
+            assert optNull : "setOptions(null) 应 IAE";
+            // setOptions 应清空旧选中（旧树引用失效——值/标签通道不得残留）
+            AstCascader ec4 = new AstCascader(java.util.Arrays.asList(new Option("x", "xv")), 1);
+            ec4.setSelectedPath(java.util.Arrays.asList("x"));
+            ec4.setOptions(java.util.Arrays.asList(new Option("y", "yv")));
+            assert ec4.getSelectedValues().isEmpty() && ec4.getSelectedPath().isEmpty()
+                    : "setOptions 应清空旧选中（旧引用失效）";
+
+            // --- strictly 钉（面板勾选/回显路径）：true 时父级可选且不联动子级 ---
+            AstCascader sc3 = new AstCascader(vRoots, 3);
+            sc3.setMultiple(true);
+            assert !sc3.isCheckStrictly() : "默认非严格";
+            sc3.setCheckStrictly(true);
+            assert sc3.isCheckStrictly() : "开关回读";
+            sc3.onColumnClick(0, vGd);   // strictly：根父级点击 = 勾选 + 展开列
+            assert sc3.getCheckedOptions().size() == 1 && sc3.getCheckedOptions().get(0) == vGd
+                    : "strictly 根父级点击应勾选, got " + sc3.getCheckedOptions();
+            assert sc3.columns.size() == 2
+                    : "strictly 父级点击应仍展开导航（应到 2 列）, got " + sc3.columns.size();
+            sc3.onColumnClick(1, vGz);   // strictly：二级父级点击 = 勾选 + 展开列（非严格下父级仅导航）
+            assert sc3.columns.size() == 3
+                    : "strictly 二级父级点击应仍展开导航（应到 3 列）, got " + sc3.columns.size();
+            assert sc3.getCheckedOptions().size() == 2 && sc3.getCheckedOptions().get(0) == vGd
+                    && sc3.getCheckedOptions().get(1) == vGz
+                    : "strictly 父级应可勾选（逐级累积）, got " + sc3.getCheckedOptions();
+            assert sc3.getSelectedValues().equals(java.util.Arrays.asList("prov-gd", "city-gz"))
+                    : "strictly 父级值通道, got " + sc3.getSelectedValues();
+            List<List<String>> sp = sc3.getSelectedPaths();
+            assert sp.size() == 2 && sp.get(0).size() == 1 && sp.get(1).size() == 2
+                    && "广州".equals(sp.get(1).get(1))
+                    : "strictly 父级路径应入 getSelectedPaths（先序）, got " + sp;
+            assert !sc3.getCheckedOptions().contains(vTh) && !sc3.getCheckedOptions().contains(vYx)
+                    : "勾选父级不得联动子级";
+            sc3.onColumnClick(2, vTh);   // 子级独立勾选（父子互不联动）
+            assert sc3.getCheckedOptions().size() == 3 && sc3.getCheckedOptions().get(2) == vTh
+                    : "父子应各自独立勾选, got " + sc3.getCheckedOptions();
+            sc3.onColumnClick(0, vSh);   // null 值父级勾选 → label 回落
+            assert sc3.getSelectedValues().equals(java.util.Arrays.asList("prov-gd", "city-gz", "th", "上海"))
+                    : "strictly null 值父级应回落 label, got " + sc3.getSelectedValues();
+
+            // strictly（回显路径）：父级路径接受
+            AstCascader sc4 = new AstCascader(vRoots, 3);
+            sc4.setMultiple(true);
+            sc4.setCheckStrictly(true);
+            assert sc4.setSelectedPaths(java.util.Arrays.asList(
+                    java.util.Arrays.asList("广东", "广州"),
+                    java.util.Arrays.asList("广东", "广州", "天河区"))) : "strictly 回显父级+叶均命中";
+            assert sc4.getCheckedOptions().size() == 2 && sc4.getCheckedOptions().get(0) == vGz
+                    && sc4.getCheckedOptions().get(1) == vTh
+                    : "strictly 回显父级对象应入列, got " + sc4.getCheckedOptions();
+            assert "广东/广州,广东/广州/天河区".equals(sc4.getFormValue())
+                    : "strictly 多选 getFormValue 应含父级路径, got " + sc4.getFormValue();
+            // 非 strictly 回显父级路径仍按叶级口径忽略（原口径回归）
+            AstCascader sc5 = new AstCascader(vRoots, 3);
+            sc5.setMultiple(true);
+            assert !sc5.setSelectedPaths(java.util.Arrays.asList(java.util.Arrays.asList("广东", "广州")))
+                    : "非严格父级路径仍应忽略";
+            assert sc5.getCheckedOptions().isEmpty() : "非严格父级回显不入勾选集";
+            // 切回非严格：父级勾选残留清理（勾选集不变量——非严格全为叶级）
+            sc4.setCheckStrictly(false);
+            assert sc4.getCheckedOptions().size() == 1 && sc4.getCheckedOptions().get(0) == vTh
+                    : "关闭 strictly 应清理父级勾选残留（叶保留）, got " + sc4.getCheckedOptions();
+
+            // --- 真窗块：禁用钉（dispatchEvent 直派点击）+ strictly 键盘路径 + 空构造异步模式行为钉 ---
+            final Throwable[] w3Err = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("Cascader W12T3 SC"); jf.setSize(800, 600); jf.setVisible(true);
+                    JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout());
+                    try {
+                    // --- 禁用钉：setDisabled 项不可选不高亮——dispatchEvent 直派点击 ---
+                    Option dGd = new Option("粤", "D0");
+                    Option dCity = new Option("穗", "D1");
+                    Option dDis = new Option("禁", "D2");
+                    dCity.addChild(dDis); dGd.addChild(dCity);
+                    AstCascader dc3 = new AstCascader(java.util.Arrays.asList(dGd), 3);
+                    dc3.setMultiple(true);
+                    dDis.setDisabled(true);
+                    assert dDis.isDisabled() : "isDisabled 回读";
+                    cp.add(dc3); jf.validate();
+                    dc3.showCascader();
+                    JLayeredPane lp3 = jf.getLayeredPane();
+                    AnimatedPopup dp3 = null;
+                    for (int i = 0; i < lp3.getComponentCount(); i++)
+                        if (lp3.getComponent(i) instanceof AnimatedPopup) { dp3 = (AnimatedPopup) lp3.getComponent(i); break; }
+                    assert dp3 != null : "禁用钉前置：popup found";
+                    Component drow0 = findChildByName(dp3, "AstCascader$CascaderRow", 0);
+                    clickRow(drow0);
+                    AwaitUtil.edtAwait(() -> dc3.columns.size() == 2, 3000, "禁用钉导航列 2");
+                    Component drow1 = findChildByName(dp3, "AstCascader$CascaderRow", 1);
+                    clickRow(drow1);
+                    AwaitUtil.edtAwait(() -> dc3.columns.size() == 3, 3000, "禁用钉导航列 3");
+                    Component drow2 = findChildByName(dp3, "AstCascader$CascaderRow", 2);
+                    assert drow2 != null : "禁用行应在列 3";
+                    clickRow(drow2);   // dispatchEvent 直派点击禁用行
+                    assert dc3.getCheckedOptions().isEmpty() && dc3.getSelectedValues().isEmpty()
+                            : "禁用项点击不得勾选, got " + dc3.getCheckedOptions();
+                    assert dc3.getSelectedPath().isEmpty()
+                            : "禁用项点击不得导航（无选中高亮态）, got " + dc3.getSelectedPath();
+                    // 不高亮：hover 不启动 + 行底保持 fillBlank
+                    drow2.dispatchEvent(new MouseEvent(drow2, MouseEvent.MOUSE_ENTERED,
+                            System.currentTimeMillis(), 0, 10, 10, 0, false));
+                    try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                    CascaderRow dRowCast = (CascaderRow) drow2;
+                    assert dRowCast.hoverAnimProgress() == 0f
+                            : "禁用行 hover 不得启动（不高亮）, got " + dRowCast.hoverAnimProgress();
+                    java.awt.image.BufferedImage dimg2 = new java.awt.image.BufferedImage(
+                            COL_W, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D dg2 = dimg2.createGraphics();
+                    try { drow2.paint(dg2); } finally { dg2.dispose(); }
+                    int dpx = dimg2.getRGB(5, ROW_H / 2) & 0xFFFFFF;
+                    assert dpx == (theme().getFillBlank().getRGB() & 0xFFFFFF)
+                            : "禁用行底应为 fillBlank（无选中/无 hover 淡染）, px=" + Integer.toHexString(dpx);
+                    dc3.hideCascader();
+
+                    // --- strictly（键盘路径）：Enter 父级 = 勾选 + 展开进列 ---
+                    AstCascader skc = new AstCascader(vRoots, 3);
+                    skc.setMultiple(true);
+                    skc.setCheckStrictly(true);
+                    cp.add(skc); jf.validate();
+                    skc.showCascader();
+                    assert java.util.Arrays.equals(skc.getKeyboardActive(), new int[]{0, 0}) : "游标 {0,0}";
+                    skc.getActionMap().get("csc-enter").actionPerformed(new java.awt.event.ActionEvent(skc, 0, "csc-enter"));
+                    assert java.util.Arrays.equals(skc.getKeyboardActive(), new int[]{1, 0})
+                            : "Enter 父级应展开进列 1（光标前跳）, got " + java.util.Arrays.toString(skc.getKeyboardActive());
+                    assert skc.getCheckedOptions().size() == 1 && skc.getCheckedOptions().get(0) == vGd
+                            : "键盘 Enter 父级应勾选, got " + skc.getCheckedOptions();
+                    skc.getActionMap().get("csc-enter").actionPerformed(new java.awt.event.ActionEvent(skc, 0, "csc-enter"));
+                    assert skc.getCheckedOptions().size() == 2 && skc.getCheckedOptions().get(1) == vGz
+                            : "键盘 Enter 二级父级应勾选, got " + skc.getCheckedOptions();
+                    assert skc.getKeyboardActive()[0] == 2 : "二级父级 Enter 应进列 2";
+                    skc.hideCascader();
+
+                    // --- 空构造钉（异步模式）：空面板可开 → setOptions 灌入 → 可用 ---
+                    AstCascader ec = new AstCascader(new ArrayList<Option>(), 3);
+                    cp.add(ec); jf.validate();
+                    ec.showCascader();
+                    assert ec.isOpen() : "空构造（异步模式）弹层应可开";
+                    assert ec.columns.size() == 1 && ec.columns.get(0).optionCount() == 0
+                            : "空面板应仅一列且零选项, got " + ec.columns.size()
+                              + "列/" + (ec.columns.isEmpty() ? -1 : ec.columns.get(0).optionCount()) + "行";
+                    ec.setOptions(new ArrayList<Option>(vRoots));
+                    assert ec.columns.get(0).optionCount() == 2 : "setOptions 灌入应重装配根列";
+                    Component erow = findChildByName(ec.popup, "AstCascader$CascaderRow", 0);
+                    assert erow != null : "灌入后行组件应在";
+                    clickRow(erow);
+                    AwaitUtil.edtAwait(() -> ec.columns.size() == 2, 3000, "setOptions 后可导航列 2");
+                    Component erow1 = findChildByName(ec.popup, "AstCascader$CascaderRow", 2);   // col0 两行（广东/上海）之后 = 广州
+                    clickRow(erow1);
+                    AwaitUtil.edtAwait(() -> ec.columns.size() == 3, 3000, "setOptions 后三级展开");
+                    Component erow2 = findChildByName(ec.popup, "AstCascader$CascaderRow", 3);   // col0(2)+col1(1) 之后 = 天河区
+                    clickRow(erow2);
+                    AwaitUtil.edtAwait(() -> !ec.isOpen(), 3000, "setOptions 后可选定收起");
+                    assert ec.getSelectedValues().equals(java.util.Collections.singletonList("th"))
+                            : "setOptions 后选定值通道, got " + ec.getSelectedValues();
+                    assert ec.getCheckedOptions().size() == 1 && ec.getCheckedOptions().get(0) == vTh
+                            : "setOptions 后选定对象通道, got " + ec.getCheckedOptions();
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { w3Err[0] = t; }
+            }}); } catch (Throwable t) { w3Err[0] = t; }
+            if (w3Err[0] != null) throw new RuntimeException(w3Err[0]);
         }
 
         System.out.println("AstCascader self-check OK");

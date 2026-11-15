@@ -185,7 +185,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             Graphics2D g2 = createGraphics(g);
             Insets in = getInsets();
             g2.setFont(getFont());
-            g2.setColor(theme().getTextRegular());
+            // W12-T3：占位态 textPlaceholder 墨（提示文字豁免对比度断言，AstInput/AstCascader 同口径），
+            // 选中值 textRegular（原墨不变）
+            g2.setColor(showingPlaceholder ? theme().getTextPlaceholder() : theme().getTextRegular());
             FontMetrics fm = g2.getFontMetrics();
             int maxW = Math.max(0, getWidth() - in.left - TEXT_RESERVE_R);
             String s = ellipsize(fm, text, maxW);
@@ -212,6 +214,14 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     // 可清空：hover 淡入手绘 ×（点击清空），隐藏时替换箭头 —— 不用 AstCloseButton（会与上下箭头重叠）
     private boolean hovering;
     private boolean invalid = false;
+
+    // ==================== W12-T3：占位（三处接线：字段/显示/a11y 同源） ====================
+    /** 占位文本（W12-T3）：null = 回落 i18n 键 {@code cascader.placeholder}（「请选择」——
+     *  零破坏默认，与既有 a11y 空态口径同源）；显式设置后经 {@link #effectivePlaceholder()}
+     *  覆盖显示区与触发框 a11y 两处（同源单一出口）。 */
+    private String placeholder;
+    /** 单选空选择占位显示中（显示墨 textPlaceholder，选中值 textRegular——AstCascader TriggerField 同语言）。 */
+    private boolean showingPlaceholder = false;
 
     /**
      * 键盘激活行索引（V2 键盘导航，spec 2026-09-26-select-kbd）——<b>entries 坐标</b>而非组件索引：
@@ -426,6 +436,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         });
         // M3-14 无障碍基础：构造期即确立触发框 AccessibleName（空选择 → 占位「请选择」）
         updateTriggerAccessibleName();
+        // W12-T3 构造期显示接线：空选择单选显示区呈现占位文本（updateDisplay 统一写点——
+        // 显示/a11y 同源；anim 通道已在基类构造 initComponent 注册，updateClear 安全）
+        updateDisplay();
     }
 
     /**
@@ -554,6 +567,80 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         updateDisplay();
         fireSelectionDiff(before);
     }
+
+    // ==================== W12-T3：多选回显（值通道） ====================
+
+    /**
+     * 多选回显（W12-T3）：按值集合选中选项——替换语义（先清空再置命中项，与
+     * {@link #setFormValue(String)} 同构）；<b>未匹配的 value 忽略不抛</b>（javadoc 写死口径）；
+     * null / 空集合 = 清空（setFormValue(null) 同口径）。命中多项全部置入选中集
+     * （主要面向多选；单选模式下命中多项时 {@link #getSelectedValue()} 返回首个——
+     * 与 setFormValue 同口径）。匹配按 Object.equals（null 值 null 安全匹配，
+     * removeOption/setOptionDisabled 同款）。选中序 = options 定义序；经统一写点
+     * 广播选中变化（selectionSnapshot 差异口径，同 setSelectedValue）。
+     *
+     * @param values 选项值集合（null = 清空）
+     */
+    public void setSelectedValues(java.util.Collection<?> values) {
+        List<Option> before = selectionSnapshot();
+        selected.clear();
+        if (values != null) {
+            for (Option o : options) {
+                for (Object v : values) {
+                    if (v == null ? o.value == null : v.equals(o.value)) {
+                        if (!selected.contains(o)) selected.add(o);
+                        break;
+                    }
+                }
+            }
+        }
+        updateDisplay();
+        fireSelectionDiff(before);
+    }
+
+    /**
+     * 当前选中值列表（W12-T3 值通道）：{@link #getSelected()} 各项的 value（选中集顺序）。
+     * 多选回显往返口（{@link #setSelectedValues(Collection)} 的逆读向）；无选中返回空表。
+     *
+     * @return 选中值列表（新集合）
+     */
+    public List<Object> getSelectedValues() {
+        List<Object> out = new ArrayList<Object>();
+        for (Option o : selected) out.add(o.value);
+        return out;
+    }
+
+    // ==================== W12-T3：占位（三处接线：字段/显示/a11y 同源） ====================
+
+    /**
+     * 生效占位文本单一来源（显示 + a11y 同源两处）：显式 {@link #setPlaceholder(String)} 值优先，
+     * null 回落 i18n 键 {@code cascader.placeholder}（「请选择」——零破坏默认）。
+     *
+     * @return 当前生效占位文本
+     */
+    private String effectivePlaceholder() {
+        return placeholder != null ? placeholder : AstMessages.get("cascader.placeholder");
+    }
+
+    /**
+     * 设置占位文本（W12-T3）：单选模式空选择时显示区展示占位文本（textPlaceholder 墨，
+     * 提示文字豁免对比度断言——AstInput/AstCascader 同口径），触发框 a11y AccessibleName
+     * 与显示区同源刷新（{@link #updateDisplay()} 统一写点）；选中/清空/宽度重排既有链路自动联动。
+     * <p>多选模式无文本显示区（空态维持既有「已选 N 项」概要 a11y），占位不生效——语义以单选为准。</p>
+     *
+     * @param p 占位文本；null = 回落 i18n 键 cascader.placeholder（「请选择」）
+     */
+    public void setPlaceholder(String p) {
+        this.placeholder = p;
+        updateDisplay();
+    }
+
+    /**
+     * 生效占位文本（W12-T3）：显式值或 i18n 回落——与显示区/a11y 同一来源，双口径断言锚点。
+     *
+     * @return 当前生效占位文本
+     */
+    public String getPlaceholder() { return effectivePlaceholder(); }
 
     /**
      * 获取当前选中项的值（单选模式返回第一个选中项的值）。
@@ -1685,6 +1772,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     private void updateDisplay() {
         tagsPanel.removeAll();
+        // W12-T3 占位墨切换（单选）：空选择显示占位（textPlaceholder），选中值走 textRegular
+        showingPlaceholder = !multiple && selected.isEmpty();
         if (multiple) {
             // 2026-10-04 需求：多选标签全量展示不折叠，宽度不足由 TagsLayout 换行
             // 成多行、组件高度随行数自适应（单行内保持档位高度垂直居中）
@@ -1704,7 +1793,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             // 高度为覆写 getter 型（随行数变化），须显式 revalidate 容器才重排
             revalidate();
         } else {
-            display.setText(selected.isEmpty() ? "" : selected.get(0).label);
+            // W12-T3：空选择显示生效占位文本（effectivePlaceholder 单一来源——显示/a11y 同源两处）
+            display.setText(selected.isEmpty() ? effectivePlaceholder() : selected.get(0).label);
             // 显示区在空间不足时会省略号截断：完整内容必须经 tooltip 可见
             display.setToolTipText(selected.isEmpty() ? null : selected.get(0).label);
             // a11y 最小语义（B4）：单选显示区 AccessibleName 与 tooltip 同源
@@ -1734,9 +1824,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     /**
      * M3-14 无障碍基础：触发框 AccessibleName 单一来源。
-     * <p>单选 = 选中项 label；未选复用既有占位键 {@code cascader.placeholder}（「请选择」，
-     * 与 Element UI el-select 默认占位同文案，不另造键）。多选 = {@code select.selected.count}
-     * 已选概要（标签区 B4 语义同款）。构造期（空选择占位态）与每次 {@link #updateDisplay()}
+     * <p>单选 = 选中项 label；未选 = 生效占位（W12-T3：显式 {@link #setPlaceholder(String)} 值优先，
+     * null 回落既有占位键 {@code cascader.placeholder}「请选择」——与 Element UI el-select
+     * 默认占位同文案，不另造键）。多选 = {@code select.selected.count} 已选概要（标签区 B4
+     * 语义同款）。构造期（空选择占位态）与每次 {@link #updateDisplay()}
      * （选值/清空/宽度变化重排）均经此刷新。</p>
      */
     private void updateTriggerAccessibleName() {
@@ -1744,7 +1835,8 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (multiple) {
             name = AstMessages.getFmt("select.selected.count", selected.size());
         } else {
-            name = selected.isEmpty() ? AstMessages.get("cascader.placeholder") : selected.get(0).label;
+            // W12-T3：空选择占位同源（显式 setPlaceholder 值优先，null 回落 i18n 键 cascader.placeholder）
+            name = selected.isEmpty() ? effectivePlaceholder() : selected.get(0).label;
         }
         getAccessibleContext().setAccessibleName(name);
     }
@@ -2336,12 +2428,31 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         }
 
         // --- M3-14 无障碍基础：触发框 AccessibleName 非空 + 选值联动更新 ---
+        // W12-T3 占位双口径钉：①默认（placeholder 字段 null）= i18n 键文本（零破坏回落）
+        // ②显式 setPlaceholder 后 = 自定义文本（显示区 + a11y 同源两处）③setPlaceholder(null) 回落 i18n
         AstSelect a11yS = new AstSelect(new String[]{"甲", "乙"});
         assert AstMessages.get("cascader.placeholder").equals(a11yS.getAccessibleContext().getAccessibleName())
-                : "单选空选择触发框 name 应为占位「请选择」, got " + a11yS.getAccessibleContext().getAccessibleName();
+                : "双口径① 默认触发框 name 应为 i18n 占位「请选择」, got " + a11yS.getAccessibleContext().getAccessibleName();
+        assert AstMessages.get("cascader.placeholder").equals(a11yS.display.getText())
+                : "双口径① 默认显示区应显示 i18n 占位文本, got '" + a11yS.display.getText() + "'";
+        a11yS.setPlaceholder("请挑选一个城市");
+        assert "请挑选一个城市".equals(a11yS.getAccessibleContext().getAccessibleName())
+                : "双口径② 显式 setter 后触发框 name 应为自定义占位, got " + a11yS.getAccessibleContext().getAccessibleName();
+        assert "请挑选一个城市".equals(a11yS.display.getText())
+                : "双口径② 显式 setter 后显示区应为自定义占位（a11y 同源）, got '" + a11yS.display.getText() + "'";
+        a11yS.setPlaceholder(null);
+        assert AstMessages.get("cascader.placeholder").equals(a11yS.getAccessibleContext().getAccessibleName())
+                : "双口径③ setPlaceholder(null) 应回落 i18n 占位, got " + a11yS.getAccessibleContext().getAccessibleName();
+        assert AstMessages.get("cascader.placeholder").equals(a11yS.display.getText())
+                : "双口径③ setPlaceholder(null) 显示区应回落 i18n 占位, got '" + a11yS.display.getText() + "'";
         a11yS.setSelectedIndex(1);
         assert "乙".equals(a11yS.getAccessibleContext().getAccessibleName())
                 : "单选选中后触发框 name 应为选中项 label, got " + a11yS.getAccessibleContext().getAccessibleName();
+        assert "乙".equals(a11yS.display.getText())
+                : "选中后显示区应为选中项 label（占位退场）, got '" + a11yS.display.getText() + "'";
+        a11yS.clearSelection();
+        assert AstMessages.get("cascader.placeholder").equals(a11yS.display.getText())
+                : "清空后显示区应回落占位, got '" + a11yS.display.getText() + "'";
         AstSelect a11yM = new AstSelect(true, false);
         a11yM.addOption(new Option("A", "a"));
         a11yM.addOption(new Option("B", "b"));
@@ -3566,6 +3677,44 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             } catch (Throwable t) { odErr[0] = t; }
         }}); } catch (Throwable t) { odErr[0] = t; }
         if (odErr[0] != null) throw new RuntimeException(odErr[0]);
+
+        // ===== W12-T3：多选回显 setSelectedValues/getSelectedValues（按 value 匹配，未匹配 value 忽略）=====
+        final Throwable[] evErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                AstSelect ev = new AstSelect(true, false);
+                ev.addOption(new Option("甲", "v1"));
+                ev.addOption(new Option("乙", "v2"));
+                ev.addOption(new Option("丙", "v3"));
+                // 多选回显钉：setSelectedValues(两个 value) → getSelectedValues() 等值集合
+                ev.setSelectedValues(java.util.Arrays.asList("v1", "v3"));
+                assert ev.getSelectedValues().equals(java.util.Arrays.asList("v1", "v3"))
+                        : "回显两 value 应等值往返, got " + ev.getSelectedValues();
+                assert "v1,v3".equals(ev.getFormValue())
+                        : "回显应与 getFormValue 同源, got " + ev.getFormValue();
+                assert ev.getTags().size() == 2 : "回显应渲染 2 标签, got " + ev.getTags().size();
+                // 未匹配 value 忽略（javadoc 写死口径）——替换语义只留命中项
+                ev.setSelectedValues(java.util.Arrays.asList("v2", "ghost"));
+                assert ev.getSelectedValues().equals(java.util.Arrays.asList("v2"))
+                        : "未匹配 value 应忽略, got " + ev.getSelectedValues();
+                assert "v2".equals(ev.getFormValue())
+                        : "替换语义未命中集合应只剩 v2, got " + ev.getFormValue();
+                // null / 空集合 = 清空（setFormValue(null) 同口径）
+                ev.setSelectedValues(null);
+                assert ev.getSelectedValues().isEmpty() && ev.getFormValue().isEmpty()
+                        : "null 集合应清空, got " + ev.getSelectedValues() + "/" + ev.getFormValue();
+                ev.setSelectedValues(java.util.Arrays.asList("v1", "v2", "v3"));
+                assert ev.getTags().size() == 3 : "全量回显应 3 标签, got " + ev.getTags().size();
+                ev.setSelectedValues(new java.util.ArrayList<String>());
+                assert ev.getSelectedValues().isEmpty() : "空集合应清空";
+                // 单选模式值通道（getSelectedValues 非多选专属）
+                AstSelect es = new AstSelect(new String[]{"p", "q"});
+                es.setSelectedValue("q");
+                assert es.getSelectedValues().equals(java.util.Arrays.asList("q"))
+                        : "单选 getSelectedValues 值通道, got " + es.getSelectedValues();
+            } catch (Throwable t) { evErr[0] = t; }
+        }}); } catch (Throwable t) { evErr[0] = t; }
+        if (evErr[0] != null) throw new RuntimeException(evErr[0]);
 
 System.out.println("AstSelect self-check OK");
     }
