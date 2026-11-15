@@ -315,12 +315,14 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
      * <p><b>展示口径：</b>绘制按半星粒度取档（如 3.7 → 三颗全星 + 第四颗半星，与 3.5 真值
      * 逐像素一致）；AccessibleName 显示串精确展示任意小数（如「3.7 星」）。</p>
      *
-     * @param v 展示值（[0, max] 内任意小数）
-     * @throws IllegalArgumentException 非只读态调用，或值越界 [0, max] 时抛出
+     * @param v 展示值（[0, max] 内任意小数；NaN 不表示任何数值，一并拒绝）
+     * @throws IllegalArgumentException 非只读态调用，或值越界 [0, max]（含 NaN/±Infinity）时抛出
      */
     public void setDisplayValue(float v) {
         if (!readOnly) throw new IllegalArgumentException("setDisplayValue requires readOnly mode");
-        if (v < 0 || v > max) throw new IllegalArgumentException("value out of range");
+        // 全序比较形态（W13-T6 收口）：旧式 `v < 0 || v > max` 对 NaN 两半均 false 会放行——
+        // 否定合取使 NaN 落入越界分支（±Infinity 既有形态本就拒绝，口径不变）
+        if (!(v >= 0 && v <= max)) throw new IllegalArgumentException("value out of range");
         displayValue = v;
         updateAccessibleName();
         repaint();
@@ -648,6 +650,11 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
             dvThrew = false;
             try { dv.setDisplayValue(-0.5f); } catch (IllegalArgumentException e) { dvThrew = true; }
             assert dvThrew : "展示值 < 0 应 IAE";
+            // NaN 收口钉（W13-T6）：NaN 与 0/max 比较均 false——旧式 `v < 0 || v > max` 会放行
+            dvThrew = false;
+            try { dv.setDisplayValue(Float.NaN); } catch (IllegalArgumentException e) { dvThrew = true; }
+            assert dvThrew : "展示值 NaN 应 IAE（否定合取全序比较收口）";
+            assert dv.getValue() == 2.5f : "NaN IAE 后真实值不被破坏";
             assert AstMessages.getFmt("a11y.star", "4").equals(dv.getAccessibleContext().getAccessibleName())
                     : "越界 IAE 后显示串不被破坏";
             assert dv.getValue() == 2.5f : "越界 IAE 后真实值不被破坏";

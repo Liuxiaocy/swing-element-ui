@@ -57,10 +57,12 @@ UPLOAD 规格展开为**装配单元格**：AstUpload 本体 + 字段下方**队
 - **getField 解包**：`getField(label)` 对 UPLOAD 字段返回 **AstUpload 本体**
   （不透出摘要行装配）——业务侧增删文件 / 挂 handler / 弹窗回填取值的既有
   入口不变；
-- **刷新触发边界**：remove/clearFinished 为列表成员变化不触发 AstUpload
-  Listener——摘要行在这两路后的下一次监听触发前可能短暂滞后；表单值与
-  队列摘要三 API（getFileCount/getFailedCount/getFileNames）为拉取口径，
-  恒即时正确。
+- **刷新触发边界**（W13-T4 起对齐 onRemoved 新契约）：条目移除（行内 × 与程序
+  `remove(Item)` 双路同源）现经 `AstUpload.Listener.onRemoved` 通知（推翻
+  「移除不触发」裁定）——装配单元格的监听器两路同听，摘要行即时跟随；
+  `clearFinished` / `setFormValue` 依旧不通知（列表成员整批变化/值级复位）——
+  摘要行滞后至下一次监听触发；表单值与队列摘要三 API
+  （getFileCount/getFailedCount/getFileNames）为拉取口径，恒即时正确。
 
 ## 一次性构建
 
@@ -117,6 +119,32 @@ form.build();
 form.removeFieldSpec("关联工单号");   // 摘规格不自动重建（字段行保持——过渡态）
 form.rebuild();                      // 按剩余规格原样重展开（值复位 defaultValue）
 java.util.Map<String, String> values = form.getValues();   // 继承自 AstForm：{"姓名"=...}
+```
+
+## 继承面（W13-T1）
+
+`AstDynamicForm` 继承 `AstForm` 的两个 W13 新口，对 **build/rebuild 展开的字段**
+同样生效：
+
+- **`setFieldRules(label, rules...)`**：整体替换展开字段的校验规则（旧规则退场、
+  既有错误态同步清除）——schema 级 `required`/`regex` 之外运行时收紧/放宽的通道；
+- **`addFieldChangeListener(BiConsumer<String, String>)`**：字段值变化监听按
+  `AstForm` 同一适配表挂载（AstInput/AstCheckbox 等已适配 7 类变化回调
+  `(label, 新值)`；AstSelect/AstInputNumber/AstDatePicker 等未适配件不触发——
+  适配表与「不触发的组件」清单见 [form.md](form.md)）；`removeFieldSpec` +
+  `rebuild()` 重建后适配器随新字段行重新挂载，监听续用。
+
+```java
+import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstForm;
+
+AstDynamicForm form = new AstDynamicForm();
+form.addFieldSpec(new AstDynamicForm.FieldSpec("批次号", AstDynamicForm.InputType.TEXT).required(true));
+form.build();
+java.util.function.BiConsumer<String, String> onChange =
+        (label, value) -> { /* 已适配字段变化回调 */ };   // 强引用持有（弱引用多播）
+form.addFieldChangeListener(onChange);
+form.setFieldRules("批次号", new AstForm.MaxLengthRule(12));   // 继承自 AstForm：整体替换
 ```
 
 ## 自检与门禁

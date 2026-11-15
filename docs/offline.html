@@ -2895,6 +2895,30 @@ frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 frame.getContentPane().add(calendar);
 frame.pack();
 frame.setVisible(true);</code></pre>
+<h2>显示月口与月份监听（W13-T5）</h2>
+<p><code>getDisplayedYearMonth()</code> / <code>setDisplayedMonth(YearMonth)</code> 以 <code>java.time.YearMonth</code> 直读/直达显示月（裸 int 字段换算）；<code>addMonthChangeListener(BiConsumer&lt;YearMonth, YearMonth&gt;)</code> 在显示月变化时回调 <code>(old, new)</code>——四向导航按钮（‹ › ‹‹ ››）与 <code>setDisplayedMonth</code> 单点派发，跨年导航 YearMonth 变化同样回调（A5 弱引用多播——匿名 lambda 请保持外部引用；<code>removeMonthChangeListener</code> 注销）。</p>
+<pre><code>import org.swelement.ui.AstCalendar;
+import java.time.YearMonth;
+
+AstCalendar cal = new AstCalendar();
+java.util.function.BiConsumer&lt;YearMonth, YearMonth&gt; onMonth =
+        (oldYm, newYm) -&gt; System.out.println(oldYm + " → " + newYm);   // 强引用持有（弱引用多播）
+cal.addMonthChangeListener(onMonth);
+cal.setDisplayedMonth(YearMonth.now().plusMonths(1));   // 直达显示月（显示月变化 → 回调 (old, new)）
+YearMonth shown = cal.getDisplayedYearMonth();          // 直读显示月</code></pre>
+<h2>周起始与日期标记（W13-T5）</h2>
+<p><code>setFirstDayOfWeek(int)</code> 设置周起始日（<code>Calendar.SUNDAY</code>=1..<code>Calendar.SATURDAY</code>=7；默认 SUNDAY 与旧版逐位一致；超出 1..7 抛 IAE）——星期表头自该日起重排、网格首日偏移按新周起始重算（既有选中为「日号」格位无关、不破）。<code>setDateMarkers(Map&lt;LocalDate, Marker&gt;)</code> 在指定日期格底部叠加彩色圆点（直径 6px、水平居中、圆心距格底 8px；<code>Marker(Color)</code> 颜色为调用方自有权）——标记按日期键命中，周起始切换导致格位变化时<strong>随日期移位</strong>；防御性拷贝（后续调用方改动不影响组件），null 清除全部标记。</p>
+<p><code>setDayRenderer(DayRenderer)</code> 单日格自定义渲染器（最小接口 <code>paintDay(g, cell, date, inMonth, selected, today, hovered)</code>，42 格全部委托含前后月补位格）：设置后整格绘制全权受托——背景/今日描边环/数字/标记都不再自绘（状态旗标入参自决），内建对比度断言随默认路径一并跳过（颜色可读性责任在使用方）；<code>g</code> 为组件坐标系（未平移），整面板淡入合成在委托前已生效。null 回退默认三态绘制——选中/今日/hover 既有语言，<strong>默认路径像素零变化</strong>（回归口径）。</p>
+<pre><code>import org.swelement.ui.AstCalendar;
+
+AstCalendar cal = new AstCalendar();
+cal.setFirstDayOfWeek(java.util.Calendar.MONDAY);   // 表头自「一」起重排
+java.util.Map&lt;java.time.LocalDate, AstCalendar.Marker&gt; marks =
+        new java.util.LinkedHashMap&lt;java.time.LocalDate, AstCalendar.Marker&gt;();
+marks.put(java.time.LocalDate.now(), new AstCalendar.Marker(java.awt.Color.GREEN));
+marks.put(java.time.LocalDate.now().plusDays(3), new AstCalendar.Marker(java.awt.Color.RED));
+cal.setDateMarkers(marks);   // 日期格底部圆点（null 清除）
+cal.setDayRenderer(null);    // 回退默认三态绘制（像素零变化）</code></pre>
 <h2>Calendar 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -2910,6 +2934,12 @@ frame.setVisible(true);</code></pre>
 <tr><td>getSelected</td><td>获取当前选中日期</td><td>—</td><td>int[]（未选中为 null）</td></tr>
 <tr><td>prevMonth / nextMonth</td><td>切换到上一个 / 下一个月（清除选中，触发淡入）</td><td>—</td><td>void</td></tr>
 <tr><td>prevYear / nextYear</td><td>切换到上一年 / 下一年（清除选中，触发淡入）</td><td>—</td><td>void</td></tr>
+<tr><td>addMonthChangeListener / removeMonthChangeListener</td><td>显示月变化监听（W13-T5，A5 弱引用多播）：四向导航与 setDisplayedMonth 单点派发，回调 (old, new) YearMonth；add(null) 抛 IAE</td><td>BiConsumer&amp;lt;YearMonth, YearMonth&amp;gt; l</td><td>void</td></tr>
+<tr><td>getDisplayedYearMonth</td><td>直读显示月（W13-T5：裸 int 字段换算 YearMonth）</td><td>—</td><td>YearMonth</td></tr>
+<tr><td>setDisplayedMonth</td><td>直达显示月（W13-T5；经单点派发触发月份监听与淡入）</td><td>YearMonth ym</td><td>void</td></tr>
+<tr><td>setFirstDayOfWeek</td><td>周起始日（W13-T5：Calendar.SUNDAY=1..SATURDAY=7，默认 SUNDAY；表头重排+首日偏移重算；超出 1..7 抛 IAE）</td><td>int weekStart</td><td>void</td></tr>
+<tr><td>setDayRenderer</td><td>单日格自定义渲染器（W13-T5 最小接口，42 格全部委托；null 回退默认三态绘制——默认路径像素零变化）</td><td>DayRenderer r</td><td>void</td></tr>
+<tr><td>setDateMarkers</td><td>日期标记表（W13-T5：日期格底部 6px 圆点随日期键命中；防御性拷贝；null 清除）</td><td>Map&amp;lt;LocalDate, Marker&amp;gt; m</td><td>void</td></tr>
 </table></div>
 <div class="page" id="page_components_calendarheatmap"><h1>CalendarHeatmap 日历热力图</h1>
 <p>GitHub 贡献图风格的日历热力图：列 = ISO 周（左→右递增）、行 = 星期一~日（上→下），</p>
@@ -3435,6 +3465,22 @@ b2.setButtonStyle(true);
 b3.setButtonStyle(true);
 b1.setSelected(true);
 b3.setSelected(true);   // 多个可同时选中</code></pre>
+<h2>Group 多选族（W13-T5）</h2>
+<p><code>AstCheckbox.Group</code> 管理一组多选框：取值/回填为<strong>分号拼接串</strong>约定（javadoc 写死）——<code>getSelectedItems()</code> 返回已选成员标签按组内添加序以英文分号 <code>';'</code> 拼接（空选返回空串）；<code>setSelectedItems(String)</code> 按分号拆分逐项与成员标签精确匹配（列出的勾选、未列出的取消；null 视同空串=全清；无匹配项静默忽略）。<code>setMin</code> / <code>setMax</code> 达限拦截（≥0，0=不设限；矛盾入参抛 IAE）：取消后选中数将小于 min / 勾选后超过 max 时该次操作被<strong>静默阻断</strong>——无状态变化，整组回调不触发。<code>addChangeListener(Consumer&lt;String&gt;)</code> 组值每次实际变化时回调当前分号串——覆盖成员勾选/取消（交互与程序同源）、<code>setSelectedItems</code> 批量写回（逐成员生效序）、已勾选成员 <code>remove</code> 出组的组值缩减；<strong>达限阻断不触发</strong>（弱引用持有——匿名 lambda 请保持外部引用；null 抛 IAE；单监听器异常逐个隔离留痕）。</p>
+<p><strong>Group 不入 FormValueProvider 面（登记）</strong>：AstForm 取值不收 Group——表单场景按成员逐一 <code>addField</code> 或业务侧自行聚合分号串。同一实例同一时间只属一个 Group（换组请先 <code>remove</code>）；已勾选成员入组即计入组值（成员操作，不触发整组回调）。</p>
+<pre><code>import org.swelement.ui.AstCheckbox;
+
+AstCheckbox.Group grp = new AstCheckbox.Group();
+AstCheckbox a = new AstCheckbox("点检");
+AstCheckbox b = new AstCheckbox("测量");
+AstCheckbox c = new AstCheckbox("包装");
+grp.add(a); grp.add(b); grp.add(c);
+grp.setMax(2);   // 达限：已选 2 件再勾第 3 件被静默阻断（组值不变、回调不触发）
+java.util.function.Consumer&lt;String&gt; onGrp = items -&gt;
+        System.out.println("组值 " + items);   // 强引用持有（弱引用多播）
+grp.addChangeListener(onGrp);
+grp.setSelectedItems("点检;包装");   // 分号串回填（列出的勾选、未列出的取消）
+String v = grp.getSelectedItems();   // "点检;包装"</code></pre>
 <h2>Checkbox 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -3448,6 +3494,12 @@ b3.setSelected(true);   // 多个可同时选中</code></pre>
 <tr><td><code>boolean isButtonStyle()</code></td><td>是否处于按钮样式</td></tr>
 <tr><td><code>void addChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注册变更监听（B6 反馈补）——任何值变化（用户交互或程序 <code>setSelected</code>/<code>setFormValue</code>）回调新值；弱引用持有（匿名 lambda 请保持外部引用）；EDT 约定同 Swing</td></tr>
 <tr><td><code>void removeChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注销变更监听</td></tr>
+<tr><td><code>Group.add(AstCheckbox)</code> / <code>Group.remove(AstCheckbox)</code></td><td>组成员登记/移出（引用置入；重复 add 幂等；已勾选成员 remove 出组触发组值缩减回调；成员保留自身勾选态）</td></tr>
+<tr><td><code>Group.getSelectedItems()</code></td><td>组值：已选标签按添加序分号拼接（空选空串——W13-T5 分号串约定）</td></tr>
+<tr><td><code>Group.setSelectedItems(String)</code></td><td>分号串回填（列出的勾选、未列出的取消；null=全清；达限项静默不生效）</td></tr>
+<tr><td><code>Group.setMin(int)</code> / <code>Group.setMax(int)</code></td><td>达限拦截（0=不设限；负数或 min/max 矛盾抛 IAE）——超额操作静默阻断、回调不触发</td></tr>
+<tr><td><code>Group.addChangeListener(Consumer&lt;String&gt;)</code></td><td>整组监听：组值每次实际变化回调当前分号串（达限阻断不触发；null 抛 IAE；弱引用）</td></tr>
+<tr><td><code>Group.removeChangeListener(Consumer&lt;String&gt;)</code></td><td>注销整组监听（null/未注册无操作）</td></tr>
 </table>
 <pre><code>import org.swelement.ui.AstCheckbox;
 import java.util.function.Consumer;
@@ -5061,11 +5113,13 @@ if (form.validateForm()) {           // 校验完全复用 AstForm.validateForm
 <p>  （不透出摘要行装配）——业务侧增删文件 / 挂 handler / 弹窗回填取值的既有</p>
 <p>  入口不变；</p>
 <ul>
-<li><strong>刷新触发边界</strong>：remove/clearFinished 为列表成员变化不触发 AstUpload</li>
+<li><strong>刷新触发边界</strong>（W13-T4 起对齐 onRemoved 新契约）：条目移除（行内 × 与程序</li>
 </ul>
-<p>  Listener——摘要行在这两路后的下一次监听触发前可能短暂滞后；表单值与</p>
-<p>  队列摘要三 API（getFileCount/getFailedCount/getFileNames）为拉取口径，</p>
-<p>  恒即时正确。</p>
+<p>  <code>remove(Item)</code> 双路同源）现经 <code>AstUpload.Listener.onRemoved</code> 通知（推翻</p>
+<p>  「移除不触发」裁定）——装配单元格的监听器两路同听，摘要行即时跟随；</p>
+<p>  <code>clearFinished</code> / <code>setFormValue</code> 依旧不通知（列表成员整批变化/值级复位）——</p>
+<p>  摘要行滞后至下一次监听触发；表单值与队列摘要三 API</p>
+<p>  （getFileCount/getFailedCount/getFileNames）为拉取口径，恒即时正确。</p>
 <h2>一次性构建</h2>
 <p><code>build()</code> <strong>成功后</strong>规格冻结：<code>addFieldSpec</code> / <code>clearFieldSpecs</code> / 再次</p>
 <p><code>build()</code> 均抛 IllegalArgumentException。业务侧模式 = 页面初始化时按配置组装</p>
@@ -5100,6 +5154,22 @@ form.build();
 form.removeFieldSpec("关联工单号");   // 摘规格不自动重建（字段行保持——过渡态）
 form.rebuild();                      // 按剩余规格原样重展开（值复位 defaultValue）
 java.util.Map&lt;String, String&gt; values = form.getValues();   // 继承自 AstForm：{"姓名"=...}</code></pre>
+<h2>继承面（W13-T1）</h2>
+<p><code>AstDynamicForm</code> 继承 <code>AstForm</code> 的两个 W13 新口，对 <strong>build/rebuild 展开的字段</strong>同样生效：</p>
+<ul>
+<li><strong>setFieldRules(label, rules...)</strong>：整体替换展开字段的校验规则（旧规则退场、既有错误态同步清除）——schema 级 required/regex 之外运行时收紧/放宽的通道；</li>
+<li><strong>addFieldChangeListener(BiConsumer&lt;String, String&gt;)</strong>：字段值变化监听按 AstForm 同一适配表挂载（AstInput/AstCheckbox 等已适配 7 类变化回调 (label, 新值)；AstSelect/AstInputNumber/AstDatePicker 等未适配件不触发——适配表与「不触发的组件」清单见 Form 篇）；removeFieldSpec + rebuild() 重建后适配器随新字段行重新挂载，监听续用。</li>
+</ul>
+<pre><code>import org.swelement.ui.AstDynamicForm;
+import org.swelement.ui.AstForm;
+
+AstDynamicForm form = new AstDynamicForm();
+form.addFieldSpec(new AstDynamicForm.FieldSpec("批次号", AstDynamicForm.InputType.TEXT).required(true));
+form.build();
+java.util.function.BiConsumer&lt;String, String&gt; onChange =
+        (label, value) -&gt; { /* 已适配字段变化回调 */ };   // 强引用持有（弱引用多播）
+form.addFieldChangeListener(onChange);
+form.setFieldRules("批次号", new AstForm.MaxLengthRule(12));   // 继承自 AstForm：整体替换</code></pre>
 <h2>自检与门禁</h2>
 <p><code>java -ea -cp out org.swelement.ui.AstDynamicForm</code>（build.bat / run-checks.bat</p>
 <p>挂项）：规格守卫（IAE 附值）、一次性展开守卫、九类型展开与默认值落位</p>
@@ -5397,11 +5467,32 @@ java.util.Map&lt;String, String&gt; fill = new java.util.LinkedHashMap&lt;String
 fill.put("点检时间", "14:05");       // 秒缺省为 0 → 含秒构造回读 "14:05:00"
 fill.put("全检完成", "null");        // 三态串：半选
 form.setValues(fill);                // 批量回填（未命中 label 忽略）</code></pre>
+<h2>字段规则整体替换与值变化监听（W13-T1）</h2>
+<p><code>setFieldRules(label, rules...)</code> 以给定规则数组<strong>整体替换</strong>该字段在 <code>addField</code> 时登记的规则（非追加——旧规则自此全部退场），后续 <code>validateForm()</code>/<code>validateField(...)</code>/失焦与变更复检均按新规则判定；替换时同步清除该字段既有错误态（错误行收起/红框撤除/<code>getErrors()</code> 聚合项消失——旧规则产生的错误在新规则下语义不明，服务端注入错误一并清除）。label 未命中（含 null）抛 IAE；rules 为 null 与 <code>addField</code> 同宽容口径（视为空规则数组）；必填星号按 <code>addField</code> 时的规则渲染，本方法不重渲。</p>
+<p><code>addFieldChangeListener(BiConsumer&lt;String, String&gt;)</code> 注册字段值变更监听：任一<strong>已适配 provider 字段件</strong>值变化时回调 <code>(label, 新值)</code>——新值与 <code>getValues()</code> 值面同源。适配器在 <code>addField</code> 时按字段件类型自动挂载（键入与程序赋值均触发）。<strong>适配表（7 类）</strong>：AstInput / AstTextArea / AstAutoComplete（内嵌 AstInput 通道）→ 全文文本；AstSwitch / AstCheckbox → "true"/"false"；AstTriStateCheckBox → "true"/"false"/"null"；AstRate → 数字串。<strong>不触发（口径写死）</strong>：非 provider 裸件（JTextField/JComboBox 等）与其余 provider 件（AstSelect/AstInputNumber/AstDatePicker/AstCascader/AstTimePicker/AstFloatField/AstColorPicker/AstTreeSelect/AstUpload）——后续批次按各件既有监听口扩充。监听器弱引用持有（匿名实例请保持外部引用）；单监听器异常隔离留痕（不影响其余监听器）；重名 label 各行独立触发；<code>reset()</code> 经 setFormValue 回填初值同样视为值变化。</p>
+<pre><code>import org.swelement.ui.AstForm;
+import org.swelement.ui.AstInput;
+
+AstForm form = new AstForm();
+AstInput lot = new AstInput("如 W1024");
+form.addField("批次号", lot, new AstForm.MaxLengthRule(8));
+
+java.util.function.BiConsumer&lt;String, String&gt; onFieldChange =
+        (label, value) -&gt; { /* label=字段标签；value=新值（与 getValues() 值面同源） */ };   // 强引用持有（弱引用多播）
+form.addFieldChangeListener(onFieldChange);   // 已适配字段（AstInput 等）键入/程序赋值均回调
+
+// 整体替换：MaxLengthRule(8) → 必填 + 工号正则（旧规则全部退场，既有错误态同步清除）
+form.setFieldRules("批次号", new AstForm.RequiredRule(),
+        new AstForm.RegexRule("^W\\d{4}$", "工号格式不正确"));
+form.setFieldRules("批次号", new AstForm.MaxLengthRule(8));   // 换回（同样整体替换语义）</code></pre>
+<p><code>AstDynamicForm</code> 继承同口径：<code>build()</code> / <code>rebuild()</code> 展开的字段同样按类型挂适配器（见 DynamicForm 篇「继承面（W13-T1）」）。</p>
 <h2>Form 方法</h2>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>AstForm</td><td>创建表单（默认单列，背景透明）</td><td>—</td><td>构造器</td></tr>
 <tr><td>addField</td><td>添加字段（规则按序执行；未知取值类型抛 IAE）</td><td>String label, JComponent input, ValidationRule... rules</td><td>void</td></tr>
+<tr><td>setFieldRules</td><td>字段校验规则<strong>整体替换</strong>（W13-T1：旧规则全部退场、既有错误态同步清除〔含服务端注入错误〕；label 未命中抛 IAE；rules null 视为空数组；必填星号不重渲）</td><td>String label, ValidationRule... rules</td><td>void</td></tr>
+<tr><td>addFieldChangeListener</td><td>字段值变更监听（W13-T1：适配表内 7 类字段变化回调 (label, 新值)，与 getValues 值面同源；弱引用——匿名实例请保持外部引用；单监听器异常隔离；裸件/未适配件不触发）</td><td>BiConsumer&amp;lt;String, String&amp;gt; listener</td><td>void</td></tr>
 <tr><td>validateForm</td><td>校验全部字段（先清空既有错误）</td><td>—</td><td>boolean</td></tr>
 <tr><td>getErrors</td><td>当前错误聚合（标签 → 首条错误，按字段添加序）</td><td>—</td><td>Map&amp;lt;String, String&amp;gt;</td></tr>
 <tr><td>clearAllErrors</td><td>清除全部错误状态与红框（不动字段值）</td><td>—</td><td>void</td></tr>
@@ -7752,6 +7843,20 @@ r2.setSelected(true);   // 默认选中项（填满主色）
 // 组互斥：同一 Group 内最多一个被选中
 AstRadio.Group g = new AstRadio.Group();
 g.add(r1); g.add(r2); g.add(r3);</code></pre>
+<h2>整组回调与索引口（W13-T2）</h2>
+<p><code>Group.addChangeListener</code> 在组内任一成员<strong>成为选中件</strong>时回调新选中的单选按钮（互斥落定后触发——覆盖成员自身 <code>setSelected(true)</code> 与 <code>setSelectedIndex</code> 两条路径；<code>clearSelection</code> 与取消选中因无「新选中件」不回调；重复选中同一件不重复触发）。<code>setSelectedIndex(index)</code> 经成员既有 <code>setSelected(true)</code> 通道——互斥与整组回调同源；索引越界抛 <code>IndexOutOfBoundsException</code> 且不改组状态。<code>getSelectedIndex()</code> 返回当前选中件索引（add 顺序），无选中 -1（与 <code>getSelected()</code> 的 null 口径互补）。回调入参与监听器均为弱引用纪律（匿名 lambda 请保持外部引用；null 监听器抛 IAE）。</p>
+<pre><code>import org.swelement.ui.AstRadio;
+
+AstRadio.Group g = new AstRadio.Group();
+g.add(new AstRadio("白班"));
+g.add(new AstRadio("中班"));
+g.add(new AstRadio("夜班"));
+java.util.function.Consumer&lt;AstRadio&gt; onShift =
+        r -&gt; System.out.println(r.getText() + " · 索引 " + g.getSelectedIndex());   // 强引用持有（弱引用多播）
+g.addChangeListener(onShift);
+g.setSelectedIndex(0);              // 索引口：互斥与回调同源（回调 r=白班）
+int idx = g.getSelectedIndex();     // 0；无选中时 -1
+g.removeChangeListener(onShift);    // 注销（null/未注册无操作）</code></pre>
 <h2>Radio 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -7763,6 +7868,10 @@ g.add(r1); g.add(r2); g.add(r3);</code></pre>
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>void setButtonStyle(boolean on)</code></td><td>启用/关闭按钮样式</td></tr>
 <tr><td><code>boolean isButtonStyle()</code></td><td>是否处于按钮样式</td></tr>
+<tr><td><code>void addChangeListener(Consumer&lt;AstRadio&gt; l)</code></td><td>整组选中变化监听（W13-T2）：成员成为选中件时回调新选中件（互斥落定后；clearSelection/取消不回调；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用）</td></tr>
+<tr><td><code>void removeChangeListener(Consumer&lt;AstRadio&gt; l)</code></td><td>注销整组监听（null/未注册无操作）</td></tr>
+<tr><td><code>void setSelectedIndex(int index)</code></td><td>按索引选中（W13-T2；经成员 setSelected(true) 通道——互斥与回调同源；越界抛 IndexOutOfBoundsException 且不改组状态）</td></tr>
+<tr><td><code>int getSelectedIndex()</code></td><td>当前选中件索引（add 顺序）；无选中 -1（与 getSelected() 的 null 口径互补）</td></tr>
 </table></div>
 <div class="page" id="page_components_rate"><h1>Rate 评分</h1>
 <p>星星评分组件：支持自定义星数、半星、hover 预览、只读模式与再次点击清除，已选星金色填充。</p>
@@ -7785,6 +7894,14 @@ rate.addValueListener(
 <pre><code>AstRate rate = new AstRate(5, false, 4);
 rate.setReadOnly(true);   // 展示态，交互无效
 float v = rate.getValue();</code></pre>
+<h2>只读展示值（W13-T3）</h2>
+<p>只读态下 <code>setDisplayValue(float)</code> 设置<strong>展示覆盖值</strong>：[0, max] 内任意小数合法——写入独立字段（另立存储、绕过 <code>setValue</code> 的 0.5 步进校验；非只读态调用、值越界或 NaN 抛 IAE）。绘制按半星粒度取档（3.7 → 三颗全星 + 第四颗半星，与 3.5 真值逐像素一致），AccessibleName 精确展示任意小数（「3.7 星」）。<code>getValue()</code> / <code>getFormValue()</code> 不受影响（仍返回真实评分值）；退出只读（<code>setReadOnly(false)</code>）联动清除展示覆盖。</p>
+<pre><code>import org.swelement.ui.AstRate;
+
+AstRate rate = new AstRate(5, false, 5f);
+rate.setReadOnly(true);
+rate.setDisplayValue(3.7f);   // 展示 3.7（半星取档绘制）；真实评分仍 5（getFormValue() == "5"）
+rate.setReadOnly(false);      // 退出只读：展示覆盖联动清除，回真实值 5</code></pre>
 <h2>星大小与档位</h2>
 <p><code>setStarSize</code> 直接指定像素（12-48）；<code>setSize</code> 按档位取星大小 30 / 24 / 18。</p>
 <pre><code>AstRate rate = new AstRate();
@@ -7815,7 +7932,8 @@ String value = rate.getFormValue();   // "5"</code></pre>
 <tr><td>getValue</td><td>获取当前评分值</td><td>—</td><td>float</td></tr>
 <tr><td>setValue</td><td>设置评分值（越界或不符合步进抛 IAE，触发监听器）</td><td>float v</td><td>void</td></tr>
 <tr><td>addValueListener / removeValueListener</td><td>注册 / 注销评分变化监听器（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;Float&amp;gt; l</td><td>void</td></tr>
-<tr><td>setReadOnly</td><td>设置只读模式</td><td>boolean ro</td><td>void</td></tr>
+<tr><td>setReadOnly</td><td>设置只读模式（false 联动清除 setDisplayValue 展示覆盖）</td><td>boolean ro</td><td>void</td></tr>
+<tr><td>setDisplayValue</td><td>只读展示值（W13-T3：[0,max] 任意小数另立存储——绕过 setValue 0.5 步进断言；绘制半星取档、a11y 精确展示；真实评分与表单值不受影响；非只读态调用/越界/NaN 抛 IAE）</td><td>float v</td><td>void</td></tr>
 <tr><td>setStarSize</td><td>设置星星像素大小（越界抛 IAE）</td><td>int s</td><td>void</td></tr>
 <tr><td>setSize</td><td>尺寸档位（星大小 30 / 24 / 18；int 或 SizeTier 枚举）</td><td>int t 或 SizeTier tier</td><td>void</td></tr>
 <tr><td>getFormValue</td><td>表单取值（整数不带小数点，半星一位小数）</td><td>—</td><td>String</td></tr>
@@ -8907,12 +9025,26 @@ disabledSlider.setEnabled(false);</code></pre>
 <tr><td>鼠标按下 / 拖动（用户主动改值）</td><td><strong>立即落位、不播放动画</strong> —— 值已由用户确定，再补一段动画会表现为"先跳回旧位置再滑过去"</td></tr>
 <tr><td>程序调用 <code>setValue(int)</code> / 自动演示</td><td>从当前位置<strong>平滑过渡</strong>到新位置（200ms easeOut）</td></tr>
 </table>
+<h2>运行时值域与步进单元（W13-T2，推翻 W11「构造定格」）</h2>
+<p>值域端点不再构造定格：<code>setMin(double)</code> / <code>setMax(double)</code> 运行时改界——经既有 <code>setValue(int)</code> 通道重钳当前值（界内同值短路不误触监听器）、圆点经 paint 既有目标分支重定位到新区间（末尾无条件 repaint 驱动重绘）。新下限 &gt; 当前上限（或新上限 &lt; 当前下限）抛 <code>IllegalArgumentException</code>（消息 <code>min &gt; max</code>，W12-T1 InputNumber 先例口径；状态在抛出前不被改动）；min == max 合法。非整数入参按 <code>Math.round</code> 就近取整落入既有 int 值域（<code>getMin()</code>/<code>getMax()</code> 仍为 int 读口）。</p>
+<p><code>setStep(double)</code> 设置键盘/滚轮步进单元（默认 1——step==1 时键盘与滚轮行为与旧版逐位一致）：键盘 ←/→ 每键 ±1·step、↑/↓ 与 PgUp/PgDn 每键 ±10·step（×10 粗调档保留）、滚轮每档 ±step（聚焦时响应）；Home/End 仍直达 min/max。step &lt;= 0 抛 IAE（W12-T1 InputNumber <code>setStep</code> 先例口径）；非整数步进经每键 <code>Math.round</code> 落整生效。</p>
+<p><code>getValueIsAdjusting()</code> 是否处于用户拖拽调整中（Swing <code>JSlider#getValueIsAdjusting</code> 同名惯例）：<strong>仅鼠标拖拽路径置位</strong>——按下置位、拖动保持、释放复位；程序改值 <code>setValue(int)</code>、键盘步进与滚轮调值均不置位（口径 javadoc 写死）。</p>
+<pre><code>import org.swelement.ui.AstSlider;
+
+AstSlider slider = new AstSlider(0, 100, 90);
+slider.setStep(5);        // 步进单元（默认 1；&lt;=0 抛 IAE）：键盘 ←/→ ±5、↑ ±50、滚轮每档 ±5
+double step = slider.getStep();   // 5.0
+slider.setMin(20);        // 运行时改下界（推翻 W11「构造定格」；&gt; 当前上限抛 IAE）——90 仍界内不动
+slider.setMax(80);        // 上界收紧：旧值 90 经 setValue 通道重钳为 80，圆点重定位
+int min = slider.getMin();        // 20（int 读口；getMax() = 80）
+boolean adjusting = slider.getValueIsAdjusting();   // 仅鼠标拖拽中为 true</code></pre>
 <h2>Slider 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
-<tr><td>min</td><td>最小值</td><td>int</td><td>—</td><td>—</td></tr>
-<tr><td>max</td><td>最大值</td><td>int</td><td>—</td><td>—</td></tr>
+<tr><td>min</td><td>最小值（W13-T2 起可经 setMin 运行时调整——推翻构造定格）</td><td>int</td><td>—</td><td>—</td></tr>
+<tr><td>max</td><td>最大值（W13-T2 起可经 setMax 运行时调整——推翻构造定格）</td><td>int</td><td>—</td><td>—</td></tr>
 <tr><td>value</td><td>初始值</td><td>int</td><td>—</td><td>—</td></tr>
+<tr><td>step</td><td>键盘/滚轮步进单元（W13-T2）</td><td>double</td><td>&gt; 0</td><td>1</td></tr>
 </table>
 <h2>Slider 方法</h2>
 <table class="md-table">
@@ -8920,13 +9052,18 @@ disabledSlider.setEnabled(false);</code></pre>
 <tr><td>getValue</td><td>获取当前值</td><td>—</td><td>int</td></tr>
 <tr><td>setValue</td><td>设置当前值</td><td>int v</td><td>void</td></tr>
 <tr><td>addChangeListener</td><td>添加值变化监听器</td><td>ChangeListener l</td><td>void</td></tr>
+<tr><td>getMin / getMax</td><td>取值域端点读回（W11 int 读口；W13-T2 起可经 setMin/setMax 运行时调整——推翻「构造定格」口径）</td><td>—</td><td>int</td></tr>
+<tr><td>setMin</td><td>设置下限（W13-T2 推翻「构造定格」：经 setValue 通道重钳+圆点重定位；&gt; 当前上限抛 IAE；非整数 round 落整）</td><td>double m</td><td>void</td></tr>
+<tr><td>setMax</td><td>设置上限（语义同 setMin；&lt; 当前下限抛 IAE）</td><td>double x</td><td>void</td></tr>
+<tr><td>setStep / getStep</td><td>键盘/滚轮步进单元（W13-T2：←/→ ±step、↑ ±10·step、滚轮每档 ±step；默认 1；&lt;= 0 抛 IAE）</td><td>double s / —</td><td>void / double</td></tr>
+<tr><td>getValueIsAdjusting</td><td>用户拖拽调整中（W13-T2：仅鼠标拖拽路径置位，程序/键盘/滚轮不置位）</td><td>—</td><td>boolean</td></tr>
 </table>
 <h2>高级交互（2026-10-23）</h2>
 <ul>
-<li><strong>方向键盘</strong>：←/→ ±1、↑/↓ 与 PgUp/PgDn ±10（↑=增）、Home/End 到最小/最大值；越界钳制不环绕。</li>
-<li><strong>滚轮</strong>：聚焦时上滚+1/下滚-1（<code>setWheelEnabled(false)</code> 关闭；未聚焦不响应）。</li>
+<li><strong>方向键盘</strong>：←/→ ±1·step、↑/↓ 与 PgUp/PgDn ±10·step（↑=增；W13-T2 起 step 为 <code>setStep</code> 步进单元，默认 1）、Home/End 到最小/最大值；越界钳制不环绕。</li>
+<li><strong>滚轮</strong>：聚焦时每档 ±step（W13-T2 起随 <code>setStep</code> 联动——step 默认 1 时与旧版 ±1 逐位一致；<code>setWheelEnabled(false)</code> 关闭；未聚焦不响应）。</li>
 </ul><h2>取值域读回（W11）</h2>
-<p><code>getMin()</code> / <code>getMax()</code> 取值域端点读回（构造入参口径）。</p>
+<p><code>getMin()</code> / <code>getMax()</code> 取值域端点读回（W13-T2 起推翻「构造定格」——端点可经 <code>setMin</code>/<code>setMax</code> 运行时调整，读口返回当前生效端点）。</p>
 </div>
 <div class="page" id="page_components_space"><h1>Space 占位</h1>
 <p>token 化的 strut/glue 替代品：占位组件的零维保证它不参与交叉轴的 preferredSize 计算</p>
@@ -9408,6 +9545,14 @@ AstSwitch switch1 = new AstSwitch();</code></pre>
 // 禁用开关
 AstSwitch disabledSwitch = new AstSwitch();
 disabledSwitch.setEnabled(false);</code></pre>
+<h2>翻转前拦截（W13-T3）</h2>
+<p><code>setBeforeChange(Predicate&lt;Boolean&gt;)</code> 设置翻转前拦截谓词（Element UI before-change 口径）：入参为<strong>拟翻转到的目标状态</strong>（true=开 / false=关），返回 true 放行本次翻转、返回 false 拦截——该次翻转不发生（状态、ItemListener / <code>addChangeListener</code> 回调均不变）。<strong>五路翻转入口，前三路拦截、后两路不约束（javadoc 写死）</strong>：鼠标点击、拖拽落定（被拒时滑块动画弹回原侧）、键盘空格 / Enter（<code>doClick()</code> 为键盘激活/用户点击的程序等价入口，归交互翻转面）受拦；程序式 <code>setSelected(boolean)</code> 与 <code>setFormValue(String)</code> 照常翻转。拟翻转目标与当前状态相同时本就不翻转、不询问谓词。<strong>veto ≠ 禁用</strong>（与 <code>setEnabled</code> 区分）：拦截是<strong>单次</strong>否决当次翻转，不改变 enabled——veto 后下一次放行的翻转照常发生；禁用是持续态（一切交互翻转均不发生），但两者对程序式设置均无约束。null 清除拦截。</p>
+<pre><code>import org.swelement.ui.AstSwitch;
+
+AstSwitch sw = new AstSwitch();
+sw.setBeforeChange(target -&gt; !target);   // 拟翻转「开」一律拦截（单次否决，状态停原侧）
+sw.setSelected(false);                   // 程序式：不经拦截窗口，照常翻转
+sw.setBeforeChange(null);                // null = 清除拦截（既有行为）</code></pre>
 <h2>Switch 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
@@ -9418,6 +9563,8 @@ disabledSwitch.setEnabled(false);</code></pre>
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>isSelected</td><td>获取开关状态</td><td>—</td><td>boolean</td></tr>
 <tr><td>setSelected</td><td>设置开关状态</td><td>boolean b</td><td>void</td></tr>
+<tr><td>setBeforeChange</td><td>翻转前拦截谓词（W13-T3：入参=拟翻转目标态，false 否决当次翻转；前三路〔点击/拖拽落定/键盘〕受拦、程序式不约束；veto ≠ 禁用；null 清除）</td><td>Predicate&lt;Boolean&gt; guard</td><td>void</td></tr>
+<tr><td>getBeforeChange</td><td>查询当前拦截谓词（null = 无拦截）</td><td>—</td><td>Predicate&lt;Boolean&gt;</td></tr>
 <tr><td>addChangeListener</td><td>注册变更监听（B6 反馈补）——任何值变化（交互/拖动或程序 set）回调新值；弱引用（匿名 lambda 请保持外部引用）；EDT 约定同 Swing</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
 <tr><td>removeChangeListener</td><td>注销变更监听</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
 </table>
@@ -10958,9 +11105,20 @@ done.setFormValue("null");               // → INDETERMINATE（半选）
 done.setFormValue("未知串");              // → INDETERMINATE（不抛——与 Checkbox/Switch 忽略口径不同）
 String v = done.getFormValue();          // "true" / "false" / "null"
 java.util.Map&lt;String, String&gt; values = form.getValues();   // 含 "子项完成度"="null"</code></pre>
+<h2>文本形态（W13-T3）</h2>
+<p><code>AstTriStateCheckBox(String text)</code> 构造<strong>带标签形态</strong>——方框靠左 + 右侧标签文本（首选宽随文本拓宽、高度仍 24）；<code>setText(String)</code> 运行时换标签，null 归一空串即回无标签形态（既有 24×24 口径零变化；<code>getText()</code> 恒非 null）。AccessibleName 合成规则（W13-T3 写死）：无标签为纯三态状态键（与 W13-T3 之前口径零变化）；有标签合成「标签，状态名」（AstCheckbox 同款）——a11y 读屏同时获知语义与状态。</p>
+<pre><code>import org.swelement.ui.AstTriStateCheckBox;
+
+AstTriStateCheckBox cb = new AstTriStateCheckBox("子项完成");   // 带标签构造（null 归一空串）
+cb.setState(AstTriStateCheckBox.State.INDETERMINATE);   // 标签与半选视觉并存
+cb.setText("终检确认");   // 运行时换标签（联动 AccessibleName 重合成+重排版重绘）
+cb.setText(null);         // null 归一空串：回无标签 24×24 形态</code></pre>
 <h2>方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
+<tr><td><code>AstTriStateCheckBox(String text)</code></td><td>带标签构造（W13-T3；方框靠左+右侧文本，首选宽随文本拓宽；null 归一空串）</td></tr>
+<tr><td><code>getText()</code></td><td>标签文本（恒非 null——null 入参已归一空串）</td></tr>
+<tr><td><code>setText(String)</code></td><td>设置标签文本（W13-T3：null 归一空串回无标签形态；联动 AccessibleName 重合成；同值短路）</td></tr>
 <tr><td><code>getState()</code></td><td>当前三态（不为 null）</td></tr>
 <tr><td><code>setState(State)</code></td><td>直接设置（绕过点击循环；null 忽略；变化时通知 ItemListener）</td></tr>
 <tr><td><code>isSelected()</code></td><td>仅 SELECTED 为 true（覆写基类二值语义）</td></tr>
@@ -11073,7 +11231,8 @@ upload.clearFinished();   // 清除已完成（终态）条目</code></pre>
 <ul>
 <li><strong>转换规则</strong>：<code>cancel</code> 仅 UPLOADING 有效；<code>retry</code> 仅 FAILED 有效；<code>remove</code> 仅</li>
 </ul>
-<p>  非 UPLOADING 可移除（上传中不可移除）——非法状态转换全部静默忽略；</p>
+<p>  非 UPLOADING 可移除（上传中不可移除）——非法状态转换全部静默忽略（移除本身</p>
+<p>  自 W13-T4 起经 <code>onRemoved</code> 通知，见下节）；</p>
 <ul>
 <li><strong>暂停/恢复</strong>：<code>setUploadHandler(null)</code> 置空后登记挂起 WAITING（暂停语义）；</li>
 </ul>
@@ -11120,7 +11279,33 @@ upload.clearFinished();   // 清除已完成（终态）条目</code></pre>
 <p>  仅用于表单值回显与必填校验，<strong>不重建队列条目</strong>（<code>addFiles</code> 要求文件真实</p>
 <p>  存在，表单回填的文件名本地往往无对应文件；真实文件仍须经 <code>addFiles</code></p>
 <p>  入队，入队后待补名被真实条目取代）。null / 空段（";;"）按无名字处理；</p>
-<p>  不触发 Listener（与 remove/clearFinished 口径一致）。</p>
+<p>  不触发 Listener（W13-T4 起 remove 已改经 onRemoved 通知；clearFinished/</p>
+<p>  setFormValue 依旧不通知）。</p>
+<h2>移除通知与拒绝归因（W13-T4，两处推翻声明）</h2>
+<p><strong>移除通知（推翻「移除不触发」裁定）</strong>：<code>remove(Item)</code>——行内 × 按钮与程序调用<strong>双路同源</strong>——自 W13-T4 起经 <code>Listener.onRemoved(Item)</code> 通知。<code>onRemoved</code> 为 <strong>default 空实现</strong>：既有 Listener 实现<strong>零破坏</strong>（不覆写即无回调面变化）；也可经 <code>addRemoveListener(Listener)</code> 独立注册（与 <code>addListener</code> 两注册口独立，onChanged/onRemoved 各走各的广播面；弱引用持有——匿名实例请保持外部引用）。静默路径（UPLOADING 不可移除、已移除条目）不通知；<code>clearFinished</code> / <code>setFormValue</code> 依旧不通知（列表成员整批变化/值级复位）。</p>
+<p><strong>拒绝归因</strong>：逐文件拒绝经 <code>addRejectListener(BiConsumer&lt;File, RejectReason&gt;)</code> 回调归因（<code>removeRejectListener</code> 注销）——<code>RejectReason.OVER_LIMIT</code>（超限拒绝，<code>addFiles</code> 返回值口径不变：仍只计超限被拒数）与 <code>RejectReason.FILTERED_OUT</code>（acceptFilter 滤除，「滤除忽略」口径不变）。<strong>选择文件 / 拖入 / 编程式追加三路径同源归因</strong>（W13-T4 三拒绝点单点汇入）。</p>
+<p><strong>合成回显（收窄「不伪造条目」裁定）</strong>：<code>addUploadedItem(String name, long size)</code> 登记即 SUCCESS 的合成条目——<strong>回显服务端已有附件</strong>用例（如详情页打开即见历史附件）。<strong>绕过 dispatch</strong>：不触发 <code>handler.upload</code>（无传输语义）、不触发 <code>onChanged</code>（计数经 <code>getFileCount()</code> 等拉取口对账）；name null/空串、size 负值抛 IAE。既有「不伪造条目」裁定（<code>setFormValue</code> 边界）自此<strong>收窄：程序回显口除外</strong>——size 由调用方定格、「假名触发传输」的状态机破坏面不存在。</p>
+<pre><code>import org.swelement.ui.AstUpload;
+import java.io.File;
+
+AstUpload upload = new AstUpload();
+// 强引用持有（弱引用多播）——匿名实例请保持外部引用
+AstUpload.Listener onRemove = new AstUpload.Listener() {
+    public void onChanged(AstUpload.Item item) { /* 移除监听只关心 onRemoved */ }
+    public void onRemoved(AstUpload.Item item) { /* 行内 × 与程序 remove 双路均回调（EDT） */ }
+};
+upload.addRemoveListener(onRemove);
+java.util.function.BiConsumer&lt;File, AstUpload.RejectReason&gt; onReject =
+        (f, reason) -&gt; { /* reason = OVER_LIMIT / FILTERED_OUT（三路径归因） */ };
+upload.addRejectListener(onReject);
+upload.addUploadedItem("服务端附件-已归档.pdf", 128 * 1024);   // 合成 SUCCESS 条目（绕过 dispatch）
+upload.removeRemoveListener(onRemove);   // 成对注销</code></pre>
+<h2>setEnabled 级联与拖入禁用契约（W13-T4）</h2>
+<p><code>setEnabled(false)</code> 级联三面：「选择文件」「清除已完成」按钮同禁（头部状态同步按组件级 enabled 重算——级联压过 syncHeader 写回）、拖入拒绝导入（<code>importData</code> 启用门返回 false）。<strong>契约声明（写死）</strong>：</p>
+<ul>
+<li><code>canImport</code> 判定<strong>只看 flavor</strong>、与组件启用态无关——禁用下拖入光标仍显示「可落放」（Swing 光标由 canImport 驱动，组件不伪造拒绝光标），实际落放被 <code>importData</code> 拒绝（不入队）；</li>
+<li>拖入高亮与禁用同口径——禁用期间 dragEnter 不点亮；若拖入中途（高亮已点亮时）被 <code>setEnabled(false)</code>，已点亮高亮<strong>不立刻熄灭</strong>（禁用只拦新增点亮），dragExit/drop 的既有撤除路径仍在——<strong>高亮自愈</strong>，不滞留到下一次交互。</li>
+</ul>
 <h2>线程纪律</h2>
 <ul>
 <li>handler 回调（<code>cb.progress/success/failure</code>）可来自任意线程——组件内部经</li>

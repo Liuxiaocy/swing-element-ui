@@ -194,8 +194,9 @@ public class AstSlider extends AstInteractiveComponent {
     private boolean wheelEnabled = true;
 
     /**
-     * 设置滚轮调值开关（II4）：开启时组件<b>聚焦</b>状态下滚轮 ±1 调值
-     * （上滚=增、下滚=减，钳制语义同 setValue）。默认 true；未聚焦不响应（防误触）。
+     * 设置滚轮调值开关（II4）：开启时组件<b>聚焦</b>状态下滚轮每档 ±{@link #setStep(double) step}
+     * 调值（上滚=增、下滚=减，钳制语义同 setValue；step 默认 1——与旧版 ±1 逐位一致）。
+     * 默认 true；未聚焦不响应（防误触）。
      *
      * @param enabled true 开启
      */

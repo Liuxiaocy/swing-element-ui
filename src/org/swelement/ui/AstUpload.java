@@ -78,6 +78,13 @@ import java.util.TooManyListenersException;
  * 时边框高亮（primary 派生描边 1px→2px + 浅 primary 底，Animator 150ms 过渡），drop
  * 追加队列（统一走 addFiles：过滤/限额/守卫同口径）。头部「选择文件」按钮 →
  * {@code JFileChooser}（多选、FILES_ONLY、acceptFilter 应用）。
+ * <p><b>禁用级联契约（W13-T4，声明面）</b>：{@code canImport} 判定<b>只看 flavor</b>、
+ * 与组件启用态无关——禁用下拖入光标仍显示「可落放」（Swing 光标由 canImport 驱动，
+ * 组件不伪造拒绝光标），实际落放被 {@code importData} 的启用门拒绝（返回 false 不入队）；
+ * 拖入高亮与禁用同口径——禁用期间 dragEnter 不点亮；若拖入中途（高亮已点亮时）被
+ * {@code setEnabled(false)}，已点亮高亮不立刻熄灭（禁用只拦新增点亮），dragExit/drop
+ * 的既有撤除路径仍然在列——高亮自愈，不滞留到下一次交互。
+ * {@link #setEnabled(boolean)} 级联其余面（pickBtn/clearBtn/syncHeader 写回）见该方法 javadoc。
  *
  * <p><b>限额与过滤</b>：{@link #setLimit}（0 = 无限制，默认）超限追加被拒——拒绝数由
  * {@link #addFiles} 返回（spec §7-3「返回被拒数」条款，故 addFiles 返回 int 而非 void）；

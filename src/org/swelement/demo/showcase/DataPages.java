@@ -922,6 +922,42 @@ public final class DataPages {
         });
         p.add(row(AstMessages.get("demo.upload.summary-row-label"), summary,
                 lbl(AstMessages.get("demo.upload.summary-hint"))));
+        // ---- W13-T4 交付面：onRemoved 移除回调（推翻「移除不触发」——行内 × 与程序
+        //      remove(Item) 双路同源；UPLOADING/已移除等静默路径不通知）+ RejectReason
+        //      拒绝归因（addFiles 超限 OVER_LIMIT / acceptFilter 滤除 FILTERED_OUT——
+        //      点「再添加示例文件」超限或「类型过滤演示」滤除即见）+ addUploadedItem
+        //      合成回显（登记即 SUCCESS、绕过 dispatch——不触发 handler 与 onChanged）----
+        final JLabel w13UplEcho = lbl(AstMessages.get("demo.upload.w13-init"));
+        final AstUpload.Listener w13Removed = new AstUpload.Listener() {
+            public void onChanged(AstUpload.Item item) { /* 移除监听只关心 onRemoved */ }
+            public void onRemoved(AstUpload.Item item) {
+                w13UplEcho.setText(AstMessages.getFmt("demo.upload.w13-removed", item.getName()));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        upload.putClientProperty("demo.a5.w13Removed", w13Removed);
+        upload.addRemoveListener(w13Removed);
+        final java.util.function.BiConsumer<File, AstUpload.RejectReason> onW13Reject =
+                new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
+            public void accept(File f, AstUpload.RejectReason reason) {
+                w13UplEcho.setText(AstMessages.getFmt("demo.upload.w13-reject",
+                        f.getName(), reason.name()));
+            }
+        };
+        upload.putClientProperty("demo.a5.w13Reject", onW13Reject);
+        upload.addRejectListener(onW13Reject);
+        AstButton w13EchoBtn = new AstButton(AstMessages.get("demo.upload.w13-echo-btn"));
+        w13EchoBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                upload.addUploadedItem(AstMessages.getFmt("demo.upload.w13-echo-name",
+                        System.currentTimeMillis() % 1000), 128 * 1024);
+                // 合成条目绕过 dispatch（onChanged 不触发）——计数经拉取口对账
+                w13UplEcho.setText(AstMessages.getFmt("demo.upload.w13-echo-done",
+                        Integer.valueOf(upload.getFileCount())));
+            }
+        });
+        p.add(row(AstMessages.get("demo.upload.w13-row-label"), w13EchoBtn, w13UplEcho));
+        p.add(row(null, lblWrap(AstMessages.get("demo.upload.w13-hint"))));
         return p;
     }
     private static JComponent demoBarcode() {

@@ -36,6 +36,19 @@ rate.setReadOnly(true);   // 展示态，交互无效
 float v = rate.getValue();
 ```
 
+## 只读展示值（W13-T3）
+
+只读态下 `setDisplayValue(float)` 设置**展示覆盖值**：[0, max] 内任意小数合法——写入独立字段（另立存储、绕过 `setValue` 的 0.5 步进校验；非只读态调用、值越界或 NaN 抛 IAE）。绘制按半星粒度取档（3.7 → 三颗全星 + 第四颗半星，与 3.5 真值逐像素一致），AccessibleName 精确展示任意小数（「3.7 星」）。`getValue()` / `getFormValue()` 不受影响（仍返回真实评分值）；退出只读（`setReadOnly(false)`）联动清除展示覆盖。
+
+```java
+import org.swelement.ui.AstRate;
+
+AstRate rate = new AstRate(5, false, 5f);
+rate.setReadOnly(true);
+rate.setDisplayValue(3.7f);   // 展示 3.7（半星取档绘制）；真实评分仍 5（getFormValue() == "5"）
+rate.setReadOnly(false);      // 退出只读：展示覆盖联动清除，回真实值 5
+```
+
 ## 星大小与档位
 
 `setStarSize` 直接指定像素（12-48）；`setSize` 按档位取星大小 30 / 24 / 18。
@@ -79,7 +92,8 @@ String value = rate.getFormValue();   // "5"
 | setValue | 设置评分值（越界或不符合步进抛 IAE，触发监听器） | float v | void |
 | addValueListener / removeValueListener | 注册 / 注销评分变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;Float&gt; l | void |
 | setValueListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener | Consumer&lt;Float&gt; l | void |
-| setReadOnly | 设置只读模式 | boolean ro | void |
+| setReadOnly | 设置只读模式（false 联动清除 setDisplayValue 展示覆盖） | boolean ro | void |
+| setDisplayValue | 只读展示值（W13-T3：[0,max] 任意小数另立存储——绕过 setValue 0.5 步进断言；绘制半星取档、a11y 精确展示；真实评分与表单值不受影响；非只读态调用/越界/NaN 抛 IAE） | float v | void |
 | setStarSize | 设置星星像素大小（越界抛 IAE） | int s | void |
 | setSize | 尺寸档位（星大小 30 / 24 / 18；int 或 SizeTier 枚举） | int t 或 SizeTier tier | void |
 | getFormValue | 表单取值（整数不带小数点，半星一位小数） | — | String |

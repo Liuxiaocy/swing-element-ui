@@ -942,6 +942,40 @@ public final class InputPages {
                 row(null, c1, c2, c3, c4, c5)
         ));
 
+        // ---- Group 多选族（W13-T5）：分号拼接串约定（getSelectedItems/setSelectedItems）+
+        //      达限阻断（setMax 后超额勾选被静默拦截——组值不变、回调不触发）+ 整组回调；
+        //      Group 不入 FormValueProvider 面（AstForm 取值不收 Group——W13 登记）----
+        final AstCheckbox.Group w13Grp = new AstCheckbox.Group();
+        AstCheckbox w13g1 = new AstCheckbox(AstMessages.get("demo.checkbox.w13-op-a"));
+        AstCheckbox w13g2 = new AstCheckbox(AstMessages.get("demo.checkbox.w13-op-b"));
+        AstCheckbox w13g3 = new AstCheckbox(AstMessages.get("demo.checkbox.w13-op-c"));
+        w13Grp.add(w13g1);
+        w13Grp.add(w13g2);
+        w13Grp.add(w13g3);
+        w13Grp.setMax(2);   // 达限：已选 2 件再勾第 3 件被阻断（无状态变化 → 回调不触发）
+        final JLabel w13GrpEcho = lbl(AstMessages.get("demo.checkbox.w13-init"));
+        final java.util.function.Consumer<String> onW13Grp = new java.util.function.Consumer<String>() {
+            public void accept(String items) {
+                w13GrpEcho.setText(AstMessages.getFmt("demo.checkbox.w13-echo",
+                        items == null || items.isEmpty() ? "''" : items));
+            }
+        };
+        // A5 弱引用纪律：Group 非 JComponent（无 client property 口）——强持挂首成员组件上
+        // （生命周期 = 面板；组监听表为弱引用，匿名实例无外部强引用会被 GC 后静默失效）
+        w13g1.putClientProperty("demo.a5.w13GrpEcho", onW13Grp);
+        w13Grp.addChangeListener(onW13Grp);
+        AstButton w13GrpFill = new AstButton(AstMessages.get("demo.checkbox.w13-fill"));
+        w13GrpFill.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 分号串回填：列出的勾选、未列出的取消（整组替换语义；达限项静默不生效）
+                w13Grp.setSelectedItems(AstMessages.get("demo.checkbox.w13-op-a")
+                        + ";" + AstMessages.get("demo.checkbox.w13-op-c"));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.checkbox.w13-tip"),
+                row(null, w13g1, w13g2, w13g3, w13GrpFill, w13GrpEcho)
+        ));
+
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
         AstCheckbox tierCb = new AstCheckbox(AstMessages.get("demo.checkbox.tier"));
         AstCheckbox tierCbBtn = new AstCheckbox(AstMessages.get("demo.checkbox.tier-btn"));
@@ -1006,6 +1040,38 @@ public final class InputPages {
         p.add(ShowcaseSections.themeCompare("AstRadio", new Supplier<JComponent>() {
             public JComponent get() { return radioCompareUnit(); }
         }));
+
+        // ---- 整组回调 + 索引口（W13-T2）：addChangeListener 回新选中件（互斥落定后触发；
+        //      clearSelection/取消因无「新选中件」不回调）；setSelectedIndex 经成员
+        //      setSelected(true) 通道（互斥与回调同源）；getSelectedIndex 与 getSelected()
+        //      的 null 口径互补——无选中 -1 ----
+        final AstRadio.Group w13g = new AstRadio.Group();
+        AstRadio w13r1 = new AstRadio(AstMessages.get("demo.radio.w13-opt-a"));
+        AstRadio w13r2 = new AstRadio(AstMessages.get("demo.radio.w13-opt-b"));
+        AstRadio w13r3 = new AstRadio(AstMessages.get("demo.radio.w13-opt-c"));
+        w13g.add(w13r1);
+        w13g.add(w13r2);
+        w13g.add(w13r3);
+        final JLabel w13GEcho = lbl(AstMessages.get("demo.radio.w13-init"));
+        final java.util.function.Consumer<AstRadio> onW13Group = new java.util.function.Consumer<AstRadio>() {
+            public void accept(AstRadio r) {
+                w13GEcho.setText(AstMessages.getFmt("demo.radio.w13-echo", r.getText(),
+                        Integer.valueOf(w13g.getSelectedIndex())));
+            }
+        };
+        // A5 弱引用纪律：Radio.Group 非 JComponent（无 client property 口）——强持挂首成员
+        // 单选钮上（生命周期 = 面板；组监听表为弱引用，详 demoMentions）
+        w13r1.putClientProperty("demo.a5.w13GroupEcho", onW13Group);
+        w13g.addChangeListener(onW13Group);
+        AstButton w13Pick = new AstButton(AstMessages.get("demo.radio.w13-pick"));
+        w13Pick.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13g.setSelectedIndex(0);   // 索引口：越界抛 IndexOutOfBoundsException 且不改组状态
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.radio.w13-tip"),
+                row(null, w13r1, w13r2, w13r3, w13Pick, w13GEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstRadio 页）：普通组（选中）/ 按钮样式组。 */
@@ -1071,6 +1137,17 @@ public final class InputPages {
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.tri-state.form-tip"),
                 row(null, tsForm, tsCycle, tsFill, tsEcho)
         ));
+
+        // ---- 文本形态（W13-T3）：text 构造 / setText 换标签——方框靠左 + 右侧标签文本
+        //      （首选宽随文本拓宽），AccessibleName 合成「标签，状态名」；null 归一空串
+        //      回无标签形态（既有 24×24 口径零变化）----
+        AstTriStateCheckBox w13t1 = new AstTriStateCheckBox(AstMessages.get("demo.tri-state.w13-text"));
+        w13t1.setState(AstTriStateCheckBox.State.INDETERMINATE);
+        AstTriStateCheckBox w13t2 = new AstTriStateCheckBox();
+        w13t2.setText(AstMessages.get("demo.tri-state.w13-text-swap"));
+        p.add(section(AstMessages.get("demo.tri-state.w13-section"),
+                row(null, w13t1, w13t2, lbl(AstMessages.get("demo.tri-state.w13-hint")))
+        ));
         return p;
     }
     /** 明暗对照单元（AstTriStateCheckBox 页）：未选 / 半选 / 全选三态。 */
@@ -1120,6 +1197,31 @@ public final class InputPages {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.switch.tip"),
                 row(null, pump, lbl(AstMessages.get("demo.switch.pump")), swEcho)));
+
+        // ---- 翻转前拦截（W13-T3）：setBeforeChange 谓词入参=拟翻转目标态，返回 false 否决
+        //      当次翻转（状态/回调均不变）——前三路（鼠标点击/拖拽落定/键盘）受拦；
+        //      程序式 setSelected/setFormValue 不受约束；veto ≠ 禁用（单次否决，enabled 不变）----
+        final AstSwitch w13Guard = new AstSwitch();
+        w13Guard.setSelected(true);
+        final JLabel w13GuardEcho = lbl(AstMessages.get("demo.switch.w13-init"));
+        w13Guard.setBeforeChange(new java.util.function.Predicate<Boolean>() {
+            public boolean test(Boolean target) {
+                boolean allow = !target;   // 拟翻转「开」一律拦截：单次否决，状态停原侧
+                w13GuardEcho.setText(AstMessages.get(allow
+                        ? "demo.switch.w13-allow" : "demo.switch.w13-veto"));
+                return allow;
+            }
+        });
+        AstButton w13ProgOn = new AstButton(AstMessages.get("demo.switch.w13-prog"));
+        w13ProgOn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13Guard.setSelected(true);   // 程序式：不经拦截窗口，照常翻转
+                w13GuardEcho.setText(AstMessages.get("demo.switch.w13-prog-echo"));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.switch.w13-tip"),
+                row(null, w13Guard, w13ProgOn, w13GuardEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstSwitch 页）：开 / 关 / 禁用。 */
@@ -1163,6 +1265,39 @@ public final class InputPages {
         // ---- 高级交互（2026-10-23 二期）提示节 ----
         p.add(section(AstMessages.get("demo.slider.advint-title"),
                 lbl(AstMessages.get("demo.slider.advint-hint"))));
+
+        // ---- 步进单元 + 运行时值域（W13-T2，推翻 W11「构造定格」）：setStep 键盘 ←/→ ±step、
+        //      ↑ ±10·step、滚轮每档 ±step（step 默认 1 与旧版逐位一致）；setMin/setMax 运行时
+        //      改界——越界旧值经 setValue 通道重钳+圆点重定位（界内同值短路不误触监听器）；
+        //      getValueIsAdjusting 仅鼠标拖拽路径置位（Swing 同名惯例）----
+        final AstSlider w13s = new AstSlider(0, 100, 90);
+        final JLabel w13sEcho = lbl(AstMessages.get("demo.slider.w13-init"));
+        w13s.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent e) {
+                w13sEcho.setText(AstMessages.getFmt("demo.slider.w13-value",
+                        Integer.valueOf(w13s.getValue()),
+                        AstMessages.get(w13s.getValueIsAdjusting()
+                                ? "demo.slider.w13-adjusting" : "demo.slider.w13-idle")));
+            }
+        });
+        AstButton w13Step = new AstButton(AstMessages.get("demo.slider.w13-step"));
+        w13Step.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13s.setStep(5);   // <= 0 抛 IAE；非整数步进每键就近取整落 int 值域
+                w13sEcho.setText(AstMessages.getFmt("demo.slider.w13-step-echo",
+                        String.valueOf(w13s.getStep())));
+            }
+        });
+        AstButton w13Range = new AstButton(AstMessages.get("demo.slider.w13-range"));
+        w13Range.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13s.setMin(20);   // 构造定格推翻：运行时改界，旧值 90 → 重钳 80（echo 见回调）
+                w13s.setMax(80);
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.slider.w13-tip"),
+                row(null, fixed(w13s, 220, 36), w13Step, w13Range, w13sEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstSlider 页）：正常 / 禁用两枚滑块。 */
@@ -1210,6 +1345,24 @@ public final class InputPages {
         // ---- 高级交互（2026-10-23 二期）提示节 ----
         p.add(section(AstMessages.get("demo.rate.advint-title"),
                 lbl(AstMessages.get("demo.rate.advint-hint"))));
+
+        // ---- 只读展示值（W13-T3）：setDisplayValue 另立存储——[0,max] 任意小数（绕过
+        //      setValue 的 0.5 步进断言；NaN/越界 IAE），绘制按半星粒度取档、a11y 精确展示
+        //      任意小数；真实评分与表单值不受影响；非只读态调用 IAE，退出只读联动清除覆盖 ----
+        final AstRate w13dv = new AstRate(5, false, 5f);
+        w13dv.setReadOnly(true);
+        final JLabel w13dvEcho = lbl(AstMessages.get("demo.rate.w13-init"));
+        AstButton w13dvBtn = new AstButton(AstMessages.get("demo.rate.w13-show"));
+        w13dvBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13dv.setDisplayValue(3.7f);   // 3.7 → 三颗全星 + 第四颗半星（与 3.5 真值同绘）
+                w13dvEcho.setText(AstMessages.getFmt("demo.rate.w13-echo",
+                        String.valueOf(w13dv.getValue())));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.rate.w13-tip"),
+                row(null, w13dv, w13dvBtn, w13dvEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstRate 页）：整数 / 半星 / 只读三枚评分。 */
@@ -1480,6 +1633,44 @@ public final class InputPages {
         cal.addDateListener(onCalDate);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.calendar.tip"),
                 row(null, calEcho)));
+
+        // ---- 显示月口 + 月份监听 + 周起始 + 日期标记（W13-T5）：addMonthChangeListener 回
+        //      (old, new) YearMonth——四向导航与 setDisplayedMonth 单点派发；
+        //      setDisplayedMonth 直达显示月；setFirstDayOfWeek 表头自该日起重排+首日偏移重算；
+        //      setDateMarkers 日期键圆点标记（周起始切换导致格位变化时随日期移位；null 清除）----
+        final AstCalendar w13cal = new AstCalendar();
+        java.time.LocalDate w13Today = java.time.LocalDate.now();
+        java.util.Map<java.time.LocalDate, AstCalendar.Marker> w13Marks =
+                new java.util.LinkedHashMap<java.time.LocalDate, AstCalendar.Marker>();
+        w13Marks.put(w13Today, new AstCalendar.Marker(new Color(0x2E, 0x7D, 0x32)));
+        w13Marks.put(w13Today.plusDays(3), new AstCalendar.Marker(new Color(0xC6, 0x28, 0x28)));
+        w13cal.setDateMarkers(w13Marks);   // 防御性拷贝（后续调用方改动不影响组件）
+        final JLabel w13CalEcho = lbl(AstMessages.get("demo.calendar.w13-init"));
+        final java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth> onW13Month =
+                new java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>() {
+            public void accept(java.time.YearMonth oldYm, java.time.YearMonth newYm) {
+                w13CalEcho.setText(AstMessages.getFmt("demo.calendar.w13-month",
+                        oldYm.toString(), newYm.toString()));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        w13cal.putClientProperty("demo.a5.w13MonthEcho", onW13Month);
+        w13cal.addMonthChangeListener(onW13Month);
+        AstButton w13Next = new AstButton(AstMessages.get("demo.calendar.w13-next"));
+        w13Next.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13cal.setDisplayedMonth(w13cal.getDisplayedYearMonth().plusMonths(1));
+            }
+        });
+        AstButton w13Monday = new AstButton(AstMessages.get("demo.calendar.w13-monday"));
+        w13Monday.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w13cal.setFirstDayOfWeek(java.util.Calendar.MONDAY);   // 超出 1..7 抛 IAE
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.calendar.w13-tip"),
+                row(null, w13cal, w13Next, w13Monday, w13CalEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstCalendar 页）：默认选中今天的日历面板。 */
@@ -2002,6 +2193,47 @@ public final class InputPages {
                 row(null, w9PhoneBtn, w9RemoveBtn, w9AddBtn, w9ServerBtn, w9ServerClearBtn, w9LocateBtn, w9ValsBtn)
         ));
 
+        // ---- 字段规则整体替换 + 值变化监听（W13-T1）：setFieldRules 以新规则数组整体替换
+        //      addField 登记的规则（非追加——旧规则全部退场；既有错误态同步清除：错误行/
+        //      红框/getErrors 聚合一并消失）；addFieldChangeListener 对适配表内字段
+        //      （AstInput/AstTextArea/AstAutoComplete/AstSwitch/AstCheckbox/
+        //      AstTriStateCheckBox/AstRate 七类）值变化回调 (label, 新值)——裸件与未适配件
+        //      （AstSelect/AstInputNumber/AstDatePicker 等）不触发（javadoc 口径写死）----
+        final AstForm w13Form = new AstForm();
+        final String w13LotLabel = AstMessages.get("demo.form.w13-label");
+        AstInput w13Lot = new AstInput(AstMessages.get("demo.form.w13-ph"));
+        w13Lot.setColumns(14);
+        w13Form.addField(w13LotLabel, w13Lot, new AstForm.MaxLengthRule(8));
+        final JLabel w13FEcho = lbl(AstMessages.get("demo.form.w13-echo-init"));
+        final java.util.function.BiConsumer<String, String> onW13Field =
+                new java.util.function.BiConsumer<String, String>() {
+            public void accept(String label, String value) {
+                w13FEcho.setText(AstMessages.getFmt("demo.form.w13-change", label,
+                        value == null || value.isEmpty() ? "''" : value));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        w13Form.putClientProperty("demo.a5.w13FieldEcho", onW13Field);
+        w13Form.addFieldChangeListener(onW13Field);
+        final AstButton w13Rules = new AstButton(AstMessages.get("demo.form.w13-rules-btn"));
+        w13Rules.addActionListener(new java.awt.event.ActionListener() {
+            private boolean strict;
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                strict = !strict;
+                if (strict) {
+                    // 整体替换：MaxLengthRule(8) → 必填 + 工号正则（旧规则全部退场，错误态同步清除）
+                    w13Form.setFieldRules(w13LotLabel, new AstForm.RequiredRule(),
+                            new AstForm.RegexRule("^W\\d{4}$", AstMessages.get("demo.form.w13-lot-rule")));
+                } else {
+                    w13Form.setFieldRules(w13LotLabel, new AstForm.MaxLengthRule(8));
+                }
+                w13FEcho.setText(AstMessages.get("demo.form.w13-rules-echo"));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.form.w13-tip"),
+                row(null, w13Form, w13Rules, w13FEcho)
+        ));
+
         // ---- 展示矩阵（T2 试点）：尺寸档位 + 明暗对照
         //     （交互演示省略：上方表单已带「校验」按钮与结果回显）----
         AstForm tierForm = new AstForm();
@@ -2119,6 +2351,26 @@ public final class InputPages {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.dynamicform.w9-tip"),
                 row(null, rmSpec, rebuild, w9Echo)
+        ));
+
+        // ---- 值变化联动监听（W13-T1 继承口径）：addFieldChangeListener 对 build/rebuild
+        //      展开的字段同样按类型挂适配器——已适配七类（AstInput/AstCheckbox 等）变化回显
+        //      (label, 新值)；AstSelect/AstInputNumber/AstDatePicker 等未适配件不触发
+        //      （适配表与「不触发的组件」清单见 AstForm.addFieldChangeListener javadoc；
+        //      removeFieldSpec+rebuild 重建后适配器随新字段行重新挂载，监听续用）----
+        final JLabel w13dynEcho = lbl(AstMessages.get("demo.dynamicform.w13-echo-init"));
+        final java.util.function.BiConsumer<String, String> onW13Dyn =
+                new java.util.function.BiConsumer<String, String>() {
+            public void accept(String label, String value) {
+                w13dynEcho.setText(AstMessages.getFmt("demo.dynamicform.w13-echo", label,
+                        value == null || value.isEmpty() ? "''" : value));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        form.putClientProperty("demo.a5.w13DynEcho", onW13Dyn);
+        form.addFieldChangeListener(onW13Dyn);
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.dynamicform.w13-tip"),
+                row(null, w13dynEcho)
         ));
         return p;
     }

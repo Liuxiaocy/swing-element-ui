@@ -520,10 +520,13 @@ public class AstDynamicForm extends AstForm {
      * <p>实现 {@link FormValueProvider} 全量委托 AstUpload——AstForm 的取值/校验/
      * reset/初值口径与裸 AstUpload 字段逐位一致；{@link #getField(String)} 对 UPLOAD
      * 字段解包返回 AstUpload 本体。
-     * <p><b>刷新触发边界</b>（AstUpload Listener 契约）：remove/clearFinished 为列表
-     * 成员变化不触发 Listener——摘要行在这两路后的下一次监听触发前可能短暂滞后；
-     * 表单值与队列摘要 API（getFileCount/getFailedCount/getFileNames）为拉取口径，
-     * 恒即时正确。
+     * <p><b>刷新触发边界</b>（AstUpload Listener 契约，W13-T4 起对齐 onRemoved 新契约）：
+     * 本单元格监听器实现 {@code onChanged} + {@code onRemoved} 双路——登记/状态转移/进度
+     * 走 onChanged，条目移除（行内 × 与程序 {@link AstUpload#remove(Item)} 双路同源）走
+     * W13-T4 推翻落地的 {@link AstUpload.Listener#onRemoved}，摘要行两路即时跟随；
+     * {@code clearFinished}/{@code setFormValue} 依旧不通知（列表成员整批变化/值级复位）——
+     * 摘要行滞后至下一次监听触发；表单值与队列摘要 API（getFileCount/getFailedCount/
+     * getFileNames）为拉取口径，恒即时正确。
      */
     private final class UploadFieldCell extends JPanel implements FormValueProvider {
         /** 上传组件本体（字段的实际输入组件）。 */
@@ -542,6 +545,9 @@ public class AstDynamicForm extends AstForm {
             add(summaryLabel, BorderLayout.SOUTH);
             upload.addListener(new AstUpload.Listener() {
                 public void onChanged(AstUpload.Item item) { syncSummary(); }
+                // W13-T4 推翻「移除不触发」：remove 双路（行内 × / 程序 remove）另经 onRemoved
+                // 通知——摘要行同步跟随（不覆写则移除后「N 个文件」滞后至下一次 onChanged）
+                public void onRemoved(AstUpload.Item item) { syncSummary(); }
             });
             syncSummary();   // defaultValue 预置名不产生队列条目 → 初态不渲染；真实入队由监听刷新
         }

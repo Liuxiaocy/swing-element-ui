@@ -39,7 +39,8 @@ upload.clearFinished();   // 清除已完成（终态）条目
 - **终态封印**：条目达 SUCCESS/FAILED/CANCELED 后，任何迟到的 progress/success/
   failure 一律忽略（已移除条目的迟到回调同样忽略）；
 - **转换规则**：`cancel` 仅 UPLOADING 有效；`retry` 仅 FAILED 有效；`remove` 仅
-  非 UPLOADING 可移除（上传中不可移除）——非法状态转换全部静默忽略；
+  非 UPLOADING 可移除（上传中不可移除）——非法状态转换全部静默忽略（移除本身
+  自 W13-T4 起经 `onRemoved` 通知，见下节）；
 - **暂停/恢复**：`setUploadHandler(null)` 置空后登记挂起 WAITING（暂停语义）；
   置回非 null 时全部 WAITING 立即 dispatch（恢复）；
 - **失败原因**：`cb.failure(reason)` 的 reason 显示在行内状态图标 tooltip
@@ -85,7 +86,62 @@ getFormValue 同源口径，列表无损承载），分号串切分膨胀的边�
   仅用于表单值回显与必填校验，**不重建队列条目**（`addFiles` 要求文件真实
   存在，表单回填的文件名本地往往无对应文件；真实文件仍须经 `addFiles`
   入队，入队后待补名被真实条目取代）。null / 空段（";;"）按无名字处理；
-  不触发 Listener（与 remove/clearFinished 口径一致）。
+  不触发 Listener（W13-T4 起 remove 已改经 onRemoved 通知；clearFinished/
+  setFormValue 依旧不通知）。
+
+## 移除通知与拒绝归因（W13-T4，两处推翻声明）
+
+**移除通知（推翻「移除不触发」裁定）**：`remove(Item)`——行内 × 按钮与程序调用
+**双路同源**——自 W13-T4 起经 `Listener.onRemoved(Item)` 通知。`onRemoved` 为
+**default 空实现**：既有 Listener 实现**零破坏**（不覆写即无回调面变化）；
+也可经 `addRemoveListener(Listener)` 独立注册（与 `addListener` 两注册口独立，
+onChanged/onRemoved 各走各的广播面；弱引用持有——匿名实例请保持外部引用）。
+静默路径（UPLOADING 不可移除、已移除条目）不通知；`clearFinished` /
+`setFormValue` 依旧不通知（列表成员整批变化/值级复位）。
+
+**拒绝归因**：逐文件拒绝经 `addRejectListener(BiConsumer<File, RejectReason>)`
+回调归因（`removeRejectListener` 注销）——`RejectReason.OVER_LIMIT`（超限拒绝，
+`addFiles` 返回值口径不变：仍只计超限被拒数）与 `RejectReason.FILTERED_OUT`
+（acceptFilter 滤除，「滤除忽略」口径不变）。**选择文件 / 拖入 / 编程式追加
+三路径同源归因**（W13-T4 三拒绝点单点汇入）。
+
+**合成回显（收窄「不伪造条目」裁定）**：`addUploadedItem(String name, long size)`
+登记即 SUCCESS 的合成条目——**回显服务端已有附件**用例（如详情页打开即见历史
+附件）。**绕过 dispatch**：不触发 `handler.upload`（无传输语义）、不触发
+`onChanged`（计数经 `getFileCount()` 等拉取口对账）；name null/空串、size 负值
+抛 IAE。既有「不伪造条目」裁定（`setFormValue` 边界）自此**收窄：程序回显口
+除外**——size 由调用方定格、「假名触发传输」的状态机破坏面不存在。
+
+```java
+import org.swelement.ui.AstUpload;
+import java.io.File;
+
+AstUpload upload = new AstUpload();
+// 强引用持有（弱引用多播）——匿名实例请保持外部引用
+AstUpload.Listener onRemove = new AstUpload.Listener() {
+    public void onChanged(AstUpload.Item item) { /* 移除监听只关心 onRemoved */ }
+    public void onRemoved(AstUpload.Item item) { /* 行内 × 与程序 remove 双路均回调（EDT） */ }
+};
+upload.addRemoveListener(onRemove);
+java.util.function.BiConsumer<File, AstUpload.RejectReason> onReject =
+        (f, reason) -> { /* reason = OVER_LIMIT / FILTERED_OUT（三路径归因） */ };
+upload.addRejectListener(onReject);
+upload.addUploadedItem("服务端附件-已归档.pdf", 128 * 1024);   // 合成 SUCCESS 条目（绕过 dispatch）
+upload.removeRemoveListener(onRemove);   // 成对注销
+```
+
+## setEnabled 级联与拖入禁用契约（W13-T4）
+
+`setEnabled(false)` 级联三面：「选择文件」「清除已完成」按钮同禁（头部状态
+同步按组件级 enabled 重算——级联压过 syncHeader 写回）、拖入拒绝导入
+（`importData` 启用门返回 false）。**契约声明（写死）**：
+
+- `canImport` 判定**只看 flavor**、与组件启用态无关——禁用下拖入光标仍显示
+  「可落放」（Swing 光标由 canImport 驱动，组件不伪造拒绝光标），实际落放被
+  `importData` 拒绝（不入队）；
+- 拖入高亮与禁用同口径——禁用期间 dragEnter 不点亮；若拖入中途（高亮已点亮时）
+  被 `setEnabled(false)`，已点亮高亮**不立刻熄灭**（禁用只拦新增点亮），
+  dragExit/drop 的既有撤除路径仍在——**高亮自愈**，不滞留到下一次交互。
 
 ## 线程纪律
 

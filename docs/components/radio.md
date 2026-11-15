@@ -53,6 +53,25 @@ AstRadio.Group g = new AstRadio.Group();
 g.add(r1); g.add(r2); g.add(r3);
 ```
 
+## 整组回调与索引口（W13-T2）
+
+`Group.addChangeListener` 在组内任一成员**成为选中件**时回调新选中的单选按钮（互斥落定后触发——覆盖成员自身 `setSelected(true)` 与 `setSelectedIndex` 两条路径；`clearSelection` 与取消选中因无「新选中件」不回调；重复选中同一件不重复触发）。`setSelectedIndex(index)` 经成员既有 `setSelected(true)` 通道——互斥与整组回调同源；索引越界抛 `IndexOutOfBoundsException` 且不改组状态。`getSelectedIndex()` 返回当前选中件索引（add 顺序），无选中 -1（与 `getSelected()` 的 null 口径互补）。回调入参与监听器均为弱引用纪律（匿名 lambda 请保持外部引用；null 监听器抛 IAE）。
+
+```java
+import org.swelement.ui.AstRadio;
+
+AstRadio.Group g = new AstRadio.Group();
+g.add(new AstRadio("白班"));
+g.add(new AstRadio("中班"));
+g.add(new AstRadio("夜班"));
+java.util.function.Consumer<AstRadio> onShift =
+        r -> System.out.println(r.getText() + " · 索引 " + g.getSelectedIndex());   // 强引用持有（弱引用多播）
+g.addChangeListener(onShift);
+g.setSelectedIndex(0);              // 索引口：互斥与回调同源（回调 r=白班）
+int idx = g.getSelectedIndex();     // 0；无选中时 -1
+g.removeChangeListener(onShift);    // 注销（null/未注册无操作）
+```
+
 ## Radio 属性
 
 | 参数 | 说明 | 类型 | 可选值 | 默认值 |
@@ -66,3 +85,7 @@ g.add(r1); g.add(r2); g.add(r3);
 |------|------|
 | `void setButtonStyle(boolean on)` | 启用/关闭按钮样式 |
 | `boolean isButtonStyle()` | 是否处于按钮样式 |
+| `void addChangeListener(Consumer<AstRadio> l)` | 整组选中变化监听（W13-T2）：成员成为选中件时回调新选中件（互斥落定后；clearSelection/取消不回调；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用） |
+| `void removeChangeListener(Consumer<AstRadio> l)` | 注销整组监听（null/未注册无操作） |
+| `void setSelectedIndex(int index)` | 按索引选中（W13-T2；经成员 setSelected(true) 通道——互斥与回调同源；越界抛 IndexOutOfBoundsException 且不改组状态） |
+| `int getSelectedIndex()` | 当前选中件索引（add 顺序）；无选中 -1（与 getSelected() 的 null 口径互补） |

@@ -57,10 +57,26 @@ String v = done.getFormValue();          // "true" / "false" / "null"
 java.util.Map<String, String> values = form.getValues();   // 含 "子项完成度"="null"
 ```
 
+## 文本形态（W13-T3）
+
+`AstTriStateCheckBox(String text)` 构造**带标签形态**——方框靠左 + 右侧标签文本（首选宽随文本拓宽、高度仍 24）；`setText(String)` 运行时换标签，null 归一空串即回无标签形态（既有 24×24 口径零变化；`getText()` 恒非 null）。AccessibleName 合成规则（W13-T3 写死）：无标签为纯三态状态键（与 W13-T3 之前口径零变化）；有标签合成「标签，状态名」（AstCheckbox 同款）——a11y 读屏同时获知语义与状态。
+
+```java
+import org.swelement.ui.AstTriStateCheckBox;
+
+AstTriStateCheckBox cb = new AstTriStateCheckBox("子项完成");   // 带标签构造（null 归一空串）
+cb.setState(AstTriStateCheckBox.State.INDETERMINATE);   // 标签与半选视觉并存
+cb.setText("终检确认");   // 运行时换标签（联动 AccessibleName 重合成+重排版重绘）
+cb.setText(null);         // null 归一空串：回无标签 24×24 形态
+```
+
 ## 方法
 
 | 方法 | 说明 |
 |---|---|
+| `AstTriStateCheckBox(String text)` | 带标签构造（W13-T3；方框靠左+右侧文本，首选宽随文本拓宽；null 归一空串） |
+| `getText()` | 标签文本（恒非 null——null 入参已归一空串） |
+| `setText(String)` | 设置标签文本（W13-T3：null 归一空串回无标签形态；联动 AccessibleName 重合成；同值短路） |
 | `getState()` | 当前三态（不为 null） |
 | `setState(State)` | 直接设置（绕过点击循环；null 忽略；变化时通知 ItemListener） |
 | `isSelected()` | 仅 SELECTED 为 true（覆写基类二值语义） |
