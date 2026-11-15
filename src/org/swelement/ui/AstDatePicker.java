@@ -20,7 +20,9 @@ import java.util.function.Supplier;
 
 /**
  * 日期选择器 — Element UI DatePicker 的 Java 实现。
- * 点击输入框弹出日历卡片，支持月份切换、今日高亮、选中日期。
+ * 点击输入框弹出日历卡片，支持月份切换、今日高亮、选中日期；
+ * W12-T4 起支持粒度面板（{@link #setPickerType(PickerType)}：月/年/周）与
+ * 触发框直输（{@link #setEditable(boolean)}，ENTER 经 setFormValue 通道解析落值）。
  *
  * 单值用法：
  *   AstDatePicker dp = new AstDatePicker();
@@ -32,6 +34,13 @@ import java.util.function.Supplier;
  *   rp.setRangeMode(true);
  *   rp.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));  // end&lt;start 自动交换
  *   LocalDate[] range = rp.getDateRange();                                 // {start, end}
+ *
+ * 粒度（W12-T4，单值通道）：
+ *   AstDatePicker mp = new AstDatePicker();
+ *   mp.setPickerType(AstDatePicker.PickerType.MONTH);   // 月面板，值 "YYYY-MM"
+ *   mp.setPickerType(AstDatePicker.PickerType.YEAR);    // 年面板（12 年跨段），值 "yyyy"
+ *   mp.setPickerType(AstDatePicker.PickerType.WEEK);    // 周面板（ISO 周行），值 "YYYY-Www"
+ *   mp.setEditable(true);                               // 直输：ENTER 经 setFormValue 解析落值
  *
  * 设计：
  *  - 触发框：AstButton 风格，显示 YYYY-MM-DD（区间模式显示 "start  至  end"，未选侧显示 placeholder）。
@@ -405,6 +414,75 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         return false;
     }
 
+    // ===================== W12-T4 粒度（PickerType） =====================
+
+    /**
+     * 选择粒度（W12-T4）：单值模式面板与值序列化随粒度变化。
+     * <ul>
+     *   <li>{@link #DAY} —— 日面板（默认，行为零破坏），值 "YYYY-MM-DD"</li>
+     *   <li>{@link #MONTH} —— 月面板（12 格年网格），值 "YYYY-MM"</li>
+     *   <li>{@link #YEAR} —— 年面板（12 格跨段网格），值 "yyyy"</li>
+     *   <li>{@link #WEEK} —— 周面板（日网格 + ISO 周数列，周行点击整周选定），
+     *       值 ISO "YYYY-Www"（weekBasedYear + weekOfWeekBasedYear）</li>
+     * </ul>
+     */
+    public enum PickerType { DAY, MONTH, YEAR, WEEK }
+
+    /** 当前粒度（默认 DAY 零破坏）。 */
+    private PickerType pickerType = PickerType.DAY;
+    /** MONTH 面板（show 期间非 null；自检探针）。 */
+    MonthPanel monthPanel;
+    /** YEAR 面板（show 期间非 null；自检探针）。 */
+    YearPanel yearPanel;
+    /** WEEK 面板（show 期间非 null；自检探针）。 */
+    WeekPanel weekPanel;
+    /** 周面板左侧 ISO 周数列宽（px）。 */
+    static final int WEEK_COL_W = 30;
+
+    /**
+     * 设置选择粒度（W12-T4）：面板、键盘形态与值序列化随粒度变化。
+     * <p><b>既有选中不丢</b>（最小破坏）：切换粒度保留当前选中 {@link LocalDate}，
+     * 仅显示/表单值序列化按新粒度重新格式化（如 2026-08-21 在 MONTH 下读作 "2026-08"）。
+     * 开着的弹层立即收起（下次打开按新粒度装配面板）。粒度仅作用于单值通道——
+     * 区间模式设置后对表单值/面板无影响（javadoc 写死）。</p>
+     *
+     * @param type 粒度，不能为 null
+     * @throws IllegalArgumentException 如果 type 为 null
+     */
+    public void setPickerType(PickerType type) {
+        if (type == null) throw new IllegalArgumentException("type must not be null");
+        this.pickerType = type;
+        updateInvokerText();
+        repaintPanels();
+        if (open) hideDatePicker();   // 下次打开按新粒度装配面板
+    }
+
+    /**
+     * @return 当前粒度（默认 {@link PickerType#DAY}）
+     */
+    public PickerType getPickerType() { return pickerType; }
+
+    /**
+     * 按当前粒度格式化选中值（getFormValue 单值通道与触发框显示共用同一公式）：
+     * DAY "YYYY-MM-DD" / MONTH "YYYY-MM" / YEAR "yyyy" / WEEK ISO "YYYY-Www"。
+     *
+     * @param d 代表日（非 null）
+     * @return 粒度序列化串
+     */
+    private String formatValue(LocalDate d) {
+        switch (pickerType) {
+            case MONTH:
+                return String.format("%04d-%02d", d.getYear(), d.getMonthValue());
+            case YEAR:
+                return String.format("%04d", d.getYear());
+            case WEEK:
+                java.time.temporal.WeekFields wf = java.time.temporal.WeekFields.ISO;
+                return String.format("%04d-W%02d", d.get(wf.weekBasedYear()), d.get(wf.weekOfWeekBasedYear()));
+            default:
+                return formatDate(d);
+        }
+    }
+
     // ===================== 单值 API =====================
 
     /**
@@ -443,7 +521,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     /**
-     * 获取表单值。单值模式返回 "YYYY-MM-DD"，区间模式返回 "start~end"。
+     * 获取表单值。单值模式按粒度返回：DAY "YYYY-MM-DD" / MONTH "YYYY-MM" /
+     * YEAR "yyyy" / WEEK ISO "YYYY-Www"；区间模式返回 "start~end"（不受粒度影响）。
      *
      * @return 表单值字符串，未选中时返回空字符串
      */
@@ -453,10 +532,12 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             if (!endSelected) return formatDate(startDate) + RANGE_SEP_VALUE;
             return formatDate(startDate) + RANGE_SEP_VALUE + formatDate(endDate);
         }
-        return selectedDate == null ? "" : selectedDate.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
+        return selectedDate == null ? "" : formatValue(selectedDate);
     }
     /**
-     * 设置表单值。支持 "YYYY-MM-DD" 格式，区间模式支持 "~"、显示分隔符（随 locale）或「至」。
+     * 设置表单值。单值模式按粒度解析：DAY "YYYY-MM-DD"、MONTH "YYYY-MM"（落该月 1 日）、
+     * YEAR "yyyy"（落 1 月 1 日）、WEEK ISO "YYYY-Www"（落该周代表日）；解析失败 → 清空
+     * （原通道口径）。区间模式支持 "~"、显示分隔符（随 locale）或「至」（不受粒度影响）。
      *
      * @param v 表单值字符串，null 或空字符串表示清除
      */
@@ -482,7 +563,28 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             } catch (Exception e) { clear(); }
             return;
         }
-        try { setDate(LocalDate.parse(v.trim())); } catch (Exception e) { clear(); }
+        try {
+            switch (pickerType) {
+                case MONTH:
+                    setDate(java.time.YearMonth.parse(v.trim()).atDay(1));
+                    break;
+                case YEAR:
+                    setDate(LocalDate.of(Integer.parseInt(v.trim()), 1, 1));
+                    break;
+                case WEEK: {
+                    String[] pp = v.trim().split("-W");
+                    int y = Integer.parseInt(pp[0].trim());
+                    int w = Integer.parseInt(pp[1].trim());
+                    java.time.temporal.WeekFields wf = java.time.temporal.WeekFields.ISO;
+                    // 1 月 4 日恒在 ISO 周 1：以它为锚改周字段，保留锚的星期序（周代表日任意日可）
+                    setDate(LocalDate.of(y, 1, 4).with(wf.weekBasedYear(), y).with(wf.weekOfWeekBasedYear(), w));
+                    break;
+                }
+                default:
+                    setDate(LocalDate.parse(v.trim()));
+                    break;
+            }
+        } catch (Exception e) { clear(); }
     }
     /**
      * 设置无效状态（表单校验失败）。显示红色边框（danger 派生墨——Wave3 ⑥：对 fillBlank
@@ -532,6 +634,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
     private void applyTier() {
         invoker.setSize(tier);
+        if (editor != null) editor.setSize(tier);   // W12-T4：直输编辑框同档位
     }
 
     /**
@@ -602,9 +705,32 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         }
     }
 
-    /** 键位动作分发（未开/区间模式静默——range 键位延后）。 */
+    /** 键位动作分发（未开/区间模式静默——range 键位延后；W12-T4 起按粒度分流：
+     *  月面板 ←→ 列翻 ±1 月 / ↑↓ 行翻 ±3 月 / PgUp·PgDn 年翻；年面板同构年步长 ±1/±3/±12；
+     *  周面板复用日游标 ←→ ±1 日 / ↑↓ ±7 日 / Enter 选定游标周）。 */
     private void runKbdAction(int idx) {
         if (!open || rangeMode) return;
+        if (pickerType == PickerType.MONTH) {
+            if (idx == 0) moveKbdMonths(-1);
+            else if (idx == 1) moveKbdMonths(1);
+            else if (idx == 2) moveKbdMonths(-3);
+            else if (idx == 3) moveKbdMonths(3);
+            else if (idx == 4) moveKbdYears(-1);
+            else if (idx == 5) moveKbdYears(1);
+            else commitKbdPick();
+            return;
+        }
+        if (pickerType == PickerType.YEAR) {
+            if (idx == 0) moveKbdYears(-1);
+            else if (idx == 1) moveKbdYears(1);
+            else if (idx == 2) moveKbdYears(-3);
+            else if (idx == 3) moveKbdYears(3);
+            else if (idx == 4) moveKbdYears(-12);
+            else if (idx == 5) moveKbdYears(12);
+            else commitKbdPick();
+            return;
+        }
+        if (pickerType == PickerType.WEEK && idx == 6) { commitKbdPick(); return; }
         if (idx == 0) moveKbdDay(-1);
         else if (idx == 1) moveKbdDay(1);
         else if (idx == 2) moveKbdDay(-7);
@@ -625,6 +751,20 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         syncViewToKbd();
     }
 
+    /** 键盘移月（W12-T4 月面板游标：±1 月列翻 / ±3 月行翻——flipKbdMonth 同形态带日同移）。 */
+    private void moveKbdMonths(int months) {
+        kbdActiveDay = kbdBase().plusMonths(months);
+        syncViewToKbd();
+    }
+
+    /** 键盘移年（W12-T4 月/年面板游标：±1 年 / ±3 年 / ±12 年跨段——日钳月长同 flipKbdMonth）。 */
+    private void moveKbdYears(int years) {
+        LocalDate b = kbdBase();
+        LocalDate m = b.plusYears(years);
+        kbdActiveDay = m.withDayOfMonth(Math.min(b.getDayOfMonth(), m.lengthOfMonth()));
+        syncViewToKbd();
+    }
+
     /** PgUp/PgDn 翻月（激活日随月同移，日钳月长）。 */
     private void flipKbdMonth(int delta) {
         LocalDate b = kbdBase();
@@ -633,9 +773,15 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         syncViewToKbd();
     }
 
-    /** 激活日出视图月 → 翻到激活日所在月并重绘。 */
+    /** 激活日出视图月/年/页 → 翻到激活日所在视图并重绘（W12-T4 按粒度联动对应面板）。 */
     private void syncViewToKbd() {
-        if (kbdActiveDay.getMonth() != calendarPanel.viewMonth.getMonth()
+        if (pickerType == PickerType.MONTH) {
+            if (monthPanel != null && monthPanel.viewYear != kbdActiveDay.getYear()) {
+                monthPanel.viewYear = kbdActiveDay.getYear();
+            }
+        } else if (pickerType == PickerType.YEAR) {
+            if (yearPanel != null) yearPanel.ensureYearVisible(kbdActiveDay.getYear());
+        } else if (kbdActiveDay.getMonth() != calendarPanel.viewMonth.getMonth()
                 || kbdActiveDay.getYear() != calendarPanel.viewMonth.getYear()) {
             calendarPanel.viewMonth = kbdActiveDay.withDayOfMonth(1);
         }
@@ -646,6 +792,17 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private void commitKbdDay() {
         if (kbdActiveDay == null) kbdActiveDay = kbdBase();
         onDayClick(kbdActiveDay, calendarPanel);
+    }
+
+    /** Enter 选定游标（W12-T4 非日粒度：月 → 该月 1 日 / 年 → 1 月 1 日 / 周 → 游标日为周代表）。 */
+    private void commitKbdPick() {
+        if (kbdActiveDay == null) kbdActiveDay = kbdBase();
+        switch (pickerType) {
+            case MONTH: onMonthPick(kbdActiveDay.withDayOfMonth(1)); return;
+            case YEAR:  onYearPick(LocalDate.of(kbdActiveDay.getYear(), 1, 1)); return;
+            case WEEK:  onWeekPick(kbdActiveDay); return;
+            default:    commitKbdDay(); return;
+        }
     }
 
     /**
@@ -673,8 +830,25 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             // 阴影外扩的总 bounds，内容区被压缩 16px —— 单值模式日历右侧 8px 被裁掉
             // （左边距 8px、右边贴边的不对称观感）；区间模式右面板折行到不可见第二行。
         } else {
-            calendarPanel.updateView();
-            cc.add(calendarPanel, BorderLayout.CENTER);
+            // W12-T4：面板按粒度装配（默认 DAY 零变化；MONTH/YEAR 十二格网格、WEEK 周行网格）
+            switch (pickerType) {
+                case MONTH:
+                    monthPanel = new MonthPanel(viewBase());
+                    cc.add(monthPanel, BorderLayout.CENTER);
+                    break;
+                case YEAR:
+                    yearPanel = new YearPanel(viewBase());
+                    cc.add(yearPanel, BorderLayout.CENTER);
+                    break;
+                case WEEK:
+                    weekPanel = new WeekPanel(viewBase());
+                    cc.add(weekPanel, BorderLayout.CENTER);
+                    break;
+                default:
+                    calendarPanel.updateView();
+                    cc.add(calendarPanel, BorderLayout.CENTER);
+                    break;
+            }
         }
         if (rangeMode) freezeRangePrefForSession(); // 必须先于 popup.show：冻结若加宽，先同步落位再定位
         if (!rangeMode) kbdActiveDay = selectedDate != null ? selectedDate : LocalDate.now();   // W3-3：单值模式键位游标初始化
@@ -728,6 +902,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         hoverDate = null;
         kbdActiveDay = null;          // W3-3：游标随弹层清（防陈旧）
         uninstallKbdBindings();       // W3-3：键位随弹层摘
+        monthPanel = null;            // W12-T4：粒度面板随弹层清（防陈旧；探针经局部引用断言）
+        yearPanel = null;
+        weekPanel = null;
     }
 
     /**
@@ -744,10 +921,11 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
     // ==================== A2：禁用生效 ====================
 
-    /** A2：禁用级联触发框；禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。 */
+    /** A2：禁用级联触发框（含 W12-T4 直输编辑框）；禁用瞬间开着的弹层立即收起。值设置不受禁用影响（表单只读回填场景）。 */
     @Override public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         invoker.setEnabled(enabled);
+        if (editor != null) editor.setEnabled(enabled);
         if (!enabled && open) hideDatePicker();
     }
 
@@ -800,16 +978,96 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     boolean isDateDisabled(LocalDate d) { return disabledDatePredicate != null && disabledDatePredicate.test(d); }
 
     /**
-     * 更新触发框显示文案。区间模式显示 "start  至  end"，单值模式显示日期或占位文字。
+     * 更新触发框显示文案。区间模式显示 "start  至  end"；单值模式按粒度显示
+     * （{@link #formatValue}）或占位文字；直输编辑框（{@link #setEditable(boolean)}）
+     * 显示态同步回写。
      */
     private void updateInvokerText() {
+        String text;
         if (rangeMode) {
             String s = startSelected ? formatDate(startDate) : placeholder;
             String e = endSelected ? formatDate(endDate) : placeholder;
-            invoker.setText(s + rangeSepDisplay() + e);
+            text = s + rangeSepDisplay() + e;
         } else {
-            invoker.setText(selectedDate != null ? formatDate(selectedDate) : placeholder);
+            text = selectedDate != null ? formatValue(selectedDate) : placeholder;
         }
+        invoker.setText(text);
+        if (editor != null) editor.setText(text);   // 直输编辑框显示态同步（程序写值后回写规范格式）
+    }
+
+    // ==================== W12-T4 setEditable 直输 ====================
+
+    /** 直输开关（默认 false——按钮触发框零破坏）。 */
+    private boolean editable = false;
+    /** 直输编辑框（setEditable(true) 首次启用时创建；替换 AstButton 挂 BorderLayout.CENTER）。 */
+    private AstInput editor;
+    /** 编辑框内层文本域（JTextField 原生 action 通道挂接点）。 */
+    private javax.swing.JTextField editorField;
+
+    /**
+     * 开启/关闭触发框直输（W12-T4）：开启后触发框由 AstButton 替换为 {@link AstInput}
+     * 编辑框（同档位高度），键入 + ENTER 经 {@link #setFormValue(String)} 既有解析通道
+     * 落值（非法文本 → 清空，原 catch→clear 口径）；点击编辑框仍开合弹层。
+     * 程序写值路径经 {@link #updateInvokerText()} 同步回写编辑框显示态。
+     *
+     * @param b true 开启直输
+     */
+    public void setEditable(boolean b) {
+        if (this.editable == b) return;
+        this.editable = b;
+        if (editor == null) createEditor();
+        if (editable) {
+            remove(invoker);
+            add(editor, BorderLayout.CENTER);
+        } else {
+            remove(editor);
+            add(invoker, BorderLayout.CENTER);
+        }
+        editor.setSize(tier);
+        updateInvokerText();   // 编辑框显示态按当前值/占位同步
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * @return 是否开启直输（默认 false）
+     */
+    public boolean isEditable() { return editable; }
+
+    /** 创建直输编辑框（惰性；ENTER → {@link #commitDirectInput()}，点击 → 开合弹层）。 */
+    private void createEditor() {
+        editor = new AstInput(placeholder);
+        editor.setSize(tier);
+        editorField = findTextField(editor);
+        if (editorField != null) {
+            editorField.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) { commitDirectInput(); }
+            });
+        }
+        editor.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) {
+                if (AstDatePicker.this.isEnabled()) toggle();   // A2 禁用门同口径
+            }
+        });
+    }
+
+    /** 直输 ENTER 落值：文本交 {@link #setFormValue(String)} 既有解析通道（:463 复挂——粒度自适应、非法清空）。 */
+    private void commitDirectInput() {
+        if (editorField == null) return;
+        setFormValue(editorField.getText());
+        updateInvokerText();   // 编辑框回写规范格式（或占位）
+    }
+
+    /** 递归找容器内首个 JTextField（AstTreeSelect.findEditor 同法收窄）。 */
+    private static javax.swing.JTextField findTextField(Container c) {
+        for (Component cc : c.getComponents()) {
+            if (cc instanceof javax.swing.JTextField) return (javax.swing.JTextField) cc;
+            if (cc instanceof Container) {
+                javax.swing.JTextField r = findTextField((Container) cc);
+                if (r != null) return r;
+            }
+        }
+        return null;
     }
 
     /** 触发框当前显示文案（供自检/文档核对「至」分隔符）。 */
@@ -836,12 +1094,56 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     }
 
     /**
-     * 刷新所有日历面板的显示。
+     * 刷新所有日历面板的显示（W12-T4：粒度面板一并重绘）。
      */
     private void repaintPanels() {
         if (calendarPanel != null) calendarPanel.repaint();
         if (leftPanel != null) leftPanel.repaint();
         if (rightPanel != null) rightPanel.repaint();
+        if (monthPanel != null) monthPanel.repaint();
+        if (yearPanel != null) yearPanel.repaint();
+        if (weekPanel != null) weekPanel.repaint();
+    }
+
+    /** 视图基日（W12-T4 粒度面板初始视图）：选中日 → 今日。 */
+    private LocalDate viewBase() { return selectedDate != null ? selectedDate : LocalDate.now(); }
+
+    /**
+     * 粒度选值落点（W12-T4，月面板/键盘 Enter 汇聚——onDayClick 单值分支同形态）：
+     * 记代表日 + 触发框回显 + 双通道回调 + 收起弹层。
+     *
+     * @param representative 代表日（MONTH = 该月 1 日）
+     */
+    void onMonthPick(LocalDate representative) {
+        selectedDate = representative;
+        calendarPanel.viewMonth = representative;   // 日面板视图同步（切回 DAY 所见即所得）
+        updateInvokerText();
+        if (dateChangeListener != null) dateChangeListener.accept(representative);                                 // legacy 槽先（原体）
+        for (java.util.function.Consumer<LocalDate> l : dateChangeListeners.snapshot()) l.accept(representative);   // A5 多播
+        repaintPanels();
+        hideDatePicker();
+    }
+
+    /** 粒度选值落点（年面板/键盘）：代表日 = 该年 1 月 1 日，其余同 {@link #onMonthPick}。 */
+    void onYearPick(LocalDate representative) {
+        selectedDate = representative;
+        calendarPanel.viewMonth = representative;
+        updateInvokerText();
+        if (dateChangeListener != null) dateChangeListener.accept(representative);
+        for (java.util.function.Consumer<LocalDate> l : dateChangeListeners.snapshot()) l.accept(representative);
+        repaintPanels();
+        hideDatePicker();
+    }
+
+    /** 粒度选值落点（周面板/键盘）：代表日 = 被点击/游标日（表单值 = 该日 ISO 周），其余同上。 */
+    void onWeekPick(LocalDate representative) {
+        selectedDate = representative;
+        calendarPanel.viewMonth = representative.withDayOfMonth(1);
+        updateInvokerText();
+        if (dateChangeListener != null) dateChangeListener.accept(representative);
+        for (java.util.function.Consumer<LocalDate> l : dateChangeListeners.snapshot()) l.accept(representative);
+        repaintPanels();
+        hideDatePicker();
     }
 
     /**
@@ -1229,6 +1531,381 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             if (d != null) { AstDatePicker.this.onDayClick(d, this); return; }
             int footY = footerTopY();
             if (y >= footY && y < footY + FOOTER_H) { AstDatePicker.this.onDayClick(LocalDate.now(), this); }
+        }
+    }
+
+    // ==================== W12-T4 粒度面板（MONTH/YEAR 十二格 + WEEK 周行） ====================
+    /**
+     * 十二格网格面板骨架（MONTH/YEAR 共用）：外框/表头/导航与 {@link CalendarPanel}
+     * 同一视觉语言（fillBlank 底 + controlBorder 圆角框 + 粗体表头 + chevron 导航 +
+     * 选中格 endpointBg 实心白字 S-2 语言），网格区 3 列 × 4 行 = 12 格。
+     */
+    private abstract class TwelveGridPanel extends JPanel {
+        /** 表头文案（MONTH = 年份数字 / YEAR = 跨段区间，纯数字 locale 无关）。 */
+        abstract String headerText();
+
+        /** 导航箭头步长（年；MONTH ±1 / YEAR ±12）。 */
+        abstract void nav(int years);
+
+        /** 格文案。 */
+        abstract String cellLabel(int i);
+
+        /** 格是否命中当前选中。 */
+        abstract boolean isCellSelected(int i);
+
+        /** 格是否为「今天」所在格（todayInk 提示）。 */
+        abstract boolean isCellToday(int i);
+
+        /** 格选定（落值 + 回调 + 收起由 onXxxPick 承接）。 */
+        abstract void pick(int i);
+
+        /**
+         * 构造：面板不透明关闭（弹层底透出），点击走 {@link #handleClick(int, int)}
+         * （自检与鼠标共用同一入口，CalendarPanel 同口径）。
+         */
+        TwelveGridPanel() {
+            setOpaque(false);
+            setLayout(new BorderLayout());
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
+            });
+        }
+
+        /** 网格左右留白（CalendarPanel.gridPad 同源公式）。 */
+        int gridPad() { return AstDatePicker.this.theme().getSpaceSm(); }
+
+        /** 网格行高（4 行均分日网格带 6×CELL_H）。 */
+        int gridCellH() { return CELL_H * 6 / 4; }
+
+        /** 网格列宽（3 列均分可用宽）。 */
+        int gridCellW() { return (Math.max(CAL_W, getWidth()) - 2 * gridPad()) / 3; }
+
+        /** 面板首选尺寸（与日面板同箱：宽 CAL_W、高含底部栏条带——视觉高度一致）。 */
+        @Override public Dimension getPreferredSize() {
+            return new Dimension(CAL_W, footerTopY() + FOOTER_H);
+        }
+
+        /** 点击命中：标题区导航（x<40 上月/上年，x>W-40 下月/下年）；网格区按格选定。 */
+        void handleClick(int x, int y) {
+            int W = getWidth();
+            if (y < HEADER_H) {
+                if (x < 40) { nav(-1); repaint(); return; }
+                if (x > W - 40) { nav(1); repaint(); return; }
+                return;
+            }
+            int bandY = HEADER_H + WEEKDAY_H;
+            int cellH = gridCellH(), cellW = gridCellW();
+            if (y >= bandY && y < bandY + 4 * cellH && x >= gridPad()) {
+                int col = (x - gridPad()) / cellW;
+                int row = (y - bandY) / cellH;
+                if (col >= 0 && col < 3 && row >= 0 && row < 4) { pick(row * 3 + col); repaint(); }
+            }
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            int W = getWidth(), H = getHeight();
+            Color bg = AstDatePicker.this.theme().getFillBlank();
+            Color borderC = AstDatePicker.this.theme().getControlBorder();
+            int r = AstDatePicker.this.theme().getRadiusBase() * 2;
+            RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, W - 1.5f, H - 1.5f, r, r);
+            g2.setColor(bg); g2.fill(rect);
+            g2.setColor(borderC); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
+
+            // Header（纯数字文案 locale 无关；AstCalendar 月头同式粗体居中）
+            String headerText = headerText();
+            g2.setColor(AstDatePicker.this.theme().getTextPrimary());
+            AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bg, "AstDatePicker 粒度面板表头");
+            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD));
+            FontMetrics hfm = g2.getFontMetrics();
+            int hx = (W - hfm.stringWidth(headerText)) / 2;
+            int hy = (HEADER_H - hfm.getHeight()) / 2 + hfm.getAscent();
+            g2.drawString(headerText, hx, hy);
+
+            // 月份导航 chevron（CalendarPanel 同款 16 栅格）
+            int navSize = 16;
+            int navY = (HEADER_H - navSize) / 2;
+            Graphics2D lg = (Graphics2D) g2.create();
+            lg.translate(16, navY);
+            AstIcon.paintIcon(lg, AstIcon.Type.CHEVRON_LEFT, AstDatePicker.this.theme().getTextRegular(), navSize, 0f);
+            lg.dispose();
+            Graphics2D rg = (Graphics2D) g2.create();
+            rg.translate(W - 16 - navSize, navY);
+            AstIcon.paintIcon(rg, AstIcon.Type.CHEVRON_RIGHT, AstDatePicker.this.theme().getTextRegular(), navSize, 0f);
+            rg.dispose();
+
+            // 12 格（3×4）：选中格 endpointBg 实心白字（S-2 语言）/ 今日格 todayInk / 普通格 textPrimary
+            int bandY = HEADER_H + WEEKDAY_H;
+            int cellH = gridCellH(), cellW = gridCellW();
+            g2.setFont(AstDatePicker.this.theme().getFontBase());
+            FontMetrics cfm = g2.getFontMetrics();
+            LocalDate today = LocalDate.now();
+            for (int i = 0; i < 12; i++) {
+                int cx = gridPad() + (i % 3) * cellW, cy = bandY + (i / 3) * cellH;
+                boolean sel = isCellSelected(i);
+                Color ink;
+                if (sel) {
+                    Color ep = AstDatePicker.this.endpointBg();
+                    g2.setColor(ep);
+                    g2.fill(new RoundRectangle2D.Float(cx + 2, cy + 2, cellW - 4, cellH - 4, 4, 4));
+                    ink = Color.WHITE;
+                    AstDatePicker.this.assertContrast(Color.WHITE, ep, "AstDatePicker 粒度选中格白字");
+                } else {
+                    g2.setColor(bg);
+                    g2.fill(new RoundRectangle2D.Float(cx + 2, cy + 2, cellW - 4, cellH - 4, 4, 4));
+                    ink = isCellToday(i) ? AstDatePicker.this.todayInk() : AstDatePicker.this.theme().getTextPrimary();
+                    AstDatePicker.this.assertContrast(ink, bg, "AstDatePicker 粒度格文字");
+                }
+                String label = cellLabel(i);
+                int tx = cx + (cellW - cfm.stringWidth(label)) / 2;
+                int ty = cy + (cellH - cfm.getHeight()) / 2 + cfm.getAscent();
+                g2.setColor(ink);
+                g2.drawString(label, tx, ty);
+            }
+            g2.dispose();
+        }
+
+        @Override public boolean contains(int x, int y) {
+            return x >= 0 && x < getWidth() && y >= 0 && y < getHeight();
+        }
+    }
+
+    /** 月面板（W12-T4）：显示年 12 个月格，选月 = 该月 1 日（值 "YYYY-MM"）。 */
+    final class MonthPanel extends TwelveGridPanel {
+        /** 显示年份（自检探针读：键盘跨年联动断言）。 */
+        int viewYear;
+
+        /** 以初始日所在年建面板。 */
+        MonthPanel(LocalDate init) { this.viewYear = init.getYear(); }
+
+        @Override String headerText() { return String.valueOf(viewYear); }
+
+        @Override void nav(int years) { viewYear += years; }
+
+        @Override String cellLabel(int i) { return AstMessages.getFmt("calendar.month.short", i + 1); }
+
+        @Override boolean isCellSelected(int i) {
+            return selectedDate != null && selectedDate.getYear() == viewYear
+                    && selectedDate.getMonthValue() == i + 1;
+        }
+
+        @Override boolean isCellToday(int i) {
+            LocalDate t = LocalDate.now();
+            return t.getYear() == viewYear && t.getMonthValue() == i + 1;
+        }
+
+        @Override void pick(int i) { onMonthPick(LocalDate.of(viewYear, i + 1, 1)); }
+    }
+
+    /** 年面板（W12-T4）：12 年跨段页（页首 = (年/12)×12），选年 = 1 月 1 日（值 "yyyy"）。 */
+    final class YearPanel extends TwelveGridPanel {
+        /** 页首年（自检探针读：键盘跨段联动断言）。 */
+        int pageStartYear;
+
+        /** 以初始日所在年定位页。 */
+        YearPanel(LocalDate init) { this.pageStartYear = (init.getYear() / 12) * 12; }
+
+        /** 游标年出页 → 翻到所在页（键盘跨段联动）。 */
+        void ensureYearVisible(int y) {
+            if (y < pageStartYear || y >= pageStartYear + 12) pageStartYear = (y / 12) * 12;
+        }
+
+        @Override String headerText() { return pageStartYear + " - " + (pageStartYear + 11); }
+
+        @Override void nav(int years) { pageStartYear += years; }
+
+        @Override String cellLabel(int i) { return String.valueOf(pageStartYear + i); }
+
+        @Override boolean isCellSelected(int i) {
+            return selectedDate != null && selectedDate.getYear() == pageStartYear + i;
+        }
+
+        @Override boolean isCellToday(int i) { return LocalDate.now().getYear() == pageStartYear + i; }
+
+        @Override void pick(int i) { onYearPick(LocalDate.of(pageStartYear + i, 1, 1)); }
+    }
+
+    /**
+     * 周面板（W12-T4）：日网格 + 左侧 ISO 周数列（提示列），点击任意日格 = 选定该日所在周
+     * （代表日 = 被点击日，值 = 该日 ISO "YYYY-Www"）。周内格（含相邻月溢出格）同周高亮。
+     */
+    final class WeekPanel extends JPanel {
+        /** 显示月份（自检探针读：点击坐标按视图月换算）。 */
+        final LocalDate viewMonth;
+        /** 当前悬停日（null = 无）。 */
+        private LocalDate hoverDay;
+        /** 面板自有动画管理器（弹层 reparent 后外部 anim 不达，CalendarPanel 同因）。 */
+        private final AnimationManager hoverAnim = new AnimationManager(this);
+
+        /** 以初始日所在月建面板。 */
+        WeekPanel(LocalDate init) {
+            this.viewMonth = init.withDayOfMonth(1);
+            setOpaque(false);
+            setLayout(new BorderLayout());
+            hoverAnim.register(DAY_HOVER, theme().getAnimFast(), Easing::easeInOut);
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent e) { handleClick(e.getX(), e.getY()); }
+                @Override public void mouseExited(MouseEvent e) { hoverDay = null; hoverAnim.goTo(DAY_HOVER, 0f); }
+            });
+            addMouseMotionListener(new MouseMotionAdapter() {
+                @Override public void mouseMoved(MouseEvent e) {
+                    LocalDate d = dateAt(e.getX(), e.getY());
+                    if (d == null ? hoverDay == null : d.equals(hoverDay)) return;
+                    hoverDay = d;
+                    hoverAnim.go(DAY_HOVER, hoverAnim.getProgress(DAY_HOVER), d == null ? 0f : 1f);
+                }
+            });
+        }
+
+        /** 网格左右留白（CalendarPanel.gridPad 同源公式）。 */
+        int gridPad() { return AstDatePicker.this.theme().getSpaceSm(); }
+
+        /** 面板首选尺寸：日面板宽 + 周数列宽。 */
+        @Override public Dimension getPreferredSize() {
+            return new Dimension(CAL_W + WEEK_COL_W, footerTopY() + FOOTER_H);
+        }
+
+        /** 日网格区左缘 X（周数列之后）。 */
+        private int gridX() { return gridPad() + WEEK_COL_W; }
+
+        /** 坐标 → 日期（几何与 CalendarPanel.dateAt 同构，原点右移周数列）。 */
+        private LocalDate dateAt(int x, int y) {
+            if (y < HEADER_H + WEEKDAY_H || y >= HEADER_H + WEEKDAY_H + 6 * CELL_H) return null;
+            if (x < gridX()) return null;
+            int col = (x - gridX()) / CELL_W;
+            int row = (y - HEADER_H - WEEKDAY_H) / CELL_H;
+            if (col >= 0 && col < 7 && row >= 0 && row < 6) {
+                LocalDate first = viewMonth.withDayOfMonth(1);
+                LocalDate gridStart = first.minusDays(first.getDayOfWeek().getValue() % 7);
+                return gridStart.plusDays(row * 7 + col);
+            }
+            return null;
+        }
+
+        /** 点击：日格 → 选定所在周；标题区导航翻月。 */
+        void handleClick(int x, int y) {
+            int W = getWidth();
+            if (y < HEADER_H) return;   // 周面板不提供标题导航（视图月随代表值/键盘游标联动）
+            LocalDate d = dateAt(x, y);
+            if (d != null) { AstDatePicker.this.onWeekPick(d); }
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            int W = getWidth(), H = getHeight();
+            Color bg = AstDatePicker.this.theme().getFillBlank();
+            Color borderC = AstDatePicker.this.theme().getControlBorder();
+            int r = AstDatePicker.this.theme().getRadiusBase() * 2;
+            RoundRectangle2D rect = new RoundRectangle2D.Float(0.5f, 0.5f, W - 1.5f, H - 1.5f, r, r);
+            g2.setColor(bg); g2.fill(rect);
+            g2.setColor(borderC); g2.setStroke(new BasicStroke(1f)); g2.draw(rect);
+
+            // Header（日面板同键同式）
+            String headerText = AstMessages.getFmt("calendar.month.title",
+                    String.valueOf(viewMonth.getYear()), String.valueOf(viewMonth.getMonthValue()));
+            g2.setColor(AstDatePicker.this.theme().getTextPrimary());
+            AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextPrimary(), bg, "AstDatePicker 周面板表头");
+            g2.setFont(AstDatePicker.this.theme().getFontBase().deriveFont(Font.BOLD));
+            FontMetrics hfm = g2.getFontMetrics();
+            int hx = (W - hfm.stringWidth(headerText)) / 2;
+            int hy = (HEADER_H - hfm.getHeight()) / 2 + hfm.getAscent();
+            g2.drawString(headerText, hx, hy);
+
+            // Weekday row（右移周数列；CalendarPanel 同键现取）
+            g2.setFont(AstDatePicker.this.theme().getFontSmall());
+            FontMetrics wfm = g2.getFontMetrics();
+            g2.setColor(AstDatePicker.this.theme().getTextRegular());
+            AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker 周面板星期行");
+            for (int i = 0; i < 7; i++) {
+                String wl = weekdayLabel(i);
+                int cx = gridX() + i * CELL_W + (CELL_W - wfm.stringWidth(wl)) / 2;
+                int cy = HEADER_H + (WEEKDAY_H - wfm.getHeight()) / 2 + wfm.getAscent();
+                g2.drawString(wl, cx, cy);
+            }
+
+            // 周数列 + 日网格
+            LocalDate first = viewMonth.withDayOfMonth(1);
+            int firstDayOfWeek = first.getDayOfWeek().getValue() % 7;
+            LocalDate gridStart = first.minusDays(firstDayOfWeek);
+            java.time.temporal.WeekFields wf = java.time.temporal.WeekFields.ISO;
+            LocalDate hv = hoverDay;
+            float hoverP = hoverAnim.getProgress(DAY_HOVER);
+            g2.setFont(theme().getFontSmall());
+            FontMetrics wnm = g2.getFontMetrics();
+            for (int row = 0; row < 6; row++) {
+                LocalDate rowDate = gridStart.plusDays(row * 7);
+                int wn = rowDate.get(wf.weekOfWeekBasedYear());
+                // 周数列（提示信息，textRegular 保证可读）
+                String wnStr = String.valueOf(wn);
+                int wnx = (WEEK_COL_W - wnm.stringWidth(wnStr)) / 2;
+                int wny = HEADER_H + WEEKDAY_H + row * CELL_H + (CELL_H - wnm.getHeight()) / 2 + wnm.getAscent();
+                g2.setColor(AstDatePicker.this.theme().getTextRegular());
+                AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker 周数列");
+                g2.drawString(wnStr, wnx, wny);
+            }
+            g2.setFont(AstDatePicker.this.theme().getFontBase());
+            FontMetrics dfm = g2.getFontMetrics();
+            for (int row = 0; row < 6; row++) {
+                LocalDate rowDate = gridStart.plusDays(row * 7);
+                // 该周是否命中当前选中（代表日 ISO 周 == 本行 ISO 周 → 整周 endpointBg）
+                boolean rowSelected = selectedDate != null
+                        && rowDate.get(wf.weekBasedYear()) == selectedDate.get(wf.weekBasedYear())
+                        && rowDate.get(wf.weekOfWeekBasedYear()) == selectedDate.get(wf.weekOfWeekBasedYear());
+                for (int col = 0; col < 7; col++) {
+                    int idx = row * 7 + col;
+                    LocalDate cellDate = gridStart.plusDays(idx);
+                    int cellX = gridX() + col * CELL_W;
+                    int cellY = HEADER_H + WEEKDAY_H + row * CELL_H;
+                    boolean isCurrentMonth = cellDate.getMonth() == viewMonth.getMonth()
+                            && cellDate.getYear() == viewMonth.getYear();
+                    boolean isHovered = hoverP > 0.01f && hv != null && cellDate.equals(hv);
+                    Color ink;
+                    if (rowSelected) {
+                        Color ep = AstDatePicker.this.endpointBg();
+                        g2.setColor(ep);
+                        g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
+                        ink = Color.WHITE;
+                        AstDatePicker.this.assertContrast(Color.WHITE, ep, "AstDatePicker 周选中格白字");
+                    } else if (isHovered) {
+                        Color hvTint = lerp(bg, AstDatePicker.this.theme().getFillBase(), hoverP);
+                        g2.setColor(hvTint);
+                        g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
+                        ink = AstDatePicker.this.theme().getTextPrimary();
+                        AstDatePicker.this.assertContrast(ink, hvTint, "AstDatePicker 周格 hover");
+                    } else {
+                        g2.setColor(bg);
+                        g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
+                        ink = AstDatePicker.this.theme().getTextPrimary();
+                        AstDatePicker.this.assertContrast(ink, bg, "AstDatePicker 周格文字");
+                    }
+                    g2.setColor(isCurrentMonth || rowSelected ? ink : AstDatePicker.this.theme().getTextPlaceholder());
+                    String dayStr = String.valueOf(cellDate.getDayOfMonth());
+                    int dx = cellX + (CELL_W - dfm.stringWidth(dayStr)) / 2;
+                    int dy = cellY + (CELL_H - dfm.getHeight()) / 2 + dfm.getAscent();
+                    g2.drawString(dayStr, dx, dy);
+                }
+            }
+
+            // 键盘激活日环形（W3-3 同语言，原点右移）
+            if (AstDatePicker.this.kbdActiveDay != null) {
+                long kIdx = java.time.temporal.ChronoUnit.DAYS.between(gridStart, AstDatePicker.this.kbdActiveDay);
+                if (kIdx >= 0 && kIdx < 42) {
+                    int kRow = (int) (kIdx / 7), kCol = (int) (kIdx % 7);
+                    int kx = gridX() + kCol * CELL_W, ky2 = HEADER_H + WEEKDAY_H + kRow * CELL_H;
+                    g2.setColor(AstDatePicker.this.theme().getFocusRing());
+                    g2.setStroke(new BasicStroke(2f));
+                    g2.draw(new RoundRectangle2D.Float(kx + 1.5f, ky2 + 1.5f, CELL_W - 3, CELL_H - 3, 4, 4));
+                }
+            }
+            g2.dispose();
+        }
+
+        @Override public boolean contains(int x, int y) {
+            return x >= 0 && x < getWidth() && y >= 0 && y < getHeight();
         }
     }
 
@@ -2429,6 +3106,276 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                 } catch (Throwable t) { a5Err[0] = t; }
             }}); } catch (Throwable t) { a5Err[0] = t; }
             if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
+
+        // ==================== W12-T4：粒度（MONTH/YEAR/WEEK）+ setEditable 直输 ====================
+        {
+            // ---- ① 粒度枚举与值语义：默认 DAY 零破坏 / 切换保留选中 LocalDate / 序列化随粒度 ----
+            AstDatePicker gt = new AstDatePicker(LocalDate.of(2026, 8, 21));
+            assert gt.getPickerType() == AstDatePicker.PickerType.DAY : "默认粒度应为 DAY";
+            boolean gThrew = false;
+            try { gt.setPickerType(null); } catch (IllegalArgumentException e) { gThrew = true; }
+            assert gThrew : "setPickerType(null) 应抛 IAE";
+            gt.setPickerType(AstDatePicker.PickerType.MONTH);
+            assert gt.getPickerType() == AstDatePicker.PickerType.MONTH : "setPickerType 回读";
+            assert "2026-08".equals(gt.getFormValue()) : "MONTH 粒度表单值 YYYY-MM, got " + gt.getFormValue();
+            gt.setPickerType(AstDatePicker.PickerType.YEAR);
+            assert "2026".equals(gt.getFormValue()) : "YEAR 粒度表单值 yyyy, got " + gt.getFormValue();
+            gt.setPickerType(AstDatePicker.PickerType.WEEK);
+            String wVal = gt.getFormValue();
+            java.time.temporal.WeekFields wfIso = java.time.temporal.WeekFields.ISO;
+            String wExp = String.format("%04d-W%02d",
+                    LocalDate.of(2026, 8, 21).get(wfIso.weekBasedYear()),
+                    LocalDate.of(2026, 8, 21).get(wfIso.weekOfWeekBasedYear()));
+            assert wExp.equals(wVal) : "WEEK 粒度表单值 ISO YYYY-Www, got " + wVal + " exp " + wExp;
+            gt.setPickerType(AstDatePicker.PickerType.DAY);
+            assert "2026-08-21".equals(gt.getFormValue()) : "切回 DAY 序列化复原";
+            assert LocalDate.of(2026, 8, 21).equals(gt.getDate())
+                    : "粒度切换保留既有选中 LocalDate（最小破坏——javadoc 写死）";
+            // 区间模式不受粒度影响（粒度仅单值通道——javadoc 写死）
+            AstDatePicker gr = new AstDatePicker();
+            gr.setRangeMode(true);
+            gr.setPickerType(AstDatePicker.PickerType.MONTH);
+            gr.setDateRange(LocalDate.of(2026, 8, 5), LocalDate.of(2026, 8, 20));
+            assert "2026-08-05~2026-08-20".equals(gr.getFormValue())
+                    : "区间模式表单值不受粒度影响, got " + gr.getFormValue();
+
+            // ---- ② MONTH 粒度回填：YearMonth 解析 + 非法清空 ----
+            AstDatePicker gm = new AstDatePicker();
+            gm.setPickerType(AstDatePicker.PickerType.MONTH);
+            gm.setFormValue("2026-03");
+            assert LocalDate.of(2026, 3, 1).equals(gm.getDate()) : "MONTH 回填落该月 1 日";
+            assert "2026-03".equals(gm.getFormValue()) : "MONTH 回填往返";
+            gm.setFormValue("not-a-month");
+            assert gm.getFormValue().isEmpty() : "MONTH 非法回填清空（原通道口径）";
+            // YEAR 粒度回填
+            gm.setPickerType(AstDatePicker.PickerType.YEAR);
+            gm.setFormValue("2027");
+            assert LocalDate.of(2027, 1, 1).equals(gm.getDate()) : "YEAR 回填落 1 月 1 日";
+            assert "2027".equals(gm.getFormValue()) : "YEAR 回填往返";
+            gm.setFormValue("abcd");
+            assert gm.getFormValue().isEmpty() : "YEAR 非法回填清空";
+            // WEEK 粒度回填：ISO 周串 → 该周代表日 → 往返
+            gm.setPickerType(AstDatePicker.PickerType.WEEK);
+            gm.setFormValue("2026-W34");
+            assert wExp.equals(gm.getFormValue())
+                    : "WEEK 回填往返（2026-W34 → 代表日 → 2026-W34）, got " + gm.getFormValue();
+
+            // ---- ③ MONTH 面板：装配 + 月格点击落值（YYYY-MM）+ 离屏渲染 ----
+            final Throwable[] mpErr = {null};
+            final AstDatePicker mpDp = new AstDatePicker();
+            mpDp.setPickerType(AstDatePicker.PickerType.MONTH);
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker MONTH SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(mpDp); jf.validate();
+                        mpDp.showDatePicker();
+                        assert mpDp.isOpen() : "MONTH 弹层可开";
+                        assert mpDp.monthPanel != null : "MONTH 弹层应装配 MonthPanel";
+                        assert mpDp.monthPanel.getParent() != null : "MONTH 面板已挂入弹层内容区";
+                        // 离屏渲染：表头已绘制（年份数字头）
+                        mpDp.monthPanel.setSize(CAL_W, footerTopY() + FOOTER_H);
+                        java.awt.image.BufferedImage mimg = paintTo(mpDp.monthPanel);
+                        int mAlpha = (mimg.getRGB(CAL_W / 2, 20) >>> 24) & 0xFF;
+                        assert mAlpha > 100 : "MONTH 面板表头已渲染; alpha=" + mAlpha;
+                        // 点击 8 月格：3 列网格，col=(8-1)%3=1、row=(8-1)/3=2
+                        int cellW = (CAL_W - 2 * mpDp.monthPanel.gridPad()) / 3;
+                        int bandY = HEADER_H + WEEKDAY_H;
+                        int cellH = CELL_H * 6 / 4;
+                        int augCx = mpDp.monthPanel.gridPad() + 1 * cellW + cellW / 2;
+                        int augCy = bandY + 2 * cellH + cellH / 2;
+                        mpDp.monthPanel.handleClick(augCx, augCy);
+                        assert LocalDate.of(2026, 8, 1).equals(mpDp.getDate())
+                                : "点击 8 月格应选中 2026-08-01, got " + mpDp.getDate();
+                        assert "2026-08".equals(mpDp.getFormValue())
+                                : "选月后表单值 YYYY-MM, got " + mpDp.getFormValue();
+                        assert !mpDp.isOpen() : "选月后弹层收起";
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { mpErr[0] = t; }
+            }}); } catch (Throwable t) { mpErr[0] = t; }
+            if (mpErr[0] != null) throw new RuntimeException(mpErr[0]);
+
+            // ---- ④ MONTH 键盘：←→ 列翻 ±1 月 / ↑↓ 行翻 ±3 月 / PgDn 年翻 / Enter 选定（flip 形态）----
+            final AstDatePicker mk = new AstDatePicker(LocalDate.of(2026, 8, 21));
+            mk.setPickerType(AstDatePicker.PickerType.MONTH);
+            final LocalDate[] mkPicked = new LocalDate[1];
+            mk.addDateChangeListener(d -> mkPicked[0] = d);
+            final Throwable[] mkErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame jf = new JFrame("DatePicker MONTH kbd SC"); jf.setSize(700, 500); jf.setVisible(true);
+                        try {
+                            JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(mk); jf.validate();
+                            mk.showDatePicker();
+                            assert mk.isOpen() && mk.monthPanel != null : "MONTH 键盘前置";
+                            assert LocalDate.of(2026, 8, 21).equals(mk.getKeyboardActiveDay()) : "游标初始 = 选中日";
+                            mk.getActionMap().get("dpk-right").actionPerformed(new java.awt.event.ActionEvent(mk, 0, "dpk-right"));
+                            assert LocalDate.of(2026, 9, 21).equals(mk.getKeyboardActiveDay())
+                                    : "→ 列翻 +1 月, got " + mk.getKeyboardActiveDay();
+                            mk.getActionMap().get("dpk-down").actionPerformed(new java.awt.event.ActionEvent(mk, 0, "dpk-down"));
+                            assert LocalDate.of(2026, 12, 21).equals(mk.getKeyboardActiveDay())
+                                    : "↓ 行翻 +3 月, got " + mk.getKeyboardActiveDay();
+                            mk.getActionMap().get("dpk-right").actionPerformed(new java.awt.event.ActionEvent(mk, 0, "dpk-right"));
+                            assert LocalDate.of(2027, 1, 21).equals(mk.getKeyboardActiveDay())
+                                    : "跨年 +1 月, got " + mk.getKeyboardActiveDay();
+                            assert mk.monthPanel.viewYear == 2027 : "MONTH 视图年随游标联动, got " + mk.monthPanel.viewYear;
+                            mk.getActionMap().get("dpk-pgdn").actionPerformed(new java.awt.event.ActionEvent(mk, 0, "dpk-pgdn"));
+                            assert LocalDate.of(2028, 1, 21).equals(mk.getKeyboardActiveDay())
+                                    : "PgDn 年翻 +1 年, got " + mk.getKeyboardActiveDay();
+                            mk.getActionMap().get("dpk-enter").actionPerformed(new java.awt.event.ActionEvent(mk, 0, "dpk-enter"));
+                            assert LocalDate.of(2028, 1, 1).equals(mk.getDate()) : "Enter 选定游标月（该月 1 日）";
+                            assert "2028-01".equals(mk.getFormValue()) : "Enter 后表单值 YYYY-MM";
+                            assert LocalDate.of(2028, 1, 1).equals(mkPicked[0]) : "Enter 走既有回调通道";
+                            assert !mk.isOpen() : "Enter 后弹层收起";
+                        } finally { jf.dispose(); }
+                    } catch (Throwable t) { mkErr[0] = t; }
+                }});
+            } catch (Throwable t) { mkErr[0] = t; }
+            if (mkErr[0] != null) throw new RuntimeException(mkErr[0]);
+
+            // ---- ⑤ YEAR 面板：装配 + 年格点击（yyyy）+ 键盘 ±1/±3/±12 ----
+            final Throwable[] ypErr = {null};
+            final AstDatePicker ypDp = new AstDatePicker();
+            ypDp.setPickerType(AstDatePicker.PickerType.YEAR);
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker YEAR SC"); jf.setSize(700, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(ypDp); jf.validate();
+                        ypDp.showDatePicker();
+                        assert ypDp.isOpen() && ypDp.yearPanel != null : "YEAR 弹层应装配 YearPanel";
+                        int page0 = ypDp.yearPanel.pageStartYear;
+                        // 点击页内第 3 个年格（2026 → 页首 = (2026/12)*12 = 2016，格 3 = 2019）
+                        int yCellW = (CAL_W - 2 * ypDp.yearPanel.gridPad()) / 3;
+                        int yBandY = HEADER_H + WEEKDAY_H;
+                        int yCellH = CELL_H * 6 / 4;
+                        ypDp.yearPanel.handleClick(
+                                ypDp.yearPanel.gridPad() + 0 * yCellW + yCellW / 2,
+                                yBandY + 0 * yCellH + yCellH / 2);
+                        assert LocalDate.of(page0, 1, 1).equals(ypDp.getDate())
+                                : "点击首格应选中页首年 1 月 1 日, got " + ypDp.getDate();
+                        assert String.valueOf(page0).equals(ypDp.getFormValue())
+                                : "选年后表单值 yyyy, got " + ypDp.getFormValue();
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { ypErr[0] = t; }
+            }}); } catch (Throwable t) { ypErr[0] = t; }
+            if (ypErr[0] != null) throw new RuntimeException(ypErr[0]);
+
+            final AstDatePicker yk = new AstDatePicker(LocalDate.of(2026, 8, 21));
+            yk.setPickerType(AstDatePicker.PickerType.YEAR);
+            final Throwable[] ykErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame jf = new JFrame("DatePicker YEAR kbd SC"); jf.setSize(700, 500); jf.setVisible(true);
+                        try {
+                            JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(yk); jf.validate();
+                            yk.showDatePicker();
+                            yk.getActionMap().get("dpk-right").actionPerformed(new java.awt.event.ActionEvent(yk, 0, "dpk-right"));
+                            assert LocalDate.of(2027, 8, 21).equals(yk.getKeyboardActiveDay())
+                                    : "YEAR → 列翻 +1 年, got " + yk.getKeyboardActiveDay();
+                            yk.getActionMap().get("dpk-down").actionPerformed(new java.awt.event.ActionEvent(yk, 0, "dpk-down"));
+                            assert LocalDate.of(2030, 8, 21).equals(yk.getKeyboardActiveDay())
+                                    : "YEAR ↓ 行翻 +3 年, got " + yk.getKeyboardActiveDay();
+                            yk.getActionMap().get("dpk-pgup").actionPerformed(new java.awt.event.ActionEvent(yk, 0, "dpk-pgup"));
+                            assert LocalDate.of(2018, 8, 21).equals(yk.getKeyboardActiveDay())
+                                    : "YEAR PgUp 跨段 -12 年, got " + yk.getKeyboardActiveDay();
+                            assert yk.yearPanel.pageStartYear == 2016 : "YEAR 视图页随游标联动, got " + yk.yearPanel.pageStartYear;
+                            yk.getActionMap().get("dpk-enter").actionPerformed(new java.awt.event.ActionEvent(yk, 0, "dpk-enter"));
+                            assert "2018".equals(yk.getFormValue()) : "YEAR Enter 选定, got " + yk.getFormValue();
+                        } finally { jf.dispose(); }
+                    } catch (Throwable t) { ykErr[0] = t; }
+                }});
+            } catch (Throwable t) { ykErr[0] = t; }
+            if (ykErr[0] != null) throw new RuntimeException(ykErr[0]);
+
+            // ---- ⑥ WEEK 面板：装配 + 周行点击（ISO YYYY-Www）+ 键盘 ±1 日/±7 日 ----
+            final Throwable[] wkErr = {null};
+            final AstDatePicker wkDp = new AstDatePicker();
+            wkDp.setPickerType(AstDatePicker.PickerType.WEEK);
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame jf = new JFrame("DatePicker WEEK SC"); jf.setSize(800, 500); jf.setVisible(true);
+                    try {
+                        JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(wkDp); jf.validate();
+                        wkDp.showDatePicker();
+                        assert wkDp.isOpen() && wkDp.weekPanel != null : "WEEK 弹层应装配 WeekPanel";
+                        // 面板视图月（viewBase = 今日月）12 日：周列在最左，日网格右移 WEEK_COL_W
+                        int wx0 = WEEK_COL_W + wkDp.weekPanel.gridPad();
+                        LocalDate wFirst = wkDp.weekPanel.viewMonth.withDayOfMonth(1);
+                        LocalDate wkTarget = wFirst.withDayOfMonth(12);
+                        LocalDate wGridStart = wFirst.minusDays(wFirst.getDayOfWeek().getValue() % 7);
+                        int wIdx = (int) java.time.temporal.ChronoUnit.DAYS.between(wGridStart, wkTarget);
+                        int wCx = wx0 + (wIdx % 7) * CELL_W + CELL_W / 2;
+                        int wCy = HEADER_H + WEEKDAY_H + (wIdx / 7) * CELL_H + CELL_H / 2;
+                        wkDp.weekPanel.handleClick(wCx, wCy);
+                        assert wkTarget.equals(wkDp.getDate())
+                                : "周行点击应记点击日为周代表, got " + wkDp.getDate();
+                        String wClickExp = String.format("%04d-W%02d",
+                                wkTarget.get(wfIso.weekBasedYear()), wkTarget.get(wfIso.weekOfWeekBasedYear()));
+                        assert wClickExp.equals(wkDp.getFormValue())
+                                : "周行点击表单值 = 点击日 ISO 周, got " + wkDp.getFormValue() + " exp " + wClickExp;
+                    } finally { jf.dispose(); }
+                } catch (Throwable t) { wkErr[0] = t; }
+            }}); } catch (Throwable t) { wkErr[0] = t; }
+            if (wkErr[0] != null) throw new RuntimeException(wkErr[0]);
+
+            final AstDatePicker wkK = new AstDatePicker(LocalDate.of(2026, 8, 21));
+            wkK.setPickerType(AstDatePicker.PickerType.WEEK);
+            final Throwable[] wkkErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame jf = new JFrame("DatePicker WEEK kbd SC"); jf.setSize(800, 500); jf.setVisible(true);
+                        try {
+                            JPanel cp = (JPanel) jf.getContentPane(); cp.setLayout(new FlowLayout()); cp.add(wkK); jf.validate();
+                            wkK.showDatePicker();
+                            wkK.getActionMap().get("dpk-right").actionPerformed(new java.awt.event.ActionEvent(wkK, 0, "dpk-right"));
+                            assert LocalDate.of(2026, 8, 22).equals(wkK.getKeyboardActiveDay())
+                                    : "WEEK → 列翻 +1 日";
+                            wkK.getActionMap().get("dpk-down").actionPerformed(new java.awt.event.ActionEvent(wkK, 0, "dpk-down"));
+                            assert LocalDate.of(2026, 8, 29).equals(wkK.getKeyboardActiveDay())
+                                    : "WEEK ↓ 行翻 +7 日";
+                            wkK.getActionMap().get("dpk-enter").actionPerformed(new java.awt.event.ActionEvent(wkK, 0, "dpk-enter"));
+                            assert "2026-W35".equals(wkK.getFormValue())
+                                    : "WEEK Enter 选定游标周, got " + wkK.getFormValue();
+                        } finally { jf.dispose(); }
+                    } catch (Throwable t) { wkkErr[0] = t; }
+                }});
+            } catch (Throwable t) { wkkErr[0] = t; }
+            if (wkkErr[0] != null) throw new RuntimeException(wkkErr[0]);
+
+            // ---- ⑦ setEditable 直输：触发框编辑框 + ENTER 解析落值（复挂 setFormValue 通道）----
+            AstDatePicker ed = new AstDatePicker();
+            assert !ed.isEditable() : "默认只读触发（按钮）";
+            ed.setEditable(true);
+            assert ed.isEditable() : "setEditable 回读";
+            assert ed.editor != null && ed.editorField != null : "直输编辑框应就位";
+            assert ed.editorField.isEditable() : "内层文本域可编辑";
+            assert java.util.Arrays.asList(ed.getComponents()).contains(ed.editor)
+                    : "可编辑态编辑框替换触发框按钮挂载";
+            ed.editorField.setText("2026-08-15");
+            ed.editorField.postActionEvent();   // JTextField 原生 action 通道（W3-3 action 直驱同口径）
+            assert LocalDate.of(2026, 8, 15).equals(ed.getDate())
+                    : "直输 ENTER 解析落值, got " + ed.getDate();
+            assert "2026-08-15".equals(ed.getFormValue()) : "直输落值表单值同源";
+            ed.editorField.setText("garbage-input");
+            ed.editorField.postActionEvent();
+            assert ed.getFormValue().isEmpty() : "直输非法文本清空（setFormValue 通道 catch→clear 原口径）";
+            // MONTH 粒度直输：YYYY-MM 解析
+            ed.setPickerType(AstDatePicker.PickerType.MONTH);
+            ed.editorField.setText("2027-05");
+            ed.editorField.postActionEvent();
+            assert "2027-05".equals(ed.getFormValue()) : "MONTH 粒度直输解析, got " + ed.getFormValue();
+            // 触发框值变化联动编辑框显示态
+            ed.editorField.setText("2027-06");
+            ed.editorField.postActionEvent();
+            assert "2027-06".equals(ed.editor.getText()) : "落值后编辑框回写规范格式, got " + ed.editor.getText();
+            ed.setEditable(false);
+            assert !ed.isEditable() && java.util.Arrays.asList(ed.getComponents()).contains(ed.invoker)
+                    : "关闭直输恢复按钮触发框";
         }
 
         System.out.println("AstDatePicker self-check OK");

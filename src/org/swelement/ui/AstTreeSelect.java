@@ -51,6 +51,13 @@ import java.util.function.Consumer;
  * ts.setSelectedPath("华东区/上海/浦东");      // 按路径设置选中
  * String path = ts.getSelectedPath();         // "华东区/上海/浦东"
  * ts.clearSelection();                        // 清空回到占位「请选择」
+ *
+ * // 多选（W12-T4）：点击翻转选中、触发框渲染标签、回调带集合
+ * AstTreeSelect.Node d = new AstTreeSelect.Node("不可选");
+ * d.setDisabled(true);                        // 禁用节点不可选
+ * ts.setMultiple(true);
+ * ts.setSelectedNodes(java.util.Arrays.asList(pudong, xuhui));
+ * ts.setNodeSelectable(n -> n.hasChildren() == false);  // 可选谓词（可选）
  * }</pre>
  *
  * <p>设计要点：</p>
@@ -60,7 +67,12 @@ import java.util.function.Consumer;
  *   <li>触发框 AstSelect 同款输入框外观：fillBlank 底 + borderBase 圆角边框（展开时 2px 焦点
  *       描边）+ 右侧旋转 caret + 占位符 textPlaceholder 色；hover 且有选中时手绘 × 淡入，点击清空</li>
  *   <li>弹层 {@link AnimatedPopup}：与触发框同宽，高度按树 preferred 高（限高 10 行×档位行高 超出滚动）；
- *       选中节点 / Esc / 点击弹层外部自动关闭（Esc 与外部点击由 AnimatedPopup 全局通道处理）</li>
+ *       选中节点 / Esc / 点击弹层外部自动关闭（Esc 与外部点击由 AnimatedPopup 全局通道处理；
+ *       多选点击为翻转语义、弹层保持打开——W12-T4）</li>
+ *   <li>多选（W12-T4）：选中存储 = 集合（单选为 size ≤ 1 收敛形态零破坏）；触发框 AstTag
+ *       标签流（点 × 移除）；回调 = {@link #addNodesSelectionListener} 集合快照（仅多选触发），
+ *       单选路径回调通道不变；Node.disabled / {@link #setNodeSelectable(Predicate)} 在选中
+ *       写点单点收口拒绝（不高亮、不入选、已选中不回退）</li>
  *   <li>Node → {@link AstTree.TreeNode} 转换：视图节点 userObject 回挂 Node 模型实例，
  *       选中路径按 label 从根逐级匹配（"/" 分隔）</li>
  *   <li>筛选：键入 → 深度优先剪枝（子树无匹配即剪）→ 匹配节点的祖先保留且全展开 →
@@ -88,6 +100,21 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         public final List<Node> children;
         /** 自由数据（业务载荷，组件不解释）。 */
         public Object data;
+        /** 禁用标志（W12-T4，Cascader Option.setDisabled 就地置位先例）：禁用节点不可选
+         *  （{@code AstTreeSelect} 选中写点单点收口拒绝）；既有选中不因禁用变更回退。 */
+        private boolean disabled;
+
+        /**
+         * 置位/撤销禁用（W12-T4）：禁用节点在弹层与程序写入口均不可选中（不高亮、不入选）。
+         *
+         * @param d true 禁用
+         */
+        public void setDisabled(boolean d) { this.disabled = d; }
+
+        /**
+         * @return 是否禁用（禁用节点不可选）
+         */
+        public boolean isDisabled() { return disabled; }
 
         /**
          * 创建叶子节点。
@@ -148,19 +175,39 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     private final Map<Node, AstTree.TreeNode> masterByNode = new IdentityHashMap<Node, AstTree.TreeNode>();
     /** 当前显示根（master 或筛选副本；null = 空树）。 */
     private AstTree.TreeNode viewRoot;
-    /** 选中模型节点（null = 未选）。 */
-    private Node selected;
+    /**
+     * 选中集合（W12-T4 选中存储单点→多点泛化的单一来源）：单选 = 集合 size ≤ 1 的收敛形态
+     * （{@link #getSelected()}/{@link #getSelectedPath()} 语义零变化），多选 = 按选中序累积。
+     */
+    private final List<Node> selectedNodes = new ArrayList<Node>();
+    /** 多选开关（W12-T4；默认 false 单选零破坏）。 */
+    private boolean multiple = false;
+    /** 可选谓词（W12-T4；null = 全部可选）。拒≠的节点在任何写入口被单点收口拒绝。 */
+    private java.util.function.Predicate<Node> nodeSelectable;
     /** 当前筛选文本（trim 后；空 = 未筛选）。 */
     private String filterText = "";
 
     private boolean filterable = false;
     /** 占位符（i18n：未另造键，复用 cascader.placeholder「请选择」——AstSelect 同口径）。 */
     private String placeholder = AstMessages.get("cascader.placeholder");
-    /** 选择变化监听器（路径口径，与 AstCascader.setSelectionListener 同形）。 */
+    /** 选择变化监听器（路径口径，与 AstCascader.setSelectionListener 同形；仅单选模式触发——多选载荷歧义，改走 nodesSelectionListeners）。 */
     private Consumer<String> selectionListener;
-    /** A5：选择变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    /** A5：选择变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用；仅单选模式触发）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> selectionListeners =
             new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+    /** W12-T4：多选变化多播监听（弱引用；仅多选模式触发，载荷 = 当前选中集合快照，选中序）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Node>>> nodesSelectionListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Node>>>();
+
+    // --- 多选触发器标签区（W12-T4；仅 multiple 时挂载为唯一子组件） ---
+    /** 多选标签容器（FlowLayout 单行 + 垂直居中；AstSelect tagsPanel 兄弟形态）。 */
+    private final JPanel tagsPanel = new JPanel();
+    /** 标签间距（AstSelect TAG_GAP 同值）。 */
+    private static final int TAG_GAP = 4;
+    /** 多选标签档位（AstSelect TIER_TAG 同表：默认档用 DEFAULT 标签，小档用 SMALL）。 */
+    private static final int[] TIER_TAG = {AstTag.SIZE_DEFAULT, AstTag.SIZE_SMALL, AstTag.SIZE_SMALL};
+    private static final AstTag.Type TAG_TYPE = AstTag.Type.INFO;
+    private static final AstTag.Effect TAG_EFFECT = AstTag.Effect.LIGHT;
 
     private boolean popupShown;
     private boolean invalid;
@@ -235,8 +282,10 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
                 updateClear();
             }
         });
-        // 统一按下处理：命中 × 清空，否则展开/收起弹层（AstSelect handlePress 同款）
-        addMouseListener(new MouseAdapter() {
+        // 统一按下处理：命中 × 清空，否则展开/收起弹层（AstSelect handlePress 同款）。
+        // 同一处理器共享给多选标签容器（W12-T4：tagsPanel 铺满触发框，标签区空白处的按下
+        // 目标是 tagsPanel——不转发则多选态触发框永不展开弹层）
+        java.awt.event.MouseListener pressHandler = new MouseAdapter() {
             /**
              * 按下处理：命中清空 × → 清空选中；否则切换弹层。
              *
@@ -247,7 +296,48 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
                 if (isClearHit(e.getX(), e.getY())) clearOnClick();
                 else togglePopup();
             }
+        };
+        addMouseListener(pressHandler);
+        tagsPanel.setOpaque(false);
+        tagsPanel.setLayout(new java.awt.LayoutManager() {
+            /** 空实现（无形参约束）。 */
+            public void addLayoutComponent(String name, Component comp) { }
+            /** 空实现（无形参约束）。 */
+            public void removeLayoutComponent(Component comp) { }
+            /** 首选尺寸 = 标签流宽 + 内边距（高度取最高标签 + 内边距）。 */
+            public Dimension preferredLayoutSize(Container parent) {
+                Insets in = parent.getInsets();
+                int w = in.left + in.right, h = in.top + in.bottom;
+                for (int i = 0; i < parent.getComponentCount(); i++) {
+                    Dimension d = parent.getComponent(i).getPreferredSize();
+                    w += d.width + (i > 0 ? TAG_GAP : 0);
+                    h = Math.max(h, d.height + in.top + in.bottom);
+                }
+                return new Dimension(w, h);
+            }
+            /** 最小尺寸 = 内边距（宽度可压缩）。 */
+            public Dimension minimumLayoutSize(Container parent) {
+                Insets in = parent.getInsets();
+                return new Dimension(in.left + in.right, in.top + in.bottom);
+            }
+            /**
+             * 单行从左排布、整体垂直居中（档位高度恒定，不换行——超宽标签流由触发框裁剪，
+             * 完整内容经 tooltip 可见）。
+             */
+            public void layoutContainer(Container parent) {
+                Insets in = parent.getInsets();
+                int x = in.left;
+                for (int i = 0; i < parent.getComponentCount(); i++) {
+                    Component c = parent.getComponent(i);
+                    Dimension d = c.getPreferredSize();
+                    int y = in.top + Math.max(0, (parent.getHeight() - in.top - in.bottom - d.height) / 2);
+                    c.setBounds(x, y, d.width, d.height);
+                    x += d.width + TAG_GAP;
+                }
+            }
         });
+        tagsPanel.setBorder(new EmptyBorder(2, theme().getSpaceMd(), 2, ICON_RESERVE));
+        tagsPanel.addMouseListener(pressHandler);
         installFocusDismiss();
 
         // 弹层关闭收口（Esc / 点击外部由 AnimatedPopup 全局通道触发 dismissListener）
@@ -299,18 +389,22 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         modelRoot = root;
         masterByNode.clear();
         masterRoot = convert(root, masterByNode);
-        // 选中闭环：实例仍在树中则保留（并同步视图选中标记），否则清空
-        if (selected != null && masterByNode.get(selected) == null) selected = null;
+        // 选中闭环：实例仍在树中则保留（并同步视图选中标记），否则清空（多选按实例逐个保留）
+        selectedNodes.retainAll(masterByNode.keySet());
         filterText = "";
         if (searchEditor != null) setSearchTextProgrammatic("");
         if (tree == null) {
             refreshView();
             tree = new AstTree(viewRoot != null ? viewRoot : masterRoot);
-            tree.setCheckable(false);   // 单选模式（spec：节点选中→关闭弹层）
+            tree.setCheckable(false);   // 单选模式（spec：节点选中→关闭弹层；多选为翻转语义不关）
             tree.setSize(tier);
             tree.setNodeClickListener(tn -> {
                 Node n = (tn.userObject instanceof Node) ? (Node) tn.userObject : null;
                 if (n == null) return;
+                if (multiple) {
+                    toggleNodeSelection(n);   // W12-T4 多选：翻转 + 弹层保持（Element tree-select 同款）
+                    return;
+                }
                 applySelection(n);
                 resetFilter();      // 选中即收起，筛选词不残留到下次打开
                 hidePopup();
@@ -327,20 +421,31 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     }
 
     /**
-     * @return 选中节点（用户模型 Node 实例）；未选时为 null
+     * @return 选中节点（用户模型 Node 实例）；未选时为 null。
+     * 多选模式（{@link #setMultiple(boolean)}）下返回<b>首个</b>选中（选中序）或 null。
      */
-    public Node getSelected() { return selected; }
+    public Node getSelected() { return selectedNodes.isEmpty() ? null : selectedNodes.get(0); }
 
     /**
-     * @return 选中路径（"根/父/子" 格式，"/" 分隔，含根节点）；未选时为 ""
+     * @return 选中路径（"根/父/子" 格式，"/" 分隔，含根节点）；未选时为 ""。
+     * 多选模式下为全部选中路径按 "," 连接（与 {@link #getFormValue()} 同源）。
      */
     public String getSelectedPath() {
-        return selected == null ? "" : pathOf(selected);
+        if (selectedNodes.isEmpty()) return "";
+        if (!multiple) return pathOf(selectedNodes.get(0));
+        StringBuilder sb = new StringBuilder();
+        for (Node n : selectedNodes) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(pathOf(n));
+        }
+        return sb.toString();
     }
 
     /**
      * 按路径设置选中（"/" 分隔，自根逐级按 label 匹配，如 "华东区/上海/浦东"）。
-     * <p>路径为空串 → 清空；任一段不匹配 → 清空（不做部分选中）。</p>
+     * <p>路径为空串 → 清空；任一段不匹配 → 清空（不做部分选中）。
+     * 多选模式下为<b>并入</b>语义（不移除既有选中）；目标节点不可选
+     * （disabled / {@link #setNodeSelectable(Predicate)} 拒≠）时静默 no-op。</p>
      *
      * @param path 选中路径，不能为 null（null 抛 IAE；表单回填空值请传 ""）
      * @throws IllegalArgumentException 如果 path 为 null
@@ -352,18 +457,109 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     }
 
     /**
-     * 清空选中（触发框回到占位文案；表单值回到 ""）。
+     * 按节点实例设置选中（身份写入口——不依赖 label 路径，label 含 "/" 时安全）。null 清空。
+     * <p>多选模式下为<b>并入</b>语义（重复并入幂等）；目标不可选时静默 no-op。</p>
+     *
+     * @param node 目标节点（null 清空）
      */
-        /** 按节点实例设置选中（身份写入口——不依赖 label 路径，label 含 "/" 时安全）。null 清空。 */
     public void setSelected(Node node) {
         if (node == null) { clearSelection(); return; }
         applySelection(node);
     }
 
-    /** 按路径清空选中。 */
-public void clearSelection() {
+    /**
+     * 清空选中（双模式：单选清单值、多选清集合；触发框回到占位文案；表单值回到 ""）。
+     */
+    public void clearSelection() {
         applySelection(null);
     }
+
+    // ==================== W12-T4 多选 API ====================
+
+    /**
+     * 开启/关闭多选（W12-T4）：多选下弹层树点击为<b>翻转</b>语义（选中⇄取消，弹层保持打开），
+     * 触发框渲染已选标签（AstTag 可关闭，点 × 移除该选中）；单选行为零变化。
+     * <p>模式切换最小破坏：单→多保留当前选中为集合唯一元素；多→单保留首个选中、其余丢弃；
+     * 切换本身不触发任何回调。</p>
+     *
+     * @param m true 多选
+     */
+    public void setMultiple(boolean m) {
+        if (this.multiple == m) return;
+        this.multiple = m;
+        if (!m && selectedNodes.size() > 1) selectedNodes.subList(1, selectedNodes.size()).clear();
+        updateTagsVisibility();
+        syncMasterSelection();
+        updateDisplay();
+    }
+
+    /**
+     * @return 是否多选模式（默认 false）
+     */
+    public boolean isMultiple() { return multiple; }
+
+    /**
+     * 按节点实例集合设置选中（W12-T4 替换语义——以给定集合为准重建选中集）。
+     * <p>null / 空集合 → 清空；不可选节点（disabled / 谓词拒≠）被剔除；
+     * 单选模式下至多保留首个；重复项按实例去重（Node 未覆写 equals，同实例去重）。
+     * 集合实际变化时触发多选回调（{@link #addNodesSelectionListener}）。</p>
+     *
+     * @param nodes 选中节点集合（null 视为清空；null 元素按不可选剔除）
+     */
+    public void setSelectedNodes(java.util.Collection<Node> nodes) {
+        replaceSelection(nodes == null ? new ArrayList<Node>() : new ArrayList<Node>(nodes));
+    }
+
+    /**
+     * @return 当前选中集合快照（选中序拷贝；未选为空集合。单选模式下 0 或 1 个元素）
+     */
+    public List<Node> getSelectedNodes() { return new ArrayList<Node>(selectedNodes); }
+
+    /**
+     * 设置可选谓词（W12-T4）：{@code test} 返回 false 的节点不可选——弹层点击、
+     * 程序写入口（{@link #setSelected(Node)}/{@link #setSelectedPath(String)}/
+     * {@link #setSelectedNodes(java.util.Collection)}/{@link #setFormValue(String)}）
+     * 均在选中写点单点收口拒绝。与 {@link Node#setDisabled(boolean)} 叠加判定
+     * （任一拒绝即不可选）。传 null 清除（恢复全可选）。
+     * <p>谓词/禁用变更<b>不回退</b>既有选中（DatePicker A2「已设禁用值不回退」同口径），
+     * 仅新写入口被拒。</p>
+     *
+     * @param p 可选谓词（null = 全部可选）
+     */
+    public void setNodeSelectable(java.util.function.Predicate<Node> p) { this.nodeSelectable = p; }
+
+    /**
+     * @return 当前可选谓词（未设置为 null）
+     */
+    public java.util.function.Predicate<Node> getNodeSelectable() { return nodeSelectable; }
+
+    /**
+     * 节点当前是否可选（包内可见：自检与写点守卫共用同一判定，避免两套口径漂移）：
+     * 非 null 且未禁用且通过可选谓词（未设谓词 = 通过）。
+     *
+     * @param n 目标节点
+     * @return true 可选
+     */
+    boolean isNodeSelectable(Node n) {
+        return n != null && !n.isDisabled() && (nodeSelectable == null || nodeSelectable.test(n));
+    }
+
+    /**
+     * W12-T4：注册多选变化监听（多播，注册序触发；<b>仅多选模式</b>触发——载荷为当前选中
+     * 集合快照（选中序拷贝），集合实际变化才回调（同集合重设/幂等并入不触发）。
+     * 单选模式回调通道不变（路径口径 {@link #addSelectionListener(Consumer)}），多选模式下
+     * 路径回调静默（单路径载荷语义歧义——javadoc 写死）。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addNodesSelectionListener(java.util.function.Consumer<List<Node>> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        nodesSelectionListeners.add(l);
+    }
+
+    /** W12-T4：注销多选变化监听。null/未注册无操作。 */
+    public void removeNodesSelectionListener(java.util.function.Consumer<List<Node>> l) { nodesSelectionListeners.remove(l); }
 
     /**
      * 开启/关闭筛选。开启后弹层顶部显示搜索框，键入实时过滤树节点
@@ -430,16 +626,29 @@ public void clearSelection() {
     // ==================== 表单接口 ====================
 
     /**
-     * @return 表单值 = {@link #getSelectedPath()}（未选为 ""）
+     * @return 表单值 = {@link #getSelectedPath()}（未选为 ""；多选模式为全部选中路径
+     * 按 "," 连接——AstSelect 多选表单值逗号连接同口径）
      */
     @Override public String getFormValue() { return getSelectedPath(); }
 
     /**
-     * 表单回填 = {@link #setSelectedPath(String)}；null 视为清空（AstSelect 同口径）。
+     * 表单回填；null 视为清空（AstSelect 同口径）。多选模式下按 "," 分段解析
+     * （每段一条完整路径），可解析段并入选中集（不可选段剔除），<b>全段不匹配 → 清空</b>
+     * （单选「任一段不匹配 → 清空」口径的集合版）；单选模式转发
+     * {@link #setSelectedPath(String)}。
      *
      * @param v 表单值
      */
-    @Override public void setFormValue(String v) { setSelectedPath(v == null ? "" : v); }
+    @Override public void setFormValue(String v) {
+        if (v == null || v.trim().isEmpty()) { clearSelection(); return; }
+        if (!multiple) { setSelectedPath(v); return; }
+        List<Node> acc = new ArrayList<Node>();
+        for (String seg : v.split(",")) {
+            Node n = findByPath(seg.trim());
+            if (n != null) acc.add(n);
+        }
+        replaceSelection(acc);
+    }
 
     /**
      * 设置校验失败态（触发框红描边）。
@@ -464,6 +673,7 @@ public void clearSelection() {
         this.tier = t;
         if (tree != null) tree.setSize(t);
         if (searchField != null) searchField.setSize(t);
+        rebuildTags();   // W12-T4：标签随档位重建（TIER_TAG 档位联动，AstSelect :476 同口径）
         revalidate();
         repaint();
     }
@@ -507,35 +717,89 @@ public void clearSelection() {
         super.setEnabled(enabled);
         if (tree != null) tree.setEnabled(enabled);
         if (searchField != null) searchField.setEnabled(enabled);
+        for (AstTag t : tags()) t.setEnabled(enabled);   // W12-T4：多选标签灰化联动（AstSelect :486 同口径）
         updateClear();
     }
 
     // ==================== 选中同步 ====================
 
     /**
-     * 统一选中写点：更新 selected、同步主视图选中标记、刷新触发框、
-     * 路径实际变化时通知监听器（同值重设不触发）。
+     * 统一单值选中写点（W12-T4 双模式单点收口）：null = 清空；目标不可选
+     * （{@link #isNodeSelectable} 拒绝）时静默 no-op；单选 = 替换（原语义零变化），
+     * 多选 = 并入（幂等）。
      *
-     * @param n 新选中节点（null = 清空）
+     * @param n 目标节点（null = 清空）
      */
     private void applySelection(Node n) {
-        String oldPath = getSelectedPath();
-        selected = n;
-        syncMasterSelection();
-        updateDisplay();
-        String newPath = getSelectedPath();
-        if (!oldPath.equals(newPath)) {
-            if (selectionListener != null) selectionListener.accept(newPath);                                      // legacy 槽先（原体）
-            for (java.util.function.Consumer<String> l : selectionListeners.snapshot()) l.accept(newPath);   // A5 多播
+        if (n == null) { replaceSelection(new ArrayList<Node>()); return; }
+        if (!isNodeSelectable(n)) return;   // 单点收口：disabled / 谓词拒≠ → 任何写入口静默拒绝
+        if (multiple) {
+            if (selectedNodes.contains(n)) return;   // 幂等
+            List<Node> next = new ArrayList<Node>(selectedNodes);
+            next.add(n);
+            replaceSelection(next);
+        } else {
+            replaceSelection(java.util.Collections.singletonList(n));
         }
     }
 
-    /** 主视图选中标记同步：全清后置当前（视图标记只落在 master 节点上，筛选副本重建时另行标记）。 */
+    /**
+     * 多选弹层树点击翻转（W12-T4，仅 multiple 调用）：可选节点在选中⇄取消间翻转，
+     * 弹层保持打开；不可选节点拒绝并清除 AstTree 点击路径的瞬时选中标记
+     * （AstTree.mousePressed 先 selectNode 再通知监听器——拒绝路径必须回同步）。
+     *
+     * @param n 被点击节点
+     */
+    private void toggleNodeSelection(Node n) {
+        if (!isNodeSelectable(n)) { syncMasterSelection(); return; }
+        List<Node> next = new ArrayList<Node>(selectedNodes);
+        if (!next.remove(n)) next.add(n);
+        replaceSelection(next);
+    }
+
+    /**
+     * 替换写口（清空 / 回显 / 并入 / 翻转的统一落点）：剔除不可选与重复节点
+     * （单选截断到首个）、同步视图标记与触发框、集合实际变化时按模式通知
+     * （单选 = 既有路径回调零变化；多选 = nodesSelectionListeners 集合快照）。
+     *
+     * @param target 目标集合（元素非 null）
+     */
+    private void replaceSelection(List<Node> target) {
+        List<Node> next = new ArrayList<Node>();
+        for (Node n : target) {
+            if (!isNodeSelectable(n)) continue;   // 替换语义：不可选项剔除
+            if (!next.contains(n)) next.add(n);
+        }
+        if (!multiple && next.size() > 1) next.subList(1, next.size()).clear();   // 单选收敛
+        List<Node> before = new ArrayList<Node>(selectedNodes);
+        selectedNodes.clear();
+        selectedNodes.addAll(next);
+        syncMasterSelection();
+        updateDisplay();
+        if (sameNodeSet(before, next)) return;   // 同值守卫：集合未实际变化不触发（原口径）
+        if (!multiple) {
+            String newPath = getSelectedPath();
+            if (selectionListener != null) selectionListener.accept(newPath);                                      // legacy 槽先（原体）
+            for (java.util.function.Consumer<String> l : selectionListeners.snapshot()) l.accept(newPath);   // A5 多播
+        } else {
+            List<Node> snapshot = new ArrayList<Node>(selectedNodes);
+            for (java.util.function.Consumer<List<Node>> l : nodesSelectionListeners.snapshot()) l.accept(snapshot);
+        }
+    }
+
+    /** 选中集合等值（Node 未覆写 equals——同实例即同节点，身份判定）。 */
+    private static boolean sameNodeSet(List<Node> a, List<Node> b) {
+        if (a.size() != b.size()) return false;
+        for (Node n : a) if (!b.contains(n)) return false;
+        return true;
+    }
+
+    /** 主视图选中标记同步：全清后置当前集合（视图标记只落在 master 节点上，筛选副本重建时另行标记）。 */
     private void syncMasterSelection() {
         if (masterRoot == null) return;
         clearSelectedRecursive(masterRoot);
-        if (selected != null) {
-            AstTree.TreeNode m = masterByNode.get(selected);
+        for (Node n : selectedNodes) {
+            AstTree.TreeNode m = masterByNode.get(n);
             if (m != null) m.setSelected(true);
         }
         if (tree != null) tree.repaint();
@@ -614,9 +878,9 @@ public void clearSelection() {
         return tn;
     }
 
-    /** 筛选副本上标记当前选中（userObject 实例比对）。 */
+    /** 筛选副本上标记当前选中（userObject 实例比对；多选逐个标记）。 */
     private void markSelectedInView(AstTree.TreeNode n) {
-        if (selected != null && n.userObject == selected) n.setSelected(true);
+        if (n.userObject instanceof Node && selectedNodes.contains(n.userObject)) n.setSelected(true);
         for (AstTree.TreeNode c : n.getChildren()) markSelectedInView(c);
     }
 
@@ -819,29 +1083,42 @@ public void clearSelection() {
     // ==================== 触发框绘制与清空 ====================
 
     /**
-     * 触发框显示文本：未选 = 占位符（i18n「请选择」），已选 = 路径（"/" 连接）。
-     * 包私有：selfCheck 断言用。
+     * 触发框显示文本：未选 = 占位符（i18n「请选择」），已选 = 路径（"/" 连接）；
+     * 多选已选 = 全部 label 按 ", " 连接（tooltip 全量可见通道——触发框绘制区多选由
+     * 标签组件承载，文本回退不再画）。包私有：selfCheck 断言用。
      *
      * @return 显示文本
      */
     String displayText() {
-        return selected == null ? placeholder : getSelectedPath();
+        if (selectedNodes.isEmpty()) return placeholder;
+        if (!multiple) return getSelectedPath();
+        StringBuilder sb = new StringBuilder();
+        for (Node n : selectedNodes) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(n.label);
+        }
+        return sb.toString();
     }
 
-    /** 刷新触发框展示（tooltip / AccessibleName / 清空 × / 重绘）。 */
+    /** 刷新触发框展示（tooltip / AccessibleName / 清空 × / 多选标签 / 重绘）。 */
     private void updateDisplay() {
-        setToolTipText(selected == null ? null : getSelectedPath());
+        setToolTipText(selectedNodes.isEmpty() ? null : displayText());
         updateAccessibleName();
         updateClear();
+        rebuildTags();
         repaint();
     }
 
     /**
      * M3-14 无障碍基础：触发框 AccessibleName 单一来源——未选 = 占位符，
-     * 已选 = 选中路径（屏幕阅读器感知当前选择）。
+     * 单选已选 = 选中路径；多选 = {@code select.selected.count} 已选概要
+     * （AstSelect 多选触发框 a11y 同口径，标签组件不可逐个聚焦）。
      */
     private void updateAccessibleName() {
-        getAccessibleContext().setAccessibleName(displayText());
+        getAccessibleContext().setAccessibleName(
+                multiple && !selectedNodes.isEmpty()
+                        ? AstMessages.getFmt("select.selected.count", selectedNodes.size())
+                        : displayText());
     }
 
     /**
@@ -865,7 +1142,7 @@ public void clearSelection() {
      * @return 是否命中清空按钮
      */
     boolean isClearHit(int x, int y) {
-        if (selected == null || !isEnabled()) return false;
+        if (selectedNodes.isEmpty() || !isEnabled()) return false;
         if (anim.getProgress("clear") < 0.5f) return false;
         float cx = getWidth() - 18f, cy = getHeight() / 2f;
         return Math.hypot(x - cx, y - cy) <= 10;
@@ -880,10 +1157,61 @@ public void clearSelection() {
         resetFilter();
     }
 
-    /** 更新清空 × 淡入动画进度（hover 且有选中且启用 → 1，否则 → 0）。 */
+    /** 更新清空 × 淡入动画进度（hover 且有选中（双模式）且启用 → 1，否则 → 0）。 */
     private void updateClear() {
-        float target = (selected != null && hovering && isEnabled()) ? 1f : 0f;
+        float target = (!selectedNodes.isEmpty() && hovering && isEnabled()) ? 1f : 0f;
         anim.get("clear").go(anim.getProgress("clear"), target, this::repaint);
+    }
+
+    // ==================== W12-T4 多选触发器标签 ====================
+
+    /** 按模式挂载/摘除标签容器（setMultiple 写点）：多选挂载为唯一子组件（BorderLayout.CENTER）。 */
+    private void updateTagsVisibility() {
+        if (multiple) {
+            if (tagsPanel.getParent() != this) add(tagsPanel, BorderLayout.CENTER);
+        } else {
+            if (tagsPanel.getParent() == this) remove(tagsPanel);
+        }
+        revalidate();
+        repaint();
+    }
+
+    /** 重建多选标签流（updateDisplay 写点；单选 no-op——触发框文本绘制承载）。 */
+    private void rebuildTags() {
+        if (!multiple) return;
+        tagsPanel.removeAll();
+        for (Node n : selectedNodes) tagsPanel.add(createTag(n));
+        tagsPanel.revalidate();
+        tagsPanel.repaint();
+    }
+
+    /**
+     * 构造多选已选节点的标签（AstSelect createTag 兄弟形态）：AstTag 可关闭 +
+     * LIGHT 效果 + 档位尺寸；点 × → 只移除该选中（事件止于 AstCloseButton 自带监听器），
+     * 点标签主体 → 事件上溯 tagsPanel 统一按下处理 → 展开/收起弹层。
+     *
+     * @param n 已选节点
+     * @return 可关闭标签
+     */
+    private AstTag createTag(Node n) {
+        AstTag tag = new AstTag(n.label, TAG_TYPE, true);
+        tag.setEffect(TAG_EFFECT);
+        tag.setSize(TIER_TAG[tier]);
+        tag.setEnabled(isEnabled());
+        tag.setOnClosed(() -> toggleNodeSelection(n));   // 翻转写点：已选 → 移除（幂等安全）
+        return tag;
+    }
+
+    /**
+     * @return 当前多选标签（按已选顺序；单选模式恒为空。自检渲染钉用——
+     * AstSelect getTags 同款探针）
+     */
+    List<AstTag> tags() {
+        List<AstTag> out = new ArrayList<AstTag>();
+        for (Component c : tagsPanel.getComponents()) {
+            if (c instanceof AstTag) out.add((AstTag) c);
+        }
+        return out;
     }
 
     /**
@@ -943,19 +1271,21 @@ public void clearSelection() {
         g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
         g2.draw(shape);
 
-        // 文本：已选路径 textRegular（AA 断言）；占位符 textPlaceholder（提示文字豁免，AstInput 同口径）
-        boolean has = selected != null;
+        // 文本：已选路径 textRegular（AA 断言）；占位符 textPlaceholder（提示文字豁免，AstInput 同口径）。
+        // 多选已选态文本由标签组件承载（W12-T4）——画布文字退场，仅画底/边框/caret/×
+        boolean has = !selectedNodes.isEmpty();
+        boolean drawText = !multiple || !has;
         g2.setFont(tierFont(tier));
         FontMetrics fm = g2.getFontMetrics();
         int textX = theme().getSpaceMd();
-        String s = AstSelect.ellipsize(fm, displayText(), Math.max(0, getWidth() - textX - ICON_RESERVE));
+        String s = drawText ? AstSelect.ellipsize(fm, displayText(), Math.max(0, getWidth() - textX - ICON_RESERVE)) : "";
         if (has) {
             assertContrast(theme().getTextRegular(),
                     isEnabled() ? theme().getFillBlank() : theme().getFillBase(),
                     "AstTreeSelect trigger path text");
         }
         g2.setColor(has ? theme().getTextRegular() : theme().getTextPlaceholder());
-        g2.drawString(s, textX, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+        if (drawText) g2.drawString(s, textX, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
 
         // 右侧 caret（随 arrow 进度旋转）/ 清空 ×（随 clear 进度淡入）——AstSelect 同款
         float clearP = anim.getProgress("clear");
@@ -1484,6 +1814,211 @@ public void clearSelection() {
                 } catch (Throwable t) { a5Err[0] = t; }
             }}); } catch (Throwable t) { a5Err[0] = t; }
             if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+        }
+
+        // ==================== W12-T4：多选 + 节点禁用 + 可选谓词 ====================
+        {
+            // 专用树（引用齐全）：M根 > 甲 / 乙 / 丙 / 禁
+            Node mRoot = new Node("M根");
+            Node mA = new Node("甲");
+            Node mB = new Node("乙");
+            Node mC = new Node("丙");
+            Node mDis = new Node("禁");
+            mRoot.addChild(mA);
+            mRoot.addChild(mB);
+            mRoot.addChild(mC);
+            mRoot.addChild(mDis);
+
+            // ---- ① 存储面：默认单选 / setMultiple 回读 / 单值写口收敛 ----
+            AstTreeSelect mt = new AstTreeSelect(mRoot);
+            assert !mt.isMultiple() : "默认应为单选（构造默认零破坏）";
+            assert mt.getSelectedNodes().isEmpty() : "未选时 getSelectedNodes 空集合";
+            assert mt.getSelected() == null : "单选收敛形态：未选 getSelected null";
+            mt.setMultiple(true);
+            assert mt.isMultiple() : "setMultiple(true) 回读";
+
+            // ---- ② 回调带集合：setSelectedNodes 一次写点一次集合快照 ----
+            final List<List<Node>> nodeFired = new ArrayList<List<Node>>();
+            java.util.function.Consumer<List<Node>> nListener = new java.util.function.Consumer<List<Node>>() {
+                public void accept(List<Node> l) { nodeFired.add(new ArrayList<Node>(l)); }
+            };
+            mt.addNodesSelectionListener(nListener);
+            mt.setSelectedNodes(java.util.Arrays.asList(mA, mB));
+            List<Node> got = mt.getSelectedNodes();
+            assert got.size() == 2 && got.get(0) == mA && got.get(1) == mB
+                    : "setSelectedNodes → getSelectedNodes 等值往返（身份相等）, got " + got;
+            assert nodeFired.size() == 1 && nodeFired.get(0).size() == 2
+                    && nodeFired.get(0).get(0) == mA && nodeFired.get(0).get(1) == mB
+                    : "多选回调应带选中集合快照, got " + nodeFired;
+
+            // ---- ③ 渲染面：触发器多标签（AstTag 组件 + 可关闭 + tooltip/formValue 同源）----
+            List<AstTag> mTags = mt.tags();
+            assert mTags.size() == 2 : "多选触发器应渲染 2 个标签, got " + mTags.size();
+            assert "甲".equals(mTags.get(0).getText()) && "乙".equals(mTags.get(1).getText())
+                    : "标签文案按已选序, got " + mTags.get(0).getText() + "/" + mTags.get(1).getText();
+            String mTip = mt.getToolTipText();
+            assert mTip != null && mTip.contains("甲") && mTip.contains("乙")
+                    : "多选 tooltip 应含全部已选 label, got " + mTip;
+            assert "M根/甲,M根/乙".equals(mt.getFormValue())
+                    : "多选表单值 = 逗号连接路径, got " + mt.getFormValue();
+            assert mt.getSelected() == mA : "多选下 getSelected = 首个选中（收敛读口）";
+            assert "已选 2 项".equals(mt.getAccessibleContext().getAccessibleName())
+                    : "多选 AccessibleName = 已选概要, got " + mt.getAccessibleContext().getAccessibleName();
+
+            // ---- ④ 单值写口在多选下 = 并入（幂等）；同集合重设不触发 ----
+            mt.setSelected(mC);
+            assert mt.getSelectedNodes().size() == 3 : "多选下 setSelected 应并入, got " + mt.getSelectedNodes();
+            int firedMark = nodeFired.size();
+            mt.setSelected(mC);
+            assert mt.getSelectedNodes().size() == 3 && nodeFired.size() == firedMark
+                    : "重复并入幂等且不触发";
+            mt.setSelectedNodes(java.util.Arrays.asList(mA, mB));
+            assert mt.getSelectedNodes().size() == 2 && nodeFired.size() == firedMark + 1
+                    : "setSelectedNodes 替换语义（多余项移除）+ 差异才触发";
+
+            // ---- ⑤ 真窗块：弹层树点击翻转（多选不收起）+ 禁用不可选不高亮 ----
+            final Throwable[] mErr = {null};
+            final JFrame[] mHolder = {null};
+            final AstTreeSelect live5 = new AstTreeSelect(mRoot);
+            live5.setMultiple(true);
+            live5.setSelectedNodes(java.util.Arrays.asList(mA, mB));
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame f = new JFrame("TreeSelect Multi SC");
+                        f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                        JPanel p = new JPanel(new BorderLayout());
+                        p.add(live5, BorderLayout.NORTH);
+                        f.setContentPane(p);
+                        f.setSize(340, 240);
+                        f.setLocation(-3000, -3000);
+                        f.setVisible(true);
+                        f.validate();
+                        mHolder[0] = f;
+
+                        live5.showPopup();
+                        assert live5.isPopupShown() : "多选弹层展开";
+                        // AstTag × 关闭钮在入窗口（addNotify）时创建——真窗内补结构钉
+                        List<AstTag> liveTags = live5.tags();
+                        assert liveTags.size() == 2 && liveTags.get(0).getComponentCount() == 1
+                                && liveTags.get(0).getComponent(0) instanceof AstCloseButton
+                                : "多选标签应为可关闭 AstTag（含 AstCloseButton, 入窗口后）";
+                        AstTree pt5 = live5.treeView();
+                        // 行 1 = 甲 / 行 2 = 乙（depth 1，label 区 x=80，行 y 中心 = 2 + i*26 + 13）
+                        pt5.dispatchEvent(new MouseEvent(pt5, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 80, 2 + 1 * 26 + 13, 1, false));
+                        assert live5.isPopupShown() : "多选点击已选项后弹层应保持打开";
+                        assert live5.getSelectedNodes().size() == 1
+                                : "点击已选节点应翻转移除（乙保留）, got " + live5.getSelectedNodes();
+                        assert live5.tags().size() == 1 : "移除后触发器应只剩 1 个标签";
+                        pt5.dispatchEvent(new MouseEvent(pt5, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 80, 2 + 1 * 26 + 13, 1, false));
+                        assert live5.getSelectedNodes().size() == 2
+                                : "再次点击应翻转加回（甲）, got " + live5.getSelectedNodes();
+                        live5.hidePopup();
+
+                        // 禁用钉：disabled 节点点击不可选 + 树行不残留选中标记（不高亮）
+                        mDis.setDisabled(true);
+                        assert mDis.isDisabled() : "Node.setDisabled 回读（Cascader Option.setDisabled 先例）";
+                        live5.showPopup();
+                        AstTree pt6 = live5.treeView();
+                        pt6.dispatchEvent(new MouseEvent(pt6, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), 0, 80, 2 + 4 * 26 + 13, 1, false));
+                        assert live5.getSelectedNodes().size() == 2
+                                : "禁用节点点击不得改选, got " + live5.getSelectedNodes();
+                        AstTree.TreeNode disView = live5.masterByNode.get(mDis);
+                        assert disView != null && !disView.isSelected()
+                                : "禁用行不得残留选中标记（AstTree 瞬时标记应被同步清除）";
+                        live5.hidePopup();
+                    } finally {
+                        if (mHolder[0] != null) { mHolder[0].dispose(); mHolder[0] = null; }
+                    }
+                }});
+            } catch (Throwable t) { mErr[0] = t; }
+            finally {
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (mHolder[0] != null) { mHolder[0].dispose(); mHolder[0] = null; }
+                } }); } catch (Throwable ignored) { }
+            }
+            if (mErr[0] != null) throw new RuntimeException(mErr[0]);
+
+            // ---- ⑥ 禁用节点程序路径拒绝 + 已选中不回退（DatePicker A2 同口径）----
+            AstTreeSelect pd = new AstTreeSelect(mRoot);
+            mDis.setDisabled(true);
+            pd.setSelected(mDis);
+            assert pd.getSelected() == null : "禁用节点 setSelected 应拒绝";
+            pd.setSelectedPath("M根/禁");
+            assert pd.getSelected() == null : "禁用节点 setSelectedPath 应拒绝";
+            pd.setSelected(mA);
+            mDis.setDisabled(false);
+            mDis.setDisabled(true);
+            assert pd.getSelected() == mA : "禁用变更不回退既有选中（DatePicker A2 已设禁用值不回退同口径）";
+            // setTree 重载后：禁用选中节点随「实例仍在树中保留」口径保留
+            pd.setTree(mRoot);
+            assert pd.getSelected() == mA : "setTree 后选中实例保留（禁用与否不影响保留）";
+
+            // ---- ⑦ setNodeSelectable 谓词：拒≠的节点不可选（单点收口；剔除钉在多选下验——
+            //      单选集合收敛「至多保留首个」语义另钉）----
+            AstTreeSelect ps = new AstTreeSelect(mRoot);
+            ps.setMultiple(true);
+            ps.setNodeSelectable(new java.util.function.Predicate<Node>() {
+                public boolean test(Node n) { return n != mB; }
+            });
+            ps.setSelected(mB);
+            assert ps.getSelected() == null : "谓词拒≠的节点 setSelected 应拒绝";
+            ps.setSelectedPath("M根/乙");
+            assert ps.getSelected() == null : "谓词拒≠的节点 setSelectedPath 应拒绝";
+            ps.setSelectedNodes(java.util.Arrays.asList(mA, mB, mC));
+            List<Node> pGot = ps.getSelectedNodes();
+            assert pGot.size() == 2 && pGot.get(0) == mA && pGot.get(1) == mC
+                    : "setSelectedNodes 应剔除谓词拒≠项, got " + pGot;
+            ps.setSelected(mA);
+            assert ps.getSelected() == mA && ps.getSelectedNodes().size() == 2 : "谓词通过项并入可选";
+            ps.setNodeSelectable(null);
+            ps.setSelected(mB);
+            assert ps.getSelectedNodes().size() == 3 : "清除谓词（null）恢复全可选";
+            // 单选集合收敛：setSelectedNodes 多元素 → 至多保留首个（javadoc 写死）
+            AstTreeSelect p2 = new AstTreeSelect(mRoot);
+            p2.setSelectedNodes(java.util.Arrays.asList(mA, mB, mC));
+            assert p2.getSelectedNodes().size() == 1 && p2.getSelectedNodes().get(0) == mA
+                    : "单选模式 setSelectedNodes 至多保留首个";
+
+            // ---- ⑧ clearSelection 双模式 + setMultiple 往返（最小破坏：保首个）----
+            AstTreeSelect cm = new AstTreeSelect(mRoot);
+            cm.setMultiple(true);
+            cm.setSelectedNodes(java.util.Arrays.asList(mA, mB, mC));
+            cm.clearSelection();
+            assert cm.getSelectedNodes().isEmpty() && cm.getSelected() == null
+                    : "多选 clearSelection 清空集合";
+            assert cm.getFormValue().isEmpty() : "多选清空后表单值空";
+            cm.setSelectedNodes(java.util.Arrays.asList(mA, mB));
+            cm.setMultiple(false);
+            assert !cm.isMultiple() && cm.getSelectedNodes().size() == 1 && cm.getSelectedNodes().get(0) == mA
+                    : "多→单保留首个（最小破坏）";
+            cm.setMultiple(true);
+            assert cm.getSelectedNodes().size() == 1 && cm.getSelectedNodes().get(0) == mA
+                    : "单→多保留原选中";
+            cm.setMultiple(false);
+            final List<String> singleFired = new ArrayList<String>();
+            cm.setSelectionListener(new Consumer<String>() {
+                public void accept(String p) { singleFired.add(p); }
+            });
+            cm.setSelected(mB);
+            assert singleFired.size() == 1 && "M根/乙".equals(singleFired.get(0))
+                    : "切回单选后路径回调恢复（单选回调零变化）";
+
+            // ---- ⑨ 多选表单回填：逗号分段解析 + 全不匹配清空 ----
+            AstTreeSelect fm = new AstTreeSelect(mRoot);
+            fm.setMultiple(true);
+            fm.setFormValue("M根/甲,M根/丙");
+            List<Node> fGot = fm.getSelectedNodes();
+            assert fGot.size() == 2 && fGot.get(0) == mA && fGot.get(1) == mC
+                    : "多选 setFormValue 逗号分段回填, got " + fGot;
+            assert "M根/甲,M根/丙".equals(fm.getFormValue()) : "多选表单值往返";
+            fm.setFormValue("M根/不存在");
+            assert fm.getSelectedNodes().isEmpty() : "全段不匹配应清空（单选口径集合版）";
+            fm.setFormValue(null);
+            assert fm.getSelectedNodes().isEmpty() : "setFormValue(null) 清空（原口径）";
         }
 
         System.out.println("AstTreeSelect self-check OK");
