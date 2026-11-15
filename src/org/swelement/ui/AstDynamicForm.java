@@ -514,18 +514,21 @@ public class AstDynamicForm extends AstForm {
     /**
      * UPLOAD 字段单元格（装配内部件）：CENTER = {@link AstUpload} 本体，SOUTH = 队列
      * 摘要行（错误行同位——与 FormField 错误行同样的字段下方槽位；间距取 xs 同距）。
-     * 摘要行随 AstUpload {@link AstUpload.Listener}（登记/状态转移/进度）刷新
+     * 摘要行随 AstUpload {@link AstUpload.Listener}（登记/状态转移/进度/移除——同一
+     * 监听实例经 addListener + addRemoveListener 双口注册）刷新
      * 「N 个文件」/「N 个文件，M 个失败」（M&gt;0 时 dangerText 色）；空队列不渲染
      * （不占位）。文案经 i18n 键 {@code form.field.upload-summary} / {@code form.field.upload-failed}。
      * <p>实现 {@link FormValueProvider} 全量委托 AstUpload——AstForm 的取值/校验/
      * reset/初值口径与裸 AstUpload 字段逐位一致；{@link #getField(String)} 对 UPLOAD
      * 字段解包返回 AstUpload 本体。
-     * <p><b>刷新触发边界</b>（AstUpload Listener 契约，W13-T4 起对齐 onRemoved 新契约）：
-     * 本单元格监听器实现 {@code onChanged} + {@code onRemoved} 双路——登记/状态转移/进度
-     * 走 onChanged，条目移除（行内 × 与程序 {@link AstUpload#remove(Item)} 双路同源）走
-     * W13-T4 推翻落地的 {@link AstUpload.Listener#onRemoved}，摘要行两路即时跟随；
-     * {@code clearFinished}/{@code setFormValue} 依旧不通知（列表成员整批变化/值级复位）——
-     * 摘要行滞后至下一次监听触发；表单值与队列摘要 API（getFileCount/getFailedCount/
+     * <p><b>刷新触发边界</b>（AstUpload Listener 契约，W13-T4 推翻「移除不触发」、
+     * W13-T6 修复轮对齐双注册口事实）：本单元格以<b>同一监听实例双口注册</b>——
+     * {@code addListener} 收 {@code onChanged}（登记/状态转移/进度；主列表只广播
+     * onChanged），{@code addRemoveListener} 收 {@code onRemoved}（条目移除——行内 ×
+     * 与程序 {@link AstUpload#remove(Item)} 双路同源，{@code fireRemoved} 只广播
+     * removeListeners 注册口），摘要行两路即时跟随；{@code clearFinished}/
+     * {@code setFormValue} 依旧不通知（列表成员整批变化/值级复位）——摘要行滞后至
+     * 下一次监听触发；表单值与队列摘要 API（getFileCount/getFailedCount/
      * getFileNames）为拉取口径，恒即时正确。
      */
     private final class UploadFieldCell extends JPanel implements FormValueProvider {
@@ -533,6 +536,18 @@ public class AstDynamicForm extends AstForm {
         final AstUpload upload;
         /** 队列摘要行标签（空队列不可见——不占位）。 */
         final JLabel summaryLabel;
+        /**
+         * 队列监听（字段行强持有——{@code removeListeners} 为弱引用表，匿名实例无外部
+         * 强引用会被 GC 后静默出表，A5 纪律）。同一实例<b>双口注册</b>：
+         * {@link AstUpload#addListener}（onChanged：登记/状态转移/进度——主列表只广播
+         * onChanged）+ {@link AstUpload#addRemoveListener}（onRemoved：条目移除——
+         * {@code fireRemoved} 只广播 removeListeners 注册口，W13-T6 修复轮对照
+         * AstUpload.Listener javadoc「需要移除通知请覆写并经 addRemoveListener 注册」）。
+         */
+        final AstUpload.Listener queueListener = new AstUpload.Listener() {
+            public void onChanged(AstUpload.Item item) { syncSummary(); }
+            public void onRemoved(AstUpload.Item item) { syncSummary(); }
+        };
 
         UploadFieldCell(AstUpload upload) {
             super(new BorderLayout(0, theme().getSpaceXs()));   // 摘要行-上传框间距 = xs（错误行同位同距）
@@ -543,12 +558,8 @@ public class AstDynamicForm extends AstForm {
             summaryLabel.setVisible(false);   // 空队列不渲染（不占位）
             add(upload, BorderLayout.CENTER);
             add(summaryLabel, BorderLayout.SOUTH);
-            upload.addListener(new AstUpload.Listener() {
-                public void onChanged(AstUpload.Item item) { syncSummary(); }
-                // W13-T4 推翻「移除不触发」：remove 双路（行内 × / 程序 remove）另经 onRemoved
-                // 通知——摘要行同步跟随（不覆写则移除后「N 个文件」滞后至下一次 onChanged）
-                public void onRemoved(AstUpload.Item item) { syncSummary(); }
-            });
+            upload.addListener(queueListener);          // onChanged 路（主列表强表）
+            upload.addRemoveListener(queueListener);    // onRemoved 路（W13-T4 弱表——字段强持）
             syncSummary();   // defaultValue 预置名不产生队列条目 → 初态不渲染；真实入队由监听刷新
         }
 
@@ -798,6 +809,15 @@ public class AstDynamicForm extends AstForm {
                     460, 400, java.awt.image.BufferedImage.TYPE_INT_ARGB);
             Graphics2D gd = imgD.createGraphics();
             try { fs.paint(gd); } finally { gd.dispose(); }
+            // W13-T6 修复轮钉：程序 remove 经 onRemoved 即时刷新摘要（同一实例双口注册：
+            // onChanged 走 addListener 主列表、onRemoved 走 addRemoveListener 注册口——
+            // fireRemoved 只广播 removeListeners，仅 addListener 注册时覆写 onRemoved 为死代码）
+            att.remove(att.getItems().get(0));   // 移除 1 条（sum-a SUCCESS）→「1 个文件，1 个失败」
+            assert AstMessages.getFmt("form.field.upload-failed", "1", "1").equals(sum.getText())
+                    : "⑸d-remove 摘要应经 onRemoved 即时刷新, got '" + sum.getText() + "'";
+            att.remove(att.getItems().get(0));   // 清空 → 摘要隐藏（onRemoved 同步）
+            assert att.getItems().isEmpty() && !sum.isVisible()
+                    : "⑸d-remove 清空后摘要行应隐藏（onRemoved 同步）";
             // 表单 reset 路径：值级复位（setFormValue 经单元格委托，不触发 Listener）→ 队列清空 → 摘要隐藏
             fs.reset();
             assert att.getItems().isEmpty() : "⑸d 前置：reset 清空队列";

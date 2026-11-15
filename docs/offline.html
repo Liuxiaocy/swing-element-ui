@@ -5113,10 +5113,13 @@ if (form.validateForm()) {           // 校验完全复用 AstForm.validateForm
 <p>  （不透出摘要行装配）——业务侧增删文件 / 挂 handler / 弹窗回填取值的既有</p>
 <p>  入口不变；</p>
 <ul>
-<li><strong>刷新触发边界</strong>（W13-T4 起对齐 onRemoved 新契约）：条目移除（行内 × 与程序</li>
+<li><strong>刷新触发边界</strong>（W13-T4 推翻「移除不触发」、W13-T6 修复轮对齐双注册口事实）：</li>
 </ul>
-<p>  <code>remove(Item)</code> 双路同源）现经 <code>AstUpload.Listener.onRemoved</code> 通知（推翻</p>
-<p>  「移除不触发」裁定）——装配单元格的监听器两路同听，摘要行即时跟随；</p>
+<p>  条目移除（行内 × 与程序 <code>remove(Item)</code> 双路同源）现经</p>
+<p>  <code>AstUpload.Listener.onRemoved</code> 通知——装配单元格以<strong>同一监听实例双口注册</strong></p>
+<p>  （<code>addListener</code> 收 onChanged：登记/状态转移/进度；<code>addRemoveListener</code> 收</p>
+<p>  onRemoved：条目移除——<code>fireRemoved</code> 只广播 removeListeners 注册口），摘要行</p>
+<p>  两路即时跟随；</p>
 <p>  <code>clearFinished</code> / <code>setFormValue</code> 依旧不通知（列表成员整批变化/值级复位）——</p>
 <p>  摘要行滞后至下一次监听触发；表单值与队列摘要三 API</p>
 <p>  （getFileCount/getFailedCount/getFileNames）为拉取口径，恒即时正确。</p>

@@ -57,11 +57,13 @@ UPLOAD 规格展开为**装配单元格**：AstUpload 本体 + 字段下方**队
 - **getField 解包**：`getField(label)` 对 UPLOAD 字段返回 **AstUpload 本体**
   （不透出摘要行装配）——业务侧增删文件 / 挂 handler / 弹窗回填取值的既有
   入口不变；
-- **刷新触发边界**（W13-T4 起对齐 onRemoved 新契约）：条目移除（行内 × 与程序
-  `remove(Item)` 双路同源）现经 `AstUpload.Listener.onRemoved` 通知（推翻
-  「移除不触发」裁定）——装配单元格的监听器两路同听，摘要行即时跟随；
-  `clearFinished` / `setFormValue` 依旧不通知（列表成员整批变化/值级复位）——
-  摘要行滞后至下一次监听触发；表单值与队列摘要三 API
+- **刷新触发边界**（W13-T4 推翻「移除不触发」、W13-T6 修复轮对齐双注册口事实）：
+  条目移除（行内 × 与程序 `remove(Item)` 双路同源）现经
+  `AstUpload.Listener.onRemoved` 通知——装配单元格以**同一监听实例双口注册**
+  （`addListener` 收 onChanged：登记/状态转移/进度；`addRemoveListener` 收
+  onRemoved：条目移除——`fireRemoved` 只广播 removeListeners 注册口），摘要行
+  两路即时跟随；`clearFinished` / `setFormValue` 依旧不通知（列表成员整批变化/
+  值级复位）——摘要行滞后至下一次监听触发；表单值与队列摘要三 API
   （getFileCount/getFailedCount/getFileNames）为拉取口径，恒即时正确。
 
 ## 一次性构建
