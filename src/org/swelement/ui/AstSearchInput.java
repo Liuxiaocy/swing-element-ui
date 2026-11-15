@@ -194,6 +194,20 @@ public class AstSearchInput extends AstAbstractComponent {
         input.setColumns(columns);
     }
 
+    /**
+     * 设置启用/禁用状态（W12-T1，2026-11-15）：级联内嵌 input + 搜索按钮——组合层
+     * super.setEnabled 只灰化容器，不级联子件则内嵌输入区与按钮仍可交互
+     * （{@link AstInput#setEnabled(boolean)} :1111 先例）。
+     *
+     * @param enabled true 启用，false 禁用
+     */
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        input.setEnabled(enabled);
+        button.setEnabled(enabled);
+    }
+
     /** 触发搜索（回车/按钮共用）：回调收当前输入文本（不 trim、不清空）。 */
     private void fireSearch() {
         if (searchListener != null) searchListener.accept(input.getText());   // legacy 槽先（原体）
@@ -386,6 +400,16 @@ public class AstSearchInput extends AstAbstractComponent {
             assert a5siOrder.equals(java.util.Arrays.asList("二:q4"))
                     : "⑤ 旧 setter null=清除原样（legacy 静默、多播照常）: " + a5siOrder;
         }
+
+        // ---- W12-T1（2026-11-15）：setEnabled 级联（input+button 双口——AstInput :1111 先例）----
+        AstSearchInput en = new AstSearchInput("T1");
+        en.setEnabled(false);
+        assert !en.isEnabled() : "W12-T1 外层应禁用";
+        assert !en.input.isEnabled() && !en.button.isEnabled()
+                : "W12-T1 禁用应级联内嵌 input+button";
+        en.setEnabled(true);
+        assert en.isEnabled() && en.input.isEnabled() && en.button.isEnabled()
+                : "W12-T1 恢复启用应级联";
 
         System.out.println("AstSearchInput self-check OK");
     }

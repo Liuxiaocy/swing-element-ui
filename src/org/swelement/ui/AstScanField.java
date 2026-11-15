@@ -145,6 +145,14 @@ public class AstScanField extends AstInput {
     /** 空码脉冲是否进行中（selfCheck / 查询用；动画完成回调复位）。 */
     public boolean isPulseActive() { return pulseActive; }
 
+    /**
+     * 编程触发错误脉冲（W12-T1，2026-11-15）：公开转发 {@link #startPulse()}——
+     * 外部校验器判定提交失败（如码不在白名单/工位拒绝）时的视觉反馈通道，
+     * 与空码提交路径同款 danger 派生墨边框三峰脉冲（~450ms 后复位）。
+     * 可观测口与空码路径一致：{@link #isPulseActive()} 同步置位、动画完成回调复位。
+     */
+    public void signalError() { startPulse(); }
+
     /** 清空输入文本（提交路径与测试共用）。 */
     public void clear() { setText(""); }
 
@@ -305,6 +313,15 @@ public class AstScanField extends AstInput {
         while (sf.isPulseActive() && System.currentTimeMillis() < deadline) sleep(40);
         assert !sf.isPulseActive() : "脉冲应在 ~450ms 后复位（600ms 有界轮询超时）";
         assert "   ".equals(sf.getText()) : "空码提交不应清空文本, got '" + sf.getText() + "'";
+
+        // ---- ⑹b W12-T1：signalError()——公开转发 startPulse（isPulseActive 同步置位 + 有界轮询复位）----
+        AstScanField sfT1 = new AstScanField("T1 signalError");
+        assert !sfT1.isPulseActive() : "W12-T1 前置：初始不应有脉冲";
+        sfT1.signalError();
+        assert sfT1.isPulseActive() : "W12-T1 signalError 应同步置位脉冲（转发 startPulse）";
+        long t1Deadline = System.currentTimeMillis() + 600;
+        while (sfT1.isPulseActive() && System.currentTimeMillis() < t1Deadline) sleep(40);
+        assert !sfT1.isPulseActive() : "W12-T1 signalError 脉冲应在 ~450ms 后复位";
 
         // ---- ⑺ IAE：setDuplicateWindowMs(-1) 附值；setScanListener(null) 合法（清除后提交无触发） ----
         boolean threw = false;

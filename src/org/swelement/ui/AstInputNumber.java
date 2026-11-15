@@ -327,6 +327,61 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         for (java.util.function.Consumer<Double> l : valueListeners.snapshot()) l.accept(value);   // A5 多播
     }
 
+    // ===================== W12-T1（2026-11-15）：范围/步进 setter 组 + getters =====================
+
+    /**
+     * 设置取值范围（W12-T1）：字段 {@code min}/{@code max} 既有，纯补公开口子。
+     * <p>校验随构造器先例口径：{@code min > max} 与量程超 ±{@link #RANGE_LIMIT} 均抛
+     * {@link IllegalArgumentException}（消息同构造器）。</p>
+     * <p>设置后经既有 {@link #setValue(double)} 通道重钳当前值：越界即回 [min, max] 边界
+     * （监听器按 setValue 既有语义触发）；界内同值走 setValue 短路（不误触发监听器）。</p>
+     *
+     * @param min 最小值
+     * @param max 最大值
+     * @throws IllegalArgumentException min &gt; max 或量程超 ±1e15
+     */
+    public void setRange(double min, double max) {
+        if (min > max) throw new IllegalArgumentException("min > max");
+        if (min < -RANGE_LIMIT || max > RANGE_LIMIT)
+            throw new IllegalArgumentException("range too wide for precise integer display");
+        this.min = min;
+        this.max = max;
+        setValue(this.value);   // 既有通道重钳：越界回边界；界内同值短路（不触发监听器）
+    }
+
+    /**
+     * 获取允许的最小值（W12-T1）。
+     *
+     * @return 最小值
+     */
+    public double getMin() { return min; }
+
+    /**
+     * 获取允许的最大值（W12-T1）。
+     *
+     * @return 最大值
+     */
+    public double getMax() { return max; }
+
+    /**
+     * 设置步进值（W12-T1）：校验随构造器先例口径（&lt;=0 抛 {@link IllegalArgumentException}）。
+     * 键盘上下箭头、+/− 步进按钮与滚轮（II4）共用本字段，下一次次步进即生效。
+     *
+     * @param s 步进值（必须 &gt; 0）
+     * @throws IllegalArgumentException s &lt;= 0
+     */
+    public void setStep(double s) {
+        if (s <= 0) throw new IllegalArgumentException("step must be > 0");
+        this.step = s;
+    }
+
+    /**
+     * 获取步进值（W12-T1）。
+     *
+     * @return 步进值
+     */
+    public double getStep() { return step; }
+
     /**
      * M3-14 无障碍基础：AccessibleName = a11y.value（当前值，格式与显示文本同源
      * {@link #format(double)}），构造与 setValue 处联动更新。
@@ -613,6 +668,43 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         assert threw : "precision -1"; threw = false;
         try { new AstInputNumber(0, 10, 1, 0).setValueListener(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null listener";
+
+        // ---- W12-T1（2026-11-15）：setRange/setStep + getMin/getMax/getStep（字段 :54 纯补口子）----
+        AstInputNumber rg = new AstInputNumber(0, 100, 1, 50);
+        rg.setRange(0, 10);
+        assert rg.getMin() == 0 && rg.getMax() == 10
+                : "W12-T1 setRange 应可读回, got min=" + rg.getMin() + " max=" + rg.getMax();
+        rg.setStep(2);
+        assert rg.getStep() == 2 : "W12-T1 setStep 应可读回, got " + rg.getStep();
+        // min>max IAE（消息随构造器先例口径）
+        boolean rgThrew = false;
+        try { rg.setRange(10, 1); } catch (IllegalArgumentException e) { rgThrew = true; }
+        assert rgThrew : "W12-T1 setRange(10,1) 应抛 IAE";
+        // step<=0 IAE（构造器同口径）
+        boolean rgStepThrew = false;
+        try { rg.setStep(0); } catch (IllegalArgumentException e) { rgStepThrew = true; }
+        assert rgStepThrew : "W12-T1 setStep(0) 应抛 IAE";
+        // 量程守卫（构造器同口径：±1e15）
+        boolean rgWideThrew = false;
+        try { rg.setRange(-1e16, 1e16); } catch (IllegalArgumentException e) { rgWideThrew = true; }
+        assert rgWideThrew : "W12-T1 setRange 量程超 ±1e15 应抛 IAE";
+        // setter 后经既有 setValue 通道重钳：值 50 → 新范围 [0,10] → 回边界 10
+        AstInputNumber rgc = new AstInputNumber(0, 100, 1, 50);
+        rgc.setRange(0, 10);
+        assert rgc.getValue() == 10
+                : "W12-T1 setRange 后应重钳越界值回边界, got " + rgc.getValue();
+        // setStep 语义联动步进：doStep 通道（键盘/按钮/滚轮同源）走 step 字段——
+        // 步进按钮 MOUSE_PRESSED/MOUSE_RELEASED 直派（既有缺陷6 钉同范式，离屏可断言；
+        // KeyEvent 直派离屏无焦点宿主会被 DKFM 吞，不采用）
+        rgc.setValue(0);
+        rgc.setStep(2);
+        long rgcTs = System.currentTimeMillis();
+        rgc.plusBtn.dispatchEvent(new MouseEvent(rgc.plusBtn, MouseEvent.MOUSE_PRESSED,
+                rgcTs, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+        rgc.plusBtn.dispatchEvent(new MouseEvent(rgc.plusBtn, MouseEvent.MOUSE_RELEASED,
+                rgcTs + 10, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+        assert rgc.getValue() == 2
+                : "W12-T1 setStep(2) 后步进应走新 step, got " + rgc.getValue();
 
         AstInputNumber n = new AstInputNumber(0, 100, 1, 50);
         assert n.getValue() == 50 : "initial 50";

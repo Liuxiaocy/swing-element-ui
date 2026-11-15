@@ -12,6 +12,7 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.KeyEvent;
 import java.awt.geom.RoundRectangle2D;
 
 /**
@@ -60,6 +61,16 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     private boolean invalid = false;
     /** 当前尺寸档位（布局 T12 档位化） */
     private int sizeTier = SIZE_DEFAULT;
+
+    // ---- W12-T1（2026-11-15）：最大长度限制 + 字数统计（抄 AstInput :831/:866/:884 先例；
+    //      计数标签置 SOUTH 右对齐——本组件无 AstInput 的 east 后缀区，Element UI textarea
+    //      计数同样落在框体下方右缘；maxLength==0 时标签不可见，布局零变化） ----
+    /** 最大输入长度（0 = 不限制）。 */
+    private int maxLength = 0;
+    /** 计数标签是否展示（maxLength &gt; 0）。 */
+    private boolean counterVisible = false;
+    /** 尾部字数统计标签（「当前/最大」，懒建一次复用）。 */
+    private JLabel counterLabel;
 
     /** 初始化动画寄存器：聚焦光晕与 hover 过渡动画。 */
     @Override
@@ -151,17 +162,18 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         applyTier(); // 档位边框（默认档 {8,12,8,8} 与旧实现逐像素一致）
         area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             /**
-             * 插入文本：按当前是否有内容更新 hasText 标记（浮动标签显隐依据）并重绘。
+             * 插入文本：按当前是否有内容更新 hasText 标记（浮动标签显隐依据）、
+             * 同步字数统计并重绘。
              *
              * @param e 文档事件（未使用）
              */
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); textSupport.fireChange(area.getText(), AstTextArea.this::setInvalid); }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); updateCounter(); repaint(); textSupport.fireChange(area.getText(), AstTextArea.this::setInvalid); }
             /**
-             * 删除文本：按当前是否有内容更新 hasText 标记并重绘。
+             * 删除文本：按当前是否有内容更新 hasText 标记、同步字数统计并重绘。
              *
              * @param e 文档事件（未使用）
              */
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); repaint(); textSupport.fireChange(area.getText(), AstTextArea.this::setInvalid); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) { hasText = !area.getText().isEmpty(); updateCounter(); repaint(); textSupport.fireChange(area.getText(), AstTextArea.this::setInvalid); }
             /**
              * 属性变化（纯文本无此路）：空实现。
              *
@@ -181,6 +193,8 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         scroll.setBorder(null);
         scroll.setViewportBorder(null);
         add(scroll, BorderLayout.CENTER);
+        // W12-T1：最大长度 DocumentFilter（始终安装，运行时读 maxLength；0 = 不限制）
+        installMaxLengthFilter();
 
         area.addFocusListener(new FocusAdapter() {
             /**
@@ -357,6 +371,108 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
      * @param t 要设置的文本内容
      */
     public void setText(String t) { area.setText(t); }
+
+    // ===================== W12-T1（2026-11-15）：最大长度 + 字数统计 + 可编辑 =====================
+
+    /**
+     * 设置最大输入长度（W12-T1，0 表示不限）：超限输入按剩余额度截断（删除恒放行）——
+     * DocumentFilter 配方与 {@link AstInput#setMaxLength(int)} 逐行同源；设置后框体下方
+     * 右缘展示「当前/最大」字数统计（随文本变化联动，maxLength==0 时隐藏且布局零变化）。
+     *
+     * @param max 最大输入长度，0 表示不限
+     */
+    public void setMaxLength(int max) {
+        this.maxLength = max;
+        counterVisible = max > 0;
+        if (counterVisible && counterLabel == null) {
+            counterLabel = new JLabel();
+            counterLabel.setFont(theme().getFontSmall());
+            counterLabel.setForeground(theme().getTextRegular());
+            counterLabel.setHorizontalAlignment(javax.swing.SwingConstants.RIGHT);
+            add(counterLabel, BorderLayout.SOUTH);
+        }
+        if (counterLabel != null) counterLabel.setVisible(counterVisible);
+        updateCounter();
+        revalidate();
+        repaint();
+    }
+
+    /** 同步字数统计文本（「当前/最大」；未启用计数时无操作）。 */
+    private void updateCounter() {
+        if (!counterVisible || counterLabel == null) return;
+        counterLabel.setText(area.getDocument().getLength() + "/" + maxLength);
+    }
+
+    /** 安装最大长度 DocumentFilter（运行时读取 maxLength；&lt;=0 不限制）。 */
+    private void installMaxLengthFilter() {
+        if (area.getDocument() instanceof javax.swing.text.PlainDocument) {
+            ((javax.swing.text.PlainDocument) area.getDocument())
+                    .setDocumentFilter(new MaxLengthFilter());
+        }
+    }
+
+    /** 最大长度过滤器（AstInput MaxLengthFilter 同源：插入按剩余额度截断、删除恒放行）。 */
+    private class MaxLengthFilter extends javax.swing.text.DocumentFilter {
+        /**
+         * 文档插入过滤：截断超出 maxLength 剩余额度的插入文本（不限长时直通）。
+         *
+         * @param fb  过滤通道
+         * @param off 插入偏移
+         * @param str 插入文本（null 按空串）
+         * @param a   属性集
+         * @throws javax.swing.text.BadLocationException off 越界（透传超类）
+         */
+        public void insertString(javax.swing.text.DocumentFilter.FilterBypass fb, int off, String str,
+                                 javax.swing.text.AttributeSet a) throws javax.swing.text.BadLocationException {
+            if (maxLength <= 0) { super.insertString(fb, off, str, a); return; }
+            int remain = maxLength - fb.getDocument().getLength();
+            if (remain <= 0) return;
+            String s = (str == null) ? "" : str;
+            if (s.length() > remain) s = s.substring(0, remain);
+            super.insertString(fb, off, s, a);
+        }
+        /**
+         * 文档替换过滤：删除恒放行；替换文本按「现有长 − 被换长」后的剩余额度截断。
+         *
+         * @param fb  过滤通道
+         * @param off 替换偏移
+         * @param len 被替换长度
+         * @param str 替换文本
+         * @param a   属性集
+         * @throws javax.swing.text.BadLocationException off/len 越界（透传超类）
+         */
+        public void replace(javax.swing.text.DocumentFilter.FilterBypass fb, int off, int len, String str,
+                            javax.swing.text.AttributeSet a) throws javax.swing.text.BadLocationException {
+            if (maxLength <= 0) { super.replace(fb, off, len, str, a); return; }
+            if (str == null || str.isEmpty()) { super.replace(fb, off, len, str, a); return; } // 删除始终放行
+            int curLen = fb.getDocument().getLength();
+            int remain = maxLength - (curLen - len);
+            if (remain <= 0) return;
+            String s = str;
+            if (s.length() > remain) s = s.substring(0, remain);
+            super.replace(fb, off, len, s, a);
+        }
+    }
+
+    /**
+     * 设置可编辑状态（W12-T1）：转发内层 JTextArea——包装容器自身非输入宿主
+     * （A1 焦点直达内层口径）。与 {@link #setEnabled(boolean)} 正交：
+     * 禁编（只读）仍可选中复制、外观不变灰；禁用则整体灰化且不可交互。
+     *
+     * @param editable true 可编辑（默认），false 只读
+     */
+    public void setEditable(boolean editable) {
+        area.setEditable(editable);
+    }
+
+    /**
+     * 查询可编辑状态（W12-T1）：镜像内层 JTextArea 的 editable 标志。
+     *
+     * @return true 可编辑
+     */
+    public boolean isEditable() {
+        return area.isEditable();
+    }
 
     /**
      * 表单值：等同 {@link #getText()}（全文，含换行；AstForm.validateForm 提取口径）。
@@ -643,6 +759,71 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
             // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { taA1f[0].dispose(); }}); }
             catch (Throwable ignore) {}
+        }
+
+        // ---- W12-T1（2026-11-15）：setMaxLength（DocumentFilter+字数统计）+ setEditable ----
+        // 最大长度：setText 8 字符 → 截为 5 + 计数标签出现（SOUTH 右对齐 "5/5"）
+        AstTextArea ta5 = new AstTextArea("限长", 3, 20);
+        ta5.setMaxLength(5);
+        ta5.setText("12345678");
+        assert ta5.getText().length() == 5
+                : "W12-T1 超限输入应截为 maxLength=5, got len=" + ta5.getText().length();
+        assert "12345".equals(ta5.getText()) : "W12-T1 截断应保留前缀, got '" + ta5.getText() + "'";
+        assert ta5.counterVisible && ta5.counterLabel != null && ta5.counterLabel.isVisible()
+                : "W12-T1 setMaxLength 后计数标签应出现";
+        assert "5/5".equals(ta5.counterLabel.getText())
+                : "W12-T1 计数标签应同步为 5/5, got '" + ta5.counterLabel.getText() + "'";
+        ta5.setText("ab");
+        assert "2/5".equals(ta5.counterLabel.getText())
+                : "W12-T1 计数标签应随文本变化, got '" + ta5.counterLabel.getText() + "'";
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "textarea counter");
+        // 可编辑：禁编 isEditable==false + 真实键入不落字（dispatchEvent 直派 KEY_TYPED，真窗焦点授予前置）
+        final Throwable[] w12TaEditErr = {null};
+        final javax.swing.JFrame[] w12TaEditF = {null};
+        final AstTextArea[] w12TaIn = {null};
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("T1 ta editable");
+                f.setSize(400, 160); f.setLayout(new java.awt.FlowLayout());
+                AstTextArea et = new AstTextArea("T1 编辑", 3, 20);
+                f.add(et); f.setVisible(true);
+                w12TaEditF[0] = f; w12TaIn[0] = et;
+                et.requestFocusInWindow();
+            }}); } catch (Throwable t) { w12TaEditErr[0] = t; }
+            if (w12TaEditErr[0] != null) throw new RuntimeException(w12TaEditErr[0]);
+            final javax.swing.text.JTextComponent w12TaField = w12TaIn[0].area;
+            AwaitUtil.edtAwait(() -> w12TaField.isFocusOwner(), 3000,
+                    "W12-T1 前置：内层 area 获焦");
+            // ① 可编态：KEY_TYPED 直派 → 落字（判别力前提：直派输入通道本征有效）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                w12TaField.dispatchEvent(new KeyEvent(w12TaField, KeyEvent.KEY_TYPED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_UNDEFINED, 'a'));
+            }}); } catch (Throwable t) { w12TaEditErr[0] = t; }
+            if (w12TaEditErr[0] != null) throw new RuntimeException(w12TaEditErr[0]);
+            assert "a".equals(w12TaIn[0].getText())
+                    : "W12-T1 可编态 KEY_TYPED 应落字, got '" + w12TaIn[0].getText() + "'";
+            // ② 禁编：isEditable==false 且 KEY_TYPED 不落字
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                w12TaIn[0].setEditable(false);
+                w12TaField.dispatchEvent(new KeyEvent(w12TaField, KeyEvent.KEY_TYPED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_UNDEFINED, 'b'));
+            }}); } catch (Throwable t) { w12TaEditErr[0] = t; }
+            if (w12TaEditErr[0] != null) throw new RuntimeException(w12TaEditErr[0]);
+            assert !w12TaIn[0].isEditable()
+                    : "W12-T1 setEditable(false) 后 isEditable 应为 false";
+            assert "a".equals(w12TaIn[0].getText())
+                    : "W12-T1 禁编态 KEY_TYPED 不得落字, got '" + w12TaIn[0].getText() + "'";
+            // ③ 恢复可编
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                w12TaIn[0].setEditable(true);
+            }}); } catch (Throwable t) { w12TaEditErr[0] = t; }
+            if (w12TaEditErr[0] != null) throw new RuntimeException(w12TaEditErr[0]);
+            assert w12TaIn[0].isEditable() : "W12-T1 setEditable(true) 应恢复可编";
+        } finally {
+            // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (w12TaEditF[0] != null) w12TaEditF[0].dispose();
+            }}); } catch (Throwable ignore) {}
         }
 
         System.out.println("AstTextArea self-check OK");

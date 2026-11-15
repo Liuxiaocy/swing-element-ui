@@ -1116,6 +1116,27 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
+     * 设置可编辑状态（W12-T1，2026-11-15）：转发内层文本域——包装容器自身非输入宿主
+     * （A1 焦点直达内层口径），editable 真源在内层 field。
+     * <p>与 {@link #setEnabled(boolean)} 正交：禁编（只读）仍可选中复制、外观不变灰；
+     * 禁用则整体灰化且不可交互。</p>
+     *
+     * @param editable true 可编辑（默认），false 只读
+     */
+    public void setEditable(boolean editable) {
+        field.setEditable(editable);
+    }
+
+    /**
+     * 查询可编辑状态（W12-T1）：镜像内层文本域的 editable 标志。
+     *
+     * @return true 可编辑
+     */
+    public boolean isEditable() {
+        return field.isEditable();
+    }
+
+    /**
      * 断言自检：建议行高 32、focus/hover/clear 过渡时长 token 档位、占位符/清空钮/
      * 字数统计与前缀图标的渲染契约。
      */
@@ -1773,6 +1794,56 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         } finally {
             try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { a1f[0].dispose(); }}); }
             catch (Throwable ignore) {}
+        }
+
+        // ---- W12-T1（2026-11-15）：setEditable/isEditable——转发内层 field；
+        //      禁编态真实键入不落字（dispatchEvent 直派 KEY_TYPED，真窗焦点授予前置）----
+        final Throwable[] w12EditErr = {null};
+        final javax.swing.JFrame[] w12EditF = {null};
+        final AstInput[] w12EditIn = {null};
+        try {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                javax.swing.JFrame f = new javax.swing.JFrame("T1 editable");
+                f.setSize(400, 120); f.setLayout(new java.awt.FlowLayout());
+                AstInput ein = new AstInput("T1 编辑");
+                f.add(ein); f.setVisible(true);
+                w12EditF[0] = f; w12EditIn[0] = ein;
+                ein.requestFocusInWindow();
+            }}); } catch (Throwable t) { w12EditErr[0] = t; }
+            if (w12EditErr[0] != null) throw new RuntimeException(w12EditErr[0]);
+            final javax.swing.text.JTextComponent w12EditField = a1Inner(w12EditIn[0]);
+            AwaitUtil.edtAwait(() -> w12EditField.isFocusOwner(), 3000,
+                    "W12-T1 前置：内层 field 获焦");
+            // ① 可编态：KEY_TYPED 直派 → 落字（判别力前提：直派输入通道本征有效）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                w12EditField.dispatchEvent(new KeyEvent(w12EditField, KeyEvent.KEY_TYPED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_UNDEFINED, 'x'));
+            }}); } catch (Throwable t) { w12EditErr[0] = t; }
+            if (w12EditErr[0] != null) throw new RuntimeException(w12EditErr[0]);
+            assert "x".equals(w12EditIn[0].getText())
+                    : "W12-T1 可编态 KEY_TYPED 应落字, got '" + w12EditIn[0].getText() + "'";
+            // ② 禁编：isEditable==false 且 KEY_TYPED 不落字
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                w12EditIn[0].setEditable(false);
+                w12EditField.dispatchEvent(new KeyEvent(w12EditField, KeyEvent.KEY_TYPED,
+                        System.currentTimeMillis(), 0, KeyEvent.VK_UNDEFINED, 'y'));
+            }}); } catch (Throwable t) { w12EditErr[0] = t; }
+            if (w12EditErr[0] != null) throw new RuntimeException(w12EditErr[0]);
+            assert !w12EditIn[0].isEditable()
+                    : "W12-T1 setEditable(false) 后 isEditable 应为 false";
+            assert "x".equals(w12EditIn[0].getText())
+                    : "W12-T1 禁编态 KEY_TYPED 不得落字, got '" + w12EditIn[0].getText() + "'";
+            // ③ 恢复可编
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                w12EditIn[0].setEditable(true);
+            }}); } catch (Throwable t) { w12EditErr[0] = t; }
+            if (w12EditErr[0] != null) throw new RuntimeException(w12EditErr[0]);
+            assert w12EditIn[0].isEditable() : "W12-T1 setEditable(true) 应恢复可编";
+        } finally {
+            // 任一断言失败也要 dispose 窗体（可见窗体会挂住 EDT 非守护线程）
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (w12EditF[0] != null) w12EditF[0].dispose();
+            }}); } catch (Throwable ignore) {}
         }
 
         System.out.println("AstInput self-check OK");
