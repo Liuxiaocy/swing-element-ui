@@ -27,6 +27,10 @@ import java.util.List;
  *   form.addField("邮箱", emailField, new AstForm.RequiredRule(), new AstForm.EmailRule());
  *   if (form.validateForm()) { System.out.println("校验通过"); }
  *
+ * 运行时规则替换与值变更监听（W13-T1）：setFieldRules(label, rules...) 整体替换字段规则
+ * 并联动清除旧错误；addFieldChangeListener((label, value) -> ...) 监听 provider 字段件
+ * 值变化（适配表见该方法 javadoc；裸 JTextField/JComboBox 等非 provider 裸件不触发）。
+ *
  * 注意：JPanel 继承自 java.awt.Container，已存在 void validate() 方法，
  * 故表单校验方法命名为 validateForm() 以避免返回类型冲突。
  */
@@ -703,11 +707,13 @@ public class AstForm extends AstContainerComponent {
     /**
      * 添加表单字段（标签 + 输入组件 + 校验规则）。
      * <p>
-     * 新增字段会自动套用表单当前的尺寸档位。
+     * 新增字段会自动套用表单当前的尺寸档位；provider 件另按类型自动挂载值变更适配器
+     * （{@link #addFieldChangeListener} 的广播源，裸件不挂）。
      *
      * @param label 字段标签文字
      * @param input 输入组件（如 JTextField、AstInput 等）
-     * @param rules 校验规则数组（可变参数，按顺序执行，遇到第一个失败即停止）
+     * @param rules 校验规则数组（可变参数，按顺序执行，遇到第一个失败即停止；
+     *              事后可用 {@link #setFieldRules(String, ValidationRule...)} 整体替换）
      * @throws IllegalArgumentException 当 label 或 input 为 null 时
      */
     public void addField(String label, JComponent input, ValidationRule... rules) {
@@ -717,6 +723,7 @@ public class AstForm extends AstContainerComponent {
         FormField field = new FormField(label, input, rules);
         fields.add(field);
         fieldsGrid.add(field);
+        mountFieldChangeAdapters(field); // W13-T1：值变更适配器按件类型挂载（未适配类型不挂）
         if (labelWidthAuto) applyAutoLabelWidth();
     }
 
@@ -764,6 +771,153 @@ public class AstForm extends AstContainerComponent {
         FormField f = fieldByLabel(label);
         if (f == null) throw new IllegalArgumentException(what + ": no such field: " + label);
         return f;
+    }
+
+    // ===================== 字段规则整体替换与值变更监听（W13-T1，2026-11-15） =====================
+
+    /**
+     * 字段值变更监听器表（弱引用，A5 语义：null 忽略 + identity 去重幂等 + 全操作
+     * synchronized；匿名监听器须由业务侧保持外部强引用，GC 后静默出表）。
+     */
+    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<String, String>>
+            fieldChangeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<String, String>>();
+
+    /**
+     * 整体替换字段校验规则（W13-T1）：以给定规则数组<b>整体替换</b>该字段在
+     * {@link #addField} 时登记的规则（非追加——旧规则自此全部退场），复用 addField 的
+     * 同一规则存储路径（字段行内规则数组），后续 {@link #validateForm()} /
+     * {@link #validateField(String...)}/失焦与变更复检均按新规则判定。
+     * <p>错误显示联动：替换时同步清除该字段既有错误态（错误行收起/红框撤除/
+     * {@link #getErrors()} 聚合项消失）——旧规则产生的错误在新规则下语义不明，一律不
+     * 保留；新规则下的错误在下一次校验（失焦/变更复检/显式 validate 族）按既有通道浮现。
+     * <p>口径：
+     * <ul>
+     *   <li>label 未命中（含 null）抛 {@link IllegalArgumentException}——与
+     *       setFieldVisible/setFieldError/focusField 等 requireField 族同一先例；</li>
+     *   <li>rules 为 null 与 {@code addField} 同宽容口径（视为空规则数组）；</li>
+     *   <li>必填星号按 addField 时的规则渲染，本方法不重渲——替换后需要星号联动的场景
+     *       请重新 addField（或 AstDynamicForm rebuild）。</li>
+     * </ul>
+     *
+     * @param label 字段标签（addField 时的 label）
+     * @param rules 新校验规则数组（可变参数，整体替换）
+     * @throws IllegalArgumentException label 为 null 或无此字段
+     */
+    public void setFieldRules(String label, ValidationRule... rules) {
+        FormField f = requireField(label, "setFieldRules");
+        f.rules = rules == null ? new ValidationRule[0] : rules;
+        fieldErrors.remove(f);
+        f.clearError();
+    }
+
+    /**
+     * 注册字段值变更监听器（W13-T1）：任一<b>已适配 provider 字段件</b>的值变化时回调
+     * {@code accept(label, 新值)}——label 为字段标签（addField 时的 label），新值与
+     * {@link #getValues()} 值面同源（{@link FormValueProvider#getFormValue()} 口径：
+     * AstInput/AstTextArea/AstAutoComplete 为全文文本，AstSwitch/AstCheckbox 为
+     * "true"/"false"，AstTriStateCheckBox 为 "true"/"false"/"null"，AstRate 为数字串）。
+     * <p><b>适配器挂载表</b>（{@link #addField} 时按字段件类型自动挂载，键入与程序赋值
+     * 均触发；{@link AstDynamicForm} 继承同口径——build/rebuild 展开字段同样挂载）：
+     * <ul>
+     *   <li>{@link AstInput} → {@code addChangeListener(Consumer<String>)}（TextFieldSupport）</li>
+     *   <li>{@link AstTextArea} → {@code addChangeListener(Consumer<String>)}（TextFieldSupport）</li>
+     *   <li>{@link AstAutoComplete} → 内嵌 AstInput 通道（{@code getInput().addChangeListener}）</li>
+     *   <li>{@link AstSwitch} → {@code addChangeListener(Consumer<Boolean>)}</li>
+     *   <li>{@link AstCheckbox} → {@code addChangeListener(Consumer<Boolean>)}</li>
+     *   <li>{@link AstTriStateCheckBox} → {@code addItemListener}（无 Consumer 口，事件时读值）</li>
+     *   <li>{@link AstRate} → {@code addValueListener(Consumer<Float>)}</li>
+     * </ul>
+     * <p><b>不触发的组件（口径写死）</b>：非 provider 裸件（裸 {@link JTextField}/
+     * {@link JComboBox} 等）不挂适配器，其值变化不产生本回调；其余 provider 件
+     * （AstSelect/AstInputNumber/AstDatePicker/AstCascader/AstTimePicker/AstFloatField/
+     * AstColorPicker/AstTreeSelect/AstUpload）暂未适配，同样不触发——后续批次按各件既有
+     * 监听口扩充适配表。
+     * <p>语义与生命周期：
+     * <ul>
+     *   <li>监听器经 {@link org.swelement.core.WeakListenerList} 弱引用持有（null 忽略、
+     *       identity 去重幂等）——匿名实例直接内联进注册参数则无外部强引用，GC 后静默
+     *       失效，请保持外部引用（AstSwitch/AstCheckbox 的 B6 注册口同口径）；</li>
+     *   <li>回调线程跟随值变化源线程（组件交互路径为 EDT，程序赋值请按 Swing 惯例在 EDT）；</li>
+     *   <li>同值赋值是否触发随各件监听口既有语义（AstInput/AstTextArea 同值也发事件；
+     *       AstSwitch/AstCheckbox/AstRate/AstTriStateCheckBox 同值早退不触发）；</li>
+     *   <li>重名 label 的字段行各自独立触发（事件 label 相同，值取各自行的当前值）；
+     *       {@link #removeField(String)}/{@link #clearFields()} 摘除字段后其适配器随行
+     *       失去强引用，组件侧弱引用表自然清出；</li>
+     *   <li>表单级 {@link #reset()} 经 setFormValue 回填初值同样视为值变化（触发回调）。</li>
+     * </ul>
+     *
+     * @param listener 监听器（入参 label, 新值）；null 忽略
+     */
+    public void addFieldChangeListener(java.util.function.BiConsumer<String, String> listener) {
+        fieldChangeListeners.add(listener);
+    }
+
+    /** 广播字段值变化（适配器落点）：新值经既有取值通道（FormValueProvider 优先）读取，与
+     *  {@link #getValues()} 值面同源。 */
+    private void fireFieldChange(FormField f) {
+        if (fieldChangeListeners.liveCount() == 0) return;
+        String value = extractValue(f.input);
+        for (java.util.function.BiConsumer<String, String> l : fieldChangeListeners.snapshot()) {
+            l.accept(f.label, value);
+        }
+    }
+
+    /**
+     * addField 时按字段件类型挂载值变更适配器（W13-T1 适配表，表面见
+     * {@link #addFieldChangeListener} javadoc）。未命中适配表的类型不挂（裸件/未适配件
+     * 不触发——javadoc 口径）。适配器对象由字段行 {@link FormField#changeAdapters} 强引用：
+     * 字段摘除后适配器失去强引用，组件侧弱引用表自然清出（无泄漏、无陈旧触发）。
+     *
+     * @param f 字段行（非 null）
+     */
+    private void mountFieldChangeAdapters(final FormField f) {
+        JComponent in = f.input;
+        if (in instanceof AstInput) {
+            java.util.function.Consumer<String> a = new java.util.function.Consumer<String>() {
+                public void accept(String v) { fireFieldChange(f); }
+            };
+            ((AstInput) in).addChangeListener(a);
+            f.changeAdapters.add(a);
+        } else if (in instanceof AstTextArea) {
+            java.util.function.Consumer<String> a = new java.util.function.Consumer<String>() {
+                public void accept(String v) { fireFieldChange(f); }
+            };
+            ((AstTextArea) in).addChangeListener(a);
+            f.changeAdapters.add(a);
+        } else if (in instanceof AstAutoComplete) {
+            java.util.function.Consumer<String> a = new java.util.function.Consumer<String>() {
+                public void accept(String v) { fireFieldChange(f); }
+            };
+            ((AstAutoComplete) in).getInput().addChangeListener(a);
+            f.changeAdapters.add(a);
+        } else if (in instanceof AstSwitch) {
+            java.util.function.Consumer<Boolean> a = new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean v) { fireFieldChange(f); }
+            };
+            ((AstSwitch) in).addChangeListener(a);
+            f.changeAdapters.add(a);
+        } else if (in instanceof AstCheckbox) {
+            java.util.function.Consumer<Boolean> a = new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean v) { fireFieldChange(f); }
+            };
+            ((AstCheckbox) in).addChangeListener(a);
+            f.changeAdapters.add(a);
+        } else if (in instanceof AstTriStateCheckBox) {
+            java.awt.event.ItemListener a = new java.awt.event.ItemListener() {
+                public void itemStateChanged(java.awt.event.ItemEvent e) { fireFieldChange(f); }
+            };
+            ((AstTriStateCheckBox) in).addItemListener(a);
+            f.changeAdapters.add(a);
+        } else if (in instanceof AstRate) {
+            java.util.function.Consumer<Float> a = new java.util.function.Consumer<Float>() {
+                public void accept(Float v) { fireFieldChange(f); }
+            };
+            ((AstRate) in).addValueListener(a);
+            f.changeAdapters.add(a);
+        }
+        // 其余类型（裸 JTextField/JComboBox 等非 provider 裸件与未适配 provider 件）不挂——
+        // addFieldChangeListener javadoc「不触发的组件」口径（javadoc 写死）
     }
 
     // ===================== 运行时字段面（W9 批次 C：增删/服务端错误/定位/批量值） =====================
@@ -1193,8 +1347,11 @@ public class AstForm extends AstContainerComponent {
         final String label;
         /** 输入组件。 */
         final JComponent input;
-        /** 校验规则数组。 */
-        final ValidationRule[] rules;
+        /** 校验规则数组（W13-T1 起 {@link AstForm#setFieldRules} 可整体替换）。 */
+        ValidationRule[] rules;
+        /** 已挂载的值变更适配器强引用（W13-T1：组件侧监听表为弱引用，无此强引用会被
+         *  GC 静默出表——库内 B6/A5「保持外部引用」口径的行内承载；随字段行退役）。 */
+        final List<Object> changeAdapters = new ArrayList<Object>();
         /** 错误提示标签。 */
         final JLabel errorLabel;
         /** 抖动动画的水平偏移量。 */
@@ -2312,6 +2469,88 @@ public class AstForm extends AstContainerComponent {
             }}); } catch (Throwable t) { if (e9[0] == null) e9[0] = t; }
         }
         if (e9[0] != null) throw new RuntimeException(e9[0]);
+
+        // ---- W13-T1（2026-11-15）①：setFieldRules 规则整体替换——替换后 validate 按新
+        //      规则判定、旧错误在替换时清除、label 未命中 IAE（requireField 族先例）----
+        AstForm srf = new AstForm();
+        AstInput srMail = new AstInput("");
+        srMail.setText("bad-mail");
+        srf.addField("邮箱", srMail, new EmailRule());
+        assert !srf.validateForm() && srf.getErrors().containsKey("邮箱")
+                : "前置：坏邮箱应按 EmailRule 报错, got " + srf.getErrors();
+        srf.setFieldRules("邮箱");   // 整体替换为空规则
+        assert !srf.getErrors().containsKey("邮箱") : "setFieldRules 应清除该字段旧错误";
+        assert !srf.fieldErrors.containsKey(srf.fields.get(0)) : "错误态应按字段身份清除";
+        assert srf.validateForm() : "替换为空规则后坏值不再报错（旧规则整体退场）";
+        srf.setFieldRules("邮箱", new RequiredRule(), new MinLengthRule(20));
+        srMail.setText("ab");        // 非空但短于 20——文档事件时未标错，不触发复检
+        assert !srf.validateForm() : "新规则 MinLength(20) 应对 ab 报错";
+        assert AstMessages.getFmt("form.validation.minlength", "邮箱", 20)
+                .equals(srf.getErrors().get("邮箱"))
+                : "错误文案应按新规则（minlength）而非旧 EmailRule, got " + srf.getErrors().get("邮箱");
+        FormField srRow = srf.fields.get(0);
+        assert srRow.errorLabel.isVisible()
+                && srf.getErrors().get("邮箱").equals(srRow.errorLabel.getText())
+                : "新规则失败应走既有错误显示通道（错误行=新规则文案）";
+        srMail.setText("a-very-long-email-address@example.com");
+        assert srf.validateForm() && srf.getErrors().isEmpty() : "满足新规则后应通过";
+        boolean srThrew = false;
+        try { srf.setFieldRules("不存在", new RequiredRule()); } catch (IllegalArgumentException e) { srThrew = true; }
+        assert srThrew : "setFieldRules 未知 label 应 IAE（requireField 族先例）";
+        srThrew = false;
+        try { srf.setFieldRules(null); } catch (IllegalArgumentException e) { srThrew = true; }
+        assert srThrew : "setFieldRules(null) 应 IAE";
+
+        // ---- W13-T1（2026-11-15）②：addFieldChangeListener 异构 provider 件适配——
+        //      provider 件值变化 → 回调 (label, 新值=getFormValue 口径)；非 provider 裸件
+        //      （裸 JTextField/JComboBox）不挂适配器不触发（javadoc 口径钉）----
+        AstForm lc = new AstForm();
+        AstInput lcName = new AstInput("");
+        JTextField lcBare = new JTextField("", 10);
+        JComboBox<String> lcCombo = new JComboBox<String>(new String[]{"甲", "乙"});
+        AstSwitch lcSw = new AstSwitch();
+        AstCheckbox lcAgree = new AstCheckbox("同意");
+        AstTriStateCheckBox lcTri = new AstTriStateCheckBox();
+        AstRate lcRate = new AstRate();
+        AstTextArea lcMemo = new AstTextArea("", 2, 12);
+        AstAutoComplete lcAc = new AstAutoComplete(new AstInput("框架"));
+        lc.addField("名称", lcName);
+        lc.addField("裸框", lcBare);
+        lc.addField("下拉", lcCombo);
+        lc.addField("开关", lcSw);
+        lc.addField("同意", lcAgree);
+        lc.addField("三态", lcTri);
+        lc.addField("评分", lcRate);
+        lc.addField("备注", lcMemo);
+        lc.addField("框架", lcAc);
+        final java.util.List<String> got = new ArrayList<String>();
+        final java.util.function.BiConsumer<String, String> lcProbe =
+                new java.util.function.BiConsumer<String, String>() {
+                    public void accept(String label, String value) { got.add(label + "=" + value); }
+                };
+        lc.addFieldChangeListener(lcProbe);   // 弱引用表：先存强引用再注册（库内 B6/A5 同口径）
+        // 注册晚于 addField：addField 时已挂的适配器对后注册监听器照常广播
+        lcName.setText("张三");
+        assert got.contains("名称=张三") : "AstInput setText 应回调 (label,新值), got " + got;
+        int bareCount = got.size();
+        lcBare.setText("裸件值");
+        lcCombo.setSelectedIndex(1);
+        assert got.size() == bareCount && !got.toString().contains("裸框") && !got.toString().contains("下拉=")
+                : "非 provider 裸件 setText/换选不得触发回调（javadoc 口径钉）, got " + got;
+        lcSw.setSelected(true);
+        assert got.contains("开关=true") : "AstSwitch setSelected 应回调（getFormValue 口径）, got " + got;
+        lcAgree.setSelected(true);
+        assert got.contains("同意=true") : "AstCheckbox setSelected 应回调, got " + got;
+        lcTri.setFormValue("true");
+        assert got.contains("三态=true") : "AstTriStateCheckBox setFormValue 应回调（ItemListener 口）, got " + got;
+        lcRate.setValue(4f);
+        assert got.contains("评分=4") : "AstRate setValue 应回调（整数无小数点口径）, got " + got;
+        lcMemo.setText("多行");
+        assert got.contains("备注=多行") : "AstTextArea setText 应回调, got " + got;
+        lcAc.setFormValue("swing");
+        assert got.contains("框架=swing") : "AstAutoComplete setFormValue 应经内嵌 AstInput 通道回调, got " + got;
+        // null 监听宽容忽略（WeakListenerList 语义，与 ThemeManager 同口径）
+        lc.addFieldChangeListener(null);
 
         System.out.println("AstForm self-check OK");
     }

@@ -57,6 +57,12 @@ import java.util.Map;
  * CHECKBOX/SWITCH 须 true/false、RATE 须可解析数值（越界钳制到 [0,5]、步进对齐）、
  * TEXT/TEXTAREA/UPLOAD 任意串，违反即 {@link IllegalArgumentException} 且消息附值）。
  *
+ * <p><b>W13-T1 继承面（2026-11-15）</b>：字段规则整体替换 {@link AstForm#setFieldRules(String, ValidationRule[])}
+ * 与字段值变更监听 {@link AstForm#addFieldChangeListener(java.util.function.BiConsumer)} 自
+ * {@link AstForm} 继承可用——build/rebuild 展开的字段经 addField 自动挂值变更适配器
+ * （规格展开件中 TEXT/TEXTAREA/SWITCH/CHECKBOX/RATE 已适配；NUMBER/DATE/SELECT/UPLOAD
+ * 暂未适配不触发，适配表与不触发口径见 {@link AstForm#addFieldChangeListener} javadoc）。
+ *
  * <p>文案（regex 错误提示等）本轮中文直写（既定 Ruling，i18n 迁移随后续批次）。
  */
 public class AstDynamicForm extends AstForm {
@@ -992,6 +998,32 @@ public class AstDynamicForm extends AstForm {
         assert !w9t.validateForm() : "甲仍空应失败";
         assert w9t.getErrors().size() == 1 && w9t.getErrors().containsKey("甲")
                 : "rebuild 后乙应退出校验面, got " + w9t.getErrors();
+
+        // ---- ⑽ W13-T1 继承钉（2026-11-15）：addFieldChangeListener / setFieldRules 自
+        //      AstForm 继承可用——build 展开的字段经 addField 自动挂适配器（TEXT/SWITCH 钉）----
+        AstDynamicForm w13 = new AstDynamicForm();
+        w13.addFieldSpec(new FieldSpec("姓名", InputType.TEXT).required(true).defaultValue("张三"));
+        w13.addFieldSpec(new FieldSpec("启用", InputType.SWITCH).defaultValue("false"));
+        w13.build();
+        final java.util.List<String> dgot = new ArrayList<String>();
+        final java.util.function.BiConsumer<String, String> dprobe =
+                new java.util.function.BiConsumer<String, String>() {
+                    public void accept(String label, String value) { dgot.add(label + "=" + value); }
+                };
+        w13.addFieldChangeListener(dprobe);   // 弱引用表：先存强引用再注册
+        ((AstInput) w13.getField("姓名")).setText("李四");
+        ((AstSwitch) w13.getField("启用")).setFormValue("true");
+        assert dgot.contains("姓名=李四") && dgot.contains("启用=true")
+                : "DynamicForm 继承监听应触发（build 展开的 provider 件）, got " + dgot;
+        // setFieldRules 继承：整体替换 TEXT 字段规则（Required → MinLength(10)）
+        w13.setFieldRules("姓名", new MinLengthRule(10));
+        ((AstInput) w13.getField("姓名")).setText("ab");
+        assert !w13.validateForm() : "替换后应按 MinLength(10) 判定";
+        assert AstMessages.getFmt("form.validation.minlength", "姓名", 10)
+                .equals(w13.getErrors().get("姓名"))
+                : "错误文案应按替换后规则, got " + w13.getErrors().get("姓名");
+        ((AstInput) w13.getField("姓名")).setText("a-long-name-here");
+        assert w13.validateForm() && w13.getErrors().isEmpty() : "满足替换规则后应通过";
 
         System.out.println("AstDynamicForm self-check OK");
     }
