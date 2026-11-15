@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
@@ -81,6 +82,8 @@ import java.util.TooManyListenersException;
  * <p><b>限额与过滤</b>：{@link #setLimit}（0 = 无限制，默认）超限追加被拒——拒绝数由
  * {@link #addFiles} 返回（spec §7-3「返回被拒数」条款，故 addFiles 返回 int 而非 void）；
  * {@link #setAcceptFilter} 对选择/拖入/编程式追加统一生效，被滤除的忽略。
+ * 逐文件拒绝归因经 {@link #addRejectListener}（{@link RejectReason} 的
+ * OVER_LIMIT/FILTERED_OUT 两态，三路同源——W13-T4）。
  *
  * <p>用法示例：
  * <pre>
@@ -182,8 +185,25 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     }
 
     /**
-     * 状态变更通知（EDT）。登记（WAITING）、每次状态转移与进度变化各触发一次；
-     * remove/clearFinished（列表成员变化，非状态变化）不触发。
+     * 追加入队拒绝原因（W13-T4）：{@link #addRejectListener} 回调的拒绝分类——
+     * 超限（{@link #OVER_LIMIT}）与过滤滤除（{@link #FILTERED_OUT}）两态。
+     * 既有 addFiles 返回值口径不变（仍只计超限被拒数），本枚举供需要逐文件归因的业务消费。
+     */
+    public enum RejectReason {
+        /** 超出队列上限被拒（{@link AstUpload#setLimit}；0 = 无限制时不产生本类拒绝）。 */
+        OVER_LIMIT,
+        /** 未通过 acceptFilter 被滤除（{@link AstUpload#setAcceptFilter}；null = 不过滤时不产生本类拒绝）。 */
+        FILTERED_OUT
+    }
+
+    /**
+     * 通知接口（EDT）。{@link #onChanged}：登记（WAITING）、每次状态转移与进度变化各
+     * 触发一次（经 {@link AstUpload#addListener} 注册）；列表成员变化仍不触发
+     * onChanged——其中<b>移除另经 {@link #onRemoved} 通知</b>（W13-T4 推翻
+     * 「移除不是状态变化不通知」裁定，注册口 {@link AstUpload#addRemoveListener}），
+     * clearFinished/setFormValue 依旧不通知。
+     * <p>{@link #onRemoved} 为 default 空实现：既有 Listener 实现<b>零破坏</b>
+     * （未覆写即不接收移除通知；一个实现类可同时承载两路通知）。
      */
     public interface Listener {
         /**
@@ -192,6 +212,18 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
          * @param item 变化后的条目（业务只读）
          */
         void onChanged(Item item);
+
+        /**
+         * 条目被移除（W13-T4）：行内 × 按钮与程序 {@link AstUpload#remove(Item)}
+         * 双路同源回调；静默路径（UPLOADING 不可移除、已移除条目）不通知。
+         * default 空实现——经 {@link AstUpload#addListener} 注册且未覆写本方法的
+         * 监听器不接收移除通知（零破坏）；需要移除通知请覆写本方法并经
+         * {@link AstUpload#addRemoveListener} 注册。
+         *
+         * @param item 被移除的条目（业务只读——已不在队列）
+         */
+        default void onRemoved(Item item) {
+        }
     }
 
     /**
@@ -211,6 +243,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         private Item(File f) {
             this.name = f.getName();
             this.size = f.length();   // 登记时定格
+        }
+
+        /** 程序回显口构造（W13-T4）：名称/大小由调用方定格（无文件本体——addUploadedItem 语义）。 */
+        private Item(String name, long size) {
+            this.name = name;
+            this.size = size;
         }
 
         /** @return 文件名（登记时定格） */
@@ -273,6 +311,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     private final List<Item> items = new ArrayList<Item>();
     /** 状态监听器（fire 时拷贝快照，允许监听器内再操作队列）。 */
     private final List<Listener> listeners = new ArrayList<Listener>();
+    /** 移除监听器（W13-T4；弱引用多播，纪律见 addRemoveListener javadoc）。 */
+    private final WeakListenerList<Listener> removeListeners = new WeakListenerList<Listener>();
+    /** 拒绝监听器（W13-T4；弱引用多播，纪律见 addRejectListener javadoc）。 */
+    private final WeakListenerList<java.util.function.BiConsumer<File, RejectReason>> rejectListeners =
+            new WeakListenerList<java.util.function.BiConsumer<File, RejectReason>>();
     /** 传输执行者；null = 暂停（WAITING 条目挂起，置回非 null 时统一 dispatch）。 */
     private UploadHandler handler;
     /** 队列上限；0 = 无限制（默认）。 */
@@ -339,7 +382,8 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
      * <p>守卫口径：入参<b>全部</b>为 null/不存在/非普通文件（目录）→
      * {@code IllegalArgumentException}（消息附非法数量）；<b>部分</b>非法 → 非法项跳过、
      * 合法子集追加（不抛）。acceptFilter 对本入口同样生效（选择/拖入/编程式统一过滤），
-     * 被滤除的忽略。超出 {@link #getLimit()} 的合法文件被拒。
+     * 被滤除的忽略。超出 {@link #getLimit()} 的合法文件被拒。两类拒绝逐文件归因回调
+     * {@link #addRejectListener}（W13-T4；对话框/拖入路径统一经本方法，三路同源）。
      *
      * @param files 待追加文件（变参；可含 null/不存在项——见守卫口径）
      * @return 本次因超出限额被拒的数量（0 = 全部入队）
@@ -369,10 +413,12 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         for (File f : valid) {
             FileFilter ff = acceptFilterRef;
             if (ff != null && !ff.accept(f)) {
+                fireRejected(f, RejectReason.FILTERED_OUT);   // W13-T4：滤除归因（返回值口径不变）
                 continue;   // 被滤除的忽略（不算拒绝数）
             }
             if (limit > 0 && items.size() >= limit) {
                 rejected++;   // 超限被拒（spec §7-3：返回被拒数）
+                fireRejected(f, RejectReason.OVER_LIMIT);   // W13-T4：超限归因
                 continue;
             }
             Item it = new Item(f);
@@ -385,6 +431,44 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         repaint();
         revalidate();
         return rejected;
+    }
+
+    /**
+     * 合成已上传条目（程序回显口，W13-T4）：以给定名称/大小直接登记一条
+     * {@link Item.Status#SUCCESS} 终态条目——供业务回显「服务端已有/已上传完成」的文件
+     * （表单回显、记录恢复等场景）。条目与真实入队条目同队列共存：
+     * {@link #getItems()}/{@link #getFormValue()}/{@link #getFileCount()} 同口径计入，
+     * 终态可经 {@link #clearFinished()}/{@link #remove(Item)} 清除。
+     *
+     * <p><b>绕过 dispatch（W13-T4 裁定钉）</b>：合成条目登记即终态——<b>不触发</b>
+     * {@code handler.upload}（无传输语义，回调计数不变）、<b>不触发</b>
+     * {@link Listener#onChanged}（列表成员变化且无状态转移可通知——与移除同口径，
+     * 通知只走 onChanged 的状态变化面）。既有「不伪造条目」裁定（
+     * {@link #setFormValue(String)} 边界裁定）自此<b>收窄：程序回显口除外</b>——
+     * 本入口 size 由调用方定格、直接落 SUCCESS 且绕过 dispatch，「size 无从定格、
+     * 假名触发传输」的状态机破坏面不存在，属裁定允许的合成例外。
+     *
+     * @param name 文件名（登记时定格；null/空串拒绝）
+     * @param size 文件大小（字节，登记时定格；负值拒绝）
+     * @throws IllegalArgumentException name 为 null/空串，或 size 为负
+     */
+    public void addUploadedItem(String name, long size) {
+        if (name == null || name.isEmpty()) {
+            throw new IllegalArgumentException("addUploadedItem: name must not be null/empty");
+        }
+        if (size < 0) {
+            throw new IllegalArgumentException("addUploadedItem: size must be >= 0, got " + size);
+        }
+        Item it = new Item(name, size);
+        it.status = Item.Status.SUCCESS;   // 登记即终态（回显语义：无传输可推进）
+        it.pct = 100;
+        items.add(it);
+        pendingNames = null;   // 真实条目取代待补文件名（与 addFiles 同口径）
+        // 绕过 dispatch（W13-T4 裁定钉）：不调 handler.upload、不 fireChanged——
+        // onChanged 计数不变；setUploadHandler 恢复扫描仅 dispatch WAITING，本条目不受影响
+        syncHeader();
+        repaint();
+        revalidate();
     }
 
     /**
@@ -413,6 +497,29 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
      */
     public void setAcceptFilter(FileFilter f) {
         this.acceptFilterRef = f;
+    }
+
+    /**
+     * 注册追加拒绝监听器（W13-T4）：文件被拒绝入队时回调 {@code accept(被拒文件, 原因)}
+     * ——覆盖全部拒绝路径（编程式 addFiles /「选择文件」对话框 enqueuePicked / 拖入
+     * importData 三路同源，统一经 {@link #addFiles} 拒绝判定点）：超限归因
+     * {@link RejectReason#OVER_LIMIT}、acceptFilter 滤除归因
+     * {@link RejectReason#FILTERED_OUT}。既有口径不变：addFiles 返回值仍只计超限被拒数
+     * （滤除不计）、被拒文件不入队。守卫拒绝（null/不存在/目录的部分非法跳过路径）
+     * 不在本回调范围（非法入参无归因价值；全部非法直接 IAE）。
+     * <p>监听器经 {@link WeakListenerList} 弱引用持有（null 忽略、identity 去重幂等）
+     * ——匿名实例直接内联进注册参数则无外部强引用，GC 后静默失效，请保持外部引用
+     * （AstSwitch/AstCheckbox 的 B6 注册口同口径）。
+     *
+     * @param l 监听器（null 忽略）
+     */
+    public void addRejectListener(java.util.function.BiConsumer<File, RejectReason> l) {
+        rejectListeners.add(l);
+    }
+
+    /** 注销追加拒绝监听器（未注册时无操作）。 */
+    public void removeRejectListener(java.util.function.BiConsumer<File, RejectReason> l) {
+        rejectListeners.remove(l);
     }
 
     /**
@@ -451,7 +558,10 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
 
     /**
      * 移除条目：仅非 UPLOADING 态可移除（上传中不可移除——spec §5）；UPLOADING
-     * 或已移除条目静默忽略。移除不是状态变化，不触发 {@link Listener}。
+     * 或已移除条目静默忽略（静默路径不通知）。移除不是状态变化，不触发
+     * {@code onChanged}；但经 {@link Listener#onRemoved} 通知
+     * {@link #addRemoveListener} 注册口（W13-T4 推翻「移除不通知」裁定——行内 ×
+     * 按钮与程序 remove 双路同源，均经本方法回调；clearFinished/setFormValue 不在此列）。
      *
      * @param it 目标条目
      */
@@ -460,6 +570,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             return;   // 上传中不可移除（spec §5），非法静默
         }
         items.remove(it);
+        fireRemoved(it);
         syncHeader();
         repaint();
         revalidate();
@@ -497,6 +608,25 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     /** 移除状态监听器。 */
     public void removeListener(Listener l) {
         listeners.remove(l);
+    }
+
+    /**
+     * 注册移除监听器（W13-T4）：条目被移除时回调 {@link Listener#onRemoved}——行内
+     * × 按钮与程序 {@link #remove(Item)} 双路同源；静默路径（UPLOADING 不可移除、
+     * 已移除条目）不通知。监听器经 {@link WeakListenerList} 弱引用持有（null 忽略、
+     * identity 去重幂等）——匿名实例直接内联进注册参数则无外部强引用，GC 后静默失效，
+     * 请保持外部引用（AstSwitch/AstCheckbox 的 B6 注册口同口径）。同一监听器也可经
+     * {@link #addListener} 注册——两注册口独立，onChanged/onRemoved 各走各的广播面。
+     *
+     * @param l 监听器（其 {@link Listener#onRemoved} 被回调；null 忽略）
+     */
+    public void addRemoveListener(Listener l) {
+        removeListeners.add(l);
+    }
+
+    /** 注销移除监听器（未注册时无操作）。 */
+    public void removeRemoveListener(Listener l) {
+        removeListeners.remove(l);
     }
 
     /**
@@ -586,13 +716,17 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
      * 表单值写回（值级复位，EDT 上调用）：清空队列后把分号串拆分为文件名，
      * 记录为<b>待补文件名</b>——仅用于表单值回显（{@link #getFormValue()} 读回、
      * 表单必填校验），<b>不重建队列条目</b>。
-     * <p><b>边界裁定</b>：{@link #addFiles(File...)} 要求文件真实存在（全非法抛
-     * IAE），表单回填的文件名在本地往往无对应文件，绕过守卫伪造条目会破坏状态机
-     * （size 无从定格、dispatch 会用假名触发传输）。故本方法语义定为：清空队列 +
+     * <p><b>边界裁定（W13-T4 收窄）</b>：{@link #addFiles(File...)} 要求文件真实存在
+     * （全非法抛 IAE），表单回填的文件名在本地往往无对应文件，绕过守卫伪造条目会破坏
+     * 状态机（size 无从定格、dispatch 会用假名触发传输）。故本方法语义定为：清空队列 +
      * 记录名字供回显；真实文件仍须经 addFiles 入队（入队后待补名被真实条目取代）。
+     * <b>程序回显口除外</b>：业务确需登记「服务端已有」条目时走
+     * {@link #addUploadedItem(String, long)}——size 由调用方定格、直接落 SUCCESS 且绕过
+     * dispatch（不会用假名触发传输），状态机破坏面不存在，属裁定允许的合成例外。
      * 进行中（UPLOADING）条目同样被移除——不中断业务侧传输，迟到回报按已移除条目忽略。
      * null / 空段（";;"）按无名字处理（值为空串）；不触发 {@link Listener}
-     * （列表成员变化，与 remove/clearFinished 口径一致）。
+     * （本方法不产生条目也无移除回调——clearFinished 同口径；remove 的移除回调见
+     * addRemoveListener）。
      *
      * @param value 文件名分号连接串（null = 清空为空值）
      */
@@ -608,6 +742,21 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         syncHeader();
         repaint();
         revalidate();
+    }
+
+    /**
+     * 级联禁用（W13-T4）：整体禁用时头部「选择文件」/「清除已完成」按钮一并禁用、
+     * 拖入导入拒绝且拖入高亮不点亮；启用时头部按钮按队列状态复位（清除按钮仍须有
+     * 终态条目——语义复位，非无条件复活）。{@link #syncHeader} 写回 clearBtn 可用性
+     * 以组件级 enabled 为门——禁用下队列变化不会把 clearBtn 复活（级联压过头部同步写回）。
+     *
+     * @param enabled true 启用（恢复级联可用性）
+     */
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        pickBtn.setEnabled(enabled);
+        clearBtn.setEnabled(enabled && hasTerminal());
     }
 
     // ==================== 内部：状态机 ====================
@@ -716,6 +865,38 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         }
     }
 
+    /**
+     * 移除通知（W13-T4，EDT）：快照广播 {@code onRemoved}；单监听器异常隔离
+     * （fireFieldChange/ThemeManager 先例——异常留痕不窜出移除调用链）。
+     */
+    private void fireRemoved(Item it) {
+        for (Listener l : removeListeners.snapshot()) {
+            try {
+                l.onRemoved(it);
+            } catch (RuntimeException e) {
+                // 单监听器异常不影响其余监听器、不窜出 remove()（B7 留痕附类名）
+                System.err.println("[AstUpload] remove listener "
+                        + l.getClass().getName() + " threw: " + e);
+            }
+        }
+    }
+
+    /**
+     * 拒绝归因通知（W13-T4，EDT）：快照广播 {@code accept(file, reason)}；
+     * 单监听器异常隔离同 {@link #fireRemoved}。
+     */
+    private void fireRejected(File f, RejectReason reason) {
+        for (java.util.function.BiConsumer<File, RejectReason> l : rejectListeners.snapshot()) {
+            try {
+                l.accept(f, reason);
+            } catch (RuntimeException e) {
+                // 单监听器异常不影响其余监听器、不窜出 addFiles()（B7 留痕附类名）
+                System.err.println("[AstUpload] reject listener "
+                        + l.getClass().getName() + " threw: " + e);
+            }
+        }
+    }
+
     /** @return 是否存在终态条目（清除已完成按钮的可用条件）。 */
     boolean hasTerminal() {
         for (Item it : items) {
@@ -727,9 +908,13 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
         return false;
     }
 
-    /** 头部状态同步：清除已完成按钮可用性 + 最小语义 AccessibleName（B4 口径，ac 缺省即跳过）。 */
+    /**
+     * 头部状态同步：清除已完成按钮可用性（以组件级 enabled 为门——W13-T4 setEnabled
+     * 级联压过本写回：禁用下队列变化不得复活 clearBtn）+ 最小语义 AccessibleName
+     * （B4 口径，ac 缺省即跳过）。
+     */
     private void syncHeader() {
-        clearBtn.setEnabled(hasTerminal());
+        clearBtn.setEnabled(isEnabled() && hasTerminal());
         javax.accessibility.AccessibleContext ac = getAccessibleContext();
         if (ac != null) {
             ac.setAccessibleName(AstMessages.getFmt("upload.accessible.name", items.size()));
@@ -947,8 +1132,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
 
     // ==================== 内部：拖入 ====================
 
-    /** 拖入悬停高亮开关（dragEnter/exit 驱动；drop 撤除）。 */
+    /** 拖入悬停高亮开关（dragEnter/exit 驱动；drop 撤除）；组件禁用时不点亮（W13-T4 级联，importData 同口径拒绝）。 */
     void setDragHover(boolean on) {
+        if (on && !isEnabled()) {
+            return;   // 禁用：拖入高亮不点亮
+        }
         if (dragHover == on) {
             return;
         }
@@ -977,7 +1165,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             }
 
             /**
-             * 拖放导入：取文件列表后撤除拖入高亮，统一走 {@code addFiles}（守卫/过滤/限额同口径）；flavor 不符或取数失败返回 false 而不抛。
+             * 拖放导入：取文件列表后撤除拖入高亮，统一走 {@code addFiles}（守卫/过滤/限额同口径，拒绝归因回调同源）；flavor 不符、组件禁用（W13-T4 级联）或取数失败返回 false 而不抛。
              *
              * @param ts 传输描述
              * @return 导入成功 true；否则 false
@@ -986,6 +1174,9 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             public boolean importData(TransferSupport ts) {
                 if (!canImport(ts)) {
                     return false;
+                }
+                if (!isEnabled()) {
+                    return false;   // W13-T4：级联禁用拒绝拖入（高亮开关同口径不点亮）
                 }
                 try {
                     @SuppressWarnings("unchecked")
@@ -2481,6 +2672,449 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             assert upn.getFileCount() == 1 && upn.getFileNames().equals(
                     java.util.Collections.singletonList(fq.getName()))
                     : "⑱ 真实入队后回到真实队列口径";
+        }});
+
+        // ---- ⑲ W13-T4 ①：onRemoved 移除通知（推翻「移除不是状态变化不触发」裁定）——按钮 × / 程序 remove 双路回调 ----
+        edtr(new Runnable() { public void run() {
+            AstUpload up = new AstUpload();
+            final List<String> removed = new ArrayList<String>();
+            final int[] changed = {0};
+            up.addListener(new AstUpload.Listener() {
+                /**
+                 * 自检 ⑲ 探针：计数 onChanged（移除不得触发——通知只走 onRemoved）。
+                 *
+                 * @param item 变化后的条目
+                 */
+                public void onChanged(AstUpload.Item item) { changed[0]++; }
+            });
+            final AstUpload.Listener rl = new AstUpload.Listener() {
+                /**
+                 * 自检 ⑲ 探针：记录移除通知序列（onChanged 不关心）。
+                 *
+                 * @param item 变化后的条目
+                 */
+                public void onChanged(AstUpload.Item item) { /* 本探针只关注移除 */ }
+
+                /**
+                 * 自检 ⑲ 探针：记录被移除条目名（双路回调断言）。
+                 *
+                 * @param item 被移除的条目
+                 */
+                public void onRemoved(AstUpload.Item item) { removed.add(item.getName()); }
+            };
+            up.addRemoveListener(rl);   // 弱引用表：先存强引用再注册（库内 A5/B6 同口径）
+            File fr = tempFile("astup-rm-a", ".pdf");
+            up.addFiles(fr);   // 无 handler → WAITING
+            assert removed.isEmpty() : "登记（非移除）不触发 onRemoved";
+
+            // 程序路：remove(Item) → onRemoved 恰一次（onChanged 以移除前基线断言无增量——
+            // 登记本身的 WAITING 通知先入基线）
+            AstUpload.Item it = up.getItems().get(0);
+            int changedBefore = changed[0];
+            up.remove(it);
+            assert removed.size() == 1 && fr.getName().equals(removed.get(0))
+                    : "程序 remove(Item) 触发 onRemoved, got " + removed;
+            assert changed[0] == changedBefore
+                    : "移除不触发 onChanged（通知只走 onRemoved 注册口）, got "
+                      + changed[0] + " vs " + changedBefore;
+            assert up.getItems().isEmpty() : "条目确已移除";
+
+            // 按钮路：行内 × 点击（hover 后 close 绘制登记，MOUSE_PRESSED 直派）→ onRemoved
+            up.addFiles(fr);
+            assert up.getItems().size() == 1 : "前置：重新入队";
+            shot(up, 420, up.getPreferredSize().height);
+            RowGeom g19 = up.paintedRows().get(0);
+            up.dispatchEvent(new MouseEvent(up, MouseEvent.MOUSE_MOVED, 0L, 0,
+                    g19.name.x + 10, g19.name.y + g19.name.height / 2, 0, false));
+            shot(up, 420, up.getPreferredSize().height);
+            RowGeom g19b = up.paintedRows().get(0);
+            assert g19b.close != null : "前置：hover 后 × 绘制登记";
+            changedBefore = changed[0];
+            up.dispatchEvent(new MouseEvent(up, MouseEvent.MOUSE_PRESSED, 0L, 0,
+                    g19b.close.x + g19b.close.width / 2,
+                    g19b.close.y + g19b.close.height / 2, 0, false));
+            assert removed.size() == 2 && fr.getName().equals(removed.get(1))
+                    : "按钮 × 移除触发 onRemoved（与程序 remove 双路同源）, got " + removed;
+            assert changed[0] == changedBefore : "双路移除均不触发 onChanged";
+            assert up.getItems().isEmpty() : "按钮路确已移除";
+
+            // 静默路径不通知：UPLOADING remove 被拒 → 无 onRemoved
+            final List<String> removed19 = new ArrayList<String>();
+            AstUpload ur19 = new AstUpload();
+            ur19.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ⑲ handler：扣下通道不回报（制造 UPLOADING 挂起）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道
+                 */
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) { /* 挂起 */ }
+            });
+            final AstUpload.Listener rl19 = new AstUpload.Listener() {
+                /**
+                 * 自检 ⑲ 探针：记录静默路径是否误通知。
+                 *
+                 * @param item 变化后的条目（未使用）
+                 */
+                public void onChanged(AstUpload.Item item) { /* 未使用 */ }
+
+                /**
+                 * 自检 ⑲ 探针：记录误通知（应为空）。
+                 *
+                 * @param item 被移除的条目
+                 */
+                public void onRemoved(AstUpload.Item item) { removed19.add(item.getName()); }
+            };
+            ur19.addRemoveListener(rl19);
+            ur19.addFiles(tempFile("astup-rm-up", ".pdf"));
+            ur19.remove(ur19.getItems().get(0));   // UPLOADING 不可移除——静默
+            assert removed19.isEmpty() && ur19.getItems().size() == 1
+                    : "UPLOADING remove 静默且不通知 onRemoved";
+
+            // 摘除监听器后再移除：静默（removeRemoveListener 伴随口）
+            up.addFiles(fr);
+            AstUpload.Item keep = up.getItems().get(0);
+            up.removeRemoveListener(rl);
+            up.remove(keep);
+            assert removed.size() == 2 : "removeRemoveListener 后不再通知, got " + removed;
+            assert up.getItems().isEmpty() : "移除本身照常生效";
+
+            // null 宽容（WeakListenerList 语义）
+            up.addRemoveListener(null);
+            up.removeRemoveListener(null);
+        }});
+
+        // ---- ⑳ W13-T4 ②：RejectReason 拒绝归因三路径（addFiles 超限/acceptFilter 滤除/对话框+拖入同源） ----
+        edtr(new Runnable() { public void run() {
+            // 路径 1：addFiles 超限 → OVER_LIMIT（既有返回值口径不变）
+            AstUpload up = new AstUpload();
+            up.setLimit(1);
+            final List<File> rejFiles = new ArrayList<File>();
+            final List<AstUpload.RejectReason> rejReasons = new ArrayList<AstUpload.RejectReason>();
+            final java.util.function.BiConsumer<File, AstUpload.RejectReason> probe =
+                    new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
+                        /**
+                         * 自检 ⑳ 探针：记录超限拒绝归因（文件引用 + 原因枚举）。
+                         *
+                         * @param f 被拒文件
+                         * @param r 拒绝原因
+                         */
+                        public void accept(File f, AstUpload.RejectReason r) {
+                            rejFiles.add(f);
+                            rejReasons.add(r);
+                        }
+                    };
+            up.addRejectListener(probe);   // 弱引用表：先存强引用再注册
+            File ra = tempFile("astup-rej-a", ".pdf"), rb = tempFile("astup-rej-b", ".pdf");
+            assert up.addFiles(ra, rb) == 1 : "前置：第 2 笔超限被拒（返回值口径不变）";
+            assert rejFiles.size() == 1 && rejFiles.get(0) == rb
+                    : "超限回调恰一次且归因第 2 笔, got " + rejFiles;
+            assert rejReasons.size() == 1 && rejReasons.get(0) == AstUpload.RejectReason.OVER_LIMIT
+                    : "超限归因 OVER_LIMIT, got " + rejReasons;
+            assert up.getItems().size() == 1 : "入队文件不受拒绝回调影响";
+
+            // 路径 2：acceptFilter 滤除 → FILTERED_OUT（既有「滤除忽略/不算拒绝数」口径不变）
+            AstUpload upf = new AstUpload();
+            upf.setAcceptFilter(new FileFilter() {
+                /**
+                 * 自检 ⑳ 过滤器：仅放行 .pdf（滤除归因断言）。
+                 *
+                 * @param pathname 待判定文件
+                 * @return 名称以 .pdf 结尾时 true
+                 */
+                public boolean accept(File pathname) { return pathname.getName().endsWith(".pdf"); }
+            });
+            final List<File> fFiles = new ArrayList<File>();
+            final List<AstUpload.RejectReason> fReasons = new ArrayList<AstUpload.RejectReason>();
+            final java.util.function.BiConsumer<File, AstUpload.RejectReason> fProbe =
+                    new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
+                        /**
+                         * 自检 ⑳ 探针：记录滤除归因。
+                         *
+                         * @param f 被滤除文件
+                         * @param r 拒绝原因
+                         */
+                        public void accept(File f, AstUpload.RejectReason r) {
+                            fFiles.add(f);
+                            fReasons.add(r);
+                        }
+                    };
+            upf.addRejectListener(fProbe);
+            File fp = tempFile("astup-rej-p", ".pdf"), ft = tempFile("astup-rej-t", ".txt");
+            assert upf.addFiles(fp, ft) == 0 : "滤除不算拒绝数（口径不变）";
+            assert fFiles.size() == 1 && fFiles.get(0) == ft
+                    : "滤除回调恰一次且归因 txt, got " + fFiles;
+            assert fReasons.size() == 1 && fReasons.get(0) == AstUpload.RejectReason.FILTERED_OUT
+                    : "滤除归因 FILTERED_OUT, got " + fReasons;
+            assert upf.getItems().size() == 1 : "放行文件照常入队";
+
+            // 路径 3a：对话框路径（enqueuePicked 统一走 addFiles——回调同源）
+            final List<File> dFiles = new ArrayList<File>();
+            final List<AstUpload.RejectReason> dReasons = new ArrayList<AstUpload.RejectReason>();
+            AstUpload upd = new AstUpload();
+            upd.setAcceptFilter(new FileFilter() {
+                /**
+                 * 自检 ⑳ 过滤器：仅放行 .pdf（对话框/拖入路径同口径）。
+                 *
+                 * @param pathname 待判定文件
+                 * @return 名称以 .pdf 结尾时 true
+                 */
+                public boolean accept(File pathname) { return pathname.getName().endsWith(".pdf"); }
+            });
+            final java.util.function.BiConsumer<File, AstUpload.RejectReason> dProbe =
+                    new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
+                        /**
+                         * 自检 ⑳ 探针：记录对话框/拖入路径拒绝归因。
+                         *
+                         * @param f 被拒文件
+                         * @param r 拒绝原因
+                         */
+                        public void accept(File f, AstUpload.RejectReason r) {
+                            dFiles.add(f);
+                            dReasons.add(r);
+                        }
+                    };
+            upd.addRejectListener(dProbe);
+            assert upd.enqueuePicked(new File[]{fp, ft}) == 0 : "对话框路径滤除不算拒绝数";
+            assert dFiles.size() == 1 && dFiles.get(0) == ft
+                    && dReasons.get(0) == AstUpload.RejectReason.FILTERED_OUT
+                    : "对话框路径滤除回调同源, got " + dFiles;
+            assert upd.getItems().size() == 1 : "对话框路径放行文件入队";
+
+            // 路径 3b：拖入路径（importData → addFiles 同源回调）
+            Transferable dropList = new Transferable() {
+                /**
+                 * 自检 ⑳ 测试 Transferable：声明文件列表 flavor。
+                 *
+                 * @return 仅含 javaFileListFlavor
+                 */
+                public DataFlavor[] getTransferDataFlavors() {
+                    return new DataFlavor[]{DataFlavor.javaFileListFlavor};
+                }
+
+                /**
+                 * 自检 ⑳ 测试 Transferable：仅支持文件列表 flavor。
+                 *
+                 * @param flavor 待查询 flavor
+                 * @return 为 javaFileListFlavor 时 true
+                 */
+                public boolean isDataFlavorSupported(DataFlavor flavor) {
+                    return DataFlavor.javaFileListFlavor.equals(flavor);
+                }
+
+                /**
+                 * 自检 ⑳ 测试 Transferable：txt+pdf 两文件（txt 应被滤除并回调）。
+                 *
+                 * @param flavor 请求的 flavor
+                 * @return 测试文件列表
+                 */
+                public Object getTransferData(DataFlavor flavor) {
+                    return java.util.Arrays.asList(ft, fp);
+                }
+            };
+            assert upd.getTransferHandler().importData(
+                    new TransferHandler.TransferSupport(upd, dropList)) : "drop 导入成功";
+            assert dFiles.size() == 2 && dFiles.get(1) == ft
+                    : "拖入路径滤除回调同源, got " + dFiles;
+            assert upd.getItems().size() == 2 : "拖入路径放行文件入队（对话框 1 + 拖入 1）";
+
+            // 拖入超限路径：limit=1 已满，drop 两笔 → OVER_LIMIT×2（importData 返回值口径不变）
+            AstUpload upl = new AstUpload();
+            upl.setLimit(1);
+            final List<File> lFiles = new ArrayList<File>();
+            final List<AstUpload.RejectReason> lReasons = new ArrayList<AstUpload.RejectReason>();
+            final java.util.function.BiConsumer<File, AstUpload.RejectReason> lProbe =
+                    new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
+                        /**
+                         * 自检 ⑳ 探针：记录拖入超限归因。
+                         *
+                         * @param f 被拒文件
+                         * @param r 拒绝原因
+                         */
+                        public void accept(File f, AstUpload.RejectReason r) {
+                            lFiles.add(f);
+                            lReasons.add(r);
+                        }
+                    };
+            upl.addRejectListener(lProbe);
+            upl.addFiles(ra);   // 占满限额
+            Transferable overList = new Transferable() {
+                /**
+                 * 自检 ⑳ 测试 Transferable：声明文件列表 flavor。
+                 *
+                 * @return 仅含 javaFileListFlavor
+                 */
+                public DataFlavor[] getTransferDataFlavors() {
+                    return new DataFlavor[]{DataFlavor.javaFileListFlavor};
+                }
+
+                /**
+                 * 自检 ⑳ 测试 Transferable：仅支持文件列表 flavor。
+                 *
+                 * @param flavor 待查询 flavor
+                 * @return 为 javaFileListFlavor 时 true
+                 */
+                public boolean isDataFlavorSupported(DataFlavor flavor) {
+                    return DataFlavor.javaFileListFlavor.equals(flavor);
+                }
+
+                /**
+                 * 自检 ⑳ 测试 Transferable：两笔均超限的文件列表。
+                 *
+                 * @param flavor 请求的 flavor
+                 * @return 测试文件列表
+                 */
+                public Object getTransferData(DataFlavor flavor) {
+                    return java.util.Arrays.asList(rb, ra);
+                }
+            };
+            assert upl.getTransferHandler().importData(
+                    new TransferHandler.TransferSupport(upl, overList)) : "drop 导入返回 true（口径不变）";
+            assert lFiles.equals(java.util.Arrays.asList(rb, ra))
+                    && lReasons.size() == 2
+                    && lReasons.get(0) == AstUpload.RejectReason.OVER_LIMIT
+                    && lReasons.get(1) == AstUpload.RejectReason.OVER_LIMIT
+                    : "拖入超限逐笔 OVER_LIMIT 回调, got " + lFiles + "/" + lReasons;
+            assert upl.getItems().size() == 1 : "超限 drop 不入队";
+
+            // 摘除监听器 + null 宽容（WeakListenerList 语义）
+            up.removeRejectListener(probe);
+            up.addRejectListener(null);
+            up.removeRejectListener(null);
+            File rc = tempFile("astup-rej-c", ".pdf");
+            assert up.addFiles(rc) == 1 : "摘除后超限拒绝照常（返回值口径不变）";
+            assert rejFiles.size() == 1 : "removeRejectListener 后不再通知";
+        }});
+
+        // ---- ㉑ W13-T4 ③：addUploadedItem 合成回显（程序回显口——「不伪造」裁定收窄例外）----
+        edtr(new Runnable() { public void run() {
+            AstUpload up = new AstUpload();
+            final int[] changed = {0};
+            final int[] uploads = {0};
+            up.addListener(new AstUpload.Listener() {
+                /**
+                 * 自检 ㉑ 探针：计数 onChanged（合成回显不得触发——绕过 dispatch 裁定钉）。
+                 *
+                 * @param item 变化后的条目
+                 */
+                public void onChanged(AstUpload.Item item) { changed[0]++; }
+            });
+            up.setUploadHandler(new AstUpload.UploadHandler() {
+                /**
+                 * 自检 ㉑ handler：计数传输触发并即答成功（合成回显不得触发——无传输语义）。
+                 *
+                 * @param item 条目（未使用）
+                 * @param cb 回报通道
+                 */
+                public void upload(AstUpload.Item item, AstUpload.Callback cb) {
+                    uploads[0]++;
+                    cb.success();
+                }
+            });
+            up.addUploadedItem("已上传回显.pdf", 2048);
+            assert up.getItems().size() == 1 : "合成条目登记";
+            AstUpload.Item it = up.getItems().get(0);
+            assert "已上传回显.pdf".equals(it.getName()) : "名称定格自入参, got " + it.getName();
+            assert it.getSize() == 2048 : "大小定格自入参, got " + it.getSize();
+            assert it.getStatus() == AstUpload.Item.Status.SUCCESS
+                    : "合成条目直接 SUCCESS 终态, got " + it.getStatus();
+            assert it.getPct() == 100 : "pct 定格 100";
+            assert changed[0] == 0
+                    : "合成回显绕过 dispatch——不触发 onChanged（W13-T4 裁定钉）, got " + changed[0];
+            assert uploads[0] == 0 : "合成回显不触发 handler（无传输语义）";
+            // 表单/摘要口径联动
+            assert "已上传回显.pdf".equals(up.getFormValue()) : "合成条目计入表单值";
+            assert up.getFileCount() == 1 && up.getFailedCount() == 0
+                    : "队列摘要计入 SUCCESS 合成条目";
+            assert up.clearBtn.isEnabled() : "合成 SUCCESS 为终态——syncHeader 后清除按钮可用";
+            // 与真实入队共存：入队序保持、真实条目照常全链推进
+            File mix = tempFile("astup-echo-mix", ".pdf");
+            up.addFiles(mix);
+            assert up.getItems().size() == 2
+                    && "已上传回显.pdf".equals(up.getItems().get(0).getName())
+                    && mix.getName().equals(up.getItems().get(1).getName())
+                    : "合成条目与真实条目共存且入队序保持";
+            assert up.getItems().get(1).getStatus() == AstUpload.Item.Status.SUCCESS
+                    : "真实条目照常全链推进（合成不干扰状态机）";
+            // 终态同口径：clearFinished 可清
+            up.clearFinished();
+            assert up.getItems().isEmpty() : "合成 SUCCESS 条目可经 clearFinished 清除";
+            // 守卫：null/空名/负 size IAE；拒绝不产生条目
+            boolean threw21 = false;
+            try { up.addUploadedItem(null, 1); } catch (IllegalArgumentException e) { threw21 = true; }
+            assert threw21 : "null 名 IAE";
+            threw21 = false;
+            try { up.addUploadedItem("", 1); } catch (IllegalArgumentException e) { threw21 = true; }
+            assert threw21 : "空名 IAE";
+            threw21 = false;
+            try { up.addUploadedItem("x.pdf", -1); } catch (IllegalArgumentException e) { threw21 = true; }
+            assert threw21 : "负 size IAE";
+            assert up.getItems().isEmpty() : "守卫拒绝不产生条目";
+        }});
+
+        // ---- ㉒ W13-T4 ④：setEnabled 级联（pickBtn/clearBtn/拖入同禁——syncHeader 写回后仍禁）----
+        edtr(new Runnable() { public void run() {
+            AstUpload up = new AstUpload();
+            File fe22 = tempFile("astup-en-a", ".pdf");
+            up.addUploadedItem("已上传.pdf", 1);   // 终态 → clearBtn 前置可用
+            assert up.pickBtn.isEnabled() && up.clearBtn.isEnabled() : "前置：两按钮可用";
+            up.setEnabled(false);
+            assert !up.isEnabled() : "组件整体禁用";
+            assert !up.pickBtn.isEnabled() : "pickBtn 级联禁用";
+            assert !up.clearBtn.isEnabled() : "clearBtn 级联禁用（有终态条目也禁）";
+            // syncHeader 写回后仍禁（enabled 门）：队列变化触发写回
+            up.addFiles(fe22);   // WAITING 入队 → syncHeader 重算 clearBtn 可用性
+            assert !up.clearBtn.isEnabled() : "syncHeader 写回以 enabled 为门——禁用下不复活";
+            up.clearFinished();  // 清终态 → syncHeader 再写回
+            assert !up.clearBtn.isEnabled() : "clearFinished 写回后仍禁";
+            // 拖入禁：importData 拒绝 + 高亮不点亮（canImport 与启用无关——flavor 判定）
+            Transferable tl22 = new Transferable() {
+                /**
+                 * 自检 ㉒ 测试 Transferable：声明文件列表 flavor。
+                 *
+                 * @return 仅含 javaFileListFlavor
+                 */
+                public DataFlavor[] getTransferDataFlavors() {
+                    return new DataFlavor[]{DataFlavor.javaFileListFlavor};
+                }
+
+                /**
+                 * 自检 ㉒ 测试 Transferable：仅支持文件列表 flavor。
+                 *
+                 * @param flavor 待查询 flavor
+                 * @return 为 javaFileListFlavor 时 true
+                 */
+                public boolean isDataFlavorSupported(DataFlavor flavor) {
+                    return DataFlavor.javaFileListFlavor.equals(flavor);
+                }
+
+                /**
+                 * 自检 ㉒ 测试 Transferable：单个测试文件（禁用/恢复两态共用）。
+                 *
+                 * @param flavor 请求的 flavor
+                 * @return 测试文件列表
+                 */
+                public Object getTransferData(DataFlavor flavor) {
+                    return java.util.Arrays.asList(fe22);
+                }
+            };
+            TransferHandler.TransferSupport ts22 = new TransferHandler.TransferSupport(up, tl22);
+            assert up.getTransferHandler().canImport(ts22) : "canImport 与启用态无关（flavor 判定）";
+            int before22 = up.getItems().size();
+            assert !up.getTransferHandler().importData(ts22) : "禁用拖入拒绝导入";
+            assert up.getItems().size() == before22 : "禁用拖入不入队";
+            up.setDragHover(true);
+            assert !up.dragHover : "禁用拖入高亮不点亮";
+            // 恢复：按钮按队列状态复位（语义复位非无条件复活）
+            up.setEnabled(true);
+            assert up.isEnabled() && up.pickBtn.isEnabled() : "恢复后 pickBtn 可用";
+            assert !up.clearBtn.isEnabled() : "恢复后无终态条目——clearBtn 仍禁";
+            up.addUploadedItem("再回显.pdf", 1);
+            assert up.clearBtn.isEnabled() : "恢复后再有终态条目——clearBtn 可用";
+            // 恢复后拖入照常
+            int beforeRestore = up.getItems().size();
+            assert up.getTransferHandler().importData(ts22) : "恢复后拖入照常";
+            assert up.getItems().size() == beforeRestore + 1 : "恢复后拖入入队";
         }});
 
         System.out.println("AstUpload self-check OK");
