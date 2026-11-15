@@ -29,7 +29,8 @@ import java.util.function.Consumer;
  * <h3>设计要点：</h3>
  * <ul>
  *   <li>顶部标题栏：左 ‹ / 右 › 切换月份（AstIcon CHEVRON 矢量箭头），中间显示 "YYYY 年 MM 月"</li>
- *   <li>星期表头：日 一 二 三 四 五 六，TEXT_REGULAR（S-13 统一视觉参数）</li>
+ *   <li>星期表头：默认 日 一 二 三 四 五 六（周日起始），TEXT_REGULAR（S-13 统一视觉参数）；
+ *       W13-T5 起周起始可经 {@code setFirstDayOfWeek} 配置（表头重排 + 首日偏移重算）</li>
  *   <li>日期网格：6 行 × 7 列，每格 36×32（S-13 统一到 AstDatePicker 面板套）；当日 primary
  *       1.5px 描边圆框 + primary 派生文字，选中 primary 实心底白字，非本月 TEXT_PLACEHOLDER，
  *       本月 TEXT_PRIMARY，hover FILL_BASE（S-8/S-13 选中态语言统一）</li>
@@ -48,6 +49,9 @@ public class AstCalendar extends AstInteractiveComponent {
     /** 当前显示的月份（0-11，0 表示一月） */
     private int month;
 
+    /** 周起始日（W13-T5：{@link Calendar} 星期常量口径 1..7；默认 SUNDAY 与旧版逐位一致）。 */
+    private int firstDayOfWeek = Calendar.SUNDAY;
+
     /** 当前选中的日期，-1 表示未选中 */
     private int selDay = -1;
 
@@ -59,6 +63,15 @@ public class AstCalendar extends AstInteractiveComponent {
     /** A5：日期选择多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> dateListeners =
             new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
+    /** W13-T5：月份变化多播监听（A5 先例 dateListeners 同源弱表——匿名 lambda 请保持外部引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>> monthListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>>();
+
+    /** W13-T5：当前日渲染器（null=默认回退既有三态绘制——选中/今日/hover 既有语言，默认路径像素零变化）。 */
+    private DayRenderer dayRenderer;
+
+    /** W13-T5：日期标记表（LocalDate 键；null=无标记）。 */
+    private java.util.Map<java.time.LocalDate, Marker> markers;
 
     /**
      * 初始化组件，注册淡入动画。
@@ -200,6 +213,88 @@ public class AstCalendar extends AstInteractiveComponent {
     /** A5：注销日期选择监听。null/未注册无操作。 */
     public void removeDateListener(java.util.function.Consumer<int[]> l) { dateListeners.remove(l); }
 
+    // ==================== W13-T5：显示月 YearMonth 口 + 月份变化监听 ====================
+
+    /**
+     * 获取当前显示的年月（W13-T5）。
+     *
+     * @return 显示年月（裸 int 字段 year/month0 换算为 {@link java.time.YearMonth}）
+     */
+    public java.time.YearMonth getDisplayedYearMonth() {
+        return java.time.YearMonth.of(year, month + 1);
+    }
+
+    /**
+     * 设置显示的年月（W13-T5）：网格切换 + 清选中 + 淡入 + 月份变化回调——与四向导航
+     * 全路径汇入同一单点（{@code changeDisplayedMonth}）。
+     * <p>同值早退：与当前显示月相同时不做任何事（不清选中、不回调）。
+     * 注意：{@link #setSelected(int, int, int)} 程序写值路径不触发月份回调
+     * （与 dateListeners「程序写值不广播」口径一致）。</p>
+     *
+     * @param ym 目标年月
+     * @throws IllegalArgumentException ym 为 null
+     */
+    public void setDisplayedMonth(java.time.YearMonth ym) {
+        if (ym == null) throw new IllegalArgumentException("displayed month must not be null");
+        changeDisplayedMonth(ym);
+    }
+
+    /**
+     * 注册月份变化监听（W13-T5，多播，注册序触发）：显示年月每次实际变化回调
+     * {@code (oldYearMonth, newYearMonth)}。
+     * <p>触发路径 = 四向导航（prevMonth/nextMonth/prevYear/nextYear——跨年导航
+     * YearMonth 变化同样回调）与 {@link #setDisplayedMonth(java.time.YearMonth)}，
+     * 全路径汇入单点派发；{@link #setSelected(int, int, int)} 程序写值不回调。
+     * {@link java.time.YearMonth} 不可变，无负载篡改面。弱引用持有（匿名 lambda
+     * 无外部引用会被 GC 回收后静默失效，请保持引用）。</p>
+     *
+     * @param l 监听器（null 抛 IllegalArgumentException）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addMonthChangeListener(java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        monthListeners.add(l);
+    }
+
+    /**
+     * 注销月份变化监听（W13-T5）。null/未注册无操作。
+     *
+     * @param l 要注销的监听器
+     */
+    public void removeMonthChangeListener(java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth> l) {
+        monthListeners.remove(l);
+    }
+
+    /**
+     * 显示月变更单点（W13-T5）：四向导航与 {@link #setDisplayedMonth(java.time.YearMonth)}
+     * 全路径汇入——换算回写裸 int 字段 + 清选中 + 淡入 + 月份回调；同值早退不触发。
+     *
+     * @param target 目标年月
+     */
+    private void changeDisplayedMonth(java.time.YearMonth target) {
+        java.time.YearMonth old = getDisplayedYearMonth();
+        if (target.equals(old)) return;
+        year = target.getYear();
+        month = target.getMonthValue() - 1;
+        selDay = -1;
+        anim.go("fade", 0f, 1f);
+        fireMonthChange(old, target);
+    }
+
+    /**
+     * 月份变化广播（快照多播 + 逐监听器异常隔离留痕——ThemeManager/AstRadio.Group
+     * fireGroupChange 先例，不影响其余监听器与切换流程）。
+     */
+    private void fireMonthChange(java.time.YearMonth old, java.time.YearMonth now) {
+        for (java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth> l : monthListeners.snapshot()) {
+            try {
+                l.accept(old, now);
+            } catch (RuntimeException e) {
+                System.err.println("[AstCalendar] month change listener " + l.getClass().getName() + " threw: " + e);
+            }
+        }
+    }
+
     /**
      * 设置选中的日期。
      *
@@ -230,23 +325,34 @@ public class AstCalendar extends AstInteractiveComponent {
     /**
      * 切换到上一个月。
      *
-     * <p>如果当前是一月，则切换到上一年的十二月。切换后会清除选中日期并触发淡入动画。</p>
+     * <p>如果当前是一月，则切换到上一年的十二月。切换后会清除选中日期、触发淡入动画，
+     * 并通知月份变化监听（{@link #addMonthChangeListener}，W13-T5）。</p>
      */
-    public void prevMonth() {
-        if (month == 0) { month = 11; year--; } else month--;
-        selDay = -1;
-        anim.go("fade", 0f, 1f);
-    }
+    public void prevMonth() { changeDisplayedMonth(getDisplayedYearMonth().minusMonths(1)); }
 
     /**
      * 切换到下一个月。
      *
-     * <p>如果当前是十二月，则切换到下一年的一月。切换后会清除选中日期并触发淡入动画。</p>
+     * <p>如果当前是十二月，则切换到下一年的一月。切换后会清除选中日期、触发淡入动画，
+     * 并通知月份变化监听（{@link #addMonthChangeListener}，W13-T5）。</p>
      */
-    public void nextMonth() {
-        if (month == 11) { month = 0; year++; } else month++;
-        selDay = -1;
-        anim.go("fade", 0f, 1f);
+    public void nextMonth() { changeDisplayedMonth(getDisplayedYearMonth().plusMonths(1)); }
+
+    /**
+     * 设置周起始日（W13-T5）：星期表头自该日起重排，网格首日偏移按新周起始重算
+     * （既有选中为「日号」格位无关、hover 按下一次事件重算，均不破）。
+     * <p>入参为 {@link Calendar} 星期常量口径（{@link Calendar#SUNDAY}=1..{@link Calendar#SATURDAY}=7）；
+     * 默认 {@link Calendar#SUNDAY} 与旧版逐位一致。</p>
+     *
+     * @param weekStart 周起始日（Calendar.SUNDAY..Calendar.SATURDAY）
+     * @throws IllegalArgumentException 超出 1..7 范围
+     */
+    public void setFirstDayOfWeek(int weekStart) {
+        if (weekStart < Calendar.SUNDAY || weekStart > Calendar.SATURDAY)
+            throw new IllegalArgumentException("firstDayOfWeek out of range: " + weekStart);
+        if (this.firstDayOfWeek == weekStart) return;
+        this.firstDayOfWeek = weekStart;
+        repaint();
     }
 
     /**
@@ -268,15 +374,27 @@ public class AstCalendar extends AstInteractiveComponent {
     /**
      * 获取当前月份的网格信息。
      *
-     * @return 数组 [firstWeekday, daysInMonth]，其中 firstWeekday 为本月第一天是星期几（0=周日），
+     * @return 数组 [firstWeekday, daysInMonth]，其中 firstWeekday 为本月第一天落在网格的列偏移
+     *         （0=周起始列，随 {@link #setFirstDayOfWeek(int)} 重算；SUNDAY 默认下即旧口径 0=周日），
      *         daysInMonth 为本月总天数
      */
     private int[] gridInfo() {
         Calendar cal = new GregorianCalendar(year, month, 1);
-        int firstWeekday = cal.get(Calendar.DAY_OF_WEEK) - 1; // 0=Sun
+        // W13-T5：首日偏移按可配置周起始重算（DAY_OF_WEEK 1=周日..7=周六；fdow=SUNDAY=1
+        // 时本式与旧版 DAY_OF_WEEK-1 逐位一致——默认路径像素零变化）
+        int firstWeekday = (cal.get(Calendar.DAY_OF_WEEK) - firstDayOfWeek + 7) % 7; // 0=周起始列
         int daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH);
         return new int[]{ firstWeekday, daysInMonth };
     }
+
+    /**
+     * 第 col 列（0..6）表头对应的 {@link Calendar} 星期常量（W13-T5，包私有：自检用
+     * 表头重排映射断言，与 paintComponent 表头绘制同式）。
+     *
+     * @param col 列下标（0=周起始列）
+     * @return Calendar 星期常量（1=周日..7=周六）
+     */
+    int weekdayOfColumn(int col) { return ((firstDayOfWeek - 1 + col) % 7) + 1; }
 
     /**
      * 获取指定月份的天数。
@@ -323,22 +441,18 @@ public class AstCalendar extends AstInteractiveComponent {
     /**
      * 切换到上一年。
      *
-     * <p>年份减 1，清除选中日期并触发淡入动画。</p>
+     * <p>年份减 1，清除选中日期、触发淡入动画并通知月份变化监听（跨年导航
+     * YearMonth 变化同样回调——W13-T5 单点派发）。</p>
      */
-    public void prevYear() {
-        year--; selDay = -1;
-        anim.go("fade", 0f, 1f);
-    }
+    public void prevYear() { changeDisplayedMonth(getDisplayedYearMonth().minusYears(1)); }
 
     /**
      * 切换到下一年。
      *
-     * <p>年份加 1，清除选中日期并触发淡入动画。</p>
+     * <p>年份加 1，清除选中日期、触发淡入动画并通知月份变化监听（跨年导航
+     * YearMonth 变化同样回调——W13-T5 单点派发）。</p>
      */
-    public void nextYear() {
-        year++; selDay = -1;
-        anim.go("fade", 0f, 1f);
-    }
+    public void nextYear() { changeDisplayedMonth(getDisplayedYearMonth().plusYears(1)); }
 
     /**
      * 根据坐标获取单元格索引。
@@ -392,7 +506,9 @@ public class AstCalendar extends AstInteractiveComponent {
         g2.setColor(theme().getTextRegular());
         assertContrast(theme().getTextRegular(), getBackground0(), "AstCalendar weekday");
         for (int i = 0; i < 7; i++) {
-            String s = weekdayLabel(i); // i18n 批 2：表头现取（en 下 Su/Mo/…，宽度按 FontMetrics 居中）
+            // W13-T5：表头按周起始重排（fdow=SUNDAY=1 时 (fdow-1+i)%7==i 与旧版逐位一致）；
+            // i18n 批 2：表头现取（en 下 Su/Mo/…，宽度按 FontMetrics 居中）
+            String s = weekdayLabel((firstDayOfWeek - 1 + i) % 7);
             int sx = ox + i * CELL_W + (CELL_W - fm.stringWidth(s)) / 2;
             g2.drawString(s, sx, oy + fm.getAscent() + 4);
         }
@@ -417,6 +533,15 @@ public class AstCalendar extends AstInteractiveComponent {
             // setSelected(…,31) 只校验 1..31，30 天月尾格 day==31（下月补位）同理误高亮
             boolean isSel = selDay > 0 && inMonth && day == selDay;
             boolean isHover = (i == hoverCell);
+            // W13-T5：自定义日渲染器受托整格绘制（背景/今日环/数字/标记全权——组件不再
+            // 自绘该格，内建对比度断言随默认路径一并跳过：颜色为渲染器自有权）。
+            // 该格显示日期 = 本月 1 日平移 (i - firstWeekday) 天（补位格自动落到前后月）
+            if (dayRenderer != null) {
+                dayRenderer.paintDay(g2, new Rectangle(x, y, CELL_W, CELL_H),
+                        java.time.LocalDate.of(year, month + 1, 1).plusDays(i - firstWeekday),
+                        inMonth, isSel, isToday, isHover);
+                continue;
+            }
             Color fg;
             Color bg = null;
             if (isToday) {
@@ -453,6 +578,14 @@ public class AstCalendar extends AstInteractiveComponent {
             int sx = x + (CELL_W - fm2.stringWidth(s)) / 2;
             int sy = y + (CELL_H - fm2.getHeight()) / 2 + fm2.getAscent();
             g2.drawString(s, sx, sy);
+            // W13-T5：日期标记（默认路径叠加——LocalDate 键命中；自定义 renderer 整格受托时不自动叠加）
+            if (markers != null) {
+                Marker mk = markers.get(java.time.LocalDate.of(year, month + 1, 1).plusDays(i - firstWeekday));
+                if (mk != null) {
+                    g2.setColor(mk.getColor());
+                    g2.fillOval(x + (CELL_W - 6) / 2, y + CELL_H - 11, 6, 6);   // 圆心=(格中心x, 格底-8)
+                }
+            }
         }
         g2.setComposite(oldComp);
         g2.dispose();
@@ -499,6 +632,95 @@ public class AstCalendar extends AstInteractiveComponent {
         ig.translate(x + (24 - NAV_ICON) / 2, y + (24 - NAV_ICON) / 2);
         AstIcon.paintIcon(ig, icon, theme().getTextRegular(), NAV_ICON, 0f);
         ig.dispose();
+    }
+
+    // ==================== W13-T5：DayRenderer / DateMarkers（最小接口 + 默认回退） ====================
+
+    /**
+     * 单日格自定义渲染器（W13-T5 最小接口）：设置后组件把整格绘制全权交给实现
+     * ——背景/今日描边环/数字/标记都不再自绘（选中/今日/hover 状态旗标入参自决），
+     * 内建对比度断言随默认路径一并跳过（颜色为渲染器自有权，可读性责任在使用方）。
+     *
+     * <p>坐标口径：{@code g} 为<b>组件坐标系</b>（未平移），{@code cell} 为该格边界
+     * （CELL_W×CELL_H，组件坐标）；整面板淡入合成（fade）在委托前已生效，
+     * 渲染器输出随之参与淡入。</p>
+     *
+     * <h3>用法示例：</h3>
+     * <pre>{@code
+     * cal.setDayRenderer(new AstCalendar.DayRenderer() {
+     *     public void paintDay(Graphics2D g, Rectangle cell, LocalDate date,
+     *                          boolean inMonth, boolean selected, boolean today, boolean hovered) {
+     *         g.setColor(inMonth ? Color.BLACK : Color.LIGHT_GRAY);
+     *         g.drawString(String.valueOf(date.getDayOfMonth()), cell.x + 8, cell.y + 20);
+     *     }
+     * });
+     * }</pre>
+     */
+    public interface DayRenderer {
+        /**
+         * 渲染一个日期格（42 格全部委托，含前后月补位格）。
+         *
+         * @param g        组件坐标系图形上下文
+         * @param cell     该格边界（组件坐标，CELL_W×CELL_H）
+         * @param date     该格实际显示的日期（含前后月补位日期换算）
+         * @param inMonth  是否属当前显示月（补位格 false）
+         * @param selected 该格是否为选中日
+         * @param today    该格是否为今日
+         * @param hovered  该格是否处于悬停
+         */
+        void paintDay(Graphics2D g, Rectangle cell, java.time.LocalDate date,
+                      boolean inMonth, boolean selected, boolean today, boolean hovered);
+    }
+
+    /**
+     * 日期标记（W13-T5）：在指定日期格底部叠加彩色圆点（直径 6px、水平居中、圆心距格底 8px）。
+     * 颜色为调用方自有权（不派生不内建断言——装饰性标记，可读性责任在使用方）。
+     * 默认绘制路径自动叠加；设置了 {@link DayRenderer} 时整格受托、标记不自动叠加
+     * （渲染器自绘时请自持标记数据）。
+     */
+    public static final class Marker {
+        /** 圆点颜色。 */
+        private final java.awt.Color color;
+
+        /**
+         * 创建标记。
+         *
+         * @param color 圆点颜色
+         * @throws IllegalArgumentException color 为 null
+         */
+        public Marker(java.awt.Color color) {
+            if (color == null) throw new IllegalArgumentException("marker color must not be null");
+            this.color = color;
+        }
+
+        /**
+         * 获取圆点颜色。
+         *
+         * @return 圆点颜色
+         */
+        public java.awt.Color getColor() { return color; }
+    }
+
+    /**
+     * 设置单日格自定义渲染器（W13-T5）：null 回退默认三态绘制——选中/今日/hover
+     * 既有语言，<b>默认路径像素零变化</b>（回归口径）。
+     *
+     * @param r 渲染器或 null（默认路径）
+     */
+    public void setDayRenderer(DayRenderer r) {
+        this.dayRenderer = r;
+        repaint();
+    }
+
+    /**
+     * 设置日期标记表（W13-T5）：标记按 {@link java.time.LocalDate} 键命中——周起始切换
+     * 导致格位变化时圆点随日期移位。防御性拷贝（后续调用方改动不影响组件）；null 清除全部标记。
+     *
+     * @param m 日期→标记映射，null 清除
+     */
+    public void setDateMarkers(java.util.Map<java.time.LocalDate, Marker> m) {
+        this.markers = m == null ? null : new java.util.LinkedHashMap<java.time.LocalDate, Marker>(m);
+        repaint();
     }
 
     /**
@@ -842,6 +1064,216 @@ public class AstCalendar extends AstInteractiveComponent {
             boolean a5calThrew = false;
             try { a5cal.addDateListener(null); } catch (IllegalArgumentException e) { a5calThrew = true; }
             assert a5calThrew : "④ addDateListener(null) 应抛 IAE";
+        }
+
+        // ===== W13-T5：月份监听（A5 多播）+ 显示月 YearMonth 口 + 周起始 + DayRenderer·DateMarkers =====
+        {
+            // ---- ① addMonthChangeListener：四向导航 + setDisplayedMonth 单点派发（old,new 载荷）----
+            AstCalendar mcal = new AstCalendar();
+            mcal.year = 2026; mcal.month = 6;   // 2026-07
+            assert java.time.YearMonth.of(2026, 7).equals(mcal.getDisplayedYearMonth())
+                    : "getDisplayedYearMonth 应换算 month 0-11 → YearMonth, got " + mcal.getDisplayedYearMonth();
+            final java.util.List<String> mGot = new java.util.ArrayList<String>();
+            final java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth> mL1 =
+                    new java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>() {
+                        public void accept(java.time.YearMonth o, java.time.YearMonth n) { mGot.add("一:" + o + "→" + n); }
+                    };
+            final java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth> mL2 =
+                    new java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>() {
+                        public void accept(java.time.YearMonth o, java.time.YearMonth n) { mGot.add("二:" + o + "→" + n); }
+                    };
+            mcal.addMonthChangeListener(mL1);
+            mcal.addMonthChangeListener(mL2);
+            // setSelected 程序写值不广播（brief 路径清单外——与 dateListeners「程序写值不广播」口径一致）
+            int mCnt = mGot.size();
+            mcal.setSelected(2026, 6, 20);
+            assert mGot.size() == mCnt : "setSelected 不触发月份回调";
+            assert mcal.getSelected() != null && mcal.getSelected()[2] == 20 : "选中前提";
+            // 四向导航全路径回调（含跨年导航——YearMonth 变化即回调）
+            mcal.prevMonth();
+            assert mGot.equals(java.util.Arrays.asList("一:2026-07→2026-06", "二:2026-07→2026-06"))
+                    : "prevMonth 应按注册序回调 (old,new), got " + mGot;
+            assert java.time.YearMonth.of(2026, 6).equals(mcal.getDisplayedYearMonth()) : "prevMonth 后显示月应 2026-06";
+            assert mcal.getSelected() == null : "翻月清选中（既有口径不变）";
+            mcal.nextMonth();
+            mcal.prevYear();
+            mcal.nextYear();
+            assert mGot.size() == 8 : "四向导航 ×2 监听器应 8 次回调, got " + mGot.size();
+            assert "一:2026-06→2026-07".equals(mGot.get(2)) : "nextMonth 回调载荷";
+            assert "一:2026-07→2025-07".equals(mGot.get(4)) : "prevYear 跨年导航 YearMonth 变化应回调";
+            assert "一:2025-07→2026-07".equals(mGot.get(6)) : "nextYear 跨年导航应回调";
+            // 同值早退：setDisplayedMonth(当前月) 不回调
+            mCnt = mGot.size();
+            mcal.setDisplayedMonth(mcal.getDisplayedYearMonth());
+            assert mGot.size() == mCnt : "setDisplayedMonth 同值早退不回调";
+            // setDisplayedMonth：int↔YearMonth 换算 + 网格切换 + 回调 (old,new)
+            mcal.setDisplayedMonth(java.time.YearMonth.of(2024, 2));
+            assert mcal.year == 2024 && mcal.month == 1 : "setDisplayedMonth 应换算为裸 int 字段, got "
+                    + mcal.year + "/" + mcal.month;
+            assert mcal.gridInfo()[1] == 29 : "显示月切换后网格应为 2024-02 闰月 29 天, got " + mcal.gridInfo()[1];
+            assert mcal.getSelected() == null : "setDisplayedMonth 清选中（导航同口径）";
+            assert mGot.size() == mCnt + 2 && "一:2026-07→2024-02".equals(mGot.get(mCnt))
+                    && "二:2026-07→2024-02".equals(mGot.get(mCnt + 1)) : "setDisplayedMonth 回调 (old,new), got " + mGot;
+            boolean mThrew = false;
+            try { mcal.setDisplayedMonth(null); } catch (IllegalArgumentException e) { mThrew = true; }
+            assert mThrew : "setDisplayedMonth(null) 应 IAE";
+            // remove 幂等/null 无操作；注销后仅余 mL2
+            mGot.clear();
+            mcal.removeMonthChangeListener(mL1);
+            mcal.removeMonthChangeListener(mL1);
+            mcal.removeMonthChangeListener(null);
+            mcal.nextMonth();
+            assert mGot.equals(java.util.Arrays.asList("二:2024-02→2024-03")) : "注销后仅 mL2 收到, got " + mGot;
+            mThrew = false;
+            try { mcal.addMonthChangeListener(null); } catch (IllegalArgumentException e) { mThrew = true; }
+            assert mThrew : "addMonthChangeListener(null) 应 IAE";
+
+            // ---- ② setFirstDayOfWeek(MONDAY)：表头重排 + 首日偏移重算 + 既有选中/hover 不破 ----
+            AstCalendar fcal = new AstCalendar();
+            fcal.year = 2026; fcal.month = 7;   // 2026-08-01 = 周六
+            assert fcal.gridInfo()[0] == 6 : "默认周日起始：2026-08-01 周六应落列 6, got " + fcal.gridInfo()[0];
+            fcal.setSelected(2026, 7, 15);
+            fcal.setSize(fcal.getPreferredSize());
+            fcal.anim.setProgress("fade", 1f);
+            java.awt.image.BufferedImage imgSUN = new java.awt.image.BufferedImage(
+                    fcal.getWidth(), fcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gsun = imgSUN.createGraphics();
+            try { fcal.paint(gsun); } finally { gsun.dispose(); }
+            fcal.setFirstDayOfWeek(Calendar.MONDAY);
+            assert fcal.gridInfo()[0] == 5 : "周一起始：周六应重算到列 5（首日偏移重算）, got " + fcal.gridInfo()[0];
+            assert fcal.weekdayOfColumn(0) == Calendar.MONDAY && fcal.weekdayOfColumn(6) == Calendar.SUNDAY
+                    : "表头应重排为 一…日（列 0=周一、列 6=周日）";
+            assert fcal.displayedDayForCell(5) == 1 : "8/1 应落位 cell 5（周一起始）";
+            assert fcal.displayedDayForCell(7) == 3 : "3 日格子落位断言：8/3 应落位 cell 7（行 1 列 0）, got "
+                    + fcal.displayedDayForCell(7);
+            assert fcal.displayedDayForCell(0) == 27 : "cell 0 应为上月补位 7/27（周一）, got " + fcal.displayedDayForCell(0);
+            int[] fSel = fcal.getSelected();
+            assert fSel != null && fSel[0] == 2026 && fSel[1] == 7 && fSel[2] == 15 : "setFirstDayOfWeek 既有选中不破";
+            java.awt.image.BufferedImage imgMON = new java.awt.image.BufferedImage(
+                    fcal.getWidth(), fcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gmon = imgMON.createGraphics();
+            try { fcal.paint(gmon); } finally { gmon.dispose(); }
+            // 表头带（HEADER_H..+WEEK_H 首列）像素必须变化——重排实际发生（像素级钉）
+            boolean headerChanged = false;
+            outerHdr:
+            for (int y = HEADER_H; y < HEADER_H + WEEK_H && !headerChanged; y++) {
+                for (int x = 8; x < 8 + CELL_W; x++) {
+                    if (imgSUN.getRGB(x, y) != imgMON.getRGB(x, y)) { headerChanged = true; break outerHdr; }
+                }
+            }
+            assert headerChanged : "setFirstDayOfWeek(MONDAY) 后首列表头像素必须变化（表头重排）";
+            // 选中格随重排移位仍绘出实心底（选中格 15 → cell 19：列 5 行 2）
+            int fSelCell = fcal.gridInfo()[0] + 15 - 1;
+            assert countSelBgPixels(imgMON, fcal.endpointBg(),
+                    8 + (fSelCell % 7) * CELL_W, HEADER_H + WEEK_H + 8 + (fSelCell / 7) * CELL_H, CELL_W, CELL_H) > 0
+                    : "重排后选中日实心底应随偏移重算移位仍绘出";
+            // hover 不破：重排后 mouseMoved 直派仍按网格命中（cell 19 中心）
+            fcal.dispatchEvent(new java.awt.event.MouseEvent(fcal, java.awt.event.MouseEvent.MOUSE_MOVED,
+                    System.currentTimeMillis(), 0, 8 + (fSelCell % 7) * CELL_W + CELL_W / 2,
+                    HEADER_H + WEEK_H + 8 + (fSelCell / 7) * CELL_H + CELL_H / 2, 0, false));
+            assert fcal.hoverCell == fSelCell : "重排后 hover 应按新网格命中 cell " + fSelCell + ", got " + fcal.hoverCell;
+            // 越界 IAE + 状态不破坏
+            boolean fThrew = false;
+            try { fcal.setFirstDayOfWeek(0); } catch (IllegalArgumentException e) { fThrew = true; }
+            assert fThrew : "setFirstDayOfWeek(0) 应 IAE";
+            fThrew = false;
+            try { fcal.setFirstDayOfWeek(8); } catch (IllegalArgumentException e) { fThrew = true; }
+            assert fThrew : "setFirstDayOfWeek(8) 应 IAE";
+            assert fcal.gridInfo()[0] == 5 : "IAE 后周起始状态不被破坏";
+            fcal.setFirstDayOfWeek(Calendar.SUNDAY);
+            assert fcal.gridInfo()[0] == 6 : "还原周日起始应回到列 6";
+            fcal.anim.stopAll();
+
+            // ---- ③ DayRenderer：委托被调 + 输出真实到达画布 + 默认回退像素零变化 ----
+            AstCalendar rcal = new AstCalendar();
+            rcal.year = 2026; rcal.month = 7; rcal.selDay = 15;
+            rcal.setSize(rcal.getPreferredSize());
+            rcal.anim.setProgress("fade", 1f);
+            java.awt.image.BufferedImage imgA = new java.awt.image.BufferedImage(
+                    rcal.getWidth(), rcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D ga = imgA.createGraphics();
+            try { rcal.paint(ga); } finally { ga.dispose(); }
+            final java.util.List<String> rendCalls = new java.util.ArrayList<String>();
+            AstCalendar.DayRenderer rec = new AstCalendar.DayRenderer() {
+                public void paintDay(Graphics2D g, java.awt.Rectangle cell, java.time.LocalDate date,
+                                     boolean inMonth, boolean selected, boolean today, boolean hovered) {
+                    rendCalls.add(date + "@" + cell.x + "," + cell.y + "|in=" + inMonth + ",sel=" + selected
+                            + ",today=" + today + ",hov=" + hovered);
+                    g.setColor(java.awt.Color.MAGENTA);
+                    g.fill(cell);   // 自定义可见墨——整格洋红
+                }
+            };
+            rcal.setDayRenderer(rec);
+            java.awt.image.BufferedImage imgB = new java.awt.image.BufferedImage(
+                    rcal.getWidth(), rcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gb = imgB.createGraphics();
+            try { rcal.paint(gb); } finally { gb.dispose(); }
+            assert rendCalls.size() == 42 : "自定义 renderer 应受托 42 格全部绘制, got " + rendCalls.size();
+            // 2026-08-15（周日起始 cell 20）：载荷 date/坐标/状态旗标逐项断言
+            int rSelCell = rcal.gridInfo()[0] + 15 - 1;   // 6+14=20
+            int rSelX = 8 + (rSelCell % 7) * CELL_W, rSelY = HEADER_H + WEEK_H + 8 + (rSelCell / 7) * CELL_H;
+            String selCall = "2026-08-15@" + rSelX + "," + rSelY + "|in=true,sel=true,today=false,hov=false";
+            assert rendCalls.contains(selCall)
+                    : "选中日载荷应为 " + selCall + ", got " + rendCalls.get(rSelCell);
+            // 委托输出真实到达画布：选中格中心应被 renderer 洋红覆盖（组件不再自绘该格）
+            int magentaPx = imgB.getRGB(rSelX + CELL_W / 2, rSelY + CELL_H / 2);
+            assert ((magentaPx & 0xFFFFFF) == (java.awt.Color.MAGENTA.getRGB() & 0xFFFFFF))
+                    : "renderer 输出应真实到达画布（整格洋红）, got " + Integer.toHexString(magentaPx);
+            // 默认回退：setDayRenderer(null) 后逐像素回到默认三态绘制（默认路径像素零变化——回归钉）
+            rcal.setDayRenderer(null);
+            java.awt.image.BufferedImage imgC = new java.awt.image.BufferedImage(
+                    rcal.getWidth(), rcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gc = imgC.createGraphics();
+            try { rcal.paint(gc); } finally { gc.dispose(); }
+            int rDiff = 0;
+            for (int y = 0; y < imgC.getHeight(); y++)
+                for (int x = 0; x < imgC.getWidth(); x++)
+                    if (imgA.getRGB(x, y) != imgC.getRGB(x, y)) rDiff++;
+            assert rDiff == 0 : "默认回退应与 renderer 设置前逐像素一致（默认路径像素零变化）, diff=" + rDiff;
+            assert rendCalls.size() == 42 : "回退后 renderer 不应再受调";
+            rcal.anim.stopAll();
+
+            // ---- ④ DateMarkers：日期键标记圆点（随周起始换格跟随）+ 清除 ----
+            AstCalendar kcal = new AstCalendar();
+            kcal.year = 2026; kcal.month = 7;
+            kcal.setSize(kcal.getPreferredSize());
+            kcal.anim.setProgress("fade", 1f);
+            java.util.Map<java.time.LocalDate, AstCalendar.Marker> km =
+                    new java.util.LinkedHashMap<java.time.LocalDate, AstCalendar.Marker>();
+            km.put(java.time.LocalDate.of(2026, 8, 20), new AstCalendar.Marker(java.awt.Color.RED));
+            kcal.setDateMarkers(km);
+            int kCell = kcal.gridInfo()[0] + 20 - 1;   // 周日起始：8/20 → cell 25
+            int kDx = 8 + (kCell % 7) * CELL_W + CELL_W / 2, kDy = HEADER_H + WEEK_H + 8 + (kCell / 7) * CELL_H + CELL_H - 8;
+            java.awt.image.BufferedImage imgD = new java.awt.image.BufferedImage(
+                    kcal.getWidth(), kcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gd = imgD.createGraphics();
+            try { kcal.paint(gd); } finally { gd.dispose(); }
+            java.awt.Color dotPx = new java.awt.Color(imgD.getRGB(kDx, kDy));
+            assert dotPx.getRed() >= 200 && dotPx.getGreen() <= 80 && dotPx.getBlue() <= 80
+                    : "标记日期格底部应绘出标记圆点（红）, got " + dotPx;
+            // 标记按 LocalDate 键跟随：切周一起始后 8/20 换格，圆点随日期移位
+            kcal.setFirstDayOfWeek(Calendar.MONDAY);
+            int kCell2 = kcal.gridInfo()[0] + 20 - 1;   // 周一起始：cell 24
+            int kDx2 = 8 + (kCell2 % 7) * CELL_W + CELL_W / 2, kDy2 = HEADER_H + WEEK_H + 8 + (kCell2 / 7) * CELL_H + CELL_H - 8;
+            java.awt.image.BufferedImage imgD2 = new java.awt.image.BufferedImage(
+                    kcal.getWidth(), kcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D gd2 = imgD2.createGraphics();
+            try { kcal.paint(gd2); } finally { gd2.dispose(); }
+            java.awt.Color dotPx2 = new java.awt.Color(imgD2.getRGB(kDx2, kDy2));
+            assert dotPx2.getRed() >= 200 && dotPx2.getGreen() <= 80 && dotPx2.getBlue() <= 80
+                    : "周起始切换后标记应随 LocalDate 键移位到新格, got " + dotPx2;
+            java.awt.Color oldDot = new java.awt.Color(imgD2.getRGB(kDx, kDy));
+            assert !(oldDot.getRed() >= 200 && oldDot.getGreen() <= 80 && oldDot.getBlue() <= 80)
+                    : "旧格（周日起始位）不应再绘标记";
+            kcal.setDateMarkers(null);
+            java.awt.image.BufferedImage imgE = new java.awt.image.BufferedImage(
+                    kcal.getWidth(), kcal.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D ge = imgE.createGraphics();
+            try { kcal.paint(ge); } finally { ge.dispose(); }
+            java.awt.Color dotGone = new java.awt.Color(imgE.getRGB(kDx2, kDy2));
+            assert !(dotGone.getRed() >= 200 && dotGone.getGreen() <= 80 && dotGone.getBlue() <= 80)
+                    : "setDateMarkers(null) 应清除标记圆点, got " + dotGone;
+            kcal.anim.stopAll();
         }
 
         System.out.println("AstCalendar self-check OK");

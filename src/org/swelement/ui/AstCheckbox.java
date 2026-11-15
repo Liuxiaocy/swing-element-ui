@@ -26,6 +26,13 @@ import java.awt.geom.RoundRectangle2D;
  * // 按钮样式
  * AstCheckbox btnCheckbox = new AstCheckbox("选项A");
  * btnCheckbox.setButtonStyle(true);
+ *
+ * // 多选分组（W13-T5：分号拼接串取值/回填 + min/max 达限阻断——约定见 Group javadoc）
+ * AstCheckbox.Group group = new AstCheckbox.Group();
+ * group.add(new AstCheckbox("甲"));
+ * group.add(new AstCheckbox("乙"));
+ * group.setSelectedItems("甲");            // 只勾甲
+ * String val = group.getSelectedItems();   // → "甲"
  * }</pre>
  *
  * <h3>设计要点：</h3>
@@ -191,6 +198,30 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
     }
 
     /**
+     * W13-T5：所属分组（包私有单槽）——同一实例同一时间只属一个 {@link Group}，
+     * {@link Group#add(AstCheckbox)} 后加入者接管本槽（换组请先 {@link Group#remove(AstCheckbox)}）。
+     * 未挂组（null）时行为与旧版逐位一致。
+     */
+    Group group;
+
+    /**
+     * 设置选中状态（W13-T5 起经所属 Group 达限问询）。
+     *
+     * <p>所属 Group 设有 min/max 达限规则且本次操作越限时<b>阻断</b>：状态不变、
+     * 成员 B6 监听与整组回调均不触发（真阻断——非「先勾后回退」的翻转）。
+     * 对所有勾选路径统一生效：交互点击/键盘（基类 performAction 直驱本口）、
+     * 程序 {@code setSelected} / {@code setFormValue} / {@code Group.setSelectedItems}。
+     * 未挂组时行为与旧版逐位一致。</p>
+     *
+     * @param selected true 选中，false 取消
+     */
+    @Override
+    public void setSelected(boolean selected) {
+        if (group != null && !group.allowCheck(this, selected)) return;   // W13-T5：达限阻断
+        super.setSelected(selected);
+    }
+
+    /**
      * 选中状态变更回调。
      *
      * <p>触发填充和对勾动画，实现平滑的选中/取消选中视觉效果。</p>
@@ -203,6 +234,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         anim.goTo("fill", selected ? 1f : 0f);
         anim.goTo("check", selected ? 1f : 0f);
         fireChangeListeners(selected);   // B6：Consumer<Boolean> 口径
+        if (group != null) group.onMemberChanged();   // W13-T5：整组回调（挂组时）
     }
 
     /** B6 反馈修复：变更监听注册表（弱引用——同库内监听族纪律）。 */
@@ -236,6 +268,211 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
      */
     public void removeChangeListener(java.util.function.Consumer<Boolean> l) {
         changeListeners.remove(l);
+    }
+
+    // ==================== W13-T5：多选分组（Group） ====================
+
+    /**
+     * 复选框多选分组（W13-T5，{@link AstRadio.Group} 静态嵌套类形态）：组内成员可多选，
+     * 提供分号拼接串取值/回填口、min/max 达限规则与整组选中变化回调。
+     * Group 自身<b>不入 {@link FormValueProvider} 面</b>（spec §5 登记，后续波次）。
+     *
+     * <h3>分号拼接串约定（javadoc 写死）：</h3>
+     * <ul>
+     *   <li>{@link #getSelectedItems()} 返回「已选成员标签按<b>组内添加顺序</b>以英文分号
+     *       {@code ';'} 拼接」的字符串；空选返回空串 {@code ""}</li>
+     *   <li>{@link #setSelectedItems(String)} 按英文分号拆分，逐项与成员标签<b>精确匹配</b>
+     *       （不做空白裁剪、无转义机制）；列出的勾选、未列出的全部取消；
+     *       null 视同空串=全清；无匹配的项静默忽略</li>
+     *   <li><b>标签含英文分号不支持</b>——约定无转义，含分号标签经字符串口不可无损回填
+     *       （登记边界；使用方需保证标签不含 {@code ';'}）</li>
+     * </ul>
+     *
+     * <h3>达限规则（{@link #setMin}/{@link #setMax}）：</h3>
+     * <ul>
+     *   <li>max：已达上限再勾 → <b>阻断</b>（状态不变、成员监听与整组回调均不触发——真阻断，
+     *       非「先勾后回退」翻转）；min：已达下限再取消 → 阻断（同口径）</li>
+     *   <li>对所有勾选路径统一生效（交互点击/键盘、程序 setSelected·setFormValue·
+     *       setSelectedItems）；已有选中<b>不追溯清退</b>，仅约束后续操作</li>
+     *   <li>阻断后整组回调不触发（无状态变化即无回调——同值不触发口径的自然推论）</li>
+     * </ul>
+     *
+     * <h3>用法示例：</h3>
+     * <pre>{@code
+     * AstCheckbox.Group group = new AstCheckbox.Group();
+     * group.add(cb1); group.add(cb2); group.add(cb3);
+     * group.setSelectedItems("甲;乙");          // 回显：只勾甲乙
+     * group.setMax(2);                          // 第 3 件勾选将被阻断
+     * group.addChangeListener(val -> log(val)); // 弱引用：请保持外部引用
+     * }</pre>
+     */
+    public static class Group {
+        /** 组内成员（引用置入——{@link #add} 显式登记；读态实时汇总成员现态，无影子选中集可漂移）。 */
+        private final java.util.List<AstCheckbox> boxes = new java.util.ArrayList<AstCheckbox>();
+        /** 下限（取消方向拦截；0=不设限，默认）。 */
+        private int min = 0;
+        /** 上限（勾选方向拦截；0=不设限，默认）。 */
+        private int max = 0;
+        /** 整组选中变化监听表（A5 弱表口径——同 {@link AstRadio.Group} groupListeners；监听器请保持外部强引用）。 */
+        private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> groupListeners =
+                new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+
+        /**
+         * 将复选框加入分组（引用置入；重复 add 幂等）。
+         * <p>同一实例同一时间只属一个 Group（包私有单槽）：加入者接管所属槽位，
+         * 换组请先 {@link #remove(AstCheckbox)}；已勾选成员入组即计入组值，
+         * <b>不触发</b>整组回调（成员操作，非组内选中变化）。</p>
+         *
+         * @param box 要加入的复选框，null 忽略
+         */
+        public void add(AstCheckbox box) {
+            if (box == null) return;
+            if (!boxes.contains(box)) boxes.add(box);
+            box.group = this;
+        }
+
+        /**
+         * 将复选框移出分组（幂等；null/未注册为无操作）。
+         * <p>成员保留自身勾选状态；若移出的成员此前已勾选，组值随之缩减并触发整组回调；
+         * 未勾选成员移出为纯成员操作，不回调。</p>
+         *
+         * @param box 要移出的复选框
+         */
+        public void remove(AstCheckbox box) {
+            if (box == null) return;
+            boolean wasSelected = box.isSelected();
+            boxes.remove(box);
+            if (box.group == this) box.group = null;
+            if (wasSelected) fireGroupChange();
+        }
+
+        /**
+         * 读取组值：已选成员标签按组内添加顺序以英文分号 {@code ';'} 拼接；空选返回空串。
+         *
+         * @return 分号拼接串（约定见类 javadoc）
+         */
+        public String getSelectedItems() { return joinSelected(); }
+
+        /**
+         * 写组值（回填）：按英文分号拆分逐项与成员标签精确匹配——列出的勾选、未列出的取消。
+         * <p>null 视同空串=全清；无匹配项静默忽略；达限项静默不生效
+         * （max 拦多余勾选/min 拦不足取消，经 {@link AstCheckbox#setSelected} 统一入口阻断）。
+         * 每个实际变化成员触发一次整组回调（逐成员生效序）。</p>
+         *
+         * @param items 分号拼接串（null=全清）
+         */
+        public void setSelectedItems(String items) {
+            java.util.List<String> want = new java.util.ArrayList<String>();
+            if (items != null && items.length() > 0) {
+                for (String t : items.split(";")) want.add(t);
+            }
+            for (AstCheckbox b : boxes) {
+                boolean target = want.contains(b.getText());
+                if (b.isSelected() != target) b.setSelected(target);   // 达限项被统一入口静默阻断
+            }
+        }
+
+        /**
+         * 设置下限：取消后组内选中数将小于 min 时，取消被阻断。
+         *
+         * @param n 下限（≥0；0=不设限；负数或大于有效 max 抛 IllegalArgumentException）
+         * @throws IllegalArgumentException 负数或与 max 矛盾
+         */
+        public void setMin(int n) {
+            if (n < 0) throw new IllegalArgumentException("min must be >= 0: " + n);
+            if (max > 0 && n > max) throw new IllegalArgumentException("min > max: " + n + " > " + max);
+            this.min = n;
+        }
+
+        /**
+         * 设置上限：勾选后组内选中数将超过 max 时，勾选被阻断。
+         *
+         * @param n 上限（≥0；0=不设限（默认）；负数或小于有效 min 抛 IllegalArgumentException）
+         * @throws IllegalArgumentException 负数或与 min 矛盾
+         */
+        public void setMax(int n) {
+            if (n < 0) throw new IllegalArgumentException("max must be >= 0: " + n);
+            if (n > 0 && n < min) throw new IllegalArgumentException("max < min: " + n + " < " + min);
+            this.max = n;
+        }
+
+        /**
+         * 添加整组选中变化监听器：组值（分号拼接串）每次实际变化时回调当前串——
+         * 覆盖成员勾选/取消（交互与程序同源）、{@link #setSelectedItems(String)} 批量写回
+         * （逐成员生效序）、已勾选成员 {@link #remove} 出组的组值缩减；
+         * <b>达限阻断不触发</b>（无状态变化）。
+         * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+         * 单监听器异常逐个隔离留痕（ThemeManager/AstForm fireFieldChange 先例）。</p>
+         *
+         * @param l 监听器（null 抛 IllegalArgumentException）
+         * @throws IllegalArgumentException l 为 null
+         */
+        public void addChangeListener(java.util.function.Consumer<String> l) {
+            if (l == null) throw new IllegalArgumentException("listener must not be null");
+            groupListeners.add(l);
+        }
+
+        /**
+         * 注销整组选中变化监听器。null/未注册为无操作。
+         *
+         * @param l 要注销的监听器
+         */
+        public void removeChangeListener(java.util.function.Consumer<String> l) {
+            groupListeners.remove(l);
+        }
+
+        // ---- 包私有协作口（AstCheckbox 经 group 字段调用）----
+
+        /**
+         * 勾选前置问询（包私有）：target=true 拦勾选方向（其余已选数+1 &gt; max 拒），
+         * target=false 拦取消方向（其余已选数 &lt; min 拒）。
+         * 对成员自身已处目标态的无操作调用同样放行（落点与基类同值早退一致，无可观测差异）。
+         *
+         * @param box    发起勾选/取消的成员
+         * @param target 目标状态
+         * @return true=放行，false=阻断
+         */
+        boolean allowCheck(AstCheckbox box, boolean target) {
+            int others = 0;
+            for (AstCheckbox b : boxes) {
+                if (b != box && b.isSelected()) others++;
+            }
+            if (target) return max <= 0 || others + 1 <= max;
+            return others >= min;
+        }
+
+        /**
+         * 成员选中态已变更通知（包私有，{@link AstCheckbox#onSelectedChanged} 必经）：
+         * 广播当前组值（由全体成员现态实时汇总）。
+         */
+        void onMemberChanged() { fireGroupChange(); }
+
+        /**
+         * 广播当前组值（快照多播 + 逐监听器异常隔离留痕——ThemeManager/AstForm
+         * fireFieldChange 先例，不影响其余监听器与选中流程）。
+         */
+        private void fireGroupChange() {
+            String val = joinSelected();
+            for (java.util.function.Consumer<String> l : groupListeners.snapshot()) {
+                try {
+                    l.accept(val);
+                } catch (RuntimeException e) {
+                    System.err.println("[AstCheckbox.Group] change listener " + l.getClass().getName() + " threw: " + e);
+                }
+            }
+        }
+
+        /** 已选标签按组内添加序分号拼接（空选=空串）。 */
+        private String joinSelected() {
+            StringBuilder sb = new StringBuilder();
+            for (AstCheckbox b : boxes) {
+                if (b.isSelected()) {
+                    if (sb.length() > 0) sb.append(';');
+                    sb.append(b.getText());
+                }
+            }
+            return sb.toString();
+        }
     }
 
     /**
@@ -539,6 +776,108 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         assert fvpBtn.isSelected() && "true".equals(fvpB.getFormValue()) : "按钮态表单值同口径";
         fvpCb.anim.stopAll();
         fvpBtn.anim.stopAll();
+
+        // ===== W13-T5：Checkbox.Group 多选族（分号拼接串约定 + 达限阻断 + 整组回调）=====
+        {
+            AstCheckbox cb1 = new AstCheckbox("甲");
+            AstCheckbox cb2 = new AstCheckbox("乙");
+            AstCheckbox cb3 = new AstCheckbox("丙");
+            AstCheckbox.Group grp = new AstCheckbox.Group();
+            grp.add(cb1); grp.add(cb2); grp.add(cb3);
+            final java.util.List<String> grpGot = new java.util.ArrayList<String>();
+            final java.util.function.Consumer<String> grpCb = new java.util.function.Consumer<String>() {
+                public void accept(String v) { grpGot.add(v); }
+            };
+            grp.addChangeListener(grpCb);
+            // 阻断时成员自身监听也不触发（真阻断——状态未变，非回退翻转）
+            final java.util.List<Boolean> cb3Got = new java.util.ArrayList<Boolean>();
+            final java.util.function.Consumer<Boolean> cb3L = new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean v) { cb3Got.add(v); }
+            };
+            cb3.addChangeListener(cb3L);
+
+            // ① round-trip 钉：setSelectedItems("甲;乙") 回显 → 分号串读回 == "甲;乙"
+            grp.setSelectedItems("甲;乙");
+            assert cb1.isSelected() && cb2.isSelected() && !cb3.isSelected()
+                    : "setSelectedItems(甲;乙) 应勾选甲乙不勾丙";
+            assert "甲;乙".equals(grp.getSelectedItems())
+                    : "getSelectedItems 应回读分号串 甲;乙, got " + grp.getSelectedItems();
+            // 整组回调钉：逐成员生效序回调当前分号串
+            assert grpGot.equals(java.util.Arrays.asList("甲", "甲;乙"))
+                    : "整组回调应按生效序收到当前分号串, got " + grpGot;
+
+            // ② 达限钉：setMax(1) 已选 1 件，再勾第 2 件 → 阻断 + 整组回调不触发（计数==0）
+            grp.setMax(1);
+            grp.setSelectedItems("甲");   // 收敛到 1 件（取消乙未达 min 不拦）
+            assert "甲".equals(grp.getSelectedItems()) : "收敛后应只剩 甲";
+            int grpCnt = grpGot.size();
+            cb3.setSelected(true);   // 程序式：阻断
+            assert !cb3.isSelected() : "达 max=1 再勾第 2 件应阻断（程序式）";
+            assert grpGot.size() == grpCnt && cb3Got.isEmpty()
+                    : "阻断不触发整组回调且成员监听不触发, got " + grpGot.size() + "/" + cb3Got.size();
+            // 交互式（dispatchEvent 直派——MouseEvent 离屏可直派，W11 R4 口径）同样阻断
+            cb3.dispatchEvent(new java.awt.event.MouseEvent(cb3, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_MASK, 10, 10, 1, false));
+            cb3.dispatchEvent(new java.awt.event.MouseEvent(cb3, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                    System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_MASK, 10, 10, 1, false));
+            assert !cb3.isSelected() : "达 max=1 交互式勾选第 2 件应阻断";
+            assert grpGot.size() == grpCnt && cb3Got.isEmpty()
+                    : "交互路径阻断同样不触发任何回调, got " + grpGot.size() + "/" + cb3Got.size();
+            // 取消方向不受 max 影响（上限只拦勾选）
+            cb1.setSelected(false);
+            assert !cb1.isSelected() : "取消已选件不受 max 限制";
+
+            // ③ min 钉：setMin(1) 已选 1 件 → 取消被阻断（下限拦取消方向）；setMin(0) 放开
+            grp.setMin(1);
+            grp.setSelectedItems("乙");
+            assert "乙".equals(grp.getSelectedItems()) : "勾乙后应只剩 乙";
+            grpCnt = grpGot.size();
+            cb2.setSelected(false);   // others=0 < min=1 → 阻断
+            assert cb2.isSelected() : "达 min=1 取消唯一已选件应阻断";
+            assert grpGot.size() == grpCnt && cb3Got.isEmpty() : "min 阻断不触发回调";
+            grp.setMin(0);
+            cb2.setSelected(false);
+            assert !cb2.isSelected() && "".equals(grp.getSelectedItems())
+                    : "setMin(0) 放开后取消生效，空选分号串为空串, got " + grp.getSelectedItems();
+
+            // ④ remove 钉：出组后独立可勾（组值与回调不受影响）；remove 幂等/null 无操作
+            grpCnt = grpGot.size();
+            grp.remove(cb2);
+            grp.remove(cb2); grp.remove(null);
+            cb2.setSelected(true);
+            assert cb2.isSelected() && "".equals(grp.getSelectedItems()) && grpGot.size() == grpCnt
+                    : "出组成员独立勾选不影响组值与回调";
+
+            // ⑤ 边界钉：null 监听器 IAE；未知标签静默忽略；null 视同空串=全清
+            boolean gThrew = false;
+            try { grp.addChangeListener(null); } catch (IllegalArgumentException e) { gThrew = true; }
+            assert gThrew : "Group addChangeListener(null) 应 IAE";
+            grp.setSelectedItems("甲;未知");
+            assert "甲".equals(grp.getSelectedItems()) : "未知标签应静默忽略, got " + grp.getSelectedItems();
+            grp.setSelectedItems(null);
+            assert "".equals(grp.getSelectedItems()) : "null 视同空串=全清";
+
+            // ⑥ min/max 入参校验 + 状态不破坏
+            AstCheckbox.Group vg = new AstCheckbox.Group();
+            gThrew = false;
+            try { vg.setMin(-1); } catch (IllegalArgumentException e) { gThrew = true; }
+            assert gThrew : "setMin(-1) 应 IAE";
+            gThrew = false;
+            try { vg.setMax(-1); } catch (IllegalArgumentException e) { gThrew = true; }
+            assert gThrew : "setMax(-1) 应 IAE";
+            vg.setMin(2);
+            gThrew = false;
+            try { vg.setMax(1); } catch (IllegalArgumentException e) { gThrew = true; }
+            assert gThrew : "min>max 应 IAE";
+            assert "".equals(vg.getSelectedItems()) : "IAE 后组状态不被破坏（空组空串）";
+
+            // ⑦ Group 不入 FormValueProvider 面（spec §5 登记——后续波次）
+            assert !(vg instanceof FormValueProvider) : "Group 不入 FormValueProvider 面（spec §5 登记）";
+
+            grp.removeChangeListener(grpCb);   // 收尾注销（顺带钉 grpCb 存活至块尾——WeakListenerList 前提）
+            cb3.removeChangeListener(cb3L);
+            cb1.anim.stopAll(); cb2.anim.stopAll(); cb3.anim.stopAll();
+        }
 
         // ===== S-3 焦点可见性（真实焦点路径）：窗口显示 + requestFocusInWindow → 外框焦点描边 =====
         // 终审修复：JDK8 上合成（非系统生成）FocusEvent 会被 KeyboardFocusManager.dispatchEvent
