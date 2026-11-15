@@ -179,6 +179,9 @@ public class AstRadio extends AstInteractiveComponent {
     public static class Group {
         private final java.util.List<AstRadio> radios = new java.util.ArrayList<AstRadio>();
         private AstRadio selected;
+        /** 整组选中变化监听表（W13-T2；A5 弱表口径，快照遍历 + 消费方逐监听器隔离）。 */
+        private final org.swelement.core.WeakListenerList<java.util.function.Consumer<AstRadio>> groupListeners =
+                new org.swelement.core.WeakListenerList<java.util.function.Consumer<AstRadio>>();
 
         /**
          * 将单选按钮添加到分组，自动监听选中变化。
@@ -216,7 +219,72 @@ public class AstRadio extends AstInteractiveComponent {
                 AstRadio old = selected;
                 selected = radio;
                 if (old != null) old.setSelected(false);
+                fireGroupChange(radio);   // W13-T2：互斥落定后回调，入参=新选中件
             }
+        }
+
+        /**
+         * 触发整组选中变化回调（W13-T2）：按注册序多播；单个监听器抛出的 RuntimeException
+         * 逐个隔离并留痕（ThemeManager/AstForm fireFieldChange 先例），不影响其余监听器
+         * 与选中流程。
+         *
+         * @param radio 新选中的单选按钮
+         */
+        private void fireGroupChange(AstRadio radio) {
+            for (java.util.function.Consumer<AstRadio> l : groupListeners.snapshot()) {
+                try {
+                    l.accept(radio);
+                } catch (RuntimeException e) {
+                    System.err.println("[AstRadio.Group] change listener " + l.getClass().getName() + " threw: " + e);
+                }
+            }
+        }
+
+        /**
+         * 添加整组选中变化监听器（W13-T2，A5 多播口径）：组内任一成员<b>成为选中件</b>时回调，
+         * 入参=新选中的单选按钮。覆盖两条路径——成员自身 {@code setSelected(true)}
+         * （经 {@link AstRadio#selectionChangeHook} 包私有钩子链式衔接）与
+         * {@link #setSelectedIndex(int)} 索引口；{@link #clearSelection()} 与取消选中
+         * 因无「新选中件」不回调；重复选中同一件不重复触发（与 {@code setValue} 家族
+         * 同值不触发口径一致）。回调时组互斥已落定（{@code getSelected()==入参}）。
+         *
+         * @param l 监听器，null 时抛 IllegalArgumentException
+         * @throws IllegalArgumentException l 为 null
+         */
+        public void addChangeListener(java.util.function.Consumer<AstRadio> l) {
+            if (l == null) throw new IllegalArgumentException("listener must not be null");
+            groupListeners.add(l);
+        }
+
+        /**
+         * 注销整组选中变化监听器（W13-T2）。null/未注册为无操作。
+         *
+         * @param l 要注销的监听器
+         */
+        public void removeChangeListener(java.util.function.Consumer<AstRadio> l) {
+            groupListeners.remove(l);
+        }
+
+        /**
+         * 按索引选中组内单选按钮（W13-T2）：经成员既有 {@code setSelected(true)} 通道
+         * 走组互斥与整组回调；索引越界抛异常且不改动组状态。
+         *
+         * @param index 组内索引（{@link #add(AstRadio)} 添加顺序）
+         * @throws IndexOutOfBoundsException index 为负或不小于组内件数（含空组）
+         */
+        public void setSelectedIndex(int index) {
+            if (index < 0 || index >= radios.size())
+                throw new IndexOutOfBoundsException(
+                        "radio index out of bounds: " + index + " (size=" + radios.size() + ")");
+            radios.get(index).setSelected(true);
+        }
+
+        /**
+         * @return 当前选中件在组内的索引（add 顺序）；无选中时 -1
+         *         （与 {@link #getSelected()} 的 null 口径互补）
+         */
+        public int getSelectedIndex() {
+            return selected == null ? -1 : radios.indexOf(selected);
         }
 
         /**
@@ -474,6 +542,52 @@ public class AstRadio extends AstInteractiveComponent {
         assert rg.getSelected() == rx : "group initial selected";
         ry.setSelected(true);
         assert !rx.isSelected() && ry.isSelected() : "group exclusivity";
+
+        // ---- W13-T2：Group 索引口（setSelectedIndex/getSelectedIndex）+ 整组回调（Consumer 收到选中件）----
+        AstRadio g0 = new AstRadio("甲");
+        AstRadio g1 = new AstRadio("乙");
+        AstRadio g2 = new AstRadio("丙");
+        AstRadio.Group gi = new AstRadio.Group();
+        gi.add(g0); gi.add(g1); gi.add(g2);
+        final java.util.List<AstRadio> gotSel = new java.util.ArrayList<AstRadio>();
+        // 强引用持有（WeakListenerList 弱表防 GC 提前回收——InputNumber A5 钉同款前提）
+        final java.util.function.Consumer<AstRadio> groupCb = new java.util.function.Consumer<AstRadio>() {
+            public void accept(AstRadio r) { gotSel.add(r); }
+        };
+        gi.addChangeListener(groupCb);
+        gi.setSelectedIndex(1);
+        assert gi.getSelected() == g1 && g1.isSelected() : "setSelectedIndex(1) 应选中第 2 件";
+        assert gi.getSelectedIndex() == 1 : "getSelectedIndex 应读回 1, got " + gi.getSelectedIndex();
+        assert gotSel.size() == 1 && gotSel.get(0) == g1 : "组回调应收到新选中件 g1, got " + gotSel;
+        gi.setSelectedIndex(2);
+        assert gi.getSelected() == g2 && gi.getSelectedIndex() == 2 : "setSelectedIndex(2) 后索引口应读回 2";
+        assert !g1.isSelected() : "组互斥：索引切换后旧件应取消";
+        assert gotSel.size() == 2 && gotSel.get(1) == g2 : "第二次选择回调应收到 g2, got " + gotSel;
+        // 成员自身 setSelected 路径同样触发整组回调（:236 包私有钩子链式衔接口径）
+        g0.setSelected(true);
+        assert gotSel.size() == 3 && gotSel.get(2) == g0 : "成员 setSelected 路径应触发组回调收到 g0, got " + gotSel;
+        assert gi.getSelectedIndex() == 0 : "成员直选后索引口应读回 0, got " + gi.getSelectedIndex();
+        // 已选件重复 setSelected(true)：不重复触发（同值不触发口径，与 setValue 家族一致）
+        int selCntBefore = gotSel.size();
+        g0.setSelected(true);
+        assert gotSel.size() == selCntBefore : "重复选中同件不得重复触发组回调";
+        // 越界（含负值）必须 IOOBE，且不得破坏组状态
+        boolean giIobe = false;
+        try { gi.setSelectedIndex(3); } catch (IndexOutOfBoundsException e) { giIobe = true; }
+        assert giIobe : "setSelectedIndex(3) 越界必须抛 IndexOutOfBoundsException";
+        giIobe = false;
+        try { gi.setSelectedIndex(-1); } catch (IndexOutOfBoundsException e) { giIobe = true; }
+        assert giIobe : "setSelectedIndex(-1) 负索引必须抛 IndexOutOfBoundsException";
+        assert gi.getSelected() == g0 && gi.getSelectedIndex() == 0 : "越界异常不得破坏组状态";
+        // clearSelection（无「新选中件」）不触发回调；索引口径回落 -1（与 getSelected() null 互补）
+        selCntBefore = gotSel.size();
+        gi.clearSelection();
+        assert gotSel.size() == selCntBefore : "clearSelection 无新选中件不触发组回调";
+        assert gi.getSelectedIndex() == -1 : "无选中时 getSelectedIndex 应为 -1, got " + gi.getSelectedIndex();
+        // null 监听器拒绝（A5/W12 listener 口径先例）
+        boolean giNpe = false;
+        try { gi.addChangeListener(null); } catch (IllegalArgumentException e) { giNpe = true; }
+        assert giNpe : "addChangeListener(null) 必须抛 IllegalArgumentException";
 
         // ---- 评审批 D：disabled 分支（圆形淡出 + 按钮模式灰派生）----
         Color disInk = disabledInk();

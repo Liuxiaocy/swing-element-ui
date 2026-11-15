@@ -61,7 +61,8 @@ public class AstSlider extends AstInteractiveComponent {
             /** 滚轮：聚焦 + 启用 + 开关开才响应。 */
             @Override public void mouseWheelMoved(java.awt.event.MouseWheelEvent e) {
                 if (!wheelEnabled || !isEnabled() || !isFocusOwner()) return;
-                setValue(AstSlider.this.value - e.getWheelRotation());   // 构造器参数遮蔽：须限定 this
+                // W13-T2：滚轮每档 ±step（step==1 时与旧版 ±1 逐位一致）；构造器参数遮蔽：须限定 this
+                setValue(AstSlider.this.value - (int) Math.round(e.getWheelRotation() * step));
                 e.consume();
             }
         });
@@ -179,6 +180,16 @@ public class AstSlider extends AstInteractiveComponent {
         repaint();
     }
 
+    /**
+     * 是否处于用户拖拽调整中（W13-T2，Swing {@code JSlider#getValueIsAdjusting} 同名惯例）：
+     * <b>仅鼠标拖拽路径置位</b>——按下（MOUSE_PRESSED）置位、拖动（MOUSE_DRAGGED）保持、
+     * 释放（MOUSE_RELEASED）复位；程序改值 {@link #setValue(int)}、键盘步进与滚轮调值
+     * 均不置位（口径 javadoc 写死）。
+     *
+     * @return 用户拖拽调整中返回 true
+     */
+    public boolean getValueIsAdjusting() { return dragging; }
+
     /** II4 滚轮开关（默认 true；仅聚焦时响应）。 */
     private boolean wheelEnabled = true;
 
@@ -190,16 +201,74 @@ public class AstSlider extends AstInteractiveComponent {
      */
     public void setWheelEnabled(boolean enabled) { this.wheelEnabled = enabled; }
 
-    /** 滑块下限（W11 getters；构造定格）。
+    /** 滑块下限（W11 getters；W13-T2 起推翻「构造定格」口径，可经 {@link #setMin(double)} 运行时调整）。
      * @return 下限 */
     public int getMin() { return min; }
 
-    /** 滑块上限（W11 getters；构造定格）。
+    /** 滑块上限（W11 getters；W13-T2 起推翻「构造定格」口径，可经 {@link #setMax(double)} 运行时调整）。
      * @return 上限 */
     public int getMax() { return max; }
 
     /** 滚轮调值开关当前状态。 */
     public boolean isWheelEnabled() { return wheelEnabled; }
+
+    /**
+     * 设置滑块下限（W13-T2，推翻 W11「构造定格」裁定，CHANGELOG 声明面）：设置后经既有
+     * {@link #setValue(int)} 通道重钳当前值（越界回新界、界内同值短路不误触监听器），
+     * 圆点经 paint 既有目标分支重定位到新区间（{@code setValue} 末尾无条件 repaint 驱动重绘）。
+     * <p>校验随 W12-T1 {@link AstInputNumber} 构造器/setter 先例口径：新下限 &gt; 当前上限抛
+     * {@link IllegalArgumentException}（消息 {@code min > max}，违例即破坏的不变式；状态在抛出前
+     * 不被改动）；min == max 合法（{@link #thumbTargetX()} 定位公式已兜底）。非整数入参按
+     * {@link Math#round(double)} 就近取整落入既有 int 值域（{@link #getMin()} 仍为 W11 int 读口）。</p>
+     *
+     * @param m 新下限
+     * @throws IllegalArgumentException 新下限 &gt; 当前上限
+     */
+    public void setMin(double m) {
+        int nm = (int) Math.round(m);
+        if (nm > max) throw new IllegalArgumentException("min > max");
+        this.min = nm;
+        setValue(this.value);   // 既有通道重钳 + repaint（界内同值短路，不误触发监听器）
+    }
+
+    /**
+     * 设置滑块上限（W13-T2，推翻 W11「构造定格」裁定）：重钳/重定位/重绘语义同
+     * {@link #setMin(double)}；新上限 &lt; 当前下限抛 {@link IllegalArgumentException}
+     * （消息为被破坏的不变式 {@code min > max}，W12-T1 先例同款）。
+     *
+     * @param x 新上限
+     * @throws IllegalArgumentException 新上限 &lt; 当前下限
+     */
+    public void setMax(double x) {
+        int nx = (int) Math.round(x);
+        if (nx < min) throw new IllegalArgumentException("min > max");
+        this.max = nx;
+        setValue(this.value);   // 既有通道重钳 + repaint
+    }
+
+    /** 键盘/滚轮步进单元（W13-T2）：默认 1——step==1 时键盘与滚轮行为与旧版逐位一致（回归口径）。 */
+    private double step = 1d;
+
+    /**
+     * 设置步进单元（W13-T2）：键盘 ←/→ 每键 ±1·step、↑/↓ 与 PgUp/PgDn 每键 ±10·step
+     * （×10 粗调档保留，{@link #installArrowKeyBindings} II2 契约）、滚轮每档 ±step（II4）；
+     * Home/End 仍直达 min/max 不受影响。默认 1——step==1 时行为与旧版逐位一致。
+     * <p>校验随 W12-T1 {@link AstInputNumber#setStep(double)} 先例口径（&lt;= 0 抛
+     * {@link IllegalArgumentException}）。本组件值域为 int，非整数步进经每键
+     * {@link Math#round(double)} 落整生效。</p>
+     *
+     * @param s 步进单元（必须 &gt; 0）
+     * @throws IllegalArgumentException s &lt;= 0
+     */
+    public void setStep(double s) {
+        if (s <= 0) throw new IllegalArgumentException("step must be > 0");
+        this.step = s;
+    }
+
+    /**
+     * @return 步进单元（W13-T2；默认 1）
+     */
+    public double getStep() { return step; }
 
     /**
      * 滑块不是切换型控件：selected 状态对滑块无意义。
@@ -209,9 +278,9 @@ public class AstSlider extends AstInteractiveComponent {
     protected boolean isToggleMode() { return false; }
 
     /**
-     * II2 方向键盘（基类钩子接入，WHEN_FOCUSED）：←/→ ±step、↑/↓ ±10·step、
-     * PgUp/PgDn ±10·step、Home/End 到 min/max。全部经 setValue 钳制
-     * （越界键无效，无环绕——KeyboardNavSupport 契约）。
+     * II2 方向键盘（基类钩子接入，WHEN_FOCUSED）：←/→ ±1·step、↑/↓ ±10·step、
+     * PgUp/PgDn ±10·step、Home/End 到 min/max（step 为 W13-T2 步进单元，默认 1）。
+     * 全部经 setValue 钳制（越界键无效，无环绕——KeyboardNavSupport 契约）。
      */
     @Override
     protected void installArrowKeyBindings(javax.swing.InputMap im) {
@@ -238,14 +307,14 @@ public class AstSlider extends AstInteractiveComponent {
         });
     }
 
-    /** 绑定单键 ±steps·step 的值移动动作。 */
+    /** 绑定单键 ±steps·step 的值移动动作（W13-T2 起 step 为 {@link #setStep(double)} 步进单元，默认 1）。 */
     private void bindSliderKey(javax.swing.InputMap im, javax.swing.ActionMap am, int keyCode, final int steps) {
         String name = "slider-step-" + keyCode;
         im.put(javax.swing.KeyStroke.getKeyStroke(keyCode, 0), name);
         am.put(name, new javax.swing.AbstractAction() {
-            /** 按键步进（启用态）。 */
+            /** 按键步进（启用态）：档位 × 步进单元，step==1 时与旧版逐位一致。 */
             @Override public void actionPerformed(java.awt.event.ActionEvent e) {
-                if (isEnabled()) setValue(value + steps);
+                if (isEnabled()) setValue(value + (int) Math.round(steps * step));
             }
         });
     }
@@ -601,6 +670,47 @@ public class AstSlider extends AstInteractiveComponent {
         AstSlider w11s = new AstSlider(10, 90, 40);
         assert w11s.getMin() == 10 && w11s.getMax() == 90 : "getMin/getMax 构造值读回";
 
+        // ---- W13-T2：setMin/setMax（推翻 W11「构造定格」：value 重钳 + thumb 重定位 + repaint）----
+        AstSlider mm = new AstSlider(0, 100, 10);
+        mm.setSize(240, 32);
+        java.awt.image.BufferedImage mbi = new java.awt.image.BufferedImage(240, 32,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D mg = mbi.createGraphics();
+        try { mm.paint(mg); } finally { mg.dispose(); }   // 首绘初始化 lastTarget（重定位可观测前提）
+        int mmX0 = mm.thumbTargetX();
+        assert !mm.getValueIsAdjusting() : "非拖拽时 getValueIsAdjusting 应为 false";
+        mm.setMin(20);
+        assert mm.getMin() == 20 : "setMin(20) 读回, got " + mm.getMin();
+        assert mm.getValue() == 20 : "value<新 min 应重钳到 20, got " + mm.getValue();
+        assert mm.thumbTargetX() != mmX0 : "min 调整后 thumb 应重定位（" + mmX0 + "→" + mm.thumbTargetX() + "）";
+        // thumb 通道级重定位钉：禁全局动画后 paint 的目标分支应把圆点通道立即落位到新目标
+        boolean animPrevMm = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            Graphics2D mg2 = mbi.createGraphics();
+            try { mm.paint(mg2); } finally { mg2.dispose(); }
+            assert Math.abs(mm.anim.getProgress("thumb") - mm.thumbTargetX()) <= 0.5f
+                    : "setMin 后圆点通道应重定位到新目标, got " + mm.anim.getProgress("thumb")
+                      + " expect " + mm.thumbTargetX();
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(animPrevMm);
+        }
+        mm.setMax(30);
+        assert mm.getMax() == 30 : "setMax(30) 读回, got " + mm.getMax();
+        mm.setValue(50);
+        assert mm.getValue() == 30 : "新 max 下 setValue(50) 应钳 30, got " + mm.getValue();
+        // IAE：min>max 抛（状态不动）；min==max 合法
+        boolean mmIae = false;
+        try { mm.setMin(40); } catch (IllegalArgumentException e) { mmIae = true; }
+        assert mmIae : "setMin(40)>max(30) 必须抛 IllegalArgumentException";
+        assert mm.getMin() == 20 && mm.getMax() == 30 : "IAE 后 min/max 状态不得被破坏";
+        mmIae = false;
+        try { mm.setMax(15); } catch (IllegalArgumentException e) { mmIae = true; }
+        assert mmIae : "setMax(15)<min(20) 必须抛 IllegalArgumentException";
+        mm.setMin(30);
+        assert mm.getMin() == 30 && mm.getMax() == 30 : "min==max 合法";
+        assert mm.getValue() == 30 : "min==max 时 value 应钳到该值, got " + mm.getValue();
+
         // 1. 构造函数边界测试
         AstSlider s0 = this;
         assert s0.getValue() == 50 : "initial value 50, got " + s0.getValue();
@@ -728,6 +838,23 @@ public class AstSlider extends AstInteractiveComponent {
         assert sd.thumbTargetX() == sd.getWidth() - trackInset()
                 : "值 max 时圆点应位于右内缩处（左右对称）, got " + sd.thumbTargetX();
         sd.setValue(0);
+
+        // ---- W13-T2：getValueIsAdjusting（仅鼠标拖拽置位——MOUSE 直派序列，W12-T1 步进按钮先例）----
+        assert !sd.getValueIsAdjusting() : "非拖拽时 getValueIsAdjusting 应为 false";
+        long now2 = System.currentTimeMillis();
+        int xA = sLeft + Math.round(0.5f * (sRight - sLeft));
+        sd.dispatchEvent(new MouseEvent(sd, MouseEvent.MOUSE_PRESSED, now2, 0, xA, 16, 1, false, MouseEvent.BUTTON1));
+        assert sd.getValueIsAdjusting() : "按下后应为拖拽调整中";
+        int xB = sLeft + Math.round(0.9f * (sRight - sLeft));
+        sd.dispatchEvent(new MouseEvent(sd, MouseEvent.MOUSE_DRAGGED, now2, 0, xB, 16, 1, false, MouseEvent.BUTTON1));
+        assert sd.getValueIsAdjusting() : "拖拽中应为 true";
+        assert sd.getValue() >= 85 : "拖拽改值应生效, got " + sd.getValue();
+        sd.dispatchEvent(new MouseEvent(sd, MouseEvent.MOUSE_RELEASED, now2, 0, xB, 16, 1, false, MouseEvent.BUTTON1));
+        assert !sd.getValueIsAdjusting() : "释放后应为 false";
+        // 程序改值不置位（javadoc 写死口径：仅鼠标拖拽置位）
+        sd.setValue(30);
+        assert !sd.getValueIsAdjusting() : "程序改值不得置位 adjusting";
+        assert sd.getValue() == 30 : "程序改值应生效, got " + sd.getValue();
 
         assertKeyboardAccessible(this, "AstSlider");
 
@@ -1075,6 +1202,30 @@ public class AstSlider extends AstInteractiveComponent {
         fireKey(ks, java.awt.event.KeyEvent.VK_PAGE_DOWN);
         assert ks.getValue() == 80 : "PgDn 应 -10, got " + ks.getValue();
 
+        // ---- W13-T2：setStep/getStep（键盘步进单元；step==1 默认行为零变化——上方既有键钉即回归钉）----
+        // 键盘步进单元口径：←/→ ±1·step、↑/↓ 与 PgUp/PgDn ±10·step（×10 档保留，
+        // 「step==1 零变化」回归钉与既有 ±1/±10 键钉同源）；Home/End 仍直达 min/max
+        AstSlider ks2 = new AstSlider(0, 100, 50);
+        assert ks2.getStep() == 1d : "step 默认应为 1, got " + ks2.getStep();
+        ks2.setStep(5);
+        assert ks2.getStep() == 5d : "setStep(5) 读回, got " + ks2.getStep();
+        fireKey(ks2, java.awt.event.KeyEvent.VK_RIGHT);
+        assert ks2.getValue() == 55 : "setStep(5) 后 → 应步进 5, got " + ks2.getValue();
+        fireKey(ks2, java.awt.event.KeyEvent.VK_LEFT);
+        assert ks2.getValue() == 50 : "setStep(5) 后 ← 应回步 5, got " + ks2.getValue();
+        fireKey(ks2, java.awt.event.KeyEvent.VK_UP);
+        assert ks2.getValue() == 100 : "setStep(5) 后 ↑ 保持 ×10 档（+50，钳到 max）, got " + ks2.getValue();
+        fireKey(ks2, java.awt.event.KeyEvent.VK_DOWN);
+        assert ks2.getValue() == 50 : "↓ ×10 档回步 50, got " + ks2.getValue();
+        // step<=0 IAE（W12-T1 InputNumber 先例口径），状态不得被破坏
+        boolean ksIae = false;
+        try { ks2.setStep(0); } catch (IllegalArgumentException e) { ksIae = true; }
+        assert ksIae : "setStep(0) 必须抛 IllegalArgumentException";
+        ksIae = false;
+        try { ks2.setStep(-1); } catch (IllegalArgumentException e) { ksIae = true; }
+        assert ksIae : "setStep(-1) 必须抛 IllegalArgumentException";
+        assert ks2.getStep() == 5d : "IAE 后 step 不得被破坏, got " + ks2.getStep();
+
         // ---- II4 滚轮：聚焦响应 + 未聚焦不响应 + 开关关 ----
         AstSlider ws = new AstSlider(0, 100, 50);
         assert ws.isWheelEnabled() : "滚轮默认开";
@@ -1101,6 +1252,17 @@ public class AstSlider extends AstInteractiveComponent {
                         50, 10, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, -1));
                 assert ws.getValue() == 50 : "开关关后滚轮不得调值";
                 ws.setWheelEnabled(true);
+                // W13-T2：滚轮步进单元接入（setStep(5) → 单滚 ±5；上方默认 ±1 钉即 step==1 回归钉）
+                ws.setStep(5);
+                ws.dispatchEvent(new java.awt.event.MouseWheelEvent(ws,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
+                        50, 10, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, -1));
+                assert ws.getValue() == 55 : "setStep(5) 后聚焦上滚应 +5, got " + ws.getValue();
+                ws.dispatchEvent(new java.awt.event.MouseWheelEvent(ws,
+                        java.awt.event.MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
+                        50, 10, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, 1));
+                assert ws.getValue() == 50 : "setStep(5) 后下滚应 -5, got " + ws.getValue();
+                ws.setStep(1);
             } else {
                 System.err.println("[AstSlider] 滚轮真实焦点分支降级（平台未授予焦点）");
             }
