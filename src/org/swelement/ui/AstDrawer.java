@@ -20,6 +20,7 @@ import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionAdapter;
 import java.awt.geom.Line2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.function.BooleanSupplier;
 
 /**
  * Drawer 抽屉 — 从屏幕一侧（左/右/上/下）滑出的模态面板，常用于详情、设置、表单等。
@@ -120,6 +121,39 @@ public class AstDrawer {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         DrawerPanel card = currentDrawer(owner);
         return card == null || card.isUserClosable();
+    }
+
+    /**
+     * W14-T5 统一 veto 契约：设置/清除当前抽屉的用户关闭前拦截器。
+     * <p>
+     * <b>统一 veto 契约</b>（与 {@link AstDialog#setBeforeCloseHandler} 同名 API 同语义，javadoc 写死）：
+     * <ul>
+     *   <li>仅<b>用户关闭路径</b>征询 handler——×、Esc、点遮罩（三者均汇入
+     *       {@code DrawerPanel.close(true)} 用户路径）。</li>
+     *   <li>{@code handler.getAsBoolean()} 返回 false 阻止本次关闭（抽屉保持显示），true 放行；
+     *       handler 抛 RuntimeException 时按阻止处理并单行留痕（A6 同口径，不打断 EDT 监听链）。</li>
+     *   <li><b>程序关闭不征询不受拦</b>——{@link #close(Window)} 走 {@code close(false)} 越锁直关。</li>
+     *   <li>handler 传 null = 清除拦截（默认）；拦截器随卡片生命周期——卡片关闭即失效，
+     *       下次 show 默认无拦截（须对新卡重新设置）。</li>
+     * </ul>
+     * 典型用途：表单未保存时阻止用户经 × /Esc/遮罩误关（Element el-drawer before-close 对应物）。
+     *
+     * @param owner   宿主窗口（非 null；非 RootPaneContainer / 无抽屉时无操作）
+     * @param handler 拦截器（null = 清除，无拦截）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static void setBeforeCloseHandler(final Window owner, final BooleanSupplier handler) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (SwingUtilities.isEventDispatchThread()) {
+            setBeforeCloseHandlerOnEdt(owner, handler);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { setBeforeCloseHandlerOnEdt(owner, handler); }});
+        }
+    }
+
+    private static void setBeforeCloseHandlerOnEdt(Window owner, BooleanSupplier handler) {
+        DrawerPanel card = currentDrawer(owner);
+        if (card != null) card.setBeforeCloseHandler(handler);
     }
 
     /** 按 CARD_KEY 定位当前抽屉卡片（EDT 调用；非 RPC / 无卡 / 卡已开始关闭返回 null）。 */
@@ -296,6 +330,8 @@ public class AstDrawer {
         MouseListener maskCloser;
         /** A3 开发者锁：false = × / Esc / 遮罩不可关闭（close() 程序路径不受限）。新卡默认 true。 */
         private boolean userClosable = true;
+        /** W14-T5 统一 veto：用户关闭前拦截器（null = 无拦截；随卡片生命周期，见 AstDrawer.setBeforeCloseHandler 契约）。 */
+        private BooleanSupplier beforeCloseHandler;
         /** A3：已开始关闭（isShowing 即 false；二次 close 幂等闸）。 */
         boolean closing;
         /** buildLayout 创建的 × 引用（A3 锁状态刷新可用性用）。 */
@@ -470,6 +506,25 @@ public class AstDrawer {
         /** A3：用户关闭是否可用（抽屉无处理中语义；签名与 DialogCardPanel 对齐，FormDrawer 复用）。 */
         boolean isCancelUsable() { return userClosable; }
 
+        /** W14-T5 统一 veto：设置拦截器（EDT；随卡片生命周期，null = 清除）。 */
+        void setBeforeCloseHandler(BooleanSupplier h) { beforeCloseHandler = h; }
+
+        /**
+         * W14-T5 统一 veto 征询点（仅 {@code close(true)} 用户路径调用；程序 {@code close(false)} 不经此）：
+         * handler null = 放行；{@code getAsBoolean()} = false 阻止；抛 RuntimeException
+         * 按阻止处理并单行留痕（A6 同口径：附消息不打栈，无消息用静态回退文案）。
+         */
+        boolean beforeCloseAllowed() {
+            if (beforeCloseHandler == null) return true;
+            try {
+                return beforeCloseHandler.getAsBoolean();
+            } catch (RuntimeException ex) {
+                System.err.println("AstDrawer: beforeCloseHandler threw (kept open): "
+                        + (ex.getMessage() != null ? ex.getMessage() : "(无消息异常)"));
+                return false;
+            }
+        }
+
         /** A3：按锁状态刷新 × 可用性。 */
         void updateCloseAffordances() {
             if (closeBtnRef != null) closeBtnRef.setEnabled(userClosable);
@@ -481,12 +536,16 @@ public class AstDrawer {
         }
 
         /**
-         * @param userInitiated true = 用户路径（× /Esc/遮罩/取消按钮），受开发者锁约束；
-         *                      false = 程序路径（AstDrawer.close 静态门面），越锁直关
+         * @param userInitiated true = 用户路径（× /Esc/遮罩/取消按钮），受开发者锁与 W14-T5 统一
+         *                      veto（beforeCloseHandler）约束；false = 程序路径（AstDrawer.close
+         *                      静态门面），越锁越 veto 直关
          */
         void close(boolean userInitiated) {
             if (closing) return;                       // 幂等
-            if (userInitiated && !isCancelUsable()) return;
+            if (userInitiated) {
+                if (!isCancelUsable()) return;
+                if (!beforeCloseAllowed()) return;     // W14-T5 统一 veto（× /Esc/遮罩汇入点）
+            }
             closing = true;
             if (onClose != null) onClose.run();
         }
@@ -956,6 +1015,91 @@ public class AstDrawer {
         if (drDarkErr[0] != null) throw new RuntimeException(drDarkErr[0]);
         assert savedDrTheme.equals(org.swelement.core.theme.ThemeManager.getCurrent().getName())
                 : "Drawer dark 分支后主题现场应恢复";
+
+        // ---- W14-T5 veto：beforeCloseHandler=false → ×/Esc/遮罩三路全拦（统一契约，与 AstDialog
+        //      同名 API 同语义）；程序 close 不征询不受拦。三路独立实例逐一钉死（收集器汇总）。----
+        final Throwable[] dverr = {null};
+        final java.util.List<String> dvFails = new java.util.ArrayList<String>();
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                final JFrame vf = new JFrame("Drawer veto"); vf.setSize(800, 600); vf.setVisible(true);
+                final boolean[] dclosed = {false};
+                final int[] dconsults = {0};
+                // 路径①：× —— handler false 拦截 + 必被征询
+                AstDrawer.show(vf, Direction.RIGHT, "veto-x", new JLabel("body"), 360,
+                        new Runnable() { public void run() { dclosed[0] = true; }});
+                AwaitUtil.edtAwait(() -> AstDrawer.currentDrawer(vf) != null, 3000, "veto-x drawer mounted");
+                AstDrawer.setBeforeCloseHandler(vf, () -> { dconsults[0]++; return false; });
+                AstCloseButton vx = findCloseButton(AstDrawer.currentDrawer(vf));
+                assert vx != null : "veto × present";
+                vx.doClick();
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                if (dconsults[0] == 0) dvFails.add("×: handler 未被征询");
+                if (!AstDrawer.isShowing(vf)) dvFails.add("×: handler=false 仍被关闭");
+                AstDrawer.close(vf);   // 程序口：不受拦
+                AwaitUtil.edtAwait(() -> !AstDrawer.isShowing(vf) && dclosed[0], 3000, "veto-x program close passes veto");
+                // 路径②：Esc（gp WHEN_IN_FOCUSED_WINDOW action 直派——文件既有先例）
+                dclosed[0] = false; dconsults[0] = 0;
+                AstDrawer.show(vf, Direction.RIGHT, "veto-esc", new JLabel("body"), 360,
+                        new Runnable() { public void run() { dclosed[0] = true; }});
+                AwaitUtil.edtAwait(() -> AstDrawer.currentDrawer(vf) != null, 3000, "veto-esc drawer mounted");
+                AstDrawer.setBeforeCloseHandler(vf, () -> { dconsults[0]++; return false; });
+                javax.swing.ActionMap dam = ((javax.swing.JComponent) vf.getGlassPane()).getActionMap();
+                javax.swing.Action da = dam != null ? dam.get("ast-drawer-close") : null;
+                if (da != null) da.actionPerformed(new ActionEvent(this, 0, "esc"));
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                if (dconsults[0] == 0) dvFails.add("Esc: handler 未被征询");
+                if (!AstDrawer.isShowing(vf)) dvFails.add("Esc: handler=false 仍被关闭");
+                AstDrawer.close(vf);
+                AwaitUtil.edtAwait(() -> !AstDrawer.isShowing(vf), 3000, "veto-esc cleanup");
+                // 路径③：遮罩（卡外 dispatchEvent——文件既有 mousePress 口径）
+                dclosed[0] = false; dconsults[0] = 0;
+                AstDrawer.show(vf, Direction.RIGHT, "veto-mask", new JLabel("body"), 360,
+                        new Runnable() { public void run() { dclosed[0] = true; }});
+                AwaitUtil.edtAwait(() -> AstDrawer.currentDrawer(vf) != null, 3000, "veto-mask drawer mounted");
+                AstDrawer.setBeforeCloseHandler(vf, () -> { dconsults[0]++; return false; });
+                Component vgp = vf.getGlassPane();
+                java.awt.Rectangle vcb = AstDrawer.currentDrawer(vf).getBounds();
+                int vmx = Math.max(1, vcb.x / 2), vmy = Math.max(1, vcb.y + vcb.height / 2);
+                assert !vcb.contains(vmx, vmy) : "遮罩测试点必须落在卡片之外";
+                vgp.dispatchEvent(mousePress(vgp, vmx, vmy));
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                if (dconsults[0] == 0) dvFails.add("遮罩: handler 未被征询");
+                if (!AstDrawer.isShowing(vf)) dvFails.add("遮罩: handler=false 仍被关闭");
+                AstDrawer.close(vf);
+                AwaitUtil.edtAwait(() -> !AstDrawer.isShowing(vf), 3000, "veto-mask cleanup");
+                // 正钉：handler=true 放行（遮罩可关，且必被征询）
+                dclosed[0] = false; dconsults[0] = 0;
+                AstDrawer.show(vf, Direction.RIGHT, "veto-pass", new JLabel("body"), 360,
+                        new Runnable() { public void run() { dclosed[0] = true; }});
+                AwaitUtil.edtAwait(() -> AstDrawer.currentDrawer(vf) != null, 3000, "veto-pass drawer mounted");
+                AstDrawer.setBeforeCloseHandler(vf, () -> { dconsults[0]++; return true; });
+                Component pgp = vf.getGlassPane();
+                java.awt.Rectangle pcb = AstDrawer.currentDrawer(vf).getBounds();
+                int pmx = Math.max(1, pcb.x / 2), pmy = Math.max(1, pcb.y + pcb.height / 2);
+                pgp.dispatchEvent(mousePress(pgp, pmx, pmy));
+                AwaitUtil.edtAwait(() -> dclosed[0] && !AstDrawer.isShowing(vf), 3000, "handler=true mask closes");
+                if (dconsults[0] == 0) dvFails.add("handler=true: 遮罩未征询 handler");
+                // null = 清除拦截（Esc 直关，不再征询）
+                dclosed[0] = false; dconsults[0] = 0;
+                AstDrawer.show(vf, Direction.RIGHT, "veto-null", new JLabel("body"), 360,
+                        new Runnable() { public void run() { dclosed[0] = true; }});
+                AwaitUtil.edtAwait(() -> AstDrawer.currentDrawer(vf) != null, 3000, "veto-null drawer mounted");
+                AstDrawer.setBeforeCloseHandler(vf, null);
+                javax.swing.ActionMap nam = ((javax.swing.JComponent) vf.getGlassPane()).getActionMap();
+                javax.swing.Action na = nam != null ? nam.get("ast-drawer-close") : null;
+                if (na != null) na.actionPerformed(new ActionEvent(this, 0, "esc"));
+                AwaitUtil.edtAwait(() -> dclosed[0] && !AstDrawer.isShowing(vf), 3000, "null handler clears veto");
+                if (dconsults[0] != 0) dvFails.add("null handler: 不应再征询");
+                // 守卫：null owner → IAE
+                boolean vthrew = false;
+                try { AstDrawer.setBeforeCloseHandler(null, () -> true); } catch (IllegalArgumentException iae) { vthrew = true; }
+                if (!vthrew) dvFails.add("setBeforeCloseHandler(null owner) 应抛 IAE");
+                vf.dispose();
+            } catch (Throwable t) { dverr[0] = t; }
+        }}); } catch (Throwable t) { dverr[0] = t; }
+        if (dverr[0] != null) throw new RuntimeException(dverr[0]);
+        assert dvFails.isEmpty() : "W14-T5 Drawer veto 三路拦截钉失败: " + dvFails;
 
         System.out.println("AstDrawer self-check OK");
     }

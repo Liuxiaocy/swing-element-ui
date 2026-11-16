@@ -15,6 +15,7 @@ import java.awt.event.*;
 import java.awt.geom.RoundRectangle2D;
 import java.util.LinkedList;
 import java.util.Queue;
+import java.util.function.BooleanSupplier;
 
 /**
  * 模态对话框 — 基于 GlassPane 全屏遮罩 + 居中圆角卡片。
@@ -337,6 +338,39 @@ public class AstDialog {
         return card == null || card.isUserClosable();
     }
 
+    /**
+     * W14-T5 统一 veto 契约：设置/清除当前对话框的用户关闭前拦截器。
+     * <p>
+     * <b>统一 veto 契约</b>（与 {@link AstDrawer#setBeforeCloseHandler} 同名 API 同语义，javadoc 写死）：
+     * <ul>
+     *   <li>仅<b>用户关闭路径</b>征询 handler——取消按钮、×、Esc（GlassPane 通道）、点遮罩
+     *       （含 alert 形态下 Esc 退化确认路径）；确定按钮/Enter 确认是主行动非关闭路径，不征询。</li>
+     *   <li>{@code handler.getAsBoolean()} 返回 false 阻止本次关闭（弹窗保持显示），true 放行；
+     *       handler 抛 RuntimeException 时按阻止处理并单行留痕（A6 同口径，不打断 EDT 监听链）。</li>
+     *   <li><b>程序关闭不征询不受拦</b>——{@link #close(Window)} / {@link #close(Window, int)} 直达结算。</li>
+     *   <li>handler 传 null = 清除拦截（默认）；拦截器随卡片生命周期——卡片关闭即失效，
+     *       下次 show 默认无拦截（须对新卡重新设置）。</li>
+     * </ul>
+     * 典型用途：表单未保存/后台处理中时阻止用户经 × /Esc/遮罩误关（Element before-close 对应物）。
+     *
+     * @param owner   宿主窗口（非 null；非 RootPaneContainer / 无卡片时无操作）
+     * @param handler 拦截器（null = 清除，无拦截）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static void setBeforeCloseHandler(final Window owner, final BooleanSupplier handler) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (SwingUtilities.isEventDispatchThread()) {
+            setBeforeCloseHandlerOnEdt(owner, handler);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { setBeforeCloseHandlerOnEdt(owner, handler); }});
+        }
+    }
+
+    private static void setBeforeCloseHandlerOnEdt(Window owner, BooleanSupplier handler) {
+        DialogCardPanel card = currentCard(owner);
+        if (card != null) card.setBeforeCloseHandler(handler);
+    }
+
     // --- Inner classes -----------------------------------------------------
 
     /**
@@ -367,6 +401,8 @@ public class AstDialog {
         /** A3：取消按钮与 × 引用（锁状态刷新用；可能为 null——无取消按钮形态）。 */
         private AstButton cancelButton;
         private AstCloseButton closeXRef;
+        /** W14-T5 统一 veto：用户关闭前拦截器（null = 无拦截；随卡片生命周期，见 setBeforeCloseHandler 契约）。 */
+        private BooleanSupplier beforeCloseHandler;
 
         /**
          * 卡片初始化：注册 fade 关闭过渡通道。
@@ -443,7 +479,8 @@ public class AstDialog {
             // Title: NORTH, height 48, bold 16, separator 1px at bottom, left padding 24, right padding 24
             final AstCloseButton closeX = new AstCloseButton(20);
             this.closeXRef = closeX;
-            closeX.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { if (isCancelUsable()) finish(RESULT_CANCEL); }});
+            // W14-T5 统一 veto：× 为用户关闭路径——锁闸之后征询 beforeCloseHandler（false=保持显示）
+            closeX.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { if (isCancelUsable() && beforeCloseAllowed()) finish(RESULT_CANCEL); }});
             final JPanel titleBar = new JPanel() {
                 @Override protected void paintComponent(Graphics g) {
                     Graphics2D g2 = createGraphics(g);
@@ -531,7 +568,8 @@ public class AstDialog {
             if (hasCancel) {
                 AstButton cancelBtn = new AstButton(cancelText, AstButton.Type.DEFAULT, false);
                 this.cancelButton = cancelBtn;
-                this.cancelAction = new Runnable() { public void run() { if (isCancelUsable()) finish(RESULT_CANCEL); }};
+                // W14-T5 统一 veto：取消按钮同属用户关闭路径（与 setUserCloseEnabled 家族口径一致）
+                this.cancelAction = new Runnable() { public void run() { if (isCancelUsable() && beforeCloseAllowed()) finish(RESULT_CANCEL); }};
                 cancelBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { cancelAction.run(); }});
                 footer.add(cancelBtn);
             }
@@ -663,6 +701,7 @@ public class AstDialog {
          */
         void triggerCancel() {
             if (!isCancelUsable()) return;             // A3 锁闸（Task 2）
+            if (!beforeCloseAllowed()) return;         // W14-T5 统一 veto：Esc（GlassPane 汇入点）/遮罩（点遮罩关闭）的用户关闭征询
             if (cancelAction != null) cancelAction.run();
             else if (confirmHandler != null) finish(RESULT_CANCEL);   // A3：确认通道下 Esc ≠ 意外提交
             else triggerConfirm();                     // 现状语义保留（MessageBox.alert 等）
@@ -712,6 +751,25 @@ public class AstDialog {
 
         /** A3：当前用户关闭是否可用（开发者锁；处理中锁由确认通道叠加，见 isCancelUsable）。 */
         boolean isUserClosable() { return userClosable; }
+
+        /** W14-T5 统一 veto：设置拦截器（EDT；随卡片生命周期，null = 清除）。 */
+        void setBeforeCloseHandler(BooleanSupplier h) { beforeCloseHandler = h; }
+
+        /**
+         * W14-T5 统一 veto 征询点（仅用户关闭路径调用；程序 finishFromOutside 不经此）：
+         * handler null = 放行；{@code getAsBoolean()} = false 阻止；抛 RuntimeException
+         * 按阻止处理并单行留痕（A6 同口径：附消息不打栈，无消息用静态回退文案）。
+         */
+        boolean beforeCloseAllowed() {
+            if (beforeCloseHandler == null) return true;
+            try {
+                return beforeCloseHandler.getAsBoolean();
+            } catch (RuntimeException ex) {
+                System.err.println("AstDialog: beforeCloseHandler threw (kept open): "
+                        + (ex.getMessage() != null ? ex.getMessage() : "(无消息异常)"));
+                return false;
+            }
+        }
 
         /** A3：用户关闭是否可用（开发者锁 && 非处理中；两把锁独立判定点）。 */
         boolean isCancelUsable() { return userClosable && !processing; }
@@ -1477,6 +1535,109 @@ public class AstDialog {
         assert resII[0] == RESULT_OK : "T10 确认应正常, got " + resII[0];
         AstDialog.setDefaultDragEnabled(false);   // 现场恢复
         try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { jf.dispose(); }}); } catch (Throwable ignore) { }
+
+        // ---- W14-T5 veto：beforeCloseHandler=false → ×/Esc/遮罩三路全拦（统一契约，与 AstDrawer
+        //      同名 API 同语义）；程序 close 不征询不受拦。三路独立实例逐一钉死（收集器汇总断言，
+        //      变异单次运行三路一致钉红）。----
+        final Throwable[] verr = {null};
+        final java.util.List<String> vetoFails = new LinkedList<String>();
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                final JFrame vf = new JFrame("Dialog veto"); vf.setSize(800, 600); vf.setVisible(true);
+                final int[] vres = {0};
+                final int[] vconsults = {0};
+                // 路径①：× —— handler false 拦截 + 必被征询
+                AstDialog.show(vf, "veto-x", "确定", "取消", simpleBody(),
+                        new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-x dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, () -> { vconsults[0]++; return false; });
+                Component vxX = null;
+                Queue<Container> vq = new LinkedList<Container>(); vq.add(currentCard(vf));
+                while (!vq.isEmpty() && vxX == null) {
+                    Container cur = vq.poll();
+                    for (int i = 0; i < cur.getComponentCount(); i++) {
+                        Component ch = cur.getComponent(i);
+                        if (ch instanceof AstCloseButton) { vxX = ch; break; }
+                        if (ch instanceof Container) vq.add((Container) ch);
+                    }
+                }
+                assert vxX != null : "veto × present";
+                clickComponent(vxX);
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                if (vconsults[0] == 0) vetoFails.add("×: handler 未被征询");
+                if (vres[0] != 0) vetoFails.add("×: handler=false 仍被关闭");
+                if (!AstDialog.isShowing(vf)) vetoFails.add("×: handler=false 弹窗未保持显示");
+                AstDialog.close(vf);   // 程序口：不受拦
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL, 3000, "veto-x program close passes veto");
+                AwaitUtil.edtAwait(() -> !AstDialog.isShowing(vf), 3000, "veto-x fade-out finished");
+                // 路径②：Esc（GlassPane Esc 通道直喂——既有降级路径同链）
+                vres[0] = 0; vconsults[0] = 0;
+                AstDialog.show(vf, "veto-esc", "确定", "取消", simpleBody(),
+                        new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-esc dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, () -> { vconsults[0]++; return false; });
+                pressKeyEscSafe(vf);
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                if (vconsults[0] == 0) vetoFails.add("Esc: handler 未被征询");
+                if (vres[0] != 0) vetoFails.add("Esc: handler=false 仍被关闭");
+                AstDialog.close(vf);
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL && !AstDialog.isShowing(vf), 3000, "veto-esc cleanup");
+                // 路径③：遮罩（点遮罩关闭需 show 前置位，捕获后即复位——A3-lock 同款）
+                vres[0] = 0; vconsults[0] = 0;
+                AstDialog.setDefaultDismissOnMaskClick(true);
+                try {
+                    AstDialog.show(vf, "veto-mask", "确定", "取消", simpleBody(),
+                            new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                } finally { AstDialog.setDefaultDismissOnMaskClick(false); }
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-mask dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, () -> { vconsults[0]++; return false; });
+                GlassPane vmGp = (GlassPane) vf.getGlassPane();
+                vmGp.dispatchEvent(new java.awt.event.MouseEvent(vmGp,
+                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                        0, 5, 5, 1, false, java.awt.event.MouseEvent.BUTTON1));   // (5,5) 卡外 → maskClick → triggerCancel → veto
+                try { Thread.sleep(200); } catch (InterruptedException ignore) {}
+                if (vconsults[0] == 0) vetoFails.add("遮罩: handler 未被征询");
+                if (vres[0] != 0) vetoFails.add("遮罩: handler=false 仍被关闭");
+                AstDialog.close(vf);
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL && !AstDialog.isShowing(vf), 3000, "veto-mask cleanup");
+                // 正钉：handler=true 放行（× 可关，且必被征询）
+                vres[0] = 0; vconsults[0] = 0;
+                AstDialog.show(vf, "veto-pass", "确定", "取消", simpleBody(),
+                        new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-pass dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, () -> { vconsults[0]++; return true; });
+                Component vpX = null;
+                Queue<Container> vq2 = new LinkedList<Container>(); vq2.add(currentCard(vf));
+                while (!vq2.isEmpty() && vpX == null) {
+                    Container cur = vq2.poll();
+                    for (int i = 0; i < cur.getComponentCount(); i++) {
+                        Component ch = cur.getComponent(i);
+                        if (ch instanceof AstCloseButton) { vpX = ch; break; }
+                        if (ch instanceof Container) vq2.add((Container) ch);
+                    }
+                }
+                clickComponent(vpX);
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL, 3000, "handler=true × closes");
+                if (vconsults[0] == 0) vetoFails.add("handler=true: × 未征询 handler");
+                AwaitUtil.edtAwait(() -> !AstDialog.isShowing(vf), 3000, "veto-pass fade-out finished");
+                // null = 清除拦截（程序 close 直关，不再征询）
+                vres[0] = 0; vconsults[0] = 0;
+                AstDialog.show(vf, "veto-null", "确定", "取消", simpleBody(),
+                        new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-null dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, null);
+                AstDialog.close(vf);
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL, 3000, "null handler clears veto");
+                if (vconsults[0] != 0) vetoFails.add("null handler: 不应再征询");
+                // 守卫：null owner → IAE
+                boolean vthrew = false;
+                try { AstDialog.setBeforeCloseHandler(null, () -> true); } catch (IllegalArgumentException iae) { vthrew = true; }
+                if (!vthrew) vetoFails.add("setBeforeCloseHandler(null owner) 应抛 IAE");
+                vf.dispose();
+            } catch (Throwable t) { verr[0] = t; }
+        }}); } catch (Throwable t) { verr[0] = t; }
+        if (verr[0] != null) throw new RuntimeException(verr[0]);
+        assert vetoFails.isEmpty() : "W14-T5 Dialog veto 三路拦截钉失败: " + vetoFails;
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----
         // 修复后卡片底 = theme().getOverlaySurface()（dark 下 0x262727 提亮一级，与窗口底分层）、

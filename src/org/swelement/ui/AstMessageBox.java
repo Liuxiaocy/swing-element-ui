@@ -26,6 +26,22 @@ public class AstMessageBox {
     }
 
     /**
+     * W14-T5 输入式消息框回调（ElMessageBox.prompt 对应物）：确认携带输入框当前文本。
+     */
+    public interface PromptCallback {
+        /**
+         * 用户确认（确定按钮 / Enter）时回调。
+         *
+         * @param inputValue 输入框当前文本（非 null，可为空串）
+         */
+        void onConfirm(String inputValue);
+        /**
+         * 用户放弃（取消按钮 / × / Esc 关闭）时回调。默认空实现。
+         */
+        default void onCancel() { }
+    }
+
+    /**
      * 信息式警告框（INFO 类型、仅「确定」按钮）。
      *
      * @param owner   宿主窗口
@@ -94,6 +110,83 @@ public class AstMessageBox {
                 else cb.onCancel();
             }
         });
+    }
+
+    /**
+     * W14-T5 输入式消息框（QUESTION 类型、空初始值）：重命名/输入原因等场景
+     * （ElMessageBox.prompt 对应物）。
+     *
+     * @param owner   宿主窗口（null 抛 IAE）
+     * @param message 提示正文（null 抛 IAE）
+     * @param cb      结果回调（null 抛 IAE；确认携带输入框文本，见 {@link PromptCallback}）
+     * @throws IllegalArgumentException owner/message/cb 为 null
+     */
+    public static void prompt(Window owner, String message, PromptCallback cb) {
+        prompt(owner, MessageBoxType.QUESTION, message, "", cb);
+    }
+
+    /**
+     * W14-T5 输入式消息框（QUESTION 类型 + 初始值）。
+     *
+     * @param owner      宿主窗口（null 抛 IAE）
+     * @param message    提示正文（null 抛 IAE）
+     * @param inputValue 输入框初始文本（null 按空串处理）
+     * @param cb         结果回调（null 抛 IAE）
+     * @throws IllegalArgumentException owner/message/cb 为 null
+     */
+    public static void prompt(Window owner, String message, String inputValue, PromptCallback cb) {
+        prompt(owner, MessageBoxType.QUESTION, message, inputValue, cb);
+    }
+
+    /**
+     * W14-T5 输入式消息框全参入口：复用 confirm 卡片形态（AstDialog.show → makeCard）
+     * + 输入框（{@link AstInput}）。确定 → {@code cb.onConfirm(输入框当前文本)}（空串也允许确认，
+     * V1 不做校验）；取消/× /Esc 关闭 → {@code cb.onCancel()}。标题/图标随 type（confirm 同源）。
+     *
+     * @param owner      宿主窗口（null 抛 IAE）
+     * @param type       框类型（null 抛 IAE）
+     * @param message    提示正文（null 抛 IAE）
+     * @param inputValue 输入框初始文本（null 按空串处理）
+     * @param cb         结果回调（null 抛 IAE）
+     * @throws IllegalArgumentException owner/type/message/cb 为 null
+     */
+    public static void prompt(final Window owner, final MessageBoxType type, final String message,
+                              final String inputValue, final PromptCallback cb) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (type == null) throw new IllegalArgumentException("type must not be null");
+        if (message == null) throw new IllegalArgumentException("message must not be null");
+        if (cb == null) throw new IllegalArgumentException("callback must not be null");
+        final String initial = inputValue == null ? "" : inputValue;
+        // 卡片形态与 confirm 同源（icon WEST + 正文 CENTER），正文下挂输入框（token 间距）
+        final AstInput input = new AstInput("", AstInput.Mode.TEXT);
+        input.setText(initial);
+        JPanel wrap = new JPanel(new BorderLayout(
+                ThemeManager.getCurrent().getSpaceLg(), ThemeManager.getCurrent().getSpaceSm()));
+        wrap.setOpaque(false);
+        JComponent icon = makeIconPanel(type);
+        icon.setPreferredSize(new Dimension(64, 80));
+        icon.setMinimumSize(new Dimension(64, 80));
+        wrap.add(icon, BorderLayout.WEST);
+        JPanel center = new JPanel(new BorderLayout(0, ThemeManager.getCurrent().getSpaceSm()));
+        center.setOpaque(false);
+        JLabel msg = new JLabel("<html><div style='width:360px;'>" + escapeHtml(message) + "</div></html>", JLabel.LEFT);
+        msg.setFont(ThemeManager.getCurrent().getFontBase());
+        msg.setForeground(ThemeManager.getCurrent().getTextRegular());
+        center.add(msg, BorderLayout.CENTER);
+        center.add(input, BorderLayout.SOUTH);
+        wrap.add(center, BorderLayout.CENTER);
+        AstDialog.show(owner, titleFor(type), AstMessages.get("messagebox.button.ok"),
+                AstMessages.get("messagebox.button.cancel"), wrap, new AstDialog.ResultCallback() {
+                    /**
+                     * 结果分发：OK 走 onConfirm（携带输入框当前文本），其余（取消/× /Esc）走 onCancel。
+                     *
+                     * @param resultCode 弹层结果码
+                     */
+                    public void onResult(int resultCode) {
+                        if (resultCode == AstDialog.RESULT_OK) cb.onConfirm(input.getText());
+                        else cb.onCancel();
+                    }
+                });
     }
 
     private static String titleFor(MessageBoxType t) {
@@ -243,6 +336,20 @@ public class AstMessageBox {
         }
         return null;
     }
+    /** 自检辅助：BFS 找卡片内的 {@link AstInput}（prompt 输入框回读用）。 */
+    private static AstInput findInput(Container c) {
+        if (c == null) return null;
+        Queue<Container> q = new LinkedList<Container>(); q.add(c);
+        while (!q.isEmpty()) {
+            Container cur = q.poll();
+            for (int i = 0; i < cur.getComponentCount(); i++) {
+                Component ch = cur.getComponent(i);
+                if (ch instanceof AstInput) return (AstInput) ch;
+                if (ch instanceof Container) q.add((Container) ch);
+            }
+        }
+        return null;
+    }
     private static void clickComponent(Component c) {
         if (c == null) return;
         if (c instanceof AbstractButton) { ((AbstractButton) c).doClick(); return; }
@@ -361,6 +468,71 @@ public class AstMessageBox {
         }
         assert "错误".equals(titleFor(MessageBoxType.ERROR))
                 : "恢复 zh 后 titleFor(ERROR)=" + titleFor(MessageBoxType.ERROR);
+
+        // ---- W14-T5 prompt：输入式消息框（复用 confirm 卡片形态 + 输入框）——
+        //      显示→回填初始值→改输入→确认回调带值；取消走 onCancel；IAE 守卫。----
+        final Throwable[] perr = {null};
+        final int[] pok = {0};
+        final String[] pval = {null};
+        final int[] pcancel = {0};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            final JFrame pf = new JFrame("MsgBox prompt");
+            try {
+                pf.setSize(800, 600); pf.setVisible(true);
+                // 确认路径：回调携带输入框当前文本
+                AstMessageBox.prompt(pf, "请输入名称", "初始值", new PromptCallback() {
+                    public void onConfirm(String inputValue) { pok[0]++; pval[0] = inputValue; }
+                    public void onCancel() { pcancel[0] += 100; }
+                });
+                AwaitUtil.edtAwait(() -> {
+                    Component g0 = pf.getGlassPane();
+                    if (!(g0 instanceof Container)) return false;
+                    Component c0 = firstPanelChild((Container) g0);
+                    return c0 != null && findChildByText((Container) c0, AstMessages.get("messagebox.button.ok")) != null;
+                }, 3000, "prompt card with ok button shown");
+                Component pcard = firstPanelChild((Container) pf.getGlassPane());
+                AstInput pinput = findInput((Container) pcard);
+                assert pinput != null : "prompt 应含输入框";
+                assert "初始值".equals(pinput.getText()) : "初始值应回填, got " + pinput.getText();
+                pinput.setText("新输入");
+                clickComponent(findChildByText((Container) pcard, AstMessages.get("messagebox.button.ok")));
+                AwaitUtil.edtAwait(() -> pok[0] == 1, 3000, "prompt onConfirm fired");
+                assert "新输入".equals(pval[0]) : "onConfirm 应携带输入框文本, got " + pval[0];
+                try { Thread.sleep(300); } catch (InterruptedException ignore) {}   // 前卡淡出收口余量
+                // 取消路径：onCancel；null 初始值按空串回填
+                AstMessageBox.prompt(pf, MessageBoxType.QUESTION, "再输入一次", null, new PromptCallback() {
+                    public void onConfirm(String inputValue) { pok[0] += 10; }
+                    public void onCancel() { pcancel[0]++; }
+                });
+                AwaitUtil.edtAwait(() -> {
+                    Component g0 = pf.getGlassPane();
+                    if (!(g0 instanceof Container)) return false;
+                    Component c0 = firstPanelChild((Container) g0);
+                    return c0 != null && findChildByText((Container) c0, AstMessages.get("messagebox.button.cancel")) != null;
+                }, 3000, "prompt cancel card shown");
+                pcard = firstPanelChild((Container) pf.getGlassPane());
+                pinput = findInput((Container) pcard);
+                assert pinput != null && "".equals(pinput.getText()) : "null 初始值应按空串处理, got "
+                        + (pinput == null ? "null" : pinput.getText());
+                clickComponent(findChildByText((Container) pcard, AstMessages.get("messagebox.button.cancel")));
+                AwaitUtil.edtAwait(() -> pcancel[0] == 1, 3000, "prompt onCancel fired");
+                assert pok[0] == 1 : "取消不应触发 onConfirm, got " + pok[0];
+                try { Thread.sleep(300); } catch (InterruptedException ignore) {}
+                // IAE 守卫（confirm 同口径）
+                boolean pthrew = false;
+                try { AstMessageBox.prompt(null, "x", new PromptCallback() { public void onConfirm(String v) { } }); } catch (IllegalArgumentException iae) { pthrew = true; }
+                assert pthrew : "prompt null owner IAE"; pthrew = false;
+                try { AstMessageBox.prompt(pf, null, "x", "", new PromptCallback() { public void onConfirm(String v) { } }); } catch (IllegalArgumentException iae) { pthrew = true; }
+                assert pthrew : "prompt null type IAE"; pthrew = false;
+                try { AstMessageBox.prompt(pf, MessageBoxType.QUESTION, null, "", new PromptCallback() { public void onConfirm(String v) { } }); } catch (IllegalArgumentException iae) { pthrew = true; }
+                assert pthrew : "prompt null message IAE"; pthrew = false;
+                try { AstMessageBox.prompt(pf, MessageBoxType.QUESTION, "x", "", null); } catch (IllegalArgumentException iae) { pthrew = true; }
+                assert pthrew : "prompt null cb IAE";
+            } finally {
+                if (pf != null) { try { pf.dispose(); } catch (Throwable ignore) { } }
+            }
+        }}); } catch (Throwable t) { perr[0] = t; }
+        if (perr[0] != null) throw new RuntimeException(perr[0]);
 
         System.out.println("AstMessageBox self-check OK");
     }

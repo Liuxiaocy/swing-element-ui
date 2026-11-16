@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AwaitUtil;
@@ -87,6 +88,15 @@ public class AstAlert extends AstContainerComponent {
     /** 右侧内容区内边距（S2 token 化：字面 16 → spaceMd 尺码层，值不变）。 */
     private int rightPad() { return theme().getSpaceMd(); }
 
+    /**
+     * 用户关闭监听注册表（W14-T5，A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后
+     * 静默失效，请保持引用）。
+     * <p>仅 <b>× 用户关闭路径</b>广播；程序 {@link #close(Runnable)} 不广播（完成回调走
+     * onClosed 参数，两通路独立）。</p>
+     */
+    private final WeakListenerList<Runnable> closeListeners = new WeakListenerList<Runnable>();
+    /** 已进入关闭流程（closeInternal 启动退场动画后置位；× 重复触发守卫）。 */
+    private boolean closing;
     /** 关闭动画完成后的回调。 */
     private Runnable onClosed;
     /** 关闭动画前保存的原始宽度和高度。 */
@@ -195,10 +205,51 @@ public class AstAlert extends AstContainerComponent {
         setLayout(null); // AstCloseButton 绝对定位
         if (closable) {
             closeBtn = new AstCloseButton(20);
-            closeBtn.addActionListener(e -> close(() -> {}));
+            // W14-T5：× 用户关闭独立通知通路——先广播 closeListeners 再走 closeInternal。
+            // 旧实现 close(() -> {}) 会把 this.onClosed 覆盖清成空回调（普查陷阱⑧：程序
+            // close(myCb) 退场动画进行中点 × → myCb 丢失）；closing 守卫使已在关闭流程
+            // （程序或首次 ×）时的 × 为 no-op（不重复通知/不重启退场动画/不清 onClosed）。
+            closeBtn.addActionListener(e -> {
+                if (closing) return;
+                fireCloseListeners();
+                closeInternal();
+            });
             add(closeBtn);
         }
         anim.go("in", 0f, 1f);
+    }
+
+    /**
+     * 注册用户关闭监听（W14-T5，A5 弱引用多播）：用户点击 × 关闭时回调（多监听器按注册序
+     * 全部通知；单监听器异常留痕不阻断）。el-alert @close 等价物——旧实现 × 硬编码空回调，
+     * 用户手关后调用方不知情。
+     * <p>通路独立：程序 {@link #close(Runnable)} 不广播本监听（其完成回调走 onClosed 参数）。
+     * 弱引用注册表——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。</p>
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException 如果 l 为 null
+     */
+    public void addCloseListener(Runnable l) {
+        if (l == null) throw new IllegalArgumentException("close listener must not be null");
+        closeListeners.add(l);
+    }
+
+    /**
+     * 移除用户关闭监听（未注册时无操作；null 忽略）。
+     *
+     * @param l 监听器
+     */
+    public void removeCloseListener(Runnable l) { closeListeners.remove(l); }
+
+    /** 广播用户关闭通知（× 路径专用；活监听器快照；单监听器 RuntimeException 留痕不阻断——W13-T1 先例）。 */
+    private void fireCloseListeners() {
+        for (Runnable l : closeListeners.snapshot()) {
+            try {
+                l.run();
+            } catch (RuntimeException e) {
+                System.err.println("[AstAlert] close listener threw: " + e);
+            }
+        }
     }
 
     /** M3-14 无障碍基础（批三十七回填）：惰性 AccessibleJComponent + 语义名 = 标题。 */
@@ -261,11 +312,24 @@ public class AstAlert extends AstContainerComponent {
 
     /**
      * 关闭告警提示，播放退场动画（高度缩小 + 淡出），动画完成后触发回调。
+     * <p>W14-T5：程序口零变化（仍设置 onClosed → 退场动画 → 完成回调）；× 用户路径经
+     * 独立通知通路（{@link #addCloseListener}）走同一退场收口，不再覆盖本回调
+     * （普查陷阱⑧修复——行为变化随 T7 CHANGELOG 声明）。</p>
      *
      * @param onClosed 退场动画完成后的回调，可为 {@code null}
      */
     public void close(Runnable onClosed) {
         this.onClosed = onClosed;
+        closeInternal();
+    }
+
+    /**
+     * 退场动画通路（程序 close(Runnable) 与 × 用户关闭共用）：记录回缩基准 → 播放退场动画
+     * → 完成收口（清显式 preferredSize、触发 onClosed 后清引用）。置位 {@code closing}
+     * （× 重复触发守卫）。
+     */
+    private void closeInternal() {
+        closing = true;
         origW = getPreferredSize().width;
         origH = getPreferredSize().height;
         anim.get("out").go(0f, 1f, () -> {
@@ -509,6 +573,70 @@ public class AstAlert extends AstContainerComponent {
         assert !a.isPreferredSizeSet() : "close 完成后不应残留显式 preferredSize";
         assert a.getPreferredSize().height == a.origH : "完成后应恢复自动计算高度, got "
                 + a.getPreferredSize().height + " origH=" + a.origH;
+
+        // ===== W14-T5 addCloseListener（A5 弱引用多播）：× 独立通知通路 + 既有 onClosed
+        //      不被 × 覆盖清（普查陷阱⑧修复实证）。①禁动画同步钉：多播、remove、程序口
+        //      独立、IAE；②真动画钉：程序 close(onClosed) 动画进行中点 × → onClosed 照常触发
+        //      （修复后 × 为 no-op；变异回 close(() -> {}) 时本钉与①同轮双钉红——①失败不阻断②）。=====
+        final boolean[] progDone2 = {false};
+        final Throwable[] clErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                // ① × 通知钉（禁动画：closeInternal 同步落终值，无时序依赖；失败记入 clErr，不阻断 ②）
+                boolean prevClAnim = Animator.isAnimationsEnabled();
+                Animator.setAnimationsEnabled(false);
+                try {
+                    try {
+                        AstAlert xa = new AstAlert(AstAlert.Type.INFO, "标题", null, true);
+                        final int[] fired1 = {0}, fired2 = {0};
+                        xa.addCloseListener(new Runnable() { public void run() { fired1[0]++; }});
+                        xa.addCloseListener(new Runnable() { public void run() { fired2[0]++; }});
+                        xa.setSize(360, 56);
+                        ((AstCloseButton) xa.getComponent(0)).doClick();   // × 用户路径
+                        assert fired1[0] == 1 && fired2[0] == 1
+                                : "× 应通知全部 closeListener（多播）, got " + fired1[0] + "/" + fired2[0];
+                        // removeCloseListener：摘除后不再通知
+                        AstAlert xr = new AstAlert(AstAlert.Type.INFO, "标题", null, true);
+                        final int[] firedR = {0};
+                        Runnable rl = new Runnable() { public void run() { firedR[0]++; }};
+                        xr.addCloseListener(rl);
+                        xr.removeCloseListener(rl);
+                        ((AstCloseButton) xr.getComponent(0)).doClick();
+                        assert firedR[0] == 0 : "removeCloseListener 后不应再通知, got " + firedR[0];
+                        // 程序 close(Runnable) 不发 closeListener 通知（两通路独立；onClosed 走参数）
+                        AstAlert xp = new AstAlert(AstAlert.Type.INFO, "标题", null, true);
+                        final int[] firedP = {0};
+                        final boolean[] progDone1 = {false};
+                        xp.addCloseListener(new Runnable() { public void run() { firedP[0]++; }});
+                        xp.close(new Runnable() { public void run() { progDone1[0] = true; }});
+                        assert progDone1[0] : "程序 close 完成回调应触发（同步，动画禁用）";
+                        assert firedP[0] == 0 : "程序 close 不得发 × 通知（通路独立）, got " + firedP[0];
+                        // null → IAE（addTabCloseListener 同款先例）
+                        boolean cthrew = false;
+                        try { xp.addCloseListener(null); } catch (IllegalArgumentException iae) { cthrew = true; }
+                        assert cthrew : "addCloseListener(null) 应抛 IAE";
+                    } catch (Throwable t) { clErr[0] = t; }
+                } finally { Animator.setAnimationsEnabled(prevClAnim); }
+                // ② 陷阱⑧修复实证：程序 close(onClosed) 动画进行中点 × → onClosed 不被覆盖清
+                try {
+                    AstAlert yb = new AstAlert(AstAlert.Type.INFO, "标题", null, true);
+                    yb.setSize(360, 56);
+                    yb.close(new Runnable() { public void run() { progDone2[0] = true; }});   // 退场动画启动（base 档 220ms 量级）
+                    ((AstCloseButton) yb.getComponent(0)).doClick();   // 动画中 ×：修复后 no-op（closing 守卫），不清 onClosed
+                } catch (Throwable t) { if (clErr[0] == null) clErr[0] = t; }
+            }});
+            String trap8 = null;
+            try {
+                AwaitUtil.edtAwait(() -> progDone2[0], 3000, "陷阱⑧: 程序 onClosed 应照常触发");
+            } catch (Throwable t) {
+                trap8 = "onClosed 被 × 覆盖清（回归钉红）: " + t;
+            }
+            java.util.List<String> clFails = new java.util.ArrayList<String>();
+            if (clErr[0] != null) clFails.add(String.valueOf(clErr[0]));
+            if (trap8 != null) clFails.add(trap8);
+            assert clFails.isEmpty() : "W14-T5 Alert × 通路钉失败: " + clFails;
+        } catch (Throwable t) { clErr[0] = t; }
+        if (clErr[0] != null) throw new RuntimeException(clErr[0]);
 
         // 长描述 wrap + 截断：固定高度=2 行，绘制不抛异常且盒体不透明
         final AstAlert longA = new AstAlert(AstAlert.INFO, "标题",

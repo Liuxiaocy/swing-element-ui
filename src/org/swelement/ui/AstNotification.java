@@ -108,10 +108,13 @@ public class AstNotification {
         Position pos;
         ScreenLayer layer;
         Window owner;
+        /** W14-T5：合并/关闭 key（show 九参入参关联；null = 无键，dismiss(owner,key) 不可达）。 */
+        String key;
         /** 自动关闭定时器：关闭时必须 stop，否则会在自检进程里继续跑并拖住 AWT 线程。 */
         Timer timer;
-        Entry(AnimatedPopup p, NotificationCard c, Position pos, ScreenLayer layer, Window owner) {
+        Entry(AnimatedPopup p, NotificationCard c, Position pos, ScreenLayer layer, Window owner, String key) {
             this.popup = p; this.card = c; this.pos = pos; this.layer = layer; this.owner = owner;
+            this.key = key;
         }
     }
 
@@ -169,15 +172,36 @@ public class AstNotification {
     }
 
     /**
-     * 显示通知（W6 批次 B 追加 onClick 参——全参入口，其余重载经 7 参版委托至此）：
+     * 显示通知（W6 批次 B 追加 onClick 参；W14-T5 起委托九参 key 版）。
+     *
+     * @param owner      宿主窗口（null / 非 RootPaneContainer 抛 IAE）
+     * @param type       通知类型（null 抛 IAE）
+     * @param title      标题
+     * @param message    正文
+     * @param durationMs 停留时长（ms；≤0 取默认，实际下限 500）
+     * @param pos        出现角位
+     * @param onClose    关闭开始回调（淡出动画启动前同步触发；owner 被 dispose 的清算路径不触发）（null = 无）
+     * @param onClick    正文点击回调（null = 无；见九参版 javadoc 语义）
+     * @throws IllegalArgumentException owner/type 为 null 或 owner 不实现 RootPaneContainer
+     */
+    public static void show(final Window owner, final NotificationType type, final String title, final String message,
+                            final int durationMs, final Position pos, final Runnable onClose, final Runnable onClick) {
+        show(owner, type, title, message, durationMs, pos, onClose, onClick, null);
+    }
+
+    /**
+     * 显示通知（W14-T5 追加 key 参——全参入口，其余重载经 8 参版委托至此）：
      * 非 EDT 自动转 EDT；同 owner 可见数达上限（O8.1）时入 per-owner FIFO 队列，任一
-     * 可见项关闭后弹出队首；owner 关闭即清算全部关联通知（强引用泄漏修复）。
+     * 可见项关闭后弹出队首（key 随队列透传）；owner 关闭即清算全部关联通知（强引用泄漏修复）。
+     * <p>key 语义：非空时与 {@link #dismiss(Window, String)} 关联——按 key 单条编程关闭；
+     * Notification 无 Message 式 key 合并（同 key 多次 show 各自成条，dismiss 同 key 全关）。
+     * 排队未显示项不受 dismiss 影响（FIFO 语义保持，显示后仍可按 key 关闭）。</p>
      * <p>onClick 语义（ElNotification.onClick）：mouseReleased 左键、无拖拽（&lt;4px）
      * 且点击卡片正文（关闭按钮区除外）→ 回调并关闭卡片；关闭按钮 × / 自动超时 /
-     * dismissAll / owner 清算路径<b>不触发</b> onClick（onClose 照常）。</p>
+     * dismissAll / dismiss / owner 清算路径<b>不触发</b> onClick（onClose 照常）。</p>
      * <p>注：brief/spec 字面「追加 7 参 overload」与既有 7 参 onClose 版（第 7 参同为
      * {@code Runnable}）同签名冲突——Java 不允许；按审计 :701 两选项中的「show 增加
-     * onClick 参数」落位为第 8 参（既有 4/5/6/7 参签名零改动）。</p>
+     * onClick 参数」落位为第 8 参（既有 4/5/6/7 参签名零改动），W14-T5 key 落位为第 9 参。</p>
      *
      * @param owner      宿主窗口（null / 非 RootPaneContainer 抛 IAE）
      * @param type       通知类型（null 抛 IAE）
@@ -187,17 +211,19 @@ public class AstNotification {
      * @param pos        出现角位
      * @param onClose    关闭开始回调（淡出动画启动前同步触发；owner 被 dispose 的清算路径不触发）（null = 无）
      * @param onClick    正文点击回调（null = 无；见方法 javadoc 语义）
+     * @param key        合并/关闭 key（null = 无键；见方法 javadoc key 语义）
      * @throws IllegalArgumentException owner/type 为 null 或 owner 不实现 RootPaneContainer
      */
     public static void show(final Window owner, final NotificationType type, final String title, final String message,
-                            final int durationMs, final Position pos, final Runnable onClose, final Runnable onClick) {
+                            final int durationMs, final Position pos, final Runnable onClose, final Runnable onClick,
+                            final String key) {
         if (owner == null) throw new IllegalArgumentException("owner must not be null");
         if (type == null) throw new IllegalArgumentException("type must not be null");
         if (!(owner instanceof RootPaneContainer)) throw new IllegalArgumentException("owner must be RootPaneContainer");
         final int dur = durationMs <= 0 ? DEFAULT_DURATION : Math.max(500, durationMs);
         if (!SwingUtilities.isEventDispatchThread()) {
             SwingUtilities.invokeLater(new Runnable() { public void run() {
-                show(owner, type, title, message, dur, pos, onClose, onClick);
+                show(owner, type, title, message, dur, pos, onClose, onClick, key);
             }});
             return;
         }
@@ -210,7 +236,7 @@ public class AstNotification {
         if (cur != null && cur.size() >= maxVisible) {
             ArrayDeque<Pending> q = pendingPerOwner.get(owner);
             if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
-            q.addLast(new Pending(owner, type, title, message, dur, pos, onClose, onClick));
+            q.addLast(new Pending(owner, type, title, message, dur, pos, onClose, onClick, key));
             return;
         }
         final NotificationCard card = new NotificationCard(type, pos, title, message);
@@ -229,7 +255,7 @@ public class AstNotification {
         purgeDisposed(openList, owner);
         final int idx = sideCount(openList, pos);
         final ScreenLayer layer = ScreenLayer.forOwner(owner);
-        final Entry entry = new Entry(popup, card, pos, layer, owner);
+        final Entry entry = new Entry(popup, card, pos, layer, owner, key);
         openList.add(entry);
 
         Rectangle avail = usableOf(owner);
@@ -307,13 +333,15 @@ public class AstNotification {
         final Position pos;
         final Runnable onClose;
         final Runnable onClick;   // W6 批次 B：正文点击回调随队列快照透传
+        final String key;         // W14-T5：key 随队列透传（drain 后 dismiss(owner,key) 仍可达）
         Pending(Window owner, NotificationType type, String title, String message,
-                int durationMs, Position pos, Runnable onClose, Runnable onClick) {
+                int durationMs, Position pos, Runnable onClose, Runnable onClick, String key) {
             this.owner = owner; this.type = type; this.title = title; this.message = message;
             this.durationMs = durationMs; this.pos = pos; this.onClose = onClose; this.onClick = onClick;
+            this.key = key;
         }
         void showNow() {
-            AstNotification.show(owner, type, title, message, durationMs, pos, onClose, onClick);
+            AstNotification.show(owner, type, title, message, durationMs, pos, onClose, onClick, key);
         }
     }
 
@@ -363,6 +391,34 @@ public class AstNotification {
      * 便捷口径）。
      */
     public static void dismissAll() { dismissAll(activeWindow()); }
+
+    /**
+     * W14-T5：按 key 单条编程关闭——关闭该宿主上 key 匹配的可见通知（show 九参 key 入参
+     * 关联；同 key 多条可见时全部关闭，「下载完成」收掉进度通知等主动收单场景）。
+     * 经 {@code hideFrom} 走既有退出动画与收尾（计时器停 + onClose 照常 + 重排/drain）；
+     * 未知 key / 无可见匹配时 no-op（幂等）；排队未显示项不受影响（FIFO 语义保持，
+     * 显示后仍可按 key 关闭）。非 EDT 自动转 EDT。
+     *
+     * @param owner 宿主窗口（null 抛 IllegalArgumentException）
+     * @param key   show 时关联的 key（null 抛 IllegalArgumentException）
+     * @throws IllegalArgumentException owner 或 key 为 null
+     */
+    public static void dismiss(final Window owner, final String key) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (key == null) throw new IllegalArgumentException("key must not be null");
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { dismiss(owner, key); }});
+            return;
+        }
+        List<Entry> list = openPerOwner.get(owner);
+        if (list == null) return;
+        purgeDisposed(list, owner);
+        // 逆序按索引关闭（hideFrom 内部 remove(i)——倒行不受索引位移影响；先 purge 清死条目防误关陈旧项）
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Entry en = list.get(i);
+            if (key.equals(en.key)) hideFrom(list, i);
+        }
+    }
 
     private static void hideFrom(List<Entry> list, int i) {
         final Entry en = list.remove(i);
@@ -1138,6 +1194,39 @@ public class AstNotification {
         setMaxVisible(4);   // 恢复默认
         disposeAllForTest();
 
+        disposeAllForTest();
+
+        // ---- W14-T5 dismiss(owner,key)：key 维度（show 九参入参）——单条编程关闭。
+        //      只关 key 匹配的可见条目（不误伤无键/异键条目）；幂等与未知 key 均 no-op；
+        //      排队未显示项不受影响。长时长（20s）防测试中途自动到期。----
+        final Throwable[] disErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame dsf = new JFrame("dismiss-key");
+                dsf.setSize(300, 300);
+                dsf.setLocation(60, 60);
+                dsf.setVisible(true);
+                AstNotification.show(dsf, NotificationType.INFO, "有键通知", "m", 20000, Position.TOP_RIGHT, null, null, "dk1");
+                AstNotification.show(dsf, NotificationType.INFO, "无键通知", "m", 20000);
+                AwaitUtil.edtAwait(() -> getVisibleCount(dsf) == 2, 3000, "dismiss-key: 2 entries shown");
+                AstNotification.dismiss(dsf, "dk1");
+                AwaitUtil.edtAwait(() -> {
+                    List<Entry> l = openPerOwner.get(dsf);
+                    return l != null && l.size() == 1 && "无键通知".equals(l.get(0).card.title);
+                }, 6000, "dismiss(owner,key) removed keyed entry (hide anim drained)");
+                AstNotification.dismiss(dsf, "dk1");       // 幂等：已关 key 再关为 no-op
+                AstNotification.dismiss(dsf, "no-such");   // 未知 key：no-op
+                assert getVisibleCount(dsf) == 1 : "dismiss no-op 路径不得误伤, got " + getVisibleCount(dsf);
+                disposeAllForTest();
+                dsf.dispose();
+            } catch (Throwable t) { disErr[0] = t; }
+        }}); } catch (Throwable t) { disErr[0] = t; }
+        if (disErr[0] != null) throw new RuntimeException(disErr[0]);
+        boolean dsthrew = false;
+        try { AstNotification.dismiss(null, "k"); } catch (IllegalArgumentException iae) { dsthrew = true; }
+        assert dsthrew : "dismiss(null owner) IAE"; dsthrew = false;
+        try { AstNotification.dismiss(new JFrame(), null); } catch (IllegalArgumentException iae) { dsthrew = true; }
+        assert dsthrew : "dismiss(null key) IAE";
         disposeAllForTest();
 
         // ---- dark 分支（回归：卡片底/标题/正文曾硬编码白色，深色主题下白字白底不可见）----

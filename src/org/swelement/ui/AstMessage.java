@@ -155,7 +155,7 @@ public class AstMessage {
         if (cur != null && cur.size() >= maxVisible) {
             ArrayDeque<Pending> q = pendingPerOwner.get(owner);
             if (q == null) { q = new ArrayDeque<Pending>(); pendingPerOwner.put(owner, q); }
-            q.addLast(new Pending(owner, type, text, durationMs));
+            q.addLast(new Pending(owner, type, text, durationMs, key));   // W14-T5：key 随队列透传（drain 后 close(owner,key) 仍可达）
             return;
         }
         final ToastCard card = new ToastCard(type, text);
@@ -199,22 +199,30 @@ public class AstMessage {
         closeT.setRepeats(false);
         toast.timer = closeT;                              // 关闭时统一 stop，避免残留定时器拖住 AWT 线程
         final ActionListener doHide = new ActionListener() { public void actionPerformed(ActionEvent e) {
-            closeT.stop();
-            popup.hideWithAnimation(new Runnable() { public void run() {
-                openList.remove(toast);
-                try { toast.layer.dispose(); } catch (Throwable ignore) { }
-                repositionUpward(owner, openList);
-                drain(owner);   // 移除收尾（自动到期路径）：弹出该 owner 队首待显示项
-            }});
-            // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被
-            // 打断时的兜底路径）里执行，这里保证屏幕级窗口一定被释放，
-            // 否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
-            // 该形态（回调未执行、popup 已无父容器）产生的死 Toast 条目依赖
-            // purgeDisposed 统一清理（openPerOwner 陈旧条目 + 定时器残留）。
-            if (popup.getParent() == null) { try { toast.layer.dispose(); } catch (Throwable ignore) { } }
+            hideToast(owner, openList, toast);
         }};
         closeT.addActionListener(doHide);
         closeT.start();
+    }
+
+    /**
+     * W14-T5：单条 Toast 隐藏（自动到期 doHide 与 {@link #close(Window, String)} 手动关闭
+     * 共用同一收口；EDT 调用）——计时器停 → 淡出动画 → 收尾（移表/dispose/重排/drain）。
+     */
+    private static void hideToast(final Window owner, final List<Toast> openList, final Toast toast) {
+        if (toast.timer != null) { try { toast.timer.stop(); } catch (Throwable ignore) { } }
+        toast.popup.hideWithAnimation(new Runnable() { public void run() {
+            openList.remove(toast);
+            try { toast.layer.dispose(); } catch (Throwable ignore) { }
+            repositionUpward(owner, openList);
+            drain(owner);   // 移除收尾（自动到期/手动关闭路径共用）：弹出该 owner 队首待显示项
+        }});
+        // 兜底：hideWithAnimation 的回调在 180ms 关闭动画的 onComplete（或淡出被
+        // 打断时的兜底路径）里执行，这里保证屏幕级窗口一定被释放，
+        // 否则 AWT 事件线程（非 daemon）会让自检进程永不退出。
+        // 该形态（回调未执行、popup 已无父容器）产生的死 Toast 条目依赖
+        // purgeDisposed 统一清理（openPerOwner 陈旧条目 + 定时器残留）。
+        if (toast.popup.getParent() == null) { try { toast.layer.dispose(); } catch (Throwable ignore) { } }
     }
 
     /** 每 owner 可见 Toast 上限（默认 4）。仅对之后的 show 生效，已在队列中的项不受影响。 */
@@ -222,6 +230,64 @@ public class AstMessage {
         if (max <= 0) throw new IllegalArgumentException("max must be > 0");
         maxVisible = max;
     }
+
+    /**
+     * W14-T5：按 key 手动关闭单条 Toast（key 复用 {@link #show(Window, MessageType, String, int, String)}
+     * 入参；长驻提示「同步中…」任务完成后主动收掉）。key 合并语义下同 key 至多一条可见，
+     * 关闭第一条匹配即该 key 的全部；hide 走 {@code hideToast} 同一收口（计时器停+淡出动画+
+     * 移表/dispose/重排/drain，与自动到期逐字一致）。已关/未知 key 时 no-op（幂等）。
+     * 非 EDT 自动转 EDT。
+     *
+     * @param owner 宿主窗口（null 抛 IllegalArgumentException）
+     * @param key   show 时关联的 key（null 抛 IllegalArgumentException）
+     * @throws IllegalArgumentException owner 或 key 为 null
+     */
+    public static void close(final Window owner, final String key) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (key == null) throw new IllegalArgumentException("key must not be null");
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { close(owner, key); }});
+            return;
+        }
+        List<Toast> open = openPerOwner.get(owner);
+        if (open == null) return;
+        purgeDisposed(open, owner);
+        Toast hit = null;   // 先定位后关闭（hideToast 可同步收尾——禁动画时回调内即移表，边遍历边关会 CME）
+        for (Toast t : open) {
+            if (key.equals(t.key)) { hit = t; break; }
+        }
+        if (hit != null) hideToast(owner, open, hit);
+    }
+
+    /**
+     * W14-T5：一键关闭该宿主全部可见 Toast（ElMessage.closeAll 等价物，切视图清屏用）。
+     * 逐条走 {@code hideToast} 既有退出动画与收尾；超限排队的待显示项不受影响
+     * （FIFO 语义保持——槽位空出后仍按原参数弹出，AntD message.clear 不清队列的同构口径）。
+     * 该宿主无可见 Toast 时 no-op。非 EDT 自动转 EDT。
+     *
+     * @param owner 宿主窗口（null 抛 IllegalArgumentException）
+     * @throws IllegalArgumentException owner 为 null
+     */
+    public static void closeAll(final Window owner) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { closeAll(owner); }});
+            return;
+        }
+        List<Toast> open = openPerOwner.get(owner);
+        if (open == null) return;
+        purgeDisposed(open, owner);
+        List<Toast> snapshot = new ArrayList<Toast>(open);   // 快照后逐条关闭（禁动画时同步移表防 CME）
+        for (Toast t : snapshot) hideToast(owner, open, t);
+    }
+
+    /**
+     * W14-T5：一键关闭当前活动窗口的全部 Toast（宿主同全局 {@code info()} 系便捷口径；
+     * 无活动窗口时以 IAE 语义拒绝——与 {@link org.swelement.ui.AstNotification#dismissAll()} 同款）。
+     *
+     * @throws IllegalArgumentException 无活动窗口（宿主解析为 null）
+     */
+    public static void closeAll() { closeAll(activeWindow()); }
 
     /** AntD {@code message.info} 对应（信息提示）。合并语义见五参 {@link #show}。 */
     public static void info(Window owner, String text) { show(owner, MessageType.INFO, text); }
@@ -299,10 +365,13 @@ public class AstMessage {
         final MessageType type;
         final String text;
         final int durationMs;
-        Pending(Window owner, MessageType type, String text, int durationMs) {
+        /** W14-T5：合并/关闭 key 随队列透传（drain 后不丢合并与 close(owner,key) 语义）。 */
+        final String key;
+        Pending(Window owner, MessageType type, String text, int durationMs, String key) {
             this.owner = owner; this.type = type; this.text = text; this.durationMs = durationMs;
+            this.key = key;
         }
-        void showNow() { AstMessage.show(owner, type, text, durationMs); }
+        void showNow() { AstMessage.show(owner, type, text, durationMs, key); }
     }
 
     /**
@@ -653,8 +722,9 @@ public class AstMessage {
 
         // ---- 上限排队（O8.1）：MAX=2 时第 3/4 个 show 入队不显示；可见项关闭后队首按 FIFO
         //      弹出；全部关闭后可见数与队列都清空。 ----
-        // 注：AstMessage 无手动关闭 API，移除路径只有自动到期定时器（与 purge 兜底），
-        // 因此全部用 durationMs=1（钳到 500ms）走自动到期触发 drain，相位间主线程 sleep
+        // 注：本段用例刻意不走手动关闭 API（W14-T5 close/closeAll 单独钉），移除路径只有
+        // 自动到期定时器（与 purge 兜底），因此全部用 durationMs=1（钳到 500ms）走自动到期
+        // 触发 drain，相位间主线程 sleep
         //（EDT 空闲处理定时器与 180ms 关闭动画回调），再 invokeAndWait 屏障同步后断言。
         try {   // 批二十一复审：cap 压低跨多段——finally 兜底还原，异常不污染同 JVM 后续自检
         setMaxVisible(2);
@@ -848,6 +918,44 @@ public class AstMessage {
         setMaxVisible(4);   // 恢复默认
             setMaxVisible(4);
         }
+        disposeAllForTest();
+
+        // ---- W14-T5 close(owner,key)/closeAll：key 复用 show 入参；hide 走 doHide 同一收口
+        //      （计时器停+淡出动画+移表/dispose/重排/drain）。close 单条匹配不误伤；幂等与未知 key
+        //      均为 no-op；closeAll 清空该宿主全部可见条目。长时长（20s）防测试中途自动到期。----
+        final Throwable[] mcerr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                JFrame mf = new JFrame("close-key");
+                mf.setSize(300, 300);
+                mf.setLocation(60, 60);
+                mf.setVisible(true);
+                AstMessage.show(mf, MessageType.INFO, "带键消息", 20000, "mk1");
+                AstMessage.show(mf, MessageType.INFO, "无键消息", 20000);
+                AwaitUtil.edtAwait(() -> getVisibleCount(mf) == 2, 3000, "close-key: 2 toasts shown");
+                AstMessage.close(mf, "mk1");
+                AwaitUtil.edtAwait(() -> getVisibleCount(mf) == 1
+                                && "无键消息".equals(toastTextAt(mf, 0)),
+                        6000, "close(owner,key) removed keyed toast (hide anim drained)");
+                AstMessage.close(mf, "mk1");       // 幂等：已关 key 再关为 no-op
+                AstMessage.close(mf, "no-such");   // 未知 key：no-op
+                assert getVisibleCount(mf) == 1 : "close no-op 路径不得误伤, got " + getVisibleCount(mf);
+                AstMessage.show(mf, MessageType.INFO, "第三条", 20000, "mk3");
+                AwaitUtil.edtAwait(() -> getVisibleCount(mf) == 2, 3000, "close-key: third shown");
+                AstMessage.closeAll(mf);
+                AwaitUtil.edtAwait(() -> getVisibleCount(mf) == 0, 6000, "closeAll(owner) cleared all");
+                disposeAllForTest();
+                mf.dispose();
+            } catch (Throwable t) { mcerr[0] = t; }
+        }}); } catch (Throwable t) { mcerr[0] = t; }
+        if (mcerr[0] != null) throw new RuntimeException(mcerr[0]);
+        boolean mcthrew = false;
+        try { AstMessage.close(null, "k"); } catch (IllegalArgumentException iae) { mcthrew = true; }
+        assert mcthrew : "close(null owner) IAE"; mcthrew = false;
+        try { AstMessage.close(new JFrame(), null); } catch (IllegalArgumentException iae) { mcthrew = true; }
+        assert mcthrew : "close(null key) IAE"; mcthrew = false;
+        try { AstMessage.closeAll(null); } catch (IllegalArgumentException iae) { mcthrew = true; }
+        assert mcthrew : "closeAll(null) IAE";
         disposeAllForTest();
 
         // ---- dark 白底回归：toast 卡底 token 化后，深色主题下卡底像素应为 fillBlank ----
