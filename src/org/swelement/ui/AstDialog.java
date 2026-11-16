@@ -698,12 +698,15 @@ public class AstDialog {
         /**
          * 键盘触发（Esc）：等价点击取消按钮；无取消按钮时——确认通道下按取消结算（A3：Esc ≠
          * 意外提交），无通道时退化为确认（现状语义，MessageBox.alert 等）。锁定期（isCancelUsable=false）无操作。
+         * <p>W14-T5 统一 veto 征询恰一次（评审修复轮 1）：有取消按钮形态委托 {@code cancelAction}
+         * ——其内部已征询，本方法不重复征询（带副作用 handler 单次 Esc/遮罩只回调一次）；
+         * 仅无取消按钮分支（确认通道按取消 / 退化确认）在本方法征询。</p>
          */
         void triggerCancel() {
             if (!isCancelUsable()) return;             // A3 锁闸（Task 2）
-            if (!beforeCloseAllowed()) return;         // W14-T5 统一 veto：Esc（GlassPane 汇入点）/遮罩（点遮罩关闭）的用户关闭征询
-            if (cancelAction != null) cancelAction.run();
-            else if (confirmHandler != null) finish(RESULT_CANCEL);   // A3：确认通道下 Esc ≠ 意外提交
+            if (cancelAction != null) { cancelAction.run(); return; }   // 委托分支：cancelAction 内已征询 veto（恰一次）
+            if (!beforeCloseAllowed()) return;         // W14-T5 统一 veto：无取消按钮形态（Esc/遮罩）的用户关闭征询
+            if (confirmHandler != null) finish(RESULT_CANCEL);   // A3：确认通道下 Esc ≠ 意外提交
             else triggerConfirm();                     // 现状语义保留（MessageBox.alert 等）
         }
 
@@ -1600,6 +1603,33 @@ public class AstDialog {
                 if (vres[0] != 0) vetoFails.add("遮罩: handler=false 仍被关闭");
                 AstDialog.close(vf);
                 AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL && !AstDialog.isShowing(vf), 3000, "veto-mask cleanup");
+                // 恰一次钉（评审修复轮 1）：带取消按钮形态下 Esc/遮罩单次操作 → handler 恰一次征询
+                // （撤修复回双重征询——triggerCancel 顶部再征询一次——则放行路径计 2 红；false 阻断
+                // 路径新旧实现均恰一次，钉不出双调，故须用放行 handler 计数）
+                vres[0] = 0; vconsults[0] = 0;
+                AstDialog.show(vf, "veto-once-esc", "确定", "取消", simpleBody(),
+                        new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-once-esc dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, () -> { vconsults[0]++; return true; });
+                pressKeyEscSafe(vf);
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL, 3000, "veto-once-esc closes");
+                if (vconsults[0] != 1) vetoFails.add("Esc×取消按钮: handler 应恰一次征询, got " + vconsults[0]);
+                AwaitUtil.edtAwait(() -> !AstDialog.isShowing(vf), 3000, "veto-once-esc fade-out finished");
+                vres[0] = 0; vconsults[0] = 0;
+                AstDialog.setDefaultDismissOnMaskClick(true);
+                try {
+                    AstDialog.show(vf, "veto-once-mask", "确定", "取消", simpleBody(),
+                            new ResultCallback() { public void onResult(int rc) { vres[0] = rc; }});
+                } finally { AstDialog.setDefaultDismissOnMaskClick(false); }
+                AwaitUtil.edtAwait(() -> currentCard(vf) != null, 3000, "veto-once-mask dialog mounted");
+                AstDialog.setBeforeCloseHandler(vf, () -> { vconsults[0]++; return true; });
+                GlassPane vomGp = (GlassPane) vf.getGlassPane();
+                vomGp.dispatchEvent(new java.awt.event.MouseEvent(vomGp,
+                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                        0, 5, 5, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                AwaitUtil.edtAwait(() -> vres[0] == RESULT_CANCEL, 3000, "veto-once-mask closes");
+                if (vconsults[0] != 1) vetoFails.add("遮罩×取消按钮: handler 应恰一次征询, got " + vconsults[0]);
+                AwaitUtil.edtAwait(() -> !AstDialog.isShowing(vf), 3000, "veto-once-mask fade-out finished");
                 // 正钉：handler=true 放行（× 可关，且必被征询）
                 vres[0] = 0; vconsults[0] = 0;
                 AstDialog.show(vf, "veto-pass", "确定", "取消", simpleBody(),

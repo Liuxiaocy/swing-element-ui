@@ -139,9 +139,11 @@ public class AstMessageBox {
     }
 
     /**
-     * W14-T5 输入式消息框全参入口：复用 confirm 卡片形态（AstDialog.show → makeCard）
-     * + 输入框（{@link AstInput}）。确定 → {@code cb.onConfirm(输入框当前文本)}（空串也允许确认，
-     * V1 不做校验）；取消/× /Esc 关闭 → {@code cb.onCancel()}。标题/图标随 type（confirm 同源）。
+     * W14-T5 输入式消息框全参入口：复用 confirm 卡片形态——body 组装与 alert/confirm 共用
+     * {@code buildBody}（图标 WEST + 正文 CENTER；评审修复轮 1 参数化，消除内联重复维护），
+     * 正文下挂输入框（{@link AstInput}），卡片经 {@code AstDialog.show} 装配（同 confirm）。
+     * 确定 → {@code cb.onConfirm(输入框当前文本)}（空串也允许确认，V1 不做校验）；
+     * 取消/× /Esc 关闭 → {@code cb.onCancel()}。标题/图标随 type（confirm 同源）。
      *
      * @param owner      宿主窗口（null 抛 IAE）
      * @param type       框类型（null 抛 IAE）
@@ -157,26 +159,11 @@ public class AstMessageBox {
         if (message == null) throw new IllegalArgumentException("message must not be null");
         if (cb == null) throw new IllegalArgumentException("callback must not be null");
         final String initial = inputValue == null ? "" : inputValue;
-        // 卡片形态与 confirm 同源（icon WEST + 正文 CENTER），正文下挂输入框（token 间距）
         final AstInput input = new AstInput("", AstInput.Mode.TEXT);
         input.setText(initial);
-        JPanel wrap = new JPanel(new BorderLayout(
-                ThemeManager.getCurrent().getSpaceLg(), ThemeManager.getCurrent().getSpaceSm()));
-        wrap.setOpaque(false);
-        JComponent icon = makeIconPanel(type);
-        icon.setPreferredSize(new Dimension(64, 80));
-        icon.setMinimumSize(new Dimension(64, 80));
-        wrap.add(icon, BorderLayout.WEST);
-        JPanel center = new JPanel(new BorderLayout(0, ThemeManager.getCurrent().getSpaceSm()));
-        center.setOpaque(false);
-        JLabel msg = new JLabel("<html><div style='width:360px;'>" + escapeHtml(message) + "</div></html>", JLabel.LEFT);
-        msg.setFont(ThemeManager.getCurrent().getFontBase());
-        msg.setForeground(ThemeManager.getCurrent().getTextRegular());
-        center.add(msg, BorderLayout.CENTER);
-        center.add(input, BorderLayout.SOUTH);
-        wrap.add(center, BorderLayout.CENTER);
+        final JComponent body = buildBody(type, message, input);
         AstDialog.show(owner, titleFor(type), AstMessages.get("messagebox.button.ok"),
-                AstMessages.get("messagebox.button.cancel"), wrap, new AstDialog.ResultCallback() {
+                AstMessages.get("messagebox.button.cancel"), body, new AstDialog.ResultCallback() {
                     /**
                      * 结果分发：OK 走 onConfirm（携带输入框当前文本），其余（取消/× /Esc）走 onCancel。
                      *
@@ -209,6 +196,14 @@ public class AstMessageBox {
     public static JComponent makeIconPanel(MessageBoxType t) { return new IconPanel(t); }
 
     private static JComponent buildBody(MessageBoxType type, String message) {
+        return buildBody(type, message, null);
+    }
+
+    /**
+     * body 组装（alert/confirm/prompt 共用；评审修复轮 1 参数化——prompt 的输入框走
+     * {@code southExtra}，正文与输入框以 sm 档间距上下排布，其余形态零结构变化）。
+     */
+    private static JComponent buildBody(MessageBoxType type, String message, JComponent southExtra) {
         // S2 token 化：BorderLayout 字面 (24,8) → getSpaceLg()/getSpaceSm()（值不变，纯 token 化，R4 裁定）
         JPanel wrap = new JPanel(new BorderLayout(
                 ThemeManager.getCurrent().getSpaceLg(), ThemeManager.getCurrent().getSpaceSm()));
@@ -220,7 +215,15 @@ public class AstMessageBox {
         JLabel msg = new JLabel("<html><div style='width:360px;'>" + escapeHtml(message) + "</div></html>", JLabel.LEFT);
         msg.setFont(ThemeManager.getCurrent().getFontBase());
         msg.setForeground(ThemeManager.getCurrent().getTextRegular());
-        wrap.add(msg, BorderLayout.CENTER);
+        if (southExtra == null) {
+            wrap.add(msg, BorderLayout.CENTER);   // alert/confirm 现状：零结构变化
+        } else {
+            JPanel center = new JPanel(new BorderLayout(0, ThemeManager.getCurrent().getSpaceSm()));
+            center.setOpaque(false);
+            center.add(msg, BorderLayout.CENTER);
+            center.add(southExtra, BorderLayout.SOUTH);
+            wrap.add(center, BorderLayout.CENTER);
+        }
         return wrap;
     }
 
