@@ -473,15 +473,18 @@ public static void main(String[] args) {
 <p>---</p>
 <h2>4.1 AstForm 基础</h2>
 <pre><code>AstForm form = new AstForm();
-form.addField("设备编号", new AstInput("WO-2609-021"));
-form.addField("产线", new AstSelect&lt;&gt;());
-form.addRule("设备编号", AstForm.ValidationRule.required());
-form.addRule("设备编号", AstForm.ValidationRule.regex("WO-\d{4}-\d{3}", "格式：WO-XXXX-XXX"));</code></pre>
+form.addField("设备编号", new AstInput("WO-2609-021"),
+        new AstForm.RequiredRule(),
+        new AstForm.RegexRule("WO-\\d{4}-\\d{3}", "格式：WO-XXXX-XXX"));
+form.addField("产线", new AstSelect&lt;&gt;());</code></pre>
 <h2>4.2 异步校验</h2>
-<pre><code>form.addAsyncRule("设备编号", value -&gt; {
-    // 后台线程——查数据库 / 调 API
-    return !dao.exists(value);   // false = 校验失败（编号已存在）
-});
+<pre><code>form.addField("设备编号", new AstInput("WO-2609-021"), new AstForm.AsyncRule(
+        new AstForm.AsyncRule.Checker() {
+            public String check(String value, String fieldLabel) {
+                // 后台线程——查数据库 / 调 API
+                return dao.exists(value) ? "编号已存在" : null;   // null = 校验通过
+            }
+        }));
 form.validateFormAsync(result -&gt; {
     if (result) submit();
 });</code></pre>
@@ -595,7 +598,7 @@ table.setRows(java.util.Arrays.asList(
 
 int idleRow = table.findRow(0, "IDLE");                    // 1（原始行号，排序后仍稳定）
 table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));
-table.setColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发
+table.addColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发（A5 弱引用多播——lambda 请保持外部引用）
         System.out.println(oldVal + " -&gt; " + newVal));
 table.scrollToRow(0);                                       // 定位回首行（含翻页）</code></pre>
 <p>---</p>
@@ -616,8 +619,8 @@ table.scrollToRow(0);                                       // 定位回首行�
 <p>---</p>
 <h2>6.1 基础图表</h2>
 <pre><code>ChartData data = new ChartData();
-data.addCategory("1月", "2月", "3月");
-data.addSeries("产量", 120, 150, 180);
+data.setCategories(java.util.Arrays.asList("1月", "2月", "3月"));
+data.addSeries(new org.swelement.chart.Series("产量", 120, 150, 180));
 AstBarChart chart = new AstBarChart();
 chart.setChartData(data);</code></pre>
 <h2>6.2 交互能力</h2>
@@ -678,11 +681,11 @@ chart.appendData("t2", 3.5);               // 实时流追加（ChartData.append
 <tr><td>安灯看板</td><td><code>AstAndonBoard</code></td><td><code>raiseAlert(AlertLevel.RED, "OP40 停线")</code></td></tr>
 <tr><td>设备点检</td><td><code>AstChecklistCard</code></td><td><code>addItem("润滑正常")</code></td></tr>
 <tr><td>来料检验</td><td><code>AstIqcCard</code></td><td><code>setInfo(batchNo, supplier)</code></td></tr>
-<tr><td>批次追溯</td><td><code>AstTraceabilityView</code></td><td><code>setTraceChain(steps)</code></td></tr>
-<tr><td>刀具寿命</td><td><code>AstToolLifeView</code></td><td><code>addTool(toolItem)</code></td></tr>
+<tr><td>批次追溯</td><td><code>AstTraceabilityView</code></td><td><code>setTrace(TraceNode)</code></td></tr>
+<tr><td>刀具寿命</td><td><code>AstToolLifeView</code></td><td><code>setTools(ToolItem...)</code></td></tr>
 <tr><td>SPC 分析</td><td><code>AstSpcAnalysisPage</code></td><td><code>setData(values)</code></td></tr>
 <tr><td>工单报工</td><td><code>AstWorkOrderReportPage</code></td><td><code>setWorkOrder(wo)</code></td></tr>
-<tr><td>工作台壳</td><td><code>AstShellPage</code></td><td><code>addPage("监控", monitorPanel)</code></td></tr>
+<tr><td>工作台壳</td><td><code>AstShellPage</code></td><td><code>setNav(List&lt;NavItem&gt;)</code></td></tr>
 </table>
 <h2>典型搭配</h2>
 <pre><code>AstShellPage（工作台壳）
@@ -3104,7 +3107,7 @@ calendar.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 �
 <p>双列；移出、更换数据（setData）、主题切换或组件离屏（removeNotify）即销毁。</p>
 <p><code>setTooltipFormatter</code> 可定制整条文案（null 恢复默认）；未来日期格（相对数据最大日期，</p>
 <p>绘制侧不画）不提示——与点击派发同口径。</p>
-<p><code>dateAt(Point)</code> 将内部命中几何提为公开查询（审计：点击位置查询——W12-T2 AstHeatmap</p>
+<p><code>dateAt(Point)</code> 将内部命中几何提为公开查询（审计：点击位置查询——W6-T2 AstHeatmap</p>
 <p>cellAt 提公开同款）：返回该点命中的日期，网格外、格间隙与未来日期格返回 null，</p>
 <p>零值/无数据灰底格正常命中。</p>
 <pre><code>import java.awt.Point;

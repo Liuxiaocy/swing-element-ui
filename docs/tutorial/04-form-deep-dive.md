@@ -14,19 +14,22 @@
 
 ```java
 AstForm form = new AstForm();
-form.addField("设备编号", new AstInput("WO-2609-021"));
+form.addField("设备编号", new AstInput("WO-2609-021"),
+        new AstForm.RequiredRule(),
+        new AstForm.RegexRule("WO-\\d{4}-\\d{3}", "格式：WO-XXXX-XXX"));
 form.addField("产线", new AstSelect<>());
-form.addRule("设备编号", AstForm.ValidationRule.required());
-form.addRule("设备编号", AstForm.ValidationRule.regex("WO-\d{4}-\d{3}", "格式：WO-XXXX-XXX"));
 ```
 
 ## 4.2 异步校验
 
 ```java
-form.addAsyncRule("设备编号", value -> {
-    // 后台线程——查数据库 / 调 API
-    return !dao.exists(value);   // false = 校验失败（编号已存在）
-});
+form.addField("设备编号", new AstInput("WO-2609-021"), new AstForm.AsyncRule(
+        new AstForm.AsyncRule.Checker() {
+            public String check(String value, String fieldLabel) {
+                // 后台线程——查数据库 / 调 API
+                return dao.exists(value) ? "编号已存在" : null;   // null = 校验通过
+            }
+        }));
 form.validateFormAsync(result -> {
     if (result) submit();
 });

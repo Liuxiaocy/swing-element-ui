@@ -18,11 +18,11 @@
 | 安灯看板 | `AstAndonBoard` | `raiseAlert(AlertLevel.RED, "OP40 停线")` |
 | 设备点检 | `AstChecklistCard` | `addItem("润滑正常")` |
 | 来料检验 | `AstIqcCard` | `setInfo(batchNo, supplier)` |
-| 批次追溯 | `AstTraceabilityView` | `setTraceChain(steps)` |
-| 刀具寿命 | `AstToolLifeView` | `addTool(toolItem)` |
+| 批次追溯 | `AstTraceabilityView` | `setTrace(TraceNode)` |
+| 刀具寿命 | `AstToolLifeView` | `setTools(ToolItem...)` |
 | SPC 分析 | `AstSpcAnalysisPage` | `setData(values)` |
 | 工单报工 | `AstWorkOrderReportPage` | `setWorkOrder(wo)` |
-| 工作台壳 | `AstShellPage` | `addPage("监控", monitorPanel)` |
+| 工作台壳 | `AstShellPage` | `setNav(List<NavItem>)` |
 
 ## 典型搭配
 

@@ -13,8 +13,8 @@
 
 ```java
 ChartData data = new ChartData();
-data.addCategory("1月", "2月", "3月");
-data.addSeries("产量", 120, 150, 180);
+data.setCategories(java.util.Arrays.asList("1月", "2月", "3月"));
+data.addSeries(new org.swelement.chart.Series("产量", 120, 150, 180));
 AstBarChart chart = new AstBarChart();
 chart.setChartData(data);
 ```

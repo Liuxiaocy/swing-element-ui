@@ -152,7 +152,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
     }
 
     /**
-     * 组件坐标 → 命中日期（W13 终审 I-1 提公开，审计：点击位置查询——W12-T2 姊妹件
+     * 组件坐标 → 命中日期（W13 终审 I-1 提公开，审计：点击位置查询——W6-T2 姊妹件
      * AstHeatmap {@code cellAt(Point)} 提公开同款）：网格外、格间隙（GAP 带不归属任何格）、
      * 未 paint（无网格几何）或未来日期格（相对数据最大日期，绘制侧不画——点击派发同口径）
      * 返回 null；零值/无数据灰底格为一等公民正常命中。行列命中与 paint 绘制节距同几何

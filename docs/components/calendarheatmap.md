@@ -82,7 +82,7 @@ AstHeatmap 同款机制，不被窗口边界裁剪）：默认文案为「ISO �
 `setTooltipFormatter` 可定制整条文案（null 恢复默认）；未来日期格（相对数据最大日期，
 绘制侧不画）不提示——与点击派发同口径。
 
-`dateAt(Point)` 将内部命中几何提为公开查询（审计：点击位置查询——W12-T2 AstHeatmap
+`dateAt(Point)` 将内部命中几何提为公开查询（审计：点击位置查询——W6-T2 AstHeatmap
 cellAt 提公开同款）：返回该点命中的日期，网格外、格间隙与未来日期格返回 null，
 零值/无数据灰底格正常命中。
 
