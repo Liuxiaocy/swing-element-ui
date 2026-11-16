@@ -363,18 +363,24 @@ public class AstPopover extends AstAbstractComponent {
         if (open) return;
         open = true;
         updatePopupContent();
-        if (!showAnchoredToArea(anchor, area)) popup.show(this, dir);   // 锚离层：回落内部触发器锚定
+        if (!showAnchoredToArea(popup, dir, anchor, area)) popup.show(this, dir);   // 锚离层：回落内部触发器锚定
         fireOpenChange(true);
     }
 
     /**
-     * 面积锚定定位（虚拟锚路径）：area 换算屏幕矩形后跑 {@link PopupPositioner}
+     * 面积锚定定位（虚拟锚路径，W14-T7 收敛：与 {@link AstPopconfirm} 的同构实现逐字合并为
+     * 包私有静态助手——两件共用，行为零变化）：area 换算屏幕矩形后跑 {@link PopupPositioner}
      * （方向回退链与窗口内钳制同方向模式），落点换回 anchor 坐标系后经坐标模式
      * {@code popup.show(anchor, x, y)} 挂载（上下文监听宿主 = anchor）。
      *
+     * @param popup  目标弹层（调用方各自持有）
+     * @param dir    弹出方向（Popover/Popconfirm 各自的 dir 字段）
+     * @param anchor 逻辑锚组件
+     * @param area   锚定区（anchor 坐标系）
      * @return false = anchor 不在窗口层级（无法取屏幕坐标），调用方回落
      */
-    private boolean showAnchoredToArea(JComponent anchor, Rectangle area) {
+    static boolean showAnchoredToArea(AnimatedPopup popup, AnimatedPopup.Direction dir,
+                                      JComponent anchor, Rectangle area) {
         Window w = SwingUtilities.getWindowAncestor(anchor);
         if (!(w instanceof RootPaneContainer)) return false;
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();

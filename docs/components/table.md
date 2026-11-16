@@ -570,3 +570,35 @@ AstTable monitor = new AstTable(new org.swelement.ui.AstTableColumn[]{new org.sw
 monitor.setRowFlashOnUpdate(true);
 monitor.setRows(new java.util.ArrayList<Object[]>());   // 换成你的实时行数据——变化行自动闪示
 ```
+
+## 门面展开与定位插行（W14-T3）
+
+此前「程序化展开仅模型层 API」——W14-T3 起门面补齐：`setRowExpanded(int rawRow, boolean on)` / `expandAll()` / `collapseAll()` **委托模型 treeExpanded 系统**（语义与上文「树形层级」同口径：越界 IAE 附值、展开/收起变更清空选择、与 C7 详情行展开两套状态各归各；平表 expand/collapse no-op）。`insertRow(int rawRow, Object... values)` 平表定位插行：**先校验后收口**（null values / 长度不匹配 IAE、负位/越上界 IOOBE，全部先于收口——原子性）+ **raw 键控状态平移**（编辑覆盖层/脏行/撤销重做栈/格行底色墨全平移——undo 仍命中原实效值、新行不被误写；编辑中插入先收口编辑会话）；排序/筛选激活下落**视图位**（与 addRow 同管道自动成立）；**树模式 IAE 拒绝**（平表专用，同 moveRow V1 边界）。
+
+```java
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+AstTable flat = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("物料", 160), new AstTableColumn("数量", 90, AstTable.Align.RIGHT)});
+flat.addRow("工单-A", 10);
+flat.addRow("工单-C", 30);
+flat.insertRow(1, "工单-B", 20);   // 定位插行：新行落位 1、原行顺移（raw 键控状态全平移）
+```
+
+```java
+import java.util.Arrays;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+
+AstTableColumn[] cols = {
+        new AstTableColumn("物料", 160), new AstTableColumn("数量", 90, AstTable.Align.RIGHT)};
+AstTableModel model = new AstTableModel(Arrays.asList(cols));
+int root = model.addRow(-1, new Object[]{"成品-整机", 1});
+model.addRow(root, new Object[]{"部件-主板", 2});
+AstTable table = new AstTable(model);   // 默认全收起（视图 = 根集）
+table.setRowExpanded(root, true);       // 门面三委托（W14-T3）：同 model.setRowExpanded
+table.expandAll();
+table.collapseAll();
+```

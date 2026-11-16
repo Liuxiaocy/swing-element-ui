@@ -96,3 +96,28 @@ hoverPop.setTrigger(AstPopover.Trigger.HOVER);   // 默认为 CLICK
 ## 高级交互（2026-10-23）
 
 - **延迟 token 化**：hover 显示/隐藏延迟走主题 `getDelayPopoverShow()/getDelayPopoverHide()`（默认 200/120ms）；实例覆盖 `setShowDelay(int)` / `setHideDelay(int)`（负数抛 IAE）。
+
+## 虚拟锚与 open 事件（W14-T6）
+
+`showPopover(JComponent anchor, Rectangle area)` **虚拟锚** SPI（与 `AstPopconfirm.showPopconfirm(...)` 统一，javadoc 互指）：程序化把卡片弹到指定锚定区——anchor 为逻辑锚（定位基准与上下文监听宿主，如表格行内组件）、area 为命中区（**anchor 坐标系**，覆盖 anchor 自身 bounds 作为弹出基准——组件无需入行布局）；已打开 no-op；锚不在窗口层级回落 `showPopover()` 内部触发器锚定；定位经 PopupPositioner（方向回退链 + 窗口内钳制同方向模式）；null anchor/area 抛 IAE。`addOpenChangeListener(Consumer<Boolean>)` / `removeOpenChangeListener(...)`：open 状态回调（true/false）——编程 show/hide、CLICK/HOVER、外部点击/Esc dismiss、虚拟锚路径**集中 fire 各恰一次**（重复 show/hide 无翻转不 fire；hidePopover 淡出中 dismiss 经 `if (open)` 守卫防双触发；add(null) IAE；快照广播逐监听器异常隔离留痕）。`setOnShow(Runnable)` / `setOnHide(Runnable)`：open 翻转钩子（null 清除；onHide 含 dismiss 路径）。
+
+```java
+import java.awt.Rectangle;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.core.AnimatedPopup;
+import org.swelement.ui.AstPopover;
+
+JFrame frame = new JFrame();
+JButton rowBtn = new JButton("行内按钮");
+JPanel canvas = new JPanel();
+canvas.add(rowBtn);
+frame.setContentPane(canvas);   // 锚须在窗口层级；AstPopover 本体无需入行布局（虚拟锚场景）
+AstPopover pop = new AstPopover("工单详情", new JPanel(), AnimatedPopup.Direction.BELOW, "气泡卡片");
+pop.addOpenChangeListener(new java.util.function.Consumer<Boolean>() {
+    public void accept(Boolean open) { System.out.println("open=" + open); }   // 全部翻转路径集中 fire
+});
+pop.showPopover(rowBtn, new Rectangle(rowBtn.getSize()));   // 弹到指定锚定区（锚坐标系）
+pop.hidePopover();
+```

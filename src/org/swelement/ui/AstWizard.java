@@ -225,7 +225,8 @@ public class AstWizard extends AstContainerComponent {
      * 触发完成动作（末步「完成」按钮路径经 {@code onNextButton} 先过末步校验器后调用；
      * 本方法为程序直连入口，不做校验——需要同款校验闸时请走按钮路径或先自行校验）：
      * finishAction 未设置为无操作。完成后不自动重置步骤（业务侧可自行
-     * {@code showStep(0)} 或弃用组件）。
+     * {@link #reset()}（W14-T2 公开口，回步 0 并收起错误行）或弃用组件——
+     * W14-T7 勘误：原句指 {@code showStep(0)} 系内部方法，业务侧不可达）。
      */
     public void finish() {
         Runnable r = finishAction;

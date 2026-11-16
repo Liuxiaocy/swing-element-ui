@@ -95,8 +95,24 @@ show 参数族（AstMessage 无实例状态，全部经静态方法传入）：
 | info / success / warning / error | 类型化门面（全局版，自动解析活动窗口） | String text | void |
 | setMaxVisible | 每 owner 可见上限（≤ 0 抛 IAE；仅影响之后的 show） | int max | void |
 | getVisibleCount | 该 owner 当前可见条数（不含排队项） | Window owner | int |
+| close | 按 key 关闭单条（W14-T5；hide 走自动到期同一收口链——计时器停+退场动画+移表/重排；已关 key 再关 / 未知 key 均 no-op 不误伤） | Window owner, String key | void |
+| closeAll | 全清该 owner 可见条目（W14-T5；超限排队项不动 FIFO 保持）；无参版解析活动窗口（null IAE） | Window owner ／ 无参 | void |
 
-无手动关闭 API（移除路径只有自动到期定时器）；需要手动关闭或四角定位请用
+手动关闭见下节（W14-T5 `close(owner,key)` / `closeAll(owner)`——按 key 恰关单条或全清可见条目）；需要四角定位请用
 AstNotification，需要用户确认的模态反馈用 AstMessageBox。
 
 自检：java -ea -cp out org.swelement.ui.AstMessage
+
+## 按 key 关闭（W14-T5）
+
+`show(...)` 五参重载末参 `key`（非空时与编程关闭关联；同 owner 同 key 合并语义不变）；`close(Window owner, String key)` 恰关该 owner 下带此 key 的可见条目（已关 key 再关 / 未知 key 均 no-op 不误伤）；`closeAll(Window owner)` 全清该 owner **可见**条目（超限排队项不动——FIFO 保持，槽位空出后仍按原参数弹出）；`closeAll()` 活动窗口便捷口径（解析为 null 时 IAE）。
+
+```java
+import javax.swing.JFrame;
+import org.swelement.ui.AstMessage;
+
+JFrame frame = new JFrame();
+AstMessage.show(frame, AstMessage.MessageType.INFO, "导出任务完成", 10000, "demo-job-done");   // 第 5 参 key 关联
+AstMessage.close(frame, "demo-job-done");   // 恰关带 key 单条（未知/已关 key no-op 不误伤）
+AstMessage.closeAll(frame);                 // 全清可见条目（排队项 FIFO 不动）
+```

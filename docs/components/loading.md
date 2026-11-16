@@ -91,3 +91,16 @@ int spinner = loader.getSpinnerSize();      // 当前指示器外径
 | getOverlayAlpha | 当前遮罩透明度（0.0–1.0，淡入淡出过程中间值） | 无 | float |
 
 自检：java -ea -cp out org.swelement.ui.AstLoading
+
+## service 一行式全屏加载（W14-T6）
+
+`AstLoading.service(Component owner, String text)`：文档用法单行化——内部完成 FULLSCREEN 实例装配 + `setGlassPane` + `showLoading`，返回实例供调用方 `hideLoading()` 收口（`anim.stop` + `setProgress(0)` 后隐藏）。**宿主既有 glassPane 被替换且 hideLoading 不还原装配**（调用方如需还原自行暂存，javadoc 写死）；零全局登记（生命周期归调用方）；owner 为 null 或不在任何窗口层级中抛 IAE。
+
+```java
+import javax.swing.JFrame;
+import org.swelement.ui.AstLoading;
+
+JFrame frame = new JFrame();
+AstLoading loading = AstLoading.service(frame, "正在同步产线数据…");   // 装配 + 挂 glassPane + 显示
+loading.hideLoading();   // 调用方收口
+```

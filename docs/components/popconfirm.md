@@ -62,3 +62,25 @@ new javax.swing.JPanel().add(pc);   // 组件尺寸 = 触发件尺寸，原位�
 
 自检：`java -ea -cp out org.swelement.ui.AstPopconfirm`
 （spec：`docs/superpowers/specs/2026-10-26-popconfirm-design.md`）
+
+## 虚拟锚（W14-T6）
+
+`showPopconfirm(JComponent anchor, Rectangle area)` 与 `AstPopover.showPopover(...)` **统一 SPI**（javadoc 互指）：程序化把确认卡片弹到指定锚定区——组件本体无需入行布局（表格行内「删除」按钮等场景）；默认 ABOVE（弹层整体在 area 上方 + 与 area 水平居中——坐标模式 show 对 positioner 落点整体 −shadowPad 的库内既有口径）；锚离层回落 `showPopconfirm()` 内部触发件锚定；已打开 no-op；null anchor/area 抛 IAE；虚拟锚弹层内确认/取消回调照常。
+
+```java
+import java.awt.Rectangle;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstPopconfirm;
+
+JFrame frame = new JFrame();
+JButton rowDelete = new JButton("删除");
+JPanel canvas = new JPanel();
+canvas.add(rowDelete);
+frame.setContentPane(canvas);   // 锚须在窗口层级；AstPopconfirm 本体无需入行（虚拟锚场景）
+AstPopconfirm pc = new AstPopconfirm("确认删除该工序？", "（内置触发件）");
+pc.setOnConfirm(new Runnable() { public void run() { System.out.println("已删除"); } });
+pc.showPopconfirm(rowDelete, new Rectangle(rowDelete.getSize()));   // 弹到锚定区（默认 ABOVE）
+pc.hidePopconfirm();
+```

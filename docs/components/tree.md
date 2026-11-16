@@ -181,3 +181,20 @@ AstTree.TreeNode fresh = new AstTree.TreeNode("CNC-500");
 tree.appendChild(line1, fresh);   // 展开父下新子即时可见
 tree.removeNode(fresh);           // 移除（含子树）；兄弟展开态按节点身份保留
 ```
+
+## 搜索过滤（W14-T3）
+
+`filter(String keyword)` / `setFilter(java.util.function.Predicate<String> p)` 搜索过滤：命中节点的**完整路径自动展开呈现**（呈现层展开——不改节点 `expanded` 字段；无命中子树整枝滤除；无命中 → 零可见行）；谓词口同管道（对节点 label 测试）。清除口径：`setFilter(null)` / `filter("")` / `filter(null)` 均全量恢复——恢复按**既有展开态**（过滤期间命中路径的展开是呈现层的，折叠节点本身仍占一行）；过滤激活下 `collapseAll()` 字段照翻但命中路径仍展开呈现。
+
+```java
+import org.swelement.ui.AstTree;
+
+AstTree.TreeNode root = new AstTree.TreeNode("系统管理");
+AstTree.TreeNode users = new AstTree.TreeNode("用户管理");
+users.addChild(new AstTree.TreeNode("管理员"));
+users.addChild(new AstTree.TreeNode("访客"));
+root.addChild(users);
+AstTree tree = new AstTree(root);   // 默认全收起
+tree.filter("管理员");               // 命中路径自动展开呈现：系统管理 → 用户管理 → 管理员（3 行可见；访客整枝滤除）
+tree.filter("");                    // 清除 → 全量恢复（按既有展开态：收起）
+```

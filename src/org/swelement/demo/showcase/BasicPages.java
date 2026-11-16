@@ -710,6 +710,43 @@ public final class BasicPages {
                 row(null, pic, lbl(AstMessages.get("demo.avatar.pic-only")), picBadge, lbl("setBadgeCount(5)"),
                     picDot, lbl("setBadgeDot(true)"))
         ));
+
+        // ---- W14-T1 解封实景：setText/setIcon/setFit 运行时改（不可变契约破——CHANGELOG 声明）。
+        //      文本头像按钮换文本（null 归一空串）；图片头像按钮换图标（非 null 压过文本、
+        //      null 回文本模式）；setFit 仅作用图标模式（CONTAIN 原尺寸居中 / COVER 等比放大
+        //      铺满并沿形状路径裁剪；null 抛 IAE）----
+        final AstAvatar w14a = new AstAvatar('S', 48, AstAvatar.AvatarShape.CIRCLE);
+        final AstAvatar w14p = new AstAvatar(new javax.swing.ImageIcon(face), 48, AstAvatar.AvatarShape.SQUARE);
+        final JLabel w14FitEcho = lbl("Fit=CONTAIN");
+        AstButton w14Text = new AstButton(AstMessages.get("demo.avatar.w14-text"));
+        w14Text.addActionListener(new java.awt.event.ActionListener() {
+            private boolean alt;
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                alt = !alt;
+                w14a.setText(alt ? "W14" : "S");   // 运行时改文本（重绘即时生效）
+            }
+        });
+        AstButton w14Icon = new AstButton(AstMessages.get("demo.avatar.w14-icon"));
+        w14Icon.addActionListener(new java.awt.event.ActionListener() {
+            private boolean withIcon = true;
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                withIcon = !withIcon;
+                w14p.setIcon(withIcon ? new javax.swing.ImageIcon(face) : null);   // null 回文本模式
+            }
+        });
+        AstButton w14Fit = new AstButton(AstMessages.get("demo.avatar.w14-fit"));
+        w14Fit.addActionListener(new java.awt.event.ActionListener() {
+            private boolean cover;
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                cover = !cover;
+                w14p.setFit(cover ? AstAvatar.Fit.COVER : AstAvatar.Fit.CONTAIN);
+                w14FitEcho.setText("Fit=" + (cover ? "COVER" : "CONTAIN"));
+            }
+        });
+        p.add(section(AstMessages.get("demo.avatar.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.avatar.w14-tip"),
+                        row(null, w14a, w14Text, w14p, w14Icon, w14Fit, w14FitEcho))
+        ));
         return p;
     }
     /** 明暗对照单元（AstAvatar 页）：文字头像 / 色底头像两枚。 */
@@ -836,6 +873,13 @@ public final class BasicPages {
         chain.addMembers("孙九", "周十");
         chain.setSize(40);
         p.add(row(null, shift, chain));
+        // ---- W14-T1 实景：setNameTooltipEnabled(true)——悬停成员头像弹全名提示
+        //      （复用 AstTooltip 共享弹层/停驻延迟机制；默认 false 无提示——零变化口径；
+        //      下方「操作班组」悬停任一枚：提示=全名（如「张三丰」），非头像单字「张」）----
+        final AstAvatarGroup tipped = new AstAvatarGroup();
+        tipped.addMembers("张三丰", "李四光", "王五");
+        tipped.setNameTooltipEnabled(true);
+        p.add(row(null, tipped, lbl(AstMessages.get("demo.avatargroup.w14-hint"))));
         p.add(row(null, lbl(AstMessages.get("demo.avatargroup.hint"))));
         return p;
     }

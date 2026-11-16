@@ -71,3 +71,27 @@ avatar.setBadgeDot(true);   // 红点模式（不显示数字）
 | AstAvatar | 图片头像（占位底随主题 fillBase） | ImageIcon icon, int size, int shape | — |
 | setBadgeCount | 设置角标未读数（0 隐藏角标） | int n | void |
 | setBadgeDot | 设置角标红点模式 | boolean b | void |
+| setText | **运行时改文本（W14-T1 解封——不可变契约破，CHANGELOG 声明）**；null 归一空串，取前 2 字符口径不变 | String text | void |
+| getText | 当前文本（构造器/setText 归一后的非 null 值） | — | String |
+| setIcon | **运行时换图标（W14-T1 解封）**；null 切回文本模式；非 null 压过 text 绘制 | ImageIcon icon | void |
+| getIcon | 当前图标（null = 文本模式） | — | ImageIcon |
+| setFit | 图片适配模式（W14-T1，仅图标模式）：CONTAIN 原尺寸居中（默认，既有口径零变化）/ COVER 等比放大铺满 + 沿形状路径裁剪；null 抛 IAE | Fit fit | void |
+| getFit | 当前适配模式 | — | Fit |
+
+## 运行时改文本 / 图标 / 适配（W14-T1）
+
+**行为变化（不可变契约破，随 W14 CHANGELOG 声明）**：`text` / `icon` 此前构造后不可变，现解封为运行时可改——`setText(String)`（null 归一空串；取前 2 字符口径不变）、`setIcon(ImageIcon)`（null 切回文本模式；非 null 压过 text 绘制）；`setFit(Fit)` 图片适配模式：`CONTAIN`（默认——图标原尺寸居中绘制，与改前逐位一致）/ `COVER`（等比放大铺满、沿圆形/方形形状路径裁剪；null 抛 IAE；text 模式不受影响）。`getText()` / `getIcon()` / `getFit()` 配对访问器。paint 路径现读无缓存，setter 仅同步 repaint——重绘即时生效。
+
+```java
+import javax.swing.ImageIcon;
+import org.swelement.ui.AstAvatar;
+
+AstAvatar avatar = new AstAvatar('S', AstAvatar.SIZE_DEFAULT, AstAvatar.CIRCLE);
+avatar.setText("W14");                        // 运行时改文本（重绘即时生效）
+avatar.setIcon(new ImageIcon("photo.png"));   // 换图标（非 null 压过文本绘制）
+avatar.setFit(AstAvatar.Fit.COVER);           // 等比放大铺满 + 沿形状裁剪（默认 CONTAIN）
+avatar.setIcon(null);                         // null 切回文本模式
+String t = avatar.getText();                  // "W14"
+```
+
+自检：`java -ea -cp out org.swelement.ui.AstAvatar`

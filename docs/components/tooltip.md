@@ -93,3 +93,24 @@ target / text / dir / effect / provider 为 null 均抛 IllegalArgumentException
 ## 高级交互（2026-10-23）
 
 - **延迟 token 化**：显示延迟走主题 `getDelayTooltipShow()`（默认 300ms）；全局覆盖 `AstTooltip.setShowDelay(int)` / `resetShowDelay()`（负数抛 IAE）。
+
+## manual 编程式提示（W14-T6）
+
+`show(JComponent target, String text)`：手动显示提示——共享弹层直挂，**生命周期完全由调用方控制**（互斥契约：manual 显示期悬停宿主不抢弹层——schedule 与 show 双守卫；悬停退出路径〔mouseExited/mousePressed〕同样让位——不提前收起、不遗留互斥悬挂态）；`hide()` 收起共享弹层**无论 manual 或悬停来源**并解除 manual 占用（单例下 hide 即全局收起，之后悬停驱动自动恢复）；`isShowing()` = 共享弹层已挂载（含淡出动画期间——parent 非 null 即 true）。`show(null, …)` / `show(comp, null)` 抛 IAE；目标离层（不在窗口层级）静默忽略。五参 `attachDynamic(target, provider, dir, effect, anchor)` 由包私有提 **public**（四参公开版本本就委托它——provider 动态文案 + 方位 + 效果 + 锚定矩形全量自定义；provider null 抛 IAE）。
+
+```java
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstTooltip;
+
+JFrame frame = new JFrame();
+JButton save = new JButton("保存");
+JPanel canvas = new JPanel();
+canvas.add(save);
+frame.setContentPane(canvas);             // 目标须在窗口层级（离层目标 show 静默忽略）
+AstTooltip.attach(save, "悬停提示");      // 悬停驱动（同件可兼 manual——互斥由占用保证）
+AstTooltip.show(save, "手动提示");        // manual：生命周期由调用方控制（悬停不抢弹层）
+boolean showing = AstTooltip.isShowing(); // true（含淡出动画期间）
+AstTooltip.hide();                       // 全局收起（manual 占用解除，悬停自动恢复）
+```

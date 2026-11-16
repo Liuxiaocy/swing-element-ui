@@ -1,7 +1,6 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
-import org.swelement.core.PopupPositioner;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
@@ -284,37 +283,8 @@ public class AstPopconfirm extends AstAbstractComponent {
         if (open) return;
         open = true;
         updatePopupContent();
-        if (!showAnchoredToArea(anchor, area)) popup.show(this, dir);   // 锚离层：回落内部触发件锚定
-    }
-
-    /**
-     * 面积锚定定位（虚拟锚路径）：area 换算屏幕矩形后跑 {@link PopupPositioner}
-     * （默认 ABOVE、放不下回退链与窗口内钳制同方向模式），落点换回 anchor 坐标系后经
-     * 坐标模式 {@code popup.show(anchor, x, y)} 挂载（上下文监听宿主 = anchor）。
-     *
-     * @return false = anchor 不在窗口层级（无法取屏幕坐标），调用方回落
-     */
-    private boolean showAnchoredToArea(JComponent anchor, Rectangle area) {
-        Window w = SwingUtilities.getWindowAncestor(anchor);
-        if (!(w instanceof RootPaneContainer)) return false;
-        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
-        Dimension size = popup.getPreferredSize();
-        Point anchorTopLeft = new Point(area.x, area.y);
-        SwingUtilities.convertPointToScreen(anchorTopLeft, anchor);   // 原地换算（void 返回）
-        Rectangle areaScreen = new Rectangle(anchorTopLeft, area.getSize());
-        Rectangle host = new Rectangle(lp.getLocationOnScreen(), lp.getSize());
-        if (host.width <= 0 || host.height <= 0) {
-            // 分层窗格未定界的极端兜底：退回默认屏约束（AstTooltip.showAnchored 同款退路）
-            host = GraphicsEnvironment.getLocalGraphicsEnvironment()
-                    .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
-        }
-        PopupPositioner.Result r = new PopupPositioner(size, host).calc(areaScreen, dir);
-        int x = Math.max(host.x, Math.min(r.location.x, host.x + host.width - size.width));
-        int y = Math.max(host.y, Math.min(r.location.y, host.y + host.height - size.height));
-        Point p = new Point(x, y);
-        SwingUtilities.convertPointFromScreen(p, anchor);
-        popup.show(anchor, p.x, p.y);
-        return true;
+        // W14-T7 收敛：面积锚定定位与 AstPopover 同构 20 行——委托包私有静态助手（逐字实现不变）
+        if (!AstPopover.showAnchoredToArea(popup, dir, anchor, area)) popup.show(this, dir);   // 锚离层：回落内部触发件锚定
     }
 
     /**

@@ -52,3 +52,23 @@ tour.start(javax.swing.SwingUtilities.getRootPane(stepOne));   // 由目标向�
 - 无自动定位探测（目标由业务显式给）。
 
 自检：`java -ea -cp out org.swelement.ui.AstTour`
+
+## 引导编程面（W14-T6）
+
+`goTo(int idx)`：跳步（`refreshStep` 单点——步卡/onStepChange/遮罩洞同步；越界 no-op，与 next/previous 边界静默同口径）。`start(JRootPane rootPane, int startIdx)`：指定起始步（越界/负值 IAE 附值；单参 `start(root)` 委托 startIdx=0 零变化）。`setOnStepChange(Consumer<Integer>)`：步下标回调（start〔含起始步〕/goTo/previous/next 全走 refreshStep 单点；null 清除）。`setShowClose(boolean)`：步卡 × 钮（AstCloseButton 直派监听 = 用户点击语义 → `end()` + onFinished；**默认不挂**——零变化）。`setMaskBlocking(boolean)` / `setTargetAreaClickable(boolean)` 洞内点击组合语义矩阵：**false（默认）× 任意 = 洞内外均透传可点**（批四十二 V2 零变化现状）；**true × false（默认）= 遮罩全拦截、洞仅高亮**（引导期防误操作）；**true × true = 洞内恢复透传可点**（暗幕仍拦——两开关互补）。判定式：`洞内 && (!maskBlocking || targetAreaClickable)` → 透传。
+
+```java
+import javax.swing.JRootPane;
+import org.swelement.ui.AstTag;
+import org.swelement.ui.AstTour;
+
+AstTag target = new AstTag("筛选区", AstTag.Type.INFO, false);
+AstTour tour = new AstTour(new AstTour.TourStep(target, "筛选", "按产线过滤工单列表"));
+tour.setOnStepChange(new java.util.function.Consumer<Integer>() {
+    public void accept(Integer idx) { System.out.println("当前步 " + idx); }   // start/goTo/next/previous 单点
+});
+tour.setShowClose(true);        // 步卡 × 钮（点击 = end + onFinished；默认不挂）
+tour.setMaskBlocking(true);     // 遮罩全拦截（默认 false 洞内外均透传）
+tour.setTargetAreaClickable(false);
+// tour.start(rootPane, 1);     // 指定起始步（越界/负值 IAE）；goTo(i) 跳步越界 no-op
+```

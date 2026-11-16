@@ -126,3 +126,23 @@ final java.util.function.Consumer<Integer> onTab = new java.util.function.Consum
 };
 tabs.addTabClickListener(onTab);   // onTab 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 标题 setter 与离开前拦截（W14-T4）
+
+`setTabTitle(int index, String title)`：运行时改写页签标题（越界 IAE 附值，checkTabIndex 家族口径）——指示条宽随新文字重排（新文字宽 + IND_EXTRA）、命中几何实时计算无缓存（改非选中页标题 → 前驱变宽 → 指示条 x 按新几何重排）。`setBeforeLeaveListener(java.util.function.Predicate<Integer> l)`：切页拦截器——入参 = 目标页索引，返回 false 否决本次切页（selected/cards/动画/change 事件全部不动）。**三入口统一拦截**（行为声明见 CHANGELOG）：编程 `setSelectedIndex` / 键盘方向键（keyPressed→moveActive）/ 点击表头——单点收口于 `setSelectedIndex` 的「范围/同序守卫之后、状态变更之前」；**× 关闭是独立通路不受拦**（`removeTab` 直达，结构性不征询）；同序（i==selected）与越界不征询（非「离开」语义）；null 清除（默认放行）。
+
+```java
+import javax.swing.JPanel;
+import org.swelement.ui.AstTabs;
+
+AstTabs tabs = new AstTabs();
+tabs.addTab("总览", new JPanel());
+tabs.addTab("明细", new JPanel());
+tabs.addTab("受限页", new JPanel());
+tabs.setTabTitle(2, "审计报告");   // 运行时改标题（指示条宽/命中几何重排）
+tabs.setBeforeLeaveListener(new java.util.function.Predicate<Integer>() {
+    public boolean test(Integer target) {
+        return target < 2;   // 第 3 页（索引 2）一律否决——三入口均被拦；× 关闭不征询
+    }
+});
+```

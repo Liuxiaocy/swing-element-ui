@@ -149,3 +149,23 @@ java -ea -cp out org.swelement.framework.AsyncTasks
 ```
 
 更多组件开发背景见[自定义组件开发](custom-component.md)与[入门指南](getting-started.md)。
+
+## ProgressOverlay：文案槽与 run（W14-T6）
+
+`AstProgressOverlay.install(JComponent target, String text)`：带文案安装（与 `install(target)` 同幂等口径——重复 install 返回同一句柄且文案更新）；`Handle.setText(String)` / `getText()` 文案热更新（指示器上移 14px〔AstLoading 同款几何〕、文案行超宽省略、目标过矮放弃绘制——javadoc 写死）。`AstProgressOverlay.run(JComponent target, String text, Runnable body)`：同步便捷门面——安装 → 执行任务体 → **finally 自动卸载**（任务体抛异常也卸载；null body 先校验后 install 无副作用）；任务体在**调用线程**执行（EDT 调用会短暂阻塞——异步任务请用 `install` + `Handle.remove()`）；null target/body 抛 IAE、无 JLayeredPane 祖先抛 ISE。文案对比度双主题 AA 自校验（textRegular 对白底/fillBase ≥4.5）。
+
+```java
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstProgressOverlay;
+
+JFrame frame = new JFrame();
+JPanel target = new JPanel();
+frame.setContentPane(target);
+AstProgressOverlay.Handle handle = AstProgressOverlay.install(target, "拼命加载中");
+handle.setText("文案热更新");   // Handle.setText 热更新（公开 getText() 配对）
+handle.remove();               // 卸载（恢复原状）
+AstProgressOverlay.run(target, "run 中", new Runnable() {
+    public void run() { /* 同步任务体（调用线程执行） */ }
+});   // finally 自动卸载（异常路径同样卸载）
+```

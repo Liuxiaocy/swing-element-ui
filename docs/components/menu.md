@@ -149,3 +149,19 @@ menu.addMenuItem("首页", () -> {
 ## 高级交互（2026-10-23）
 
 - **子菜单 hover 延迟展开**（横向模式）：悬停带子菜单的父项停驻 `getDelayMenuOpen()`（默认 300ms）自动展开；命中变化/移出/点击即取消（扫过不误开）。点击父项仍即时展开。
+
+## 动态增删与项级禁用（W14-T4）
+
+`removeMenuItem(int index)`：删项（越界 IOOBE 附值）——hover/expand 通道键缓存重建、**已展开子菜单全部收起**（expand 通道按索引命名，平移语义不保——收起最稳）、active 映射同步（删选中之前项前移 / 删选中项本身清除）。`clearMenuItems()`：清空 + active 清除 + 容器 AccessibleName 清名（空表幂等 no-op）。`setItemEnabled(int, boolean)` / `isItemEnabled(int)`：项级禁用（越界 IOOBE）——禁用行**鼠标点击不可触发**（触发路径仅 mousePressed 已门控；程序化 `setActive` / 键盘高亮不阻断），墨色走禁用灰显（light 保留历史值，dark 派生 ≥4.5 对比度），选中态保持高亮优先。
+
+```java
+import org.swelement.ui.AstMenu;
+
+AstMenu menu = new AstMenu();
+menu.addMenuItem("生产看板", null);
+menu.addMenuItem("质量分析", null);
+menu.addMenuItem("设备台账", null);
+menu.setItemEnabled(1, false);   // 项级禁用：该行点击不可触发（isItemEnabled(1) == false）
+menu.removeMenuItem(0);          // 删首项：其余项前移、active 映射同步、已展开子菜单全收
+menu.clearMenuItems();           // 清空 + active 清除 + AccessibleName 清名
+```

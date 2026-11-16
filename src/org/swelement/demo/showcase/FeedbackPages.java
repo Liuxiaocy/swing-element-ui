@@ -353,6 +353,24 @@ public final class FeedbackPages {
         p.add(ShowcaseSections.themeCompare("AstAlert", new Supplier<JComponent>() {
             public JComponent get() { return alertCompareUnit(); }
         }));
+
+        // ---- W14-T5 实景：addCloseListener 关闭通知（多播）。× 点击独立通知通路（行为变化——
+        //      原实现 × 硬编码 close(()->{}) 会覆盖清程序回调，现改为广播通知+不触碰回调；
+        //      程序 close(Runnable) 不发 × 通知——两通路独立）；A5 弱引用纪律：client property
+        //      挂事件源强持（匿名实例无外部强引用会被 GC 后静默失效）----
+        final AstAlert w14a = new AstAlert(AstAlert.Type.WARNING, AstMessages.get("demo.alert.w14-title"),
+                AstMessages.get("demo.alert.w14-body"), true);
+        final JLabel alertCloseEcho = lbl(AstMessages.get("demo.alert.w14-init"));
+        final Runnable onAlertClose = new Runnable() {
+            public void run() { alertCloseEcho.setText(AstMessages.get("demo.alert.w14-closed")); }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件）
+        w14a.putClientProperty("demo.a5.alertClose", onAlertClose);
+        w14a.addCloseListener(onAlertClose);
+        p.add(section(AstMessages.get("demo.alert.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.alert.w14-tip"),
+                        row(null, fixed(w14a, 560, 72), alertCloseEcho))
+        ));
         return p;
     }
     /** 明暗对照单元（AstAlert 页）：成功 / 错误（可关闭）两条警告条。 */
@@ -396,6 +414,23 @@ public final class FeedbackPages {
         // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstMessage 为全局 toast（右上角浮现自动消失），
         //      卡片 ToastCard 为包私有、无公开 preview API，且不透明度依赖 show() 专用入场动画，
         //      构建期无有意义静态形态（豁免清单见 rollout 批 2 报告）----
+
+        // ---- W14-T5 实景：按 key 单条编程关闭。show 五参重载末参 key（非空时与 close 关联）；
+        //      close(owner,key) 恰关带键单条（已关/未知 key no-op 不误伤）；closeAll(owner)
+        //      全清可见条目（排队项不动 FIFO 保持）----
+        p.add(section(AstMessages.get("demo.message.w14-section"),
+                row(null,
+                    trigger(AstMessages.get("demo.message.w14-pop"), new Runnable() { public void run() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                    AstMessages.get("demo.message.w14-text"), 10000, "demo-job-done");   // key 关联
+                    }}),
+                    trigger(AstMessages.get("demo.message.w14-close"), new Runnable() { public void run() {
+                    if (frame != null) AstMessage.close(frame, "demo-job-done");   // 恰关带键单条
+                    }}),
+                    trigger(AstMessages.get("demo.message.w14-close-all"), new Runnable() { public void run() {
+                    if (frame != null) AstMessage.closeAll(frame);   // 全清可见条目
+                    }}))
+        ));
         return p;
     }
     private static JComponent demoNotification() {
@@ -456,6 +491,22 @@ public final class FeedbackPages {
         p.add(ShowcaseSections.themeCompare("AstNotification", new Supplier<JComponent>() {
             public JComponent get() { return notificationCompareUnit(); }
         }));
+
+        // ---- W14-T5 实景：key 关联单条关闭。show 九参全参入口（第 9 参 key；同 key 多次 show
+        //      各自成条——Notification 无 Message 式合并）；dismiss(owner,key) 恰关同 key 可见条
+        //      （排队未显示项不受影响 FIFO 保持；onClose 照常）----
+        p.add(section(AstMessages.get("demo.notification.w14-section"),
+                row(null,
+                    trigger(AstMessages.get("demo.notification.w14-pop"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstNotification.show(frame, AstNotification.NotificationType.SUCCESS,
+                    AstMessages.get("demo.notification.w14-title"), AstMessages.get("demo.notification.w14-text"),
+                    10000, AstNotification.Position.TOP_RIGHT, null, null, "demo-sync-done");   // key 关联
+                    }}),
+                    trigger(AstMessages.get("demo.notification.w14-dismiss"), new Runnable() { public void run() {
+                    if (frame != null) AstNotification.dismiss(frame, "demo-sync-done");   // 恰关同 key 条
+                    }}))
+        ));
         return p;
     }
     /** 明暗对照单元（AstNotification 页）：两枚公开 preview 静态预览卡（不弹出、无定时器）。 */
@@ -501,6 +552,26 @@ public final class FeedbackPages {
                 row(null, ShowcaseSections.snapshotView("AstMessageBox", new Supplier<JComponent>() {
                     public JComponent get() { return messageBoxCompareUnit(); }
                 }))
+        ));
+
+        // ---- W14-T5 实景：prompt 输入式消息框（复用 confirm 卡片形态 + 正文下挂输入框）。
+        //      确定 → onConfirm 携带输入框当前文本（空串允许确认，V1 不校验）；取消/×/Esc → onCancel ----
+        p.add(section(AstMessages.get("demo.messagebox.w14-section"),
+                row(null,
+                    trigger(AstMessages.get("demo.messagebox.w14-prompt"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    AstMessageBox.prompt(frame, AstMessages.get("demo.messagebox.w14-text"),
+                    AstMessages.get("demo.messagebox.w14-init"), new AstMessageBox.PromptCallback() {
+                    public void onConfirm(String inputValue) {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.SUCCESS,
+                    AstMessages.getFmt("demo.messagebox.w14-confirm", inputValue));
+                    }
+                    public void onCancel() {
+                    if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
+                    AstMessages.get("demo.messagebox.w14-cancel"));
+                    }
+                    });
+                    }}))
         ));
         return p;
     }
@@ -572,6 +643,35 @@ public final class FeedbackPages {
                             });
                 }})),
                 lbl(AstMessages.get("demo.advint.dialog-tip"))));
+
+        // ---- W14-T5 实景：veto 拦截器。setBeforeCloseHandler(owner, handler) 须在 show 后调用
+        //      （作用于当前卡片；随卡片生命周期——下次 show 默认无拦截）。仅用户路径征询
+        //      （×/取消按钮/Esc/遮罩；确定按钮不征询）；false 阻止本次关闭；程序 close 不征询。
+        //      演示口径：前 2 次征询否决（提示未保存），之后放行 ----
+        p.add(section(AstMessages.get("demo.dialog.w14-section"),
+                row(null, trigger(AstMessages.get("demo.dialog.w14-open"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    final int[] vetoes = {2};   // 前 2 次用户关闭尝试否决
+                    JPanel w14Body = new JPanel(new BorderLayout());
+                    w14Body.setOpaque(false);
+                    w14Body.add(lbl(AstMessages.get("demo.dialog.w14-body")), BorderLayout.CENTER);
+                    AstDialog.show(frame, AstMessages.get("demo.dialog.w14-title"), w14Body,
+                            new AstDialog.ResultCallback() {
+                                public void onResult(int resultCode) { /* 演示无需结算 */ }
+                            });
+                    AstDialog.setBeforeCloseHandler(frame, new java.util.function.BooleanSupplier() {
+                        public boolean getAsBoolean() {
+                            if (vetoes[0] > 0) {
+                                vetoes[0]--;
+                                AstMessage.show(frame, AstMessage.MessageType.WARNING,
+                                        AstMessages.getFmt("demo.dialog.w14-veto", vetoes[0]));
+                                return false;   // 阻止本次用户关闭（弹窗保持显示）
+                            }
+                            return true;   // 放行
+                        }
+                    });
+                }})),
+                lbl(AstMessages.get("demo.dialog.w14-tip"))));
         return p;
     }
     /** 明暗对照单元（AstDialog 页）：makeCard 卡片（离屏 paint，不触发回调）。 */
@@ -656,6 +756,32 @@ public final class FeedbackPages {
                             AstMessages.get("demo.advint.drawer-btn"), advBody, 360,
                             new Runnable() { public void run() { AstDrawer.setResizeEnabled(false); } });
                 }}))));
+
+        // ---- W14-T5 实景：veto 拦截器（与 AstDialog.setBeforeCloseHandler 同名 API 同契约——
+        //      仅用户路径 ×/Esc/遮罩征询；false 阻止；程序 close 不征询；null 清除）。
+        //      演示口径：前 1 次征询否决，之后放行 ----
+        p.add(section(AstMessages.get("demo.drawer.w14-section"),
+                row(null, trigger(AstMessages.get("demo.drawer.w14-open"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    final int[] vetoes = {1};
+                    JPanel w14Body = new JPanel(new BorderLayout());
+                    w14Body.setOpaque(false);
+                    w14Body.add(lbl(AstMessages.get("demo.drawer.w14-body")), BorderLayout.CENTER);
+                    AstDrawer.show(frame, AstDrawer.Direction.RIGHT,
+                            AstMessages.get("demo.drawer.w14-title"), w14Body, 360, null);
+                    AstDrawer.setBeforeCloseHandler(frame, new java.util.function.BooleanSupplier() {
+                        public boolean getAsBoolean() {
+                            if (vetoes[0] > 0) {
+                                vetoes[0]--;
+                                AstMessage.show(frame, AstMessage.MessageType.WARNING,
+                                        AstMessages.getFmt("demo.drawer.w14-veto", vetoes[0]));
+                                return false;
+                            }
+                            return true;
+                        }
+                    });
+                }})),
+                lbl(AstMessages.get("demo.drawer.w14-tip"))));
         return p;
     }
     /**
@@ -729,6 +855,24 @@ public final class FeedbackPages {
                     }).start();
                 }}),
                 lbl(AstMessages.get("demo.loading.fs-hint")))));
+
+        // ---- W14-T6 实景：service 一行式全屏加载。AstLoading.service(owner, text) 内部完成
+        //      FULLSCREEN 实例装配 + setGlassPane + showLoading（替换宿主既有 glassPane 且
+        //      不还原装配——调用方如需还原自行暂存，javadoc 写死；零全局登记，生命周期归调用方）；
+        //      防锁死——2.5 秒后返回实例 hideLoading() 收口 ----
+        p.add(section(AstMessages.get("demo.loading.w14-section"),
+                row(null,
+                trigger(AstMessages.get("demo.loading.w14-btn"), new Runnable() { public void run() {
+                    if (frame == null) return;
+                    final AstLoading svc = AstLoading.service(frame, AstMessages.get("demo.loading.w14-text"));
+                    new javax.swing.Timer(2500, new java.awt.event.ActionListener() {
+                        public void actionPerformed(java.awt.event.ActionEvent e) {
+                            ((javax.swing.Timer) e.getSource()).stop();
+                            svc.hideLoading();   // 调用方收口（anim.stop + setProgress(0) + 隐藏）
+                        }
+                    }).start();
+                }}),
+                lbl(AstMessages.get("demo.loading.w14-hint")))));
         return p;
     }
     /** 骨架屏页（AstSkeleton 批八统一件）：八型各一 + setActive 加载切换（200ms 交叉淡化）
@@ -812,6 +956,33 @@ public final class FeedbackPages {
         // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstProgressOverlay 为全屏进度遮罩
         //      （install 到 JLayeredPane 祖先、自动移除定时器），无构建期静态面板形态
         //      （豁免清单见 rollout 批 2 报告）----
+
+        // ---- W14-T6 实景：文案槽 + run 一行式。install(target, text) 幂等同句柄+文案更新；
+        //      Handle.setText 热更新文案（spinner 中心下方一行）；run(target, text, body)
+        //      执行任务体并 finally 自动卸载（异常路径同样卸载）----
+        p.add(section(AstMessages.get("demo.progress-overlay.w14-section"),
+                row(null, target,
+                    trigger(AstMessages.get("demo.progress-overlay.w14-install"), new Runnable() { public void run() {
+                        if (handle[0] != null) return;   // 幂等：已装则忽略
+                        handle[0] = AstProgressOverlay.install(target, AstMessages.get("demo.progress-overlay.w14-text"));
+                        javax.swing.Timer autoRemove = new javax.swing.Timer(3500, new java.awt.event.ActionListener() {
+                            public void actionPerformed(java.awt.event.ActionEvent e) {
+                                if (handle[0] != null && handle[0].isInstalled()) handle[0].remove();
+                                handle[0] = null;
+                            }
+                        });
+                        autoRemove.setRepeats(false);
+                        autoRemove.start();
+                    }}),
+                    trigger(AstMessages.get("demo.progress-overlay.w14-run"), new Runnable() { public void run() {
+                        // run = 同步便捷门面：任务体在调用线程（EDT）执行——短暂阻塞属 API 契约
+                        // （异步任务请用 install + Handle.remove，javadoc 写死）；finally 自动卸载
+                        AstProgressOverlay.run(target, AstMessages.get("demo.progress-overlay.w14-run-text"),
+                                new Runnable() { public void run() {
+                                    try { Thread.sleep(800); } catch (InterruptedException ignored) { }   // 模拟同步任务体
+                                }});
+                    }}),
+                    lbl(AstMessages.get("demo.progress-overlay.w14-hint")))));
         return p;
     }
     private static JComponent demoPopover() {
@@ -849,6 +1020,46 @@ public final class FeedbackPages {
         p.add(ShowcaseSections.themeCompare("AstPopover", new Supplier<JComponent>() {
             public JComponent get() { return popoverCompareUnit(); }
         }));
+
+        // ---- W14-T6 实景：虚拟锚 + open 事件三口。showPopover(锚, 区) 程序化弹到指定锚定区
+        //      （锚坐标系命中区——表格行内组件等无需入行布局；锚离层回落内部触发器锚定）；
+        //      addOpenChangeListener 回 true/false（所有翻转路径集中 fire）+ setOnShow/setOnHide ----
+        JPanel w14PopBody = new JPanel(new GridLayout(1, 1, 0, 4));
+        w14PopBody.setOpaque(false);
+        w14PopBody.add(lbl(AstMessages.get("demo.popover.w14-body")));
+        final AstPopover w14Pop = new AstPopover(AstMessages.get("demo.popover.w14-title"), w14PopBody,
+                AnimatedPopup.Direction.BELOW, AstMessages.get("demo.popover.w14-trigger"));
+        final JLabel popOpenEcho = lbl(AstMessages.get("demo.popover.w14-init"));
+        final java.util.function.Consumer<Boolean> onPopOpen = new java.util.function.Consumer<Boolean>() {
+            public void accept(Boolean openState) {
+                popOpenEcho.setText(AstMessages.getFmt("demo.popover.w14-echo",
+                        Boolean.valueOf(openState.booleanValue())));
+            }
+        };
+        w14Pop.addOpenChangeListener(onPopOpen);   // 强引用注册表（A5 快照广播逐监听器隔离）
+        w14Pop.setOnShow(new Runnable() { public void run() {
+            popOpenEcho.setText(AstMessages.get("demo.popover.w14-on-show"));   // open=true 同源钩子
+        } });
+        w14Pop.setOnHide(new Runnable() { public void run() {
+            popOpenEcho.setText(AstMessages.get("demo.popover.w14-on-hide"));   // open=false 同源钩子（含 dismiss 路径）
+        } });
+        AstButton w14PopShow = new AstButton(AstMessages.get("demo.popover.w14-show"), AstButton.Type.PRIMARY, false);
+        w14PopShow.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 虚拟锚：锚=本按钮、区=按钮 bounds 下半（弹层锚定按钮底缘而非触发器中心）
+                Rectangle area = new Rectangle(0, w14PopShow.getHeight() / 2,
+                        w14PopShow.getWidth(), w14PopShow.getHeight() / 2);
+                w14Pop.showPopover(w14PopShow, area);
+            }
+        });
+        AstButton w14PopHide = new AstButton(AstMessages.get("demo.popover.w14-hide"));
+        w14PopHide.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w14Pop.hidePopover(); }
+        });
+        p.add(section(AstMessages.get("demo.popover.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.popover.w14-tip"),
+                        row(null, w14Pop, w14PopShow, w14PopHide, popOpenEcho))
+        ));
         return p;
     }
     /**
@@ -902,6 +1113,31 @@ public final class FeedbackPages {
         p.add(section(AstMessages.get("demo.popconfirm.section2"),
                 row(null, normal)
         ));
+
+        // ---- W14-T6 实景：虚拟锚（与 Popover showPopover(anchor,area) 统一 SPI）。
+        //      showPopconfirm(锚, 区) 程序化把确认卡片弹到指定锚定区——组件本体无需入行布局
+        //      （表格行内「删除」按钮等场景）；锚离层回落内部触发件锚定 ----
+        // pc 组件本体不入窗（正是虚拟锚 SPI 适用形态）；虚拟锚弹层内确认/取消照常回调
+        final AstPopconfirm w14pc = new AstPopconfirm(AstMessages.get("demo.popconfirm.w14-msg"),
+                AstMessages.get("demo.popconfirm.w14-trigger"));
+        w14pc.setConfirmType(AstButton.Type.DANGER);
+        w14pc.setOnConfirm(new Runnable() {
+            public void run() { result[0].setText(AstMessages.get("demo.popconfirm.w14-confirmed")); }
+        });
+        w14pc.setOnCancel(new Runnable() {
+            public void run() { result[0].setText(AstMessages.get("demo.popconfirm.w14-cancelled")); }
+        });
+        AstButton w14pcHost = new AstButton(AstMessages.get("demo.popconfirm.w14-host"), AstButton.Type.DANGER, false);
+        w14pcHost.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 虚拟锚：锚=宿主按钮、区=按钮整格（卡片弹到按钮上方——Popconfirm 默认 ABOVE）
+                w14pc.showPopconfirm(w14pcHost, new Rectangle(w14pcHost.getSize()));
+            }
+        });
+        p.add(section(AstMessages.get("demo.popconfirm.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.popconfirm.w14-tip"),
+                        row(null, w14pcHost, result[0]))
+        ));
         p.add(ShowcaseSections.themeCompare("AstPopconfirm", new Supplier<JComponent>() {
             public JComponent get() { return popconfirmCompareUnit(); }
         }));
@@ -946,6 +1182,32 @@ public final class FeedbackPages {
         AstTooltip.attach(light, AstMessages.get("demo.tooltip.light-tip"), AnimatedPopup.Direction.BELOW, AstTooltip.Effect.LIGHT);
         p.add(section(AstMessages.get("demo.tooltip.dir-section"),
                 row(null, below, above, left, right, light)
+        ));
+
+        // ---- W14-T6 实景：manual 编程式提示。show(target, text) 直挂共享弹层（生命周期完全由
+        //      调用方控制——manual 显示期悬停不抢弹层、退出路径也让位）；hide() 全局收起并解除
+        //      manual 占用（悬停驱动自动恢复）；isShowing() = 共享弹层已挂载（含淡出期间）----
+        final AstButton w14manual = new AstButton(AstMessages.get("demo.tooltip.w14-target"));
+        AstTooltip.attach(w14manual, AstMessages.get("demo.tooltip.w14-hover-tip"));   // 同件兼悬停：互斥由 manual 占用保证
+        final JLabel tooltipEcho = lbl(AstMessages.get("demo.tooltip.w14-init"));
+        AstButton w14Show = new AstButton(AstMessages.get("demo.tooltip.w14-show"), AstButton.Type.PRIMARY, false);
+        w14Show.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstTooltip.show(w14manual, AstMessages.get("demo.tooltip.w14-manual-text"));
+                tooltipEcho.setText(AstMessages.get(AstTooltip.isShowing()
+                        ? "demo.tooltip.w14-shown" : "demo.tooltip.w14-init"));
+            }
+        });
+        AstButton w14Hide = new AstButton(AstMessages.get("demo.tooltip.w14-hide"));
+        w14Hide.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstTooltip.hide();   // 收起共享弹层（无论 manual 或悬停来源）
+                tooltipEcho.setText(AstMessages.get("demo.tooltip.w14-hidden"));
+            }
+        });
+        p.add(section(AstMessages.get("demo.tooltip.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tooltip.w14-tip"),
+                        row(null, w14manual, w14Show, w14Hide, tooltipEcho))
         ));
 
         // ---- 展示矩阵 rollout 批 2：明暗对照（balloon 内容气泡静态形态；balloon 为 attach 弹层内

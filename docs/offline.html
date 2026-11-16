@@ -1934,7 +1934,18 @@ closableAlert.close(() -&gt; {
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>close</td><td>关闭提示</td><td>Runnable onClosed</td><td>void</td></tr>
+<tr><td>addCloseListener</td><td>注册 × 关闭通知（W14-T5 多播，A5 弱引用；<strong>行为变化</strong>：× 为独立通知通路——程序 close 不通知；null 抛 IAE）</td><td>Runnable l</td><td>void</td></tr>
+<tr><td>removeCloseListener</td><td>注销关闭通知（未注册过 no-op）</td><td>Runnable l</td><td>void</td></tr>
 </table></div>
+<h2>关闭通知（W14-T5）</h2>
+<p><code>addCloseListener(Runnable)</code> / <code>removeCloseListener(Runnable)</code>（A5 弱引用多播；add(null) 抛 IAE；单监听异常隔离留痕 <code>[AstAlert] close listener threw: ...</code> 不阻断）：<strong>× 点击独立通知通路</strong>——<strong>行为变化（随 W14 CHANGELOG 声明）</strong>：原实现 × 硬编码 <code>close(() -&gt; {})</code> 会把程序回调覆盖清空（程序 <code>close(myCb)</code> 退场动画进行中点 × → myCb 永不执行），现改为广播 closeListener + 不触碰 <code>onClosed</code>；已在关闭流程时 × 由「重启退场动画 + 覆盖回调」改为 no-op（closing 守卫）。程序 <code>close(Runnable)</code> <strong>不发</strong> × 通知——两通路互不串扰。匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。</p>
+<pre><code>import org.swelement.ui.AstAlert;
+
+AstAlert alert = new AstAlert(AstAlert.Type.WARNING, "后台同步中", "同步进行中", true);   // closable=true
+final Runnable onClose = new Runnable() {
+    public void run() { System.out.println("用户点了 ×"); }   // × 通知通路（程序 close 不触发）
+};
+alert.addCloseListener(onClose);   // onClose 须保持外部引用（A5 弱引用纪律）</code></pre>
 <div class="page" id="page_components_anchor"><h1>Anchor 锚点导航</h1>
 <p>长滚动页的纵向锚点条（批四十八，AntD Anchor 对齐）：锚点列表（点击滚目标入视）+</p>
 <p>滚动联动高亮（视口顶越过哪枚目标，哪枚锚点亮起 primary + 加粗）。参数文档页 /</p>
@@ -1970,6 +1981,8 @@ anchor.bind(scrollPane);   // 挂视口监听（滚动联动激活；未 bind �
 <tr><td><code>bind(JScrollPane)</code> / <code>unbind()</code></td><td>视口监听挂/解（bind null IAE；幂等）</td></tr>
 <tr><td><code>setActive(JComponent)</code> / <code>getActive()</code></td><td>手动激活（面板外清除）/ 当前激活目标</td></tr>
 <tr><td><code>getAnchorCount()</code></td><td>锚点数</td></tr>
+<tr><td><code>scrollTo(int index)</code></td><td>编程滚动到锚点（W14-T4；bind 后直落视口坐标+激活该锚点；越界 IOOBE 附值）</td></tr>
+<tr><td><code>scrollToAnchor(JComponent)</code></td><td>反向定位目标组件所在锚点并滚动（W14-T4；未知目标 no-op 不抛；null 安全；未 bind 退化 scrollRectToVisible）</td></tr>
 </table>
 <h2>AnchorItem schema</h2>
 <p><code>new AnchorItem(label, target)</code>——标签空白 IAE、目标 null IAE。</p>
@@ -1980,6 +1993,24 @@ anchor.bind(scrollPane);   // 挂视口监听（滚动联动激活；未 bind �
 <li>无 hover 悬浮卡。</li>
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstAnchor</code></p></div>
+<h2>编程滚动（W14-T4）</h2>
+<p><code>scrollTo(int index)</code>：编程滚动到锚点（bind 后 <code>viewport.setViewPosition</code> 直落视口坐标——目标顶 − THRESHOLD 钳制 [0, 视图高−视口高]，确定性优于 scrollRectToVisible 的交集中止语义；落位后激活该锚点；越界 IOOBE 消息附值）。<code>scrollToAnchor(JComponent target)</code>：反向定位——按目标组件找锚点并滚动（未知目标 no-op 不抛；null 安全；未 bind 退化为目标 <code>scrollRectToVisible</code>，与点击路径同式）。</p>
+<pre><code>import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import org.swelement.ui.AstAnchor;
+
+JPanel basicPanel = new JPanel();
+JPanel paramPanel = new JPanel();
+JPanel longPage = new JPanel(new java.awt.BorderLayout());
+longPage.add(basicPanel, java.awt.BorderLayout.NORTH);
+longPage.add(paramPanel, java.awt.BorderLayout.CENTER);
+JScrollPane scrollPane = new JScrollPane(longPage);
+AstAnchor anchor = new AstAnchor(
+        new AstAnchor.AnchorItem("基本信息", basicPanel),
+        new AstAnchor.AnchorItem("参数明细", paramPanel));
+anchor.bind(scrollPane);
+anchor.scrollTo(1);                 // 编程滚动到第 2 个锚点 + 激活（越界 IOOBE）
+anchor.scrollToAnchor(basicPanel);  // 反向定位：滚回「基本信息」所在锚点（未知目标 no-op）</code></pre>
 <div class="page" id="page_components_andonboard"><h1>AndonBoard 安灯看板</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）：<strong>安灯看板</strong>——新场景件（批十七），工位异常呼叫（设备故障/质量异常/物料短缺/求助）的状态流转面板：统计头（四状态计数）+ 呼叫行列表（类型/状态双 tag + 行内响应/解决/升级）+ 流转 API（非法迁移拒绝）。聚合：壳 = AstCard、标签 = AstTag、空态 = AstEmpty。</p>
 <h2>快速开始</h2>
@@ -2353,7 +2384,24 @@ avatar.setBadgeDot(true);   // 红点模式（不显示数字）</code></pre>
 <tr><td>AstAvatar</td><td>图片头像（占位底随主题 fillBase）</td><td>ImageIcon icon, int size, int shape</td><td>—</td></tr>
 <tr><td>setBadgeCount</td><td>设置角标未读数（0 隐藏角标）</td><td>int n</td><td>void</td></tr>
 <tr><td>setBadgeDot</td><td>设置角标红点模式</td><td>boolean b</td><td>void</td></tr>
+<tr><td>setText</td><td><strong>运行时改文本（W14-T1 解封——不可变契约破，CHANGELOG 声明）</strong>；null 归一空串，取前 2 字符口径不变</td><td>String text</td><td>void</td></tr>
+<tr><td>getText</td><td>当前文本（构造器/setText 归一后的非 null 值）</td><td>—</td><td>String</td></tr>
+<tr><td>setIcon</td><td><strong>运行时换图标（W14-T1 解封）</strong>；null 切回文本模式；非 null 压过 text 绘制</td><td>ImageIcon icon</td><td>void</td></tr>
+<tr><td>getIcon</td><td>当前图标（null = 文本模式）</td><td>—</td><td>ImageIcon</td></tr>
+<tr><td>setFit</td><td>图片适配模式（W14-T1，仅图标模式）：CONTAIN 原尺寸居中（默认，既有口径零变化）/ COVER 等比放大铺满 + 沿形状路径裁剪；null 抛 IAE</td><td>Fit fit</td><td>void</td></tr>
+<tr><td>getFit</td><td>当前适配模式</td><td>—</td><td>Fit</td></tr>
 </table></div>
+<h2>运行时改文本 / 图标 / 适配（W14-T1）</h2>
+<p><strong>行为变化（不可变契约破，随 W14 CHANGELOG 声明）</strong>：<code>text</code> / <code>icon</code> 此前构造后不可变，现解封为运行时可改——<code>setText(String)</code>（null 归一空串；取前 2 字符口径不变）、<code>setIcon(ImageIcon)</code>（null 切回文本模式；非 null 压过 text 绘制）；<code>setFit(Fit)</code> 图片适配模式：<code>CONTAIN</code>（默认——图标原尺寸居中绘制，与改前逐位一致）/ <code>COVER</code>（等比放大铺满、沿圆形/方形形状路径裁剪；null 抛 IAE；text 模式不受影响）。<code>getText()</code> / <code>getIcon()</code> / <code>getFit()</code> 配对访问器。paint 路径现读无缓存，setter 仅同步 repaint——重绘即时生效。</p>
+<pre><code>import javax.swing.ImageIcon;
+import org.swelement.ui.AstAvatar;
+
+AstAvatar avatar = new AstAvatar('S', AstAvatar.SIZE_DEFAULT, AstAvatar.CIRCLE);
+avatar.setText("W14");                        // 运行时改文本（重绘即时生效）
+avatar.setIcon(new ImageIcon("photo.png"));   // 换图标（非 null 压过文本绘制）
+avatar.setFit(AstAvatar.Fit.COVER);           // 等比放大铺满 + 沿形状裁剪（默认 CONTAIN）
+avatar.setIcon(null);                         // null 切回文本模式
+String t = avatar.getText();                  // "W14"</code></pre>
 <div class="page" id="page_components_avatargroup"><h1>AvatarGroup 头像组</h1>
 <p>成员头像叠加横排（批五十二，AntD AvatarGroup 对齐）：后枚左压 40% 直径、</p>
 <p>fillBlank 描边环分隔，尾枚「+N」超出计数。班组 / 审批链 / 值班表的人员集合展示。</p>
@@ -2388,6 +2436,13 @@ group.setSize(40);           // 直径 24..48（默认 32）</code></pre>
 <li>上限无硬钳（业务自控——超 8 枚建议用 overflow）。</li>
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstAvatarGroup</code></p></div>
+<h2>成员全名提示（W14-T1）</h2>
+<p><code>setNameTooltipEnabled(boolean)</code>：开启后悬停成员头像弹<strong>全名</strong>提示（如「张三丰」，非头像单字「张」）——复用 AstTooltip 共享弹层/停驻延迟/移动即收起重计机制（读其注册口挂载，不自造浮层）；默认 false（零变化——无提示不弹层）；关闭走 <code>AstTooltip.detach</code> 收口。<code>isNameTooltipEnabled()</code> 回读。</p>
+<pre><code>import org.swelement.ui.AstAvatarGroup;
+
+AstAvatarGroup crew = new AstAvatarGroup();
+crew.addMembers("张三丰", "李四光", "王五");
+crew.setNameTooltipEnabled(true);   // 悬停成员 → 全名提示（默认 false 无提示）</code></pre>
 <div class="page" id="page_components_backtop"><h1>Backtop 回顶按钮</h1>
 <p>绑定滚动容器，纵向滚动超过阈值时浮现的圆形回顶钮（W1-3，AntD BackTop 对齐）。视觉与</p>
 <p>交互基座复用 <a href="floatbutton.md">AstFloatButton</a>（40px 圆底 + hover 放大 + 语义名）；本件</p>
@@ -5369,6 +5424,19 @@ AstDialog.show(frame, "导入确认", "开始导入", "取消", body, null, new 
 <li><strong>点遮罩关闭</strong>：<code>AstDialog.setDefaultDismissOnMaskClick(true)</code>（默认 false，模态保守）——点击卡片外遮罩区等价取消。</li>
 <li><strong>标题栏拖动</strong>：<code>AstDialog.setDefaultDragEnabled(true)</code>（默认 false）——按住标题栏拖动卡片，clamp 在遮罩区内。</li>
 </ul></div>
+<h2>关闭前拦截 veto（W14-T5）</h2>
+<p><code>setBeforeCloseHandler(Window owner, BooleanSupplier handler)</code> 统一 veto 契约（与 <code>AstDrawer.setBeforeCloseHandler</code> 同名 API 同语义，javadoc 互指；双参形态随 A3 静态家族——卡片存宿主 clientProperty 无实例句柄）：仅<strong>用户关闭路径</strong>征询——取消按钮 / × / Esc（GlassPane 通道）/ 点遮罩（含 alert 形态 Esc 退化确认）；确定按钮与 Enter 确认是主行动不征询。<code>getAsBoolean()</code> 返回 false 阻止本次关闭（弹窗保持显示），true 放行；handler 抛 RuntimeException 按阻止处理 + 单行留痕（A6 同口径）；<strong>程序 <code>close(owner[, resultCode])</code> 不征询不受拦</strong>（直达结算）；null 清除（默认）；拦截器<strong>随卡片生命周期</strong>——卡片关闭即失效，下次 show 默认无拦截（须对新卡重新设置，须在 show 后调用）。<strong>恰一次征询</strong>：Esc / 遮罩在带取消按钮形态下经委托分支只征询 1 次（评审修复轮 1 钉死——变异 F1 got 2 双红验证）。</p>
+<pre><code>import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstDialog;
+
+JFrame frame = new JFrame();
+JPanel body = new JPanel();
+AstDialog.show(frame, "编辑工单", body, null);   // 先 show（卡片挂宿主）再设拦截
+AstDialog.setBeforeCloseHandler(frame, new java.util.function.BooleanSupplier() {
+    public boolean getAsBoolean() { return false; }   // false = 阻止本次用户关闭（程序 close 不受拦）
+});
+AstDialog.setBeforeCloseHandler(frame, null);   // 清除拦截（默认）</code></pre>
 <div class="page" id="page_components_divider"><h1>Divider 分割线</h1>
 <p>区隔内容区域的分割线：支持水平/垂直方向、带文字（左/中/右对齐）与虚线模式。</p>
 <h2>基本用法</h2>
@@ -5508,6 +5576,18 @@ AstDrawer.show(frame, AstDrawer.Direction.BOTTOM, "高级设置", settingsPanel,
 <li><strong>焦点陷阱</strong>：抽屉打开后 Tab 循环限定抽屉卡内；关闭后还原宿主 policy。</li>
 <li><strong>边缘拖宽</strong>：<code>AstDrawer.setResizeEnabled(true)</code>（默认 false）——朝内容一侧边缘 4px 命中区（方向光标）拖拽调整宽/高，钳制 [240/160, 宿主 60%]。</li>
 </ul></div>
+<h2>关闭前拦截 veto（W14-T5）</h2>
+<p><code>setBeforeCloseHandler(Window owner, BooleanSupplier handler)</code> 与 <code>AstDialog.setBeforeCloseHandler</code> <strong>同名 API 同契约</strong>（javadoc 互指）：仅用户路径征询——× / Esc / 点遮罩（三者均汇入 <code>close(true)</code>；抽屉无取消按钮，单闸恰一次征询）；false 阻止本次关闭；<strong>程序 <code>close(owner)</code></strong>（→ <code>close(false)</code>）<strong>不征询不受拦</strong>且 <code>onClosed</code> 照常；null 清除（默认）；随卡片生命周期；异常按阻止 + 单行留痕；非 EDT 自动转 EDT。</p>
+<pre><code>import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstDrawer;
+
+JFrame frame = new JFrame();
+JPanel body = new JPanel();
+AstDrawer.show(frame, AstDrawer.Direction.RIGHT, "工序参数", body);   // 先 show 再设拦截
+AstDrawer.setBeforeCloseHandler(frame, new java.util.function.BooleanSupplier() {
+    public boolean getAsBoolean() { return false; }   // ×/Esc/遮罩均被拦；程序 close 直达
+});</code></pre>
 <div class="page" id="page_components_dropdown"><h1>Dropdown 下拉菜单</h1>
 <p>包装一个按钮作为触发器，点击展开 / 收起菜单项列表：PRIMARY 按钮 + 右置矢量下拉</p>
 <p>caret，菜单行高 32px、行间 1px 分隔线、hover 主色淡染高亮。8 项以内显示为纯列表，</p>
@@ -7570,6 +7650,14 @@ int spinner = loader.getSpinnerSize();      // 当前指示器外径</code></pre
 <tr><td>getOverlayAlpha</td><td>当前遮罩透明度（0.0–1.0，淡入淡出过程中间值）</td><td>无</td><td>float</td></tr>
 </table>
 <p>自检：java -ea -cp out org.swelement.ui.AstLoading</p></div>
+<h2>service 一行式全屏加载（W14-T6）</h2>
+<p><code>AstLoading.service(Component owner, String text)</code>：文档用法单行化——内部完成 FULLSCREEN 实例装配 + <code>setGlassPane</code> + <code>showLoading</code>，返回实例供调用方 <code>hideLoading()</code> 收口（<code>anim.stop</code> + <code>setProgress(0)</code> 后隐藏）。<strong>宿主既有 glassPane 被替换且 hideLoading 不还原装配</strong>（调用方如需还原自行暂存，javadoc 写死）；零全局登记（生命周期归调用方）；owner 为 null 或不在任何窗口层级中抛 IAE。</p>
+<pre><code>import javax.swing.JFrame;
+import org.swelement.ui.AstLoading;
+
+JFrame frame = new JFrame();
+AstLoading loading = AstLoading.service(frame, "正在同步产线数据…");   // 装配 + 挂 glassPane + 显示
+loading.hideLoading();   // 调用方收口</code></pre>
 <div class="page" id="page_components_markdown"><h1>Markdown 渲染器</h1>
 <p>零依赖 markdown 富文本渲染（AI 组件族 2/4）：LLM 回复的常用 markdown 子集 → Swing 富文本展示，JTextPane + StyledDocument 组合实现（自动换行、可选中文本），明暗主题全量映射 token。</p>
 <h2>基本用法</h2>
@@ -7957,6 +8045,17 @@ menu.addMenuItem("首页", () -&gt; {
 <ul>
 <li><strong>子菜单 hover 延迟展开</strong>（横向模式）：悬停带子菜单的父项停驻 <code>getDelayMenuOpen()</code>（默认 300ms）自动展开；命中变化/移出/点击即取消（扫过不误开）。点击父项仍即时展开。</li>
 </ul></div>
+<h2>动态增删与项级禁用（W14-T4）</h2>
+<p><code>removeMenuItem(int index)</code>：删项（越界 IOOBE 附值）——hover/expand 通道键缓存重建、<strong>已展开子菜单全部收起</strong>（expand 通道按索引命名，平移语义不保——收起最稳）、active 映射同步（删选中之前项前移 / 删选中项本身清除）。<code>clearMenuItems()</code>：清空 + active 清除 + 容器 AccessibleName 清名（空表幂等 no-op）。<code>setItemEnabled(int, boolean)</code> / <code>isItemEnabled(int)</code>：项级禁用（越界 IOOBE）——禁用行<strong>鼠标点击不可触发</strong>（触发路径仅 mousePressed 已门控；程序化 <code>setActive</code> / 键盘高亮不阻断），墨色走禁用灰显（light 保留历史值，dark 派生 ≥4.5 对比度），选中态保持高亮优先。</p>
+<pre><code>import org.swelement.ui.AstMenu;
+
+AstMenu menu = new AstMenu();
+menu.addMenuItem("生产看板", null);
+menu.addMenuItem("质量分析", null);
+menu.addMenuItem("设备台账", null);
+menu.setItemEnabled(1, false);   // 项级禁用：该行点击不可触发（isItemEnabled(1) == false）
+menu.removeMenuItem(0);          // 删首项：其余项前移、active 映射同步、已展开子菜单全收
+menu.clearMenuItems();           // 清空 + active 清除 + AccessibleName 清名</code></pre>
 <div class="page" id="page_components_message"><h1>Message 全局消息</h1>
 <p>顶部居中的轻量 Toast：<code>AstMessage</code> 为纯静态门面，不拦截后台操作，默认 3 秒自动关闭。</p>
 <p>宿主是屏幕级窗口（挂在 owner 所在屏幕而非 owner 的 JLayeredPane），位置一律屏幕坐标</p>
@@ -8032,10 +8131,21 @@ int visible = AstMessage.getVisibleCount(frame);  // 当前可见条数（排队
 <tr><td>info / success / warning / error</td><td>类型化门面（全局版，自动解析活动窗口）</td><td>String text</td><td>void</td></tr>
 <tr><td>setMaxVisible</td><td>每 owner 可见上限（≤ 0 抛 IAE；仅影响之后的 show）</td><td>int max</td><td>void</td></tr>
 <tr><td>getVisibleCount</td><td>该 owner 当前可见条数（不含排队项）</td><td>Window owner</td><td>int</td></tr>
+<tr><td>close</td><td>按 key 关闭单条（W14-T5；hide 走自动到期同一收口链——计时器停+退场动画+移表/重排；已关 key 再关 / 未知 key 均 no-op 不误伤）</td><td>Window owner, String key</td><td>void</td></tr>
+<tr><td>closeAll</td><td>全清该 owner 可见条目（W14-T5；超限排队项不动 FIFO 保持）；无参版解析活动窗口（null IAE）</td><td>Window owner ／ 无参</td><td>void</td></tr>
 </table>
-<p>无手动关闭 API（移除路径只有自动到期定时器）；需要手动关闭或四角定位请用</p>
+<p>手动关闭见下节（W14-T5 <code>close(owner,key)</code> / <code>closeAll(owner)</code>——按 key 恰关单条或全清可见条目）；需要四角定位请用</p>
 <p>AstNotification，需要用户确认的模态反馈用 AstMessageBox。</p>
 <p>自检：java -ea -cp out org.swelement.ui.AstMessage</p></div>
+<h2>按 key 关闭（W14-T5）</h2>
+<p><code>show(...)</code> 五参重载末参 <code>key</code>（非空时与编程关闭关联；同 owner 同 key 合并语义不变）；<code>close(Window owner, String key)</code> 恰关该 owner 下带此 key 的可见条目（已关 key 再关 / 未知 key 均 no-op 不误伤）；<code>closeAll(Window owner)</code> 全清该 owner <strong>可见</strong>条目（超限排队项不动——FIFO 保持，槽位空出后仍按原参数弹出）；<code>closeAll()</code> 活动窗口便捷口径（解析为 null 时 IAE）。</p>
+<pre><code>import javax.swing.JFrame;
+import org.swelement.ui.AstMessage;
+
+JFrame frame = new JFrame();
+AstMessage.show(frame, AstMessage.MessageType.INFO, "导出任务完成", 10000, "demo-job-done");   // 第 5 参 key 关联
+AstMessage.close(frame, "demo-job-done");   // 恰关带 key 单条（未知/已关 key no-op 不误伤）
+AstMessage.closeAll(frame);                 // 全清可见条目（排队项 FIFO 不动）</code></pre>
 <div class="page" id="page_components_messagebox"><h1>MessageBox 消息盒子</h1>
 <p>简化版对话框：<code>AstMessageBox</code> 为纯静态门面——类型图标（28px 矢量）+ 正文消息的弹层，</p>
 <p>只有 alert（提示，单确定按钮）与 confirm（确认，确定 / 取消双按钮）两种风格。底层</p>
@@ -8098,9 +8208,24 @@ AstMessageBox.confirm(frame, AstMessageBox.MessageBoxType.WARNING, "删除后不
 <tr><td>confirm</td><td>确认框（QUESTION 类型，双按钮）</td><td>Window owner, String message, ConfirmCallback cb</td><td>void</td></tr>
 <tr><td>confirm</td><td>确认框（指定类型）</td><td>Window owner, MessageBoxType type, String message, ConfirmCallback cb</td><td>void</td></tr>
 <tr><td>makeIconPanel</td><td>类型图标面板（导出 / 自定义布局复用）</td><td>MessageBoxType t</td><td>JComponent</td></tr>
+<tr><td>prompt</td><td>输入式消息框（W14-T5，QUESTION 类型 + 空初始值；确定携输入文本，取消/×/Esc 走 onCancel〔default 空实现〕）</td><td>Window owner, String message, PromptCallback cb</td><td>void</td></tr>
+<tr><td>prompt</td><td>输入式消息框（W14-T5，QUESTION + 初始值；null 按空串）</td><td>Window owner, String message, String inputValue, PromptCallback cb</td><td>void</td></tr>
+<tr><td>prompt</td><td>输入式消息框（W14-T5 全参：标题/图标随 type 派生——不带独立 title 参，复用 confirm 卡片形态）</td><td>Window owner, MessageBoxType type, String message, String inputValue, PromptCallback cb</td><td>void</td></tr>
 </table>
 <p><code>AstDialog.close(owner)</code> 可编程式关闭当前消息框（A3）——消息框即 AstDialog 卡片。</p>
 <p>自检：java -ea -cp out org.swelement.ui.AstMessageBox</p></div>
+<h2>prompt 输入式消息框（W14-T5）</h2>
+<p><code>prompt(...)</code>（ElMessageBox.prompt 对应物）：<strong>复用 confirm 卡片形态</strong>（标题/图标随 type 派生——不带独立 title 参；正文与输入框组装共用 buildBody，正文下挂 <code>AstInput</code>）。三参 <code>prompt(owner, message, cb)</code>（QUESTION + 空初始值）/ 四参 <code>prompt(owner, message, inputValue, cb)</code> / 全参 <code>prompt(owner, type, message, inputValue, cb)</code>。确定 → <code>PromptCallback.onConfirm(输入框当前文本)</code>（非 null 可为空串——V1 不做校验）；取消 / × / Esc → <code>onCancel()</code>（default 空实现可省）。owner / type / message / cb 为 null 抛 IAE。</p>
+<pre><code>import javax.swing.JFrame;
+import org.swelement.ui.AstMessageBox;
+
+JFrame frame = new JFrame();
+AstMessageBox.prompt(frame, "请输入新批次号", "W1024", new AstMessageBox.PromptCallback() {
+    public void onConfirm(String inputValue) {
+        System.out.println("新批次号 " + inputValue);   // 确定按钮：携带输入框当前文本
+    }
+    // onCancel() default 空实现（取消 / × / Esc 路径）
+});</code></pre>
 <div class="page" id="page_components_modelstatus"><h1>ModelStatus 模型推理状态指示器</h1>
 <p>LLM 调用生命周期的单行自绘小件（AI 组件族 4/4）：左 10px 状态区 + 右 i18n 文案，五状态全覆盖——IDLE（灰点）/ THINKING（三点弹跳）/ STREAMING（primary 实心点 + 实时统计行）/ DONE（success ✓ + 思考时长摘要）/ ERROR（danger ✗ + 重试提示）。高度随 Density 控件档联动（紧凑 24 / 默认 28 / 宽松 32）。</p>
 <h2>基本用法</h2>
@@ -8221,6 +8346,15 @@ AstNotification.show(frame, AstNotification.NotificationType.INFO, "批次交接
         new Runnable() { public void run() {   // onClick：点正文触发并关闭卡片（×/超时不触发）
             System.out.println("打开交接详情（onClick）");
         }});</code></pre></div>
+<h2>key 关联单条关闭（W14-T5）</h2>
+<p><code>show(...)</code> 九参全参入口（<strong>第 9 参 <code>key</code></strong>，其余重载逐级委托——4/5/6/7/8 参签名零改动）：非空 key 与 <code>dismiss(Window, String)</code> 关联；<strong>无 Message 式 key 合并</strong>（同 key 多次 show 各自成条，javadoc 写死）。<code>dismiss(owner, key)</code> 恰关该 key 的可见条目（同 key 可见多条全关；<strong>排队未显示项不受影响</strong>——FIFO 保持，显示后仍可按 key 关；<code>onClose</code> 照常；幂等再关 / 未知 key no-op 不误伤）。owner / key 为 null 抛 IAE。</p>
+<pre><code>import javax.swing.JFrame;
+import org.swelement.ui.AstNotification;
+
+JFrame frame = new JFrame();
+AstNotification.show(frame, AstNotification.NotificationType.SUCCESS, "数据同步完成", "同 key show 各自成条",
+        10000, AstNotification.Position.TOP_RIGHT, null, null, "demo-sync-done");   // 第 9 参 key
+AstNotification.dismiss(frame, "demo-sync-done");   // 恰关同 key 可见条（onClose 照常）</code></pre>
 <div class="page" id="page_components_pagination"><h1>Pagination 分页</h1>
 <p>当数据量过多时，使用分页分解数据。</p>
 <h2>基本用法</h2>
@@ -8258,12 +8392,25 @@ pagination.setPageSize(50);</code></pre>
 <tr><td>getTotalCount</td><td>获取总数据量</td><td>—</td><td>int</td></tr>
 <tr><td>setTotal</td><td>设置总数据量</td><td>int t</td><td>void</td></tr>
 <tr><td>getPageSize</td><td>获取每页数量</td><td>—</td><td>int</td></tr>
-<tr><td>setPageSize</td><td>设置每页数量</td><td>int s</td><td>void</td></tr>
+<tr><td>setPageSize</td><td>设置每页数量（<strong>W14-T3 行为变化</strong>：每次调用〔含同值〕重置回第 1 页并派发 size-change；页码监听不因重置触发）</td><td>int s</td><td>void</td></tr>
 <tr><td>getCurrentPage</td><td>获取当前页码</td><td>—</td><td>int</td></tr>
 <tr><td>setCurrentPage</td><td>设置当前页码</td><td>int v</td><td>void</td></tr>
 <tr><td>getTotalPages</td><td>获取总页数</td><td>—</td><td>int</td></tr>
 <tr><td>addPageChangeListener</td><td>添加页码变化监听器</td><td>IntConsumer l</td><td>void</td></tr>
+<tr><td>addPageSizeChangeListener</td><td>添加每页条数变化监听器（W14-T3；A5 弱引用多播——add(null) 抛 IAE、remove(null) 无操作；回调内 getCurrentPage() 已重置回 1）</td><td>IntConsumer l</td><td>void</td></tr>
+<tr><td>removePageSizeChangeListener</td><td>注销每页条数变化监听器（W14-T3）</td><td>IntConsumer l</td><td>void</td></tr>
 </table></div>
+<h2>每页条数变化事件（W14-T3）</h2>
+<p><code>addPageSizeChangeListener(IntConsumer)</code> / <code>removePageSizeChangeListener(...)</code>（A5 弱引用多播）：载荷 = 新每页条数。<strong>行为变化（随 W14 CHANGELOG 声明）</strong>：<code>setPageSize(int)</code> 此前不重置页号（越界页码可滞留），现<strong>每次调用（含同值）重置回第 1 页并派发 size-change</strong>——重置先于派发（回调内 <code>getCurrentPage()</code> 已为 1）；页码变更监听器<strong>不</strong>因重置触发（单一 size 通知）。</p>
+<pre><code>import org.swelement.ui.AstPagination;
+
+final AstPagination pager = new AstPagination(250, 10, 3);
+pager.addPageSizeChangeListener(new java.util.function.IntConsumer() {
+    public void accept(int size) {
+        System.out.println("size=" + size + " · page=" + pager.getCurrentPage());   // setPageSize(50) → "size=50 · page=1"
+    }
+});   // 监听器须保持外部引用（A5 弱引用纪律）——此处经 pager 强持亦可
+pager.setPageSize(50);   // 重置回第 1 页 + 派发 size-change（页码监听不触发）</code></pre>
 <div class="page" id="page_components_panel"><h1>Panel 主题安全面板</h1>
 <p>裸 Swing 组件接入 Ast* 体系的适配桥：裸 JPanel 不透明、用 L&amp;F 默认背景，暗色主题下是</p>
 <p>亮色补丁——包一层 AstPanel 即获得正确主题行为（透明/面板两模式）。</p>
@@ -8499,6 +8646,23 @@ new javax.swing.JPanel().add(pc);   // 组件尺寸 = 触发件尺寸，原位�
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstPopconfirm</code></p>
 <p>（spec：<code>docs/superpowers/specs/2026-10-26-popconfirm-design.md</code>）</p></div>
+<h2>虚拟锚（W14-T6）</h2>
+<p><code>showPopconfirm(JComponent anchor, Rectangle area)</code> 与 <code>AstPopover.showPopover(...)</code> <strong>统一 SPI</strong>（javadoc 互指）：程序化把确认卡片弹到指定锚定区——组件本体无需入行布局（表格行内「删除」按钮等场景）；默认 ABOVE（弹层整体在 area 上方 + 与 area 水平居中——坐标模式 show 对 positioner 落点整体 −shadowPad 的库内既有口径）；锚离层回落 <code>showPopconfirm()</code> 内部触发件锚定；已打开 no-op；null anchor/area 抛 IAE；虚拟锚弹层内确认/取消回调照常。</p>
+<pre><code>import java.awt.Rectangle;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstPopconfirm;
+
+JFrame frame = new JFrame();
+JButton rowDelete = new JButton("删除");
+JPanel canvas = new JPanel();
+canvas.add(rowDelete);
+frame.setContentPane(canvas);   // 锚须在窗口层级；AstPopconfirm 本体无需入行（虚拟锚场景）
+AstPopconfirm pc = new AstPopconfirm("确认删除该工序？", "（内置触发件）");
+pc.setOnConfirm(new Runnable() { public void run() { System.out.println("已删除"); } });
+pc.showPopconfirm(rowDelete, new Rectangle(rowDelete.getSize()));   // 弹到锚定区（默认 ABOVE）
+pc.hidePopconfirm();</code></pre>
 <div class="page" id="page_components_popover"><h1>Popover 气泡卡片</h1>
 <p>点击触发器（或悬停）后弹出的带标题卡片浮层。与 Tooltip 的区别：Popover 容纳富内容</p>
 <p>（任意 JComponent），默认点击触发、不随鼠标移开消失。卡片为浮层表面圆角卡：36px</p>
@@ -8577,6 +8741,26 @@ hoverPop.setTrigger(AstPopover.Trigger.HOVER);   // 默认为 CLICK</code></pre>
 <ul>
 <li><strong>延迟 token 化</strong>：hover 显示/隐藏延迟走主题 <code>getDelayPopoverShow()/getDelayPopoverHide()</code>（默认 200/120ms）；实例覆盖 <code>setShowDelay(int)</code> / <code>setHideDelay(int)</code>（负数抛 IAE）。</li>
 </ul></div>
+<h2>虚拟锚与 open 事件（W14-T6）</h2>
+<p><code>showPopover(JComponent anchor, Rectangle area)</code> <strong>虚拟锚</strong> SPI（与 <code>AstPopconfirm.showPopconfirm(...)</code> 统一，javadoc 互指）：程序化把卡片弹到指定锚定区——anchor 为逻辑锚（定位基准与上下文监听宿主，如表格行内组件）、area 为命中区（<strong>anchor 坐标系</strong>，覆盖 anchor 自身 bounds 作为弹出基准——组件无需入行布局）；已打开 no-op；锚不在窗口层级回落 <code>showPopover()</code> 内部触发器锚定；定位经 PopupPositioner（方向回退链 + 窗口内钳制同方向模式）；null anchor/area 抛 IAE。<code>addOpenChangeListener(Consumer&lt;Boolean&gt;)</code> / <code>removeOpenChangeListener(...)</code>：open 状态回调（true/false）——编程 show/hide、CLICK/HOVER、外部点击/Esc dismiss、虚拟锚路径<strong>集中 fire 各恰一次</strong>（重复 show/hide 无翻转不 fire；hidePopover 淡出中 dismiss 经 <code>if (open)</code> 守卫防双触发；add(null) IAE；快照广播逐监听器异常隔离留痕）。<code>setOnShow(Runnable)</code> / <code>setOnHide(Runnable)</code>：open 翻转钩子（null 清除；onHide 含 dismiss 路径）。</p>
+<pre><code>import java.awt.Rectangle;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.core.AnimatedPopup;
+import org.swelement.ui.AstPopover;
+
+JFrame frame = new JFrame();
+JButton rowBtn = new JButton("行内按钮");
+JPanel canvas = new JPanel();
+canvas.add(rowBtn);
+frame.setContentPane(canvas);   // 锚须在窗口层级；AstPopover 本体无需入行布局（虚拟锚场景）
+AstPopover pop = new AstPopover("工单详情", new JPanel(), AnimatedPopup.Direction.BELOW, "气泡卡片");
+pop.addOpenChangeListener(new java.util.function.Consumer&lt;Boolean&gt;() {
+    public void accept(Boolean open) { System.out.println("open=" + open); }   // 全部翻转路径集中 fire
+});
+pop.showPopover(rowBtn, new Rectangle(rowBtn.getSize()));   // 弹到指定锚定区（锚坐标系）
+pop.hidePopover();</code></pre>
 <div class="page" id="page_components_progress"><h1>Progress 进度条</h1>
 <p>用于展示操作进度，告知用户当前状态和预期。</p>
 <h2>基本用法</h2>
@@ -10576,6 +10760,21 @@ final java.util.function.Consumer&lt;Integer&gt; onStep = new java.util.function
     }
 };
 steps.addStepClickListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+<h2>切步事件与步骤描述（W14-T2）</h2>
+<p><code>addChangeListener(Consumer&lt;Integer&gt;)</code> / <code>removeChangeListener(...)</code>（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作）：切步事件<strong>载荷 = 新 current 索引</strong>（旧值业务侧自行持有）——<code>setCurrent</code> / ←/→ 键盘 / <code>next()</code> / <code>prev()</code> 多路汇入单点派发；匿名 lambda 请保持外部引用。<code>setStepDescription(int, String)</code> / <code>getStepDescription(int)</code>：标签下方 fontSmall 一行描述槽位（null 清除；越界抛 IndexOutOfBoundsException；<code>setSteps</code> 整表替换清空；任一步有描述时横向首选高自动追加描述行高；纵向/简洁风格同画）。</p>
+<pre><code>import java.util.Arrays;
+import org.swelement.ui.AstSteps;
+
+AstSteps steps = new AstSteps(Arrays.asList("创建工单", "派工确认", "完工回报"));
+steps.setStepDescription(0, "填写工单基础信息");   // 标签下方一行小字（null 清除）
+steps.setStepDescription(1, "班组长确认派工");
+final java.util.function.Consumer&lt;Integer&gt; onStepChange = new java.util.function.Consumer&lt;Integer&gt;() {
+    public void accept(Integer current) {
+        System.out.println("切步 → 当前索引 " + current);   // setCurrent(2) 打印 "切步 → 当前索引 2"
+    }
+};
+steps.addChangeListener(onStepChange);   // onStepChange 须保持外部引用（A5 弱引用纪律）
+steps.setCurrent(2);                     // 程序路切步 → 事件回新索引 2</code></pre>
 <div class="page" id="page_components_styledlabel"><h1>StyledLabel 富文本标签</h1>
 <p>对单行文本的任意区间应用前景色 / 背景色 / 粗体 / 下划线样式（WebLaF WebStyledLabel 风格），</p>
 <p>按区间分段渲染；无样式区间使用主题默认色。</p>
@@ -11212,6 +11411,30 @@ import java.util.List;
 AstTable monitor = new AstTable(new org.swelement.ui.AstTableColumn[]{new org.swelement.ui.AstTableColumn("设备", 160)});
 monitor.setRowFlashOnUpdate(true);
 monitor.setRows(new java.util.ArrayList&lt;Object[]&gt;());   // 换成你的实时行数据——变化行自动闪示</code></pre></div>
+<h2>门面展开与定位插行（W14-T3）</h2>
+<p>此前「程序化展开仅模型层 API」——W14-T3 起门面补齐：<code>setRowExpanded(int rawRow, boolean on)</code> / <code>expandAll()</code> / <code>collapseAll()</code> <strong>委托模型 treeExpanded 系统</strong>（语义与上文「树形层级」同口径：越界 IAE 附值、展开/收起变更清空选择、与 C7 详情行展开两套状态各归各；平表 expand/collapse no-op）。<code>insertRow(int rawRow, Object... values)</code> 平表定位插行：<strong>先校验后收口</strong>（null values / 长度不匹配 IAE、负位/越上界 IOOBE，全部先于收口——原子性）+ <strong>raw 键控状态平移</strong>（编辑覆盖层/脏行/撤销重做栈/格行底色墨全平移——undo 仍命中原实效值、新行不被误写；编辑中插入先收口编辑会话）；排序/筛选激活下落<strong>视图位</strong>（与 addRow 同管道自动成立）；<strong>树模式 IAE 拒绝</strong>（平表专用，同 moveRow V1 边界）。</p>
+<pre><code>import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+
+AstTable flat = new AstTable(new AstTableColumn[]{
+        new AstTableColumn("物料", 160), new AstTableColumn("数量", 90, AstTable.Align.RIGHT)});
+flat.addRow("工单-A", 10);
+flat.addRow("工单-C", 30);
+flat.insertRow(1, "工单-B", 20);   // 定位插行：新行落位 1、原行顺移（raw 键控状态全平移）</code></pre>
+<pre><code>import java.util.Arrays;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTableColumn;
+import org.swelement.ui.AstTableModel;
+
+AstTableColumn[] cols = {
+        new AstTableColumn("物料", 160), new AstTableColumn("数量", 90, AstTable.Align.RIGHT)};
+AstTableModel model = new AstTableModel(Arrays.asList(cols));
+int root = model.addRow(-1, new Object[]{"成品-整机", 1});
+model.addRow(root, new Object[]{"部件-主板", 2});
+AstTable table = new AstTable(model);   // 默认全收起（视图 = 根集）
+table.setRowExpanded(root, true);       // 门面三委托（W14-T3）：同 model.setRowExpanded
+table.expandAll();
+table.collapseAll();</code></pre>
 <div class="page" id="page_components_tabs"><h1>Tabs 标签页</h1>
 <p>分隔内容上有关联但属于不同类别的数据集合。</p>
 <h2>基本用法</h2>
@@ -11320,6 +11543,21 @@ final java.util.function.Consumer&lt;Integer&gt; onTab = new java.util.function.
     }
 };
 tabs.addTabClickListener(onTab);   // onTab 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+<h2>标题 setter 与离开前拦截（W14-T4）</h2>
+<p><code>setTabTitle(int index, String title)</code>：运行时改写页签标题（越界 IAE 附值，checkTabIndex 家族口径）——指示条宽随新文字重排（新文字宽 + IND_EXTRA）、命中几何实时计算无缓存（改非选中页标题 → 前驱变宽 → 指示条 x 按新几何重排）。<code>setBeforeLeaveListener(java.util.function.Predicate&lt;Integer&gt; l)</code>：切页拦截器——入参 = 目标页索引，返回 false 否决本次切页（selected/cards/动画/change 事件全部不动）。<strong>三入口统一拦截</strong>（行为声明见 CHANGELOG）：编程 <code>setSelectedIndex</code> / 键盘方向键（keyPressed→moveActive）/ 点击表头——单点收口于 <code>setSelectedIndex</code> 的「范围/同序守卫之后、状态变更之前」；<strong>× 关闭是独立通路不受拦</strong>（<code>removeTab</code> 直达，结构性不征询）；同序（i==selected）与越界不征询（非「离开」语义）；null 清除（默认放行）。</p>
+<pre><code>import javax.swing.JPanel;
+import org.swelement.ui.AstTabs;
+
+AstTabs tabs = new AstTabs();
+tabs.addTab("总览", new JPanel());
+tabs.addTab("明细", new JPanel());
+tabs.addTab("受限页", new JPanel());
+tabs.setTabTitle(2, "审计报告");   // 运行时改标题（指示条宽/命中几何重排）
+tabs.setBeforeLeaveListener(new java.util.function.Predicate&lt;Integer&gt;() {
+    public boolean test(Integer target) {
+        return target &lt; 2;   // 第 3 页（索引 2）一律否决——三入口均被拦；× 关闭不征询
+    }
+});</code></pre>
 <div class="page" id="page_components_tag"><h1>Tag 标记</h1>
 <p>用于标记和选择。</p>
 <h2>基本用法</h2>
@@ -11807,6 +12045,22 @@ AstTooltip.attachDynamic(legend, point -&gt; "图例说明", org.swelement.core.
 <ul>
 <li><strong>延迟 token 化</strong>：显示延迟走主题 <code>getDelayTooltipShow()</code>（默认 300ms）；全局覆盖 <code>AstTooltip.setShowDelay(int)</code> / <code>resetShowDelay()</code>（负数抛 IAE）。</li>
 </ul></div>
+<h2>manual 编程式提示（W14-T6）</h2>
+<p><code>show(JComponent target, String text)</code>：手动显示提示——共享弹层直挂，<strong>生命周期完全由调用方控制</strong>（互斥契约：manual 显示期悬停宿主不抢弹层——schedule 与 show 双守卫；悬停退出路径〔mouseExited/mousePressed〕同样让位——不提前收起、不遗留互斥悬挂态）；<code>hide()</code> 收起共享弹层<strong>无论 manual 或悬停来源</strong>并解除 manual 占用（单例下 hide 即全局收起，之后悬停驱动自动恢复）；<code>isShowing()</code> = 共享弹层已挂载（含淡出动画期间——parent 非 null 即 true）。<code>show(null, …)</code> / <code>show(comp, null)</code> 抛 IAE；目标离层（不在窗口层级）静默忽略。五参 <code>attachDynamic(target, provider, dir, effect, anchor)</code> 由包私有提 <strong>public</strong>（四参公开版本本就委托它——provider 动态文案 + 方位 + 效果 + 锚定矩形全量自定义；provider null 抛 IAE）。</p>
+<pre><code>import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstTooltip;
+
+JFrame frame = new JFrame();
+JButton save = new JButton("保存");
+JPanel canvas = new JPanel();
+canvas.add(save);
+frame.setContentPane(canvas);             // 目标须在窗口层级（离层目标 show 静默忽略）
+AstTooltip.attach(save, "悬停提示");      // 悬停驱动（同件可兼 manual——互斥由占用保证）
+AstTooltip.show(save, "手动提示");        // manual：生命周期由调用方控制（悬停不抢弹层）
+boolean showing = AstTooltip.isShowing(); // true（含淡出动画期间）
+AstTooltip.hide();                       // 全局收起（manual 占用解除，悬停自动恢复）</code></pre>
 <div class="page" id="page_components_tour"><h1>Tour 新手引导</h1>
 <p>步骤化遮罩高亮引导（批三十九）：半透明暗幕 + 目标组件周界圆角镂空 + 洞旁浮动</p>
 <p>说明卡（标题/描述/步号 + 上一步/下一步/完成导航）。复杂演示页与业务页的首次</p>
@@ -11859,6 +12113,21 @@ tour.start(javax.swing.SwingUtilities.getRootPane(stepOne));   // 由目标向�
 <li>无自动定位探测（目标由业务显式给）。</li>
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstTour</code></p></div>
+<h2>引导编程面（W14-T6）</h2>
+<p><code>goTo(int idx)</code>：跳步（<code>refreshStep</code> 单点——步卡/onStepChange/遮罩洞同步；越界 no-op，与 next/previous 边界静默同口径）。<code>start(JRootPane rootPane, int startIdx)</code>：指定起始步（越界/负值 IAE 附值；单参 <code>start(root)</code> 委托 startIdx=0 零变化）。<code>setOnStepChange(Consumer&lt;Integer&gt;)</code>：步下标回调（start〔含起始步〕/goTo/previous/next 全走 refreshStep 单点；null 清除）。<code>setShowClose(boolean)</code>：步卡 × 钮（AstCloseButton 直派监听 = 用户点击语义 → <code>end()</code> + onFinished；<strong>默认不挂</strong>——零变化）。<code>setMaskBlocking(boolean)</code> / <code>setTargetAreaClickable(boolean)</code> 洞内点击组合语义矩阵：<strong>false（默认）× 任意 = 洞内外均透传可点</strong>（批四十二 V2 零变化现状）；<strong>true × false（默认）= 遮罩全拦截、洞仅高亮</strong>（引导期防误操作）；<strong>true × true = 洞内恢复透传可点</strong>（暗幕仍拦——两开关互补）。判定式：<code>洞内 &amp;&amp; (!maskBlocking || targetAreaClickable)</code> → 透传。</p>
+<pre><code>import javax.swing.JRootPane;
+import org.swelement.ui.AstTag;
+import org.swelement.ui.AstTour;
+
+AstTag target = new AstTag("筛选区", AstTag.Type.INFO, false);
+AstTour tour = new AstTour(new AstTour.TourStep(target, "筛选", "按产线过滤工单列表"));
+tour.setOnStepChange(new java.util.function.Consumer&lt;Integer&gt;() {
+    public void accept(Integer idx) { System.out.println("当前步 " + idx); }   // start/goTo/next/previous 单点
+});
+tour.setShowClose(true);        // 步卡 × 钮（点击 = end + onFinished；默认不挂）
+tour.setMaskBlocking(true);     // 遮罩全拦截（默认 false 洞内外均透传）
+tour.setTargetAreaClickable(false);
+// tour.start(rootPane, 1);     // 指定起始步（越界/负值 IAE）；goTo(i) 跳步越界 no-op</code></pre>
 <div class="page" id="page_components_traceabilityview"><h1>TraceabilityView 批次追溯</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：MES「以批次为轴，向上看这批货由</p>
 <p>哪些来料 / 上工序层层构成」场景——上 60% <strong>谱系树</strong>（<a href="tree.md">AstTree</a>，</p>
@@ -12032,6 +12301,18 @@ AstTransfer tr = new AstTransfer(Arrays.&lt;AstTransfer.Item&gt;asList(
 List&lt;AstTransfer.Item&gt; fresh = Arrays.&lt;AstTransfer.Item&gt;asList(
         new AstTransfer.Item("n0", "JOB-2601"), new AstTransfer.Item("n1", "JOB-2602"));
 tr.setData(fresh);   // 原子替换：已选/勾选清空，change 回调不触发</code></pre></div>
+<h2>勾选回显与 move 解封（W14-T3）</h2>
+<p><code>moveToRight()</code> / <code>moveToLeft()</code> 公开编程穿梭（此前私有 moveRight/moveLeft 改名解封，实现体零改动）——与界面按钮<strong>同一实现同一通路</strong>（勾选集非空时移动并派发 change；无勾选 no-op 不刷新不派发）。<code>setCheckedKeys(Collection&lt;String&gt;)</code> 预置左端勾选：按 key 命中回显勾选 + 标题栏三态 INDETERMINATE（部分勾选）；<strong><code>getSelectedKeys()</code> 保持空、change 不触发</strong>（≠ <code>setSelectedKeys</code> 的右端内容预设且派发——勾选是「待穿梭」暂存态）；重复设置覆盖（先清后设）；无效 key 忽略；null 抛 IAE（同 setSelectedKeys 口径）；已选端 key 落 rightChecked。</p>
+<pre><code>import java.util.Arrays;
+import org.swelement.ui.AstTransfer;
+
+AstTransfer tr = new AstTransfer(Arrays.asList(
+        new AstTransfer.Item("k0", "需求评审"), new AstTransfer.Item("k1", "接口联调"),
+        new AstTransfer.Item("k2", "代码评审")));
+tr.setCheckedKeys(Arrays.asList("k0", "k2"));   // 预置勾选：标题栏三态；getSelectedKeys() 仍为空、change 不触发
+tr.moveToRight();                               // 勾选项右移（与按钮同一通路，change 照常派发；左勾选清空）
+tr.setCheckedKeys(Arrays.asList("k0", "k2"));   // 移回前先勾选右端项（move 不携带勾选态——右移后右端无勾选）
+tr.moveToLeft();                                // 右端勾选项移回（无勾选时 no-op 不派发）</code></pre>
 <div class="page" id="page_components_tree"><h1>Tree 树形控件</h1>
 <p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
 <p>层级数据导航控件：按深度优先序扁平化渲染 <code>TreeNode</code> 模型，每行带层级缩进与展开箭头，支持展开/折叠动画、单选、三态复选与节点样式定制。</p>
@@ -12185,6 +12466,18 @@ tree.expandAll();
 AstTree.TreeNode fresh = new AstTree.TreeNode("CNC-500");
 tree.appendChild(line1, fresh);   // 展开父下新子即时可见
 tree.removeNode(fresh);           // 移除（含子树）；兄弟展开态按节点身份保留</code></pre></div>
+<h2>搜索过滤（W14-T3）</h2>
+<p><code>filter(String keyword)</code> / <code>setFilter(java.util.function.Predicate&lt;String&gt; p)</code> 搜索过滤：命中节点的<strong>完整路径自动展开呈现</strong>（呈现层展开——不改节点 <code>expanded</code> 字段；无命中子树整枝滤除；无命中 → 零可见行）；谓词口同管道（对节点 label 测试）。清除口径：<code>setFilter(null)</code> / <code>filter("")</code> / <code>filter(null)</code> 均全量恢复——恢复按<strong>既有展开态</strong>（过滤期间命中路径的展开是呈现层的，折叠节点本身仍占一行）；过滤激活下 <code>collapseAll()</code> 字段照翻但命中路径仍展开呈现。</p>
+<pre><code>import org.swelement.ui.AstTree;
+
+AstTree.TreeNode root = new AstTree.TreeNode("系统管理");
+AstTree.TreeNode users = new AstTree.TreeNode("用户管理");
+users.addChild(new AstTree.TreeNode("管理员"));
+users.addChild(new AstTree.TreeNode("访客"));
+root.addChild(users);
+AstTree tree = new AstTree(root);   // 默认全收起
+tree.filter("管理员");               // 命中路径自动展开呈现：系统管理 → 用户管理 → 管理员（3 行可见；访客整枝滤除）
+tree.filter("");                    // 清除 → 全量恢复（按既有展开态：收起）</code></pre>
 <div class="page" id="page_components_treemap"><h1>Treemap 矩形树图</h1>
 <p>squarify 算法（Bruls/Huizing/van Wijk）矩形树图：当前根经布局铺满绘制区（四周 element 间距</p>
 <p>留白），叶子面积 ∝ 值（常规树纵横比 ≤ 2；极端悬殊值不抛异常但不保证比例）；叶色 = 色板按</p>
@@ -13042,6 +13335,22 @@ int cur = wizard.getCurrentStep();      // 当前步索引（0 起）</code></pr
 <p>计数）、按钮状态（首步禁用上一步/末步文案「完成」）、步骤条复用同步、</p>
 <p>AccessibleName 最小语义、校验错误行（兜底/自定义文案、下一步成功与回退</p>
 <p>收起、像素与 AA 双主题）、双主题离屏绘制烟雾。</p></div>
+<h2>切步通知 / 跳步 / 重置（W14-T2）</h2>
+<p><code>addStepChangeListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeStepChangeListener(...)</code>（A5 弱引用多播，注册序触发；异常逐监听器隔离留痕）：回调 <code>(old, new)</code> 步索引——<code>next()</code> / <code>previous()</code> / 两按钮 / <code>setCurrentStep</code> / <code>reset</code> <strong>全走 showStep 单点</strong>（校验阻止与同值切换不触发）。<code>setCurrentStep(int)</code> 跳步<strong>不过 validator</strong>（javadoc 写死；拒绝态跳步仍成功；越界 IOOB；同值无操作；跳步同时收起错误行）。<code>reset()</code> 回步 0（经同一单点 → 通知照发 <code>(last, 0)</code>）+ 收起错误行 + 按钮态还原；<code>finishAction</code> 不在重置范围（业务侧自理）。<code>finish()</code> 完成后不自动重置——需要回步请调 <code>reset()</code>（W14-T7 勘误：javadoc 原句误指内部 <code>showStep(0)</code>）。</p>
+<pre><code>import javax.swing.JPanel;
+import org.swelement.ui.AstWizard;
+
+AstWizard wizard = new AstWizard();
+wizard.addStep("基本信息", new JPanel());
+wizard.addStep("确认提交", new JPanel());
+final java.util.function.BiConsumer&lt;Integer, Integer&gt; onStep = new java.util.function.BiConsumer&lt;Integer, Integer&gt;() {
+    public void accept(Integer oldIdx, Integer newIdx) {
+        System.out.println("切步 " + oldIdx + " → " + newIdx);   // reset() 后打印 "切步 1 → 0"
+    }
+};
+wizard.addStepChangeListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）
+wizard.setCurrentStep(1);               // 跳步：不过 validator（拒绝态同样成功）
+wizard.reset();                         // 回步 0：通知 (1, 0) + 收起错误行</code></pre>
 <div class="page" id="page_components_workorderreportpage"><h1>WorkOrderReportPage 工单报工台</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：MES「领一张工单、连班报工、收班</p>
 <p>看账」场景——三区上下（BorderLayout）：顶<strong>工单卡</strong>（<a href="descriptions.md">AstDescriptions</a></p>

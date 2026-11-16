@@ -533,6 +533,45 @@ public final class OtherPages {
         });
         p.add(row(null, targets));
         p.add(row(null, start, lbl(AstMessages.get("demo.tour.hint"))));
+
+        // ---- W14-T6 实景：引导编程面。goTo(i) 跳步（越界 no-op）；start(root, startIdx)
+        //      指定起始步（越界/负值 IAE）；setOnStepChange 回步下标（start/goTo/next/previous
+        //      经 refreshStep 单点）；setShowClose(true) 步卡挂 ×（直派 end+onFinished）；
+        //      setMaskBlocking(true)+setTargetAreaClickable(false) 组合：遮罩全拦截、洞仅高亮
+        //      （引导期防误操作）——语义矩阵见组件文档 ----
+        final AstTag g1 = new AstTag(AstMessages.get("demo.tour.w14-g1"), AstTag.Type.WARNING, false);
+        final AstTag g2 = new AstTag(AstMessages.get("demo.tour.w14-g2"), AstTag.Type.INFO, false);
+        JPanel w14Targets = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 16, 8));
+        w14Targets.setOpaque(false);
+        w14Targets.add(g1);
+        w14Targets.add(g2);
+        final AstTour w14tour = new AstTour(
+                new AstTour.TourStep(g1, AstMessages.get("demo.tour.w14-s1t"), AstMessages.get("demo.tour.w14-s1d")),
+                new AstTour.TourStep(g2, AstMessages.get("demo.tour.w14-s2t"), AstMessages.get("demo.tour.w14-s2d")));
+        final JLabel tourEcho = lbl(AstMessages.get("demo.tour.w14-init"));
+        w14tour.setOnStepChange(new java.util.function.Consumer<Integer>() {
+            public void accept(Integer idx) {
+                tourEcho.setText(AstMessages.getFmt("demo.tour.w14-echo", idx));
+            }
+        });
+        w14tour.setShowClose(true);          // 步卡 × 钮（点击 = end + onFinished）
+        w14tour.setMaskBlocking(true);       // 遮罩全拦截（默认 false 洞内外均透传——零变化口径）
+        w14tour.setTargetAreaClickable(false);
+        AstButton w14StartAt = new AstButton(AstMessages.get("demo.tour.w14-start-at"));
+        w14StartAt.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14tour.start(javax.swing.SwingUtilities.getRootPane((java.awt.Component) e.getSource()), 1);   // 第 2 步起
+            }
+        });
+        AstButton w14Go = new AstButton(AstMessages.get("demo.tour.w14-go"));
+        w14Go.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14tour.goTo(0);   // 跳回第 1 步（越界 no-op；onStepChange 回新下标）
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.tour.w14-tip"),
+                row(null, w14Targets),
+                row(null, w14StartAt, w14Go, tourEcho)));
         return p;
     }
     private static JComponent demoWatermark() {

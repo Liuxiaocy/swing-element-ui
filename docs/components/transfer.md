@@ -111,3 +111,20 @@ List<AstTransfer.Item> fresh = Arrays.<AstTransfer.Item>asList(
         new AstTransfer.Item("n0", "JOB-2601"), new AstTransfer.Item("n1", "JOB-2602"));
 tr.setData(fresh);   // 原子替换：已选/勾选清空，change 回调不触发
 ```
+
+## 勾选回显与 move 解封（W14-T3）
+
+`moveToRight()` / `moveToLeft()` 公开编程穿梭（此前私有 moveRight/moveLeft 改名解封，实现体零改动）——与界面按钮**同一实现同一通路**（勾选集非空时移动并派发 change；无勾选 no-op 不刷新不派发）。`setCheckedKeys(Collection<String>)` 预置左端勾选：按 key 命中回显勾选 + 标题栏三态 INDETERMINATE（部分勾选）；**`getSelectedKeys()` 保持空、change 不触发**（≠ `setSelectedKeys` 的右端内容预设且派发——勾选是「待穿梭」暂存态）；重复设置覆盖（先清后设）；无效 key 忽略；null 抛 IAE（同 setSelectedKeys 口径）；已选端 key 落 rightChecked。
+
+```java
+import java.util.Arrays;
+import org.swelement.ui.AstTransfer;
+
+AstTransfer tr = new AstTransfer(Arrays.asList(
+        new AstTransfer.Item("k0", "需求评审"), new AstTransfer.Item("k1", "接口联调"),
+        new AstTransfer.Item("k2", "代码评审")));
+tr.setCheckedKeys(Arrays.asList("k0", "k2"));   // 预置勾选：标题栏三态；getSelectedKeys() 仍为空、change 不触发
+tr.moveToRight();                               // 勾选项右移（与按钮同一通路，change 照常派发；左勾选清空）
+tr.setCheckedKeys(Arrays.asList("k0", "k2"));   // 移回前先勾选右端项（move 不携带勾选态——右移后右端无勾选）
+tr.moveToLeft();                                // 右端勾选项移回（无勾选时 no-op 不派发）
+```

@@ -160,3 +160,21 @@ AstDialog.show(frame, "导入确认", "开始导入", "取消", body, null, new 
 - **焦点陷阱**：对话框打开后 Tab/Shift-Tab 在卡片内循环（尾→首环绕），不再逃逸到遮罩下的底层控件；初始焦点=确认按钮（Enter 直接确认）。
 - **点遮罩关闭**：`AstDialog.setDefaultDismissOnMaskClick(true)`（默认 false，模态保守）——点击卡片外遮罩区等价取消。
 - **标题栏拖动**：`AstDialog.setDefaultDragEnabled(true)`（默认 false）——按住标题栏拖动卡片，clamp 在遮罩区内。
+
+## 关闭前拦截 veto（W14-T5）
+
+`setBeforeCloseHandler(Window owner, BooleanSupplier handler)` 统一 veto 契约（与 `AstDrawer.setBeforeCloseHandler` 同名 API 同语义，javadoc 互指；双参形态随 A3 静态家族——卡片存宿主 clientProperty 无实例句柄）：仅**用户关闭路径**征询——取消按钮 / × / Esc（GlassPane 通道）/ 点遮罩（含 alert 形态 Esc 退化确认）；确定按钮与 Enter 确认是主行动不征询。`getAsBoolean()` 返回 false 阻止本次关闭（弹窗保持显示），true 放行；handler 抛 RuntimeException 按阻止处理 + 单行留痕（A6 同口径）；**程序 `close(owner[, resultCode])` 不征询不受拦**（直达结算）；null 清除（默认）；拦截器**随卡片生命周期**——卡片关闭即失效，下次 show 默认无拦截（须对新卡重新设置，须在 show 后调用）。**恰一次征询**：Esc / 遮罩在带取消按钮形态下经委托分支只征询 1 次（评审修复轮 1 钉死——变异 F1 got 2 双红验证）。
+
+```java
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstDialog;
+
+JFrame frame = new JFrame();
+JPanel body = new JPanel();
+AstDialog.show(frame, "编辑工单", body, null);   // 先 show（卡片挂宿主）再设拦截
+AstDialog.setBeforeCloseHandler(frame, new java.util.function.BooleanSupplier() {
+    public boolean getAsBoolean() { return false; }   // false = 阻止本次用户关闭（程序 close 不受拦）
+});
+AstDialog.setBeforeCloseHandler(frame, null);   // 清除拦截（默认）
+```

@@ -399,6 +399,45 @@ public final class NavPages {
         p.add(caption(AstMessages.get("demo.wizard.section")));
         p.add(row(null, fixed(wizard, 640, 260)));
         p.add(row(null, echo, lbl(AstMessages.get("demo.wizard.hint"))));
+
+        // ---- W14-T2 实景：切步通知 (old,new) / 跳步（不过校验器）/ 重置。
+        //      addStepChangeListener 挂 showStep 单点——next/previous/按钮/setCurrentStep/reset
+        //      全走此路（校验阻止与同值不触发）；setCurrentStep 拒绝态也跳步成功（javadoc 写死）
+        //      并收起错误行；reset 回步 0（通知 (last,0)）+ 收起错误行 + 按钮态还原 ----
+        final AstWizard w14w = new AstWizard();
+        JPanel w14BodyA = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 8));
+        w14BodyA.setOpaque(false);
+        w14BodyA.add(lbl(AstMessages.get("demo.wizard.w14-body-a")));
+        JPanel w14BodyB = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 8));
+        w14BodyB.setOpaque(false);
+        w14BodyB.add(lbl(AstMessages.get("demo.wizard.w14-body-b")));
+        w14w.addStep(AstMessages.get("demo.wizard.w14-step-a"), w14BodyA);
+        w14w.addStep(AstMessages.get("demo.wizard.w14-step-b"), w14BodyB);
+        final JLabel wizStepEcho = lbl(AstMessages.get("demo.wizard.w14-echo-init"));
+        final java.util.function.BiConsumer<Integer, Integer> onWizStep = new java.util.function.BiConsumer<Integer, Integer>() {
+            public void accept(Integer oldIdx, Integer newIdx) {
+                wizStepEcho.setText(AstMessages.getFmt("demo.wizard.w14-echo", oldIdx, newIdx));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w14w.putClientProperty("demo.a5.wizardStep", onWizStep);
+        w14w.addStepChangeListener(onWizStep);
+        AstButton w14Jump = new AstButton(AstMessages.get("demo.wizard.w14-jump"));
+        w14Jump.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14w.setCurrentStep(1);   // 跳步：不过 validator（本例无校验器——拒绝态同样可跳）
+            }
+        });
+        AstButton w14Reset = new AstButton(AstMessages.get("demo.wizard.w14-reset"));
+        w14Reset.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14w.reset();   // 回步 0：经 showStep 单点 → 通知 (last, 0)
+            }
+        });
+        p.add(section(AstMessages.get("demo.wizard.w14-section"),
+                row(null, fixed(w14w, 520, 170)),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.wizard.w14-tip"),
+                        row(null, w14Jump, w14Reset, wizStepEcho))));
         return p;
     }
     private static JComponent demoAffix() {
@@ -448,7 +487,23 @@ public final class NavPages {
         duo.add(sp, BorderLayout.CENTER);
         duo.add(anchor, BorderLayout.EAST);
         p.add(row(null, fixed(duo, 720, 260)));
-        p.add(row(null, lbl(AstMessages.get("demo.anchor.hint"))));
+
+        // ---- W14-T4 实景：编程滚动。scrollTo(索引)（bind 后直落视口坐标+激活该锚点）；
+        //      scrollToAnchor(组件) 反向定位目标段（未知目标 no-op 不抛）----
+        AstButton w14Scroll = new AstButton(AstMessages.get("demo.anchor.w14-scroll"));
+        w14Scroll.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                anchor.scrollTo(2);   // 直落第 3 段（视口 y 钳制到底部）+ 底部锚点激活
+            }
+        });
+        AstButton w14Back = new AstButton(AstMessages.get("demo.anchor.w14-back"));
+        w14Back.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                anchor.scrollToAnchor(secs[0]);   // 反向定位回第 1 段 + 顶部锚点激活
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.anchor.w14-tip"),
+                row(null, w14Scroll, w14Back, lbl(AstMessages.get("demo.anchor.hint")))));
         return p;
     }
     private static JComponent demoMenu() {
@@ -476,6 +531,47 @@ public final class NavPages {
         p.add(ShowcaseSections.themeCompare("AstMenu", new Supplier<JComponent>() {
             public JComponent get() { return menuCompareUnit(); }
         }));
+
+        // ---- W14-T4 实景：动态增删 + 项级禁用。removeMenuItem 通道键缓存重建+已展开子菜单
+        //      全收+active 映射前移；setItemEnabled(false) 后该项鼠标点击不可触发（isItemEnabled
+        //      回读）；clearMenuItems 清空+active 清除+AccessibleName 清名 ----
+        final AstMenu w14m = new AstMenu();
+        w14m.addMenuItem(AstMessages.get("demo.menu.w14-m1"), null);
+        w14m.addMenuItem(AstMessages.get("demo.menu.w14-m2"), null);
+        w14m.addMenuItem(AstMessages.get("demo.menu.w14-m3"), null);
+        w14m.setActive(0);
+        final int[] w14Count = {3};   // demo 侧行数镜像（AstMenu 无条数查询）
+        final JLabel menuEditEcho = lbl(AstMessages.getFmt("demo.menu.w14-echo", 3));
+        AstButton w14Remove = new AstButton(AstMessages.get("demo.menu.w14-remove"));
+        w14Remove.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w14Count[0] == 0) return;
+                w14m.removeMenuItem(0);   // 删首项：其余项索引前移、active 同步映射
+                w14Count[0]--;
+                menuEditEcho.setText(AstMessages.getFmt("demo.menu.w14-echo", w14Count[0]));
+            }
+        });
+        AstButton w14Toggle = new AstButton(AstMessages.get("demo.menu.w14-toggle"));
+        w14Toggle.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w14Count[0] < 2) return;   // 至少两项才演示项级禁用
+                boolean now = !w14m.isItemEnabled(1);
+                w14m.setItemEnabled(1, now);   // 禁用行点击不触发（触发路径仅 mousePressed 已门控）
+                menuEditEcho.setText(AstMessages.get(now
+                        ? "demo.menu.w14-disabled" : "demo.menu.w14-enabled"));
+            }
+        });
+        AstButton w14Clear = new AstButton(AstMessages.get("demo.menu.w14-clear"));
+        w14Clear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14m.clearMenuItems();
+                w14Count[0] = 0;
+                menuEditEcho.setText(AstMessages.get("demo.menu.w14-cleared"));
+            }
+        });
+        p.add(section(AstMessages.get("demo.menu.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.menu.w14-tip"),
+                        row(null, fixed(w14m, 220, 110), w14Remove, w14Toggle, w14Clear, menuEditEcho))));
         // ---- 高级交互（2026-10-23 二期）提示节 ----
         p.add(section(AstMessages.get("demo.menu.advint-title"),
                 lbl(AstMessages.get("demo.menu.advint-hint"))));
@@ -574,6 +670,34 @@ public final class NavPages {
                     row(null, fixed(closable, 480, 150), restoreTabs, tabsCloseEcho))
         ));
 
+        // ---- W14-T4 实景：标题 setter + 离开前拦截。setTabTitle 运行时改写（指示条宽/命中
+        //      几何随新文字重排）；setBeforeLeaveListener 返回 false 否决切页——编程
+        //      setSelectedIndex / 键盘方向键 / 点击表头三入口统一拦截；× 关闭是独立通路不受拦
+        //      （行为声明见 CHANGELOG）----
+        final AstTabs w14t = new AstTabs();
+        w14t.addTab(AstMessages.get("demo.tabs.w14-t1"), lbl(AstMessages.get("demo.tabs.w14-b1")));
+        w14t.addTab(AstMessages.get("demo.tabs.w14-t2"), lbl(AstMessages.get("demo.tabs.w14-b2")));
+        w14t.addTab(AstMessages.get("demo.tabs.w14-t3"), lbl(AstMessages.get("demo.tabs.w14-b3")));
+        AstButton w14Rename = new AstButton(AstMessages.get("demo.tabs.w14-rename"));
+        w14Rename.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14t.setTabTitle(2, AstMessages.get("demo.tabs.w14-new-title"));   // 指示条宽重排
+            }
+        });
+        final JLabel tabsLeaveEcho = lbl(AstMessages.get("demo.tabs.w14-echo-init"));
+        w14t.setBeforeLeaveListener(new java.util.function.Predicate<Integer>() {
+            public boolean test(Integer target) {
+                boolean allow = target < 2;   // 第 3 页（索引 2）一律否决——三入口均被拦
+                tabsLeaveEcho.setText(AstMessages.getFmt(allow
+                        ? "demo.tabs.w14-allow" : "demo.tabs.w14-veto", target));
+                return allow;
+            }
+        });
+        p.add(section(AstMessages.get("demo.tabs.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tabs.w14-tip"),
+                        row(null, fixed(w14t, 420, 150), w14Rename, tabsLeaveEcho))
+        ));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照
         //     （AstTabs 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstTabs", new Supplier<JComponent>() {
@@ -645,6 +769,33 @@ public final class NavPages {
         p.add(ShowcaseSections.themeCompare("AstPagination", new Supplier<JComponent>() {
             public JComponent get() { return paginationCompareUnit(); }
         }));
+
+        // ---- W14-T3 实景：每页条数变化事件。setPageSize 每次调用（含同值）**重置回第 1 页**
+        //      并派发 size-change（行为变化——CHANGELOG 声明）；页码监听不因重置触发（单一
+        //      size 通知）；removePageSizeChangeListener 注销（add(null) IAE / remove(null) 无操作）----
+        final AstPagination w14pg = new AstPagination(250, 10, 3);
+        final JLabel pageSizeEcho = lbl(AstMessages.get("demo.pagination.w14-init"));
+        w14pg.addPageSizeChangeListener(new java.util.function.IntConsumer() {
+            public void accept(int size) {
+                // 回调内 getCurrentPage() 已重置回 1——重置先于派发（T3 钉口径）
+                pageSizeEcho.setText(AstMessages.getFmt("demo.pagination.w14-echo",
+                        Integer.valueOf(size), Integer.valueOf(w14pg.getCurrentPage())));
+            }
+        });
+        AstButton w14Size20 = new AstButton(AstMessages.get("demo.pagination.w14-size20"));
+        w14Size20.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14pg.setPageSize(20);
+            }
+        });
+        AstButton w14Size50 = new AstButton(AstMessages.get("demo.pagination.w14-size50"));
+        w14Size50.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14pg.setPageSize(50);
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.pagination.w14-tip"),
+                row(null, w14pg, w14Size20, w14Size50, pageSizeEcho)));
         return p;
     }
     /** 明暗对照单元（AstPagination 页）：200 条 · 每页 10 · 当前第 3 页。 */
@@ -851,6 +1002,35 @@ public final class NavPages {
                 row(null, fixed(vert, 200, 244)),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.steps.vert-tip"),
                     row(null, prevStep, nextStep, stepEcho))
+        ));
+
+        // ---- W14-T2 实景：切步事件 + 步骤描述槽位。addChangeListener 载荷=新 current 索引
+        //      （setCurrent/←→ 键盘/next/prev 全走单点派发）；setStepDescription 标签下方一行
+        //      小字描述（null 清除；setSteps 整表替换清空）----
+        final AstSteps w14s = new AstSteps(Arrays.asList(
+                AstMessages.get("demo.steps.w14-s1"), AstMessages.get("demo.steps.w14-s2"),
+                AstMessages.get("demo.steps.w14-s3")));
+        w14s.setStepDescription(0, AstMessages.get("demo.steps.w14-d1"));
+        w14s.setStepDescription(1, AstMessages.get("demo.steps.w14-d2"));
+        final JLabel stepsChangeEcho = lbl(AstMessages.get("demo.steps.w14-echo-init"));
+        final java.util.function.Consumer<Integer> onStepsChange = new java.util.function.Consumer<Integer>() {
+            public void accept(Integer cur) {
+                stepsChangeEcho.setText(AstMessages.getFmt("demo.steps.w14-echo", cur));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w14s.putClientProperty("demo.a5.stepsChange", onStepsChange);
+        w14s.addChangeListener(onStepsChange);
+        AstButton w14StepSet = new AstButton(AstMessages.get("demo.steps.w14-set"), AstButton.Type.PRIMARY, false);
+        w14StepSet.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14s.setCurrent(2);   // 程序路切步 → 切步事件回新索引（上方回显）
+            }
+        });
+        p.add(section(AstMessages.get("demo.steps.w14-section"),
+                row(null, w14s),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.steps.w14-tip"),
+                        row(null, w14StepSet, stepsChangeEcho))
         ));
 
         // ---- 展示矩阵 rollout 批 2：明暗对照

@@ -92,3 +92,20 @@ show 参数族（AstDrawer 无实例状态，全部经静态方法传入）：
 
 - **焦点陷阱**：抽屉打开后 Tab 循环限定抽屉卡内；关闭后还原宿主 policy。
 - **边缘拖宽**：`AstDrawer.setResizeEnabled(true)`（默认 false）——朝内容一侧边缘 4px 命中区（方向光标）拖拽调整宽/高，钳制 [240/160, 宿主 60%]。
+
+## 关闭前拦截 veto（W14-T5）
+
+`setBeforeCloseHandler(Window owner, BooleanSupplier handler)` 与 `AstDialog.setBeforeCloseHandler` **同名 API 同契约**（javadoc 互指）：仅用户路径征询——× / Esc / 点遮罩（三者均汇入 `close(true)`；抽屉无取消按钮，单闸恰一次征询）；false 阻止本次关闭；**程序 `close(owner)`**（→ `close(false)`）**不征询不受拦**且 `onClosed` 照常；null 清除（默认）；随卡片生命周期；异常按阻止 + 单行留痕；非 EDT 自动转 EDT。
+
+```java
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import org.swelement.ui.AstDrawer;
+
+JFrame frame = new JFrame();
+JPanel body = new JPanel();
+AstDrawer.show(frame, AstDrawer.Direction.RIGHT, "工序参数", body);   // 先 show 再设拦截
+AstDrawer.setBeforeCloseHandler(frame, new java.util.function.BooleanSupplier() {
+    public boolean getAsBoolean() { return false; }   // ×/Esc/遮罩均被拦；程序 close 直达
+});
+```

@@ -173,3 +173,23 @@ final java.util.function.Consumer<Integer> onStep = new java.util.function.Consu
 };
 steps.addStepClickListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 切步事件与步骤描述（W14-T2）
+
+`addChangeListener(Consumer<Integer>)` / `removeChangeListener(...)`（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作）：切步事件**载荷 = 新 current 索引**（旧值业务侧自行持有）——`setCurrent` / ←/→ 键盘 / `next()` / `prev()` 多路汇入单点派发；匿名 lambda 请保持外部引用。`setStepDescription(int, String)` / `getStepDescription(int)`：标签下方 fontSmall 一行描述槽位（null 清除；越界抛 IndexOutOfBoundsException；`setSteps` 整表替换清空；任一步有描述时横向首选高自动追加描述行高；纵向/简洁风格同画）。
+
+```java
+import java.util.Arrays;
+import org.swelement.ui.AstSteps;
+
+AstSteps steps = new AstSteps(Arrays.asList("创建工单", "派工确认", "完工回报"));
+steps.setStepDescription(0, "填写工单基础信息");   // 标签下方一行小字（null 清除）
+steps.setStepDescription(1, "班组长确认派工");
+final java.util.function.Consumer<Integer> onStepChange = new java.util.function.Consumer<Integer>() {
+    public void accept(Integer current) {
+        System.out.println("切步 → 当前索引 " + current);   // setCurrent(2) 打印 "切步 → 当前索引 2"
+    }
+};
+steps.addChangeListener(onStepChange);   // onStepChange 须保持外部引用（A5 弱引用纪律）
+steps.setCurrent(2);                     // 程序路切步 → 事件回新索引 2
+```

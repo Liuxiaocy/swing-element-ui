@@ -92,3 +92,17 @@ AstNotification.show(frame, AstNotification.NotificationType.INFO, "批次交接
             System.out.println("打开交接详情（onClick）");
         }});
 ```
+
+## key 关联单条关闭（W14-T5）
+
+`show(...)` 九参全参入口（**第 9 参 `key`**，其余重载逐级委托——4/5/6/7/8 参签名零改动）：非空 key 与 `dismiss(Window, String)` 关联；**无 Message 式 key 合并**（同 key 多次 show 各自成条，javadoc 写死）。`dismiss(owner, key)` 恰关该 key 的可见条目（同 key 可见多条全关；**排队未显示项不受影响**——FIFO 保持，显示后仍可按 key 关；`onClose` 照常；幂等再关 / 未知 key no-op 不误伤）。owner / key 为 null 抛 IAE。
+
+```java
+import javax.swing.JFrame;
+import org.swelement.ui.AstNotification;
+
+JFrame frame = new JFrame();
+AstNotification.show(frame, AstNotification.NotificationType.SUCCESS, "数据同步完成", "同 key show 各自成条",
+        10000, AstNotification.Position.TOP_RIGHT, null, null, "demo-sync-done");   // 第 9 参 key
+AstNotification.dismiss(frame, "demo-sync-done");   // 恰关同 key 可见条（onClose 照常）
+```

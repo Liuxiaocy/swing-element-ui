@@ -36,3 +36,15 @@ group.setSize(40);           // 直径 24..48（默认 32）
 - 上限无硬钳（业务自控——超 8 枚建议用 overflow）。
 
 自检：`java -ea -cp out org.swelement.ui.AstAvatarGroup`
+
+## 成员全名提示（W14-T1）
+
+`setNameTooltipEnabled(boolean)`：开启后悬停成员头像弹**全名**提示（如「张三丰」，非头像单字「张」）——复用 AstTooltip 共享弹层/停驻延迟/移动即收起重计机制（读其注册口挂载，不自造浮层）；默认 false（零变化——无提示不弹层）；关闭走 `AstTooltip.detach` 收口。`isNameTooltipEnabled()` 回读。
+
+```java
+import org.swelement.ui.AstAvatarGroup;
+
+AstAvatarGroup crew = new AstAvatarGroup();
+crew.addMembers("张三丰", "李四光", "王五");
+crew.setNameTooltipEnabled(true);   // 悬停成员 → 全名提示（默认 false 无提示）
+```

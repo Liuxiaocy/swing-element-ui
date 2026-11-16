@@ -1970,6 +1970,47 @@ public final class InputPages {
         advTr.setPreferredSize(new Dimension(340, advTr.getPreferredSize().height));
         p.add(section(AstMessages.get("demo.transfer.advint-title"),
                 lbl(AstMessages.get("demo.transfer.advint-hint")), advTr));
+
+        // ---- W14-T3 实景（move 解封 + 勾选态回显）：setCheckedKeys 预置勾选（标题栏三态
+        //      INDETERMINATE；getSelectedKeys 空、change 不触发——≠ setSelectedKeys）；
+        //      moveToRight/moveToLeft 与按钮同一实现同一通路（无勾选 no-op 不派发）；
+        //      change 回调回显已选数（A5 弱引用纪律：client property 挂事件源强持）----
+        final AstTransfer w14Tr = new AstTransfer(transferSampleItems());
+        w14Tr.setTitles(AstMessages.get("demo.transfer.title-all"), AstMessages.get("demo.transfer.title-selected"));
+        final JLabel w14TrEcho = lbl(AstMessages.getFmt("demo.transfer.selected-count", 0));
+        final java.util.function.Consumer<List<AstTransfer.Item>> onW14Transfer =
+                new java.util.function.Consumer<List<AstTransfer.Item>>() {
+            public void accept(List<AstTransfer.Item> items) {
+                w14TrEcho.setText(AstMessages.getFmt("demo.transfer.selected-count", items.size()));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
+        w14Tr.putClientProperty("demo.a5.w14Transfer", onW14Transfer);
+        w14Tr.addChangeListener(onW14Transfer);
+        AstButton w14Check = new AstButton(AstMessages.get("demo.transfer.w14-check"));
+        w14Check.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 勾选回显：标题栏三态，已选端不动、change 不触发（程序勾选≠穿梭）
+                w14Tr.setCheckedKeys(java.util.Arrays.asList("k0", "k2"));
+            }
+        });
+        AstButton w14MoveRight = new AstButton(AstMessages.get("demo.transfer.w14-right"), AstButton.Type.PRIMARY, false);
+        w14MoveRight.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14Tr.moveToRight();   // 勾选 → 右端（与按钮同一通路，change 照常派发）
+            }
+        });
+        AstButton w14MoveLeft = new AstButton(AstMessages.get("demo.transfer.w14-left"));
+        w14MoveLeft.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 左移只搬右端勾选项（move 不携带勾选态——右移后右端无勾选则 no-op）；
+                // 先把右端已选项勾选（setCheckedKeys 双侧登记）再移回——确定性演示
+                w14Tr.setCheckedKeys(w14Tr.getSelectedKeys());
+                w14Tr.moveToLeft();
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.transfer.w14-tip"),
+                row(null, w14Tr, w14Check, w14MoveRight, w14MoveLeft, w14TrEcho)));
         return p;
     }
     /** 穿梭框样例数据：档位行与对照单元各自新建，避免共享 Item 列表。 */

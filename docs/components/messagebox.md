@@ -77,7 +77,27 @@ owner / type / message / cb 为 null 均抛 IllegalArgumentException。按钮与
 | confirm | 确认框（QUESTION 类型，双按钮） | Window owner, String message, ConfirmCallback cb | void |
 | confirm | 确认框（指定类型） | Window owner, MessageBoxType type, String message, ConfirmCallback cb | void |
 | makeIconPanel | 类型图标面板（导出 / 自定义布局复用） | MessageBoxType t | JComponent |
+| prompt | 输入式消息框（W14-T5，QUESTION 类型 + 空初始值；确定携输入文本，取消/×/Esc 走 onCancel〔default 空实现〕） | Window owner, String message, PromptCallback cb | void |
+| prompt | 输入式消息框（W14-T5，QUESTION + 初始值；null 按空串） | Window owner, String message, String inputValue, PromptCallback cb | void |
+| prompt | 输入式消息框（W14-T5 全参：标题/图标随 type 派生——不带独立 title 参，复用 confirm 卡片形态） | Window owner, MessageBoxType type, String message, String inputValue, PromptCallback cb | void |
 
 `AstDialog.close(owner)` 可编程式关闭当前消息框（A3）——消息框即 AstDialog 卡片。
 
 自检：java -ea -cp out org.swelement.ui.AstMessageBox
+
+## prompt 输入式消息框（W14-T5）
+
+`prompt(...)`（ElMessageBox.prompt 对应物）：**复用 confirm 卡片形态**（标题/图标随 type 派生——不带独立 title 参；正文与输入框组装共用 buildBody，正文下挂 `AstInput`）。三参 `prompt(owner, message, cb)`（QUESTION + 空初始值）/ 四参 `prompt(owner, message, inputValue, cb)` / 全参 `prompt(owner, type, message, inputValue, cb)`。确定 → `PromptCallback.onConfirm(输入框当前文本)`（非 null 可为空串——V1 不做校验）；取消 / × / Esc → `onCancel()`（default 空实现可省）。owner / type / message / cb 为 null 抛 IAE。
+
+```java
+import javax.swing.JFrame;
+import org.swelement.ui.AstMessageBox;
+
+JFrame frame = new JFrame();
+AstMessageBox.prompt(frame, "请输入新批次号", "W1024", new AstMessageBox.PromptCallback() {
+    public void onConfirm(String inputValue) {
+        System.out.println("新批次号 " + inputValue);   // 确定按钮：携带输入框当前文本
+    }
+    // onCancel() default 空实现（取消 / × / Esc 路径）
+});
+```

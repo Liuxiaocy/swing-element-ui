@@ -728,6 +728,55 @@ public final class DataPages {
         p.add(section(AstMessages.get("demo.table.flash-section"),
                 row(null, fixed(flashTable, 320, 140), lbl(AstMessages.get("demo.table.flash-hint")))
         ));
+
+        // ---- W14-T3 实景（树形门面三委托）：setRowExpanded/expandAll/collapseAll——门面
+        //      委托模型 treeExpanded 系统（与 C7 详情行两套状态各归各；越界 IAE）----
+        AstTableColumn[] w14Cols = {
+                new AstTableColumn(AstMessages.get("demo.table.w14-col-item"), 160),
+                new AstTableColumn(AstMessages.get("demo.table.w14-col-qty"), 90, AstTable.Align.RIGHT)};
+        AstTableModel w14Model = new AstTableModel(Arrays.asList(w14Cols));
+        int w14Root = w14Model.addRow(-1, new Object[]{AstMessages.get("demo.table.w14-root"), Integer.valueOf(1)});
+        w14Model.addRow(w14Root, new Object[]{AstMessages.get("demo.table.w14-child-a"), Integer.valueOf(2)});
+        w14Model.addRow(w14Root, new Object[]{AstMessages.get("demo.table.w14-child-b"), Integer.valueOf(1)});
+        final AstTable w14Tree = new AstTable(w14Model);   // 默认全收起（视图 = 根集）
+        AstButton w14Expand = new AstButton(AstMessages.get("demo.table.w14-expand"));
+        w14Expand.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w14Tree.expandAll(); }
+        });
+        AstButton w14Collapse = new AstButton(AstMessages.get("demo.table.w14-collapse"));
+        w14Collapse.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w14Tree.collapseAll(); }
+        });
+        AstButton w14One = new AstButton(AstMessages.get("demo.table.w14-one"));
+        w14One.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w14Tree.setRowExpanded(0, true); }
+        });
+        p.add(section(AstMessages.get("demo.table.w14-tree-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.table.w14-tree-tip"),
+                        row(null, fixed(w14Tree, 300, 150), w14Expand, w14Collapse, w14One))
+        ));
+
+        // ---- W14-T3 实景（平表定位插行）：insertRow(位, values...)——先校验后收口+raw 键控
+        //      状态平移（编辑中收口/撤销栈/底色墨全平移；树模式 IAE 拒绝——平表专用）；
+        //      排序/筛选激活下落「视图位」（与 addRow 同管道自动成立）----
+        final AstTable w14Flat = new AstTable(new AstTableColumn[]{
+                new AstTableColumn(AstMessages.get("demo.table.w14-col-item"), 160),
+                new AstTableColumn(AstMessages.get("demo.table.w14-col-qty"), 90, AstTable.Align.RIGHT)});
+        w14Flat.addRow(AstMessages.get("demo.table.w14-row-1"), Integer.valueOf(10));
+        w14Flat.addRow(AstMessages.get("demo.table.w14-row-2"), Integer.valueOf(30));
+        AstButton w14Insert = new AstButton(AstMessages.get("demo.table.w14-insert"));
+        w14Insert.addActionListener(new java.awt.event.ActionListener() {
+            private boolean alt;
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                alt = !alt;
+                w14Flat.insertRow(1, AstMessages.get(alt
+                        ? "demo.table.w14-new-a" : "demo.table.w14-new-b"), Integer.valueOf(20));
+            }
+        });
+        p.add(section(AstMessages.get("demo.table.w14-insert-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.table.w14-insert-tip"),
+                        row(null, fixed(w14Flat, 300, 130), w14Insert))
+        ));
         return p;
     }
     /** 明暗对照单元（AstTable 页）：3 列 × 3 行小表。 */
@@ -1496,6 +1545,34 @@ public final class DataPages {
         });
         p.add(section(AstMessages.get("demo.tree.lazy-section"),
                 row(null, fixed(lazyTree, 320, 180), lbl(AstMessages.get("demo.tree.lazy-hint")))
+        ));
+
+        // ---- W14-T3 实景（搜索过滤）：filter(关键字) 命中路径自动展开呈现（不改节点 expanded
+        //      字段——清除后按既有展开态恢复）；setFilter(谓词) 同管道；filter("")/setFilter(null)
+        //      清除全量恢复；无命中 → 零可见行 ----
+        final AstTree w14Tree = new AstTree(treeSampleRoot());
+        w14Tree.expandAll();
+        final AstInput w14FilterIn = new AstInput(AstMessages.get("demo.tree.w14-ph"));
+        w14FilterIn.setColumns(12);
+        final JLabel treeFilterEcho = lbl(" ");
+        AstButton w14FilterGo = new AstButton(AstMessages.get("demo.tree.w14-filter"));
+        w14FilterGo.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14Tree.filter(w14FilterIn.getText());   // 命中路径自动展开（呈现层，不改字段）
+                treeFilterEcho.setText(AstMessages.getFmt("demo.tree.w14-echo", w14FilterIn.getText()));
+            }
+        });
+        AstButton w14FilterClear = new AstButton(AstMessages.get("demo.tree.w14-clear"));
+        w14FilterClear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w14Tree.filter("");   // 清除 → 全量恢复（按既有展开态）
+                w14FilterIn.setText("");
+                treeFilterEcho.setText(AstMessages.get("demo.tree.w14-cleared"));
+            }
+        });
+        p.add(section(AstMessages.get("demo.tree.w14-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.tree.w14-tip"),
+                        row(null, fixed(w14Tree, 280, 180), w14FilterIn, w14FilterGo, w14FilterClear, treeFilterEcho))
         ));
         return p;
     }

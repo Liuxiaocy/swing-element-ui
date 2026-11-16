@@ -70,3 +70,19 @@ closableAlert.close(() -> {
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | close | 关闭提示 | Runnable onClosed | void |
+| addCloseListener | 注册 × 关闭通知（W14-T5 多播，A5 弱引用；**行为变化**：× 为独立通知通路——程序 close 不通知；null 抛 IAE） | Runnable l | void |
+| removeCloseListener | 注销关闭通知（未注册过 no-op） | Runnable l | void |
+
+## 关闭通知（W14-T5）
+
+`addCloseListener(Runnable)` / `removeCloseListener(Runnable)`（A5 弱引用多播；add(null) 抛 IAE；单监听异常隔离留痕 `[AstAlert] close listener threw: ...` 不阻断）：**× 点击独立通知通路**——**行为变化（随 W14 CHANGELOG 声明）**：原实现 × 硬编码 `close(() -> {})` 会把程序回调覆盖清空（程序 `close(myCb)` 退场动画进行中点 × → myCb 永不执行），现改为广播 closeListener + 不触碰 `onClosed`；已在关闭流程时 × 由「重启退场动画 + 覆盖回调」改为 no-op（closing 守卫）。程序 `close(Runnable)` **不发** × 通知——两通路互不串扰。匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。
+
+```java
+import org.swelement.ui.AstAlert;
+
+AstAlert alert = new AstAlert(AstAlert.Type.WARNING, "后台同步中", "同步进行中", true);   // closable=true
+final Runnable onClose = new Runnable() {
+    public void run() { System.out.println("用户点了 ×"); }   // × 通知通路（程序 close 不触发）
+};
+alert.addCloseListener(onClose);   // onClose 须保持外部引用（A5 弱引用纪律）
+```
