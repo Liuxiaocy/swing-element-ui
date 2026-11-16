@@ -775,13 +775,16 @@ public final class NavPages {
         //      size 通知）；removePageSizeChangeListener 注销（add(null) IAE / remove(null) 无操作）----
         final AstPagination w14pg = new AstPagination(250, 10, 3);
         final JLabel pageSizeEcho = lbl(AstMessages.get("demo.pagination.w14-init"));
-        w14pg.addPageSizeChangeListener(new java.util.function.IntConsumer() {
+        final java.util.function.IntConsumer onPageSize = new java.util.function.IntConsumer() {
             public void accept(int size) {
                 // 回调内 getCurrentPage() 已重置回 1——重置先于派发（T3 钉口径）
                 pageSizeEcho.setText(AstMessages.getFmt("demo.pagination.w14-echo",
                         Integer.valueOf(size), Integer.valueOf(w14pg.getCurrentPage())));
             }
-        });
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w14pg.putClientProperty("demo.a5.paginationSize", onPageSize);
+        w14pg.addPageSizeChangeListener(onPageSize);
         AstButton w14Size20 = new AstButton(AstMessages.get("demo.pagination.w14-size20"));
         w14Size20.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {

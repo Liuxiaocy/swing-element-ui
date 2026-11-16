@@ -67,10 +67,11 @@ pagination.setPageSize(50);
 import org.swelement.ui.AstPagination;
 
 final AstPagination pager = new AstPagination(250, 10, 3);
-pager.addPageSizeChangeListener(new java.util.function.IntConsumer() {
+final java.util.function.IntConsumer onSize = new java.util.function.IntConsumer() {
     public void accept(int size) {
         System.out.println("size=" + size + " · page=" + pager.getCurrentPage());   // setPageSize(50) → "size=50 · page=1"
     }
-});   // 监听器须保持外部引用（A5 弱引用纪律）——此处经 pager 强持亦可
-pager.setPageSize(50);   // 重置回第 1 页 + 派发 size-change（页码监听不触发）
+};
+pager.addPageSizeChangeListener(onSize);   // onSize 须保持外部引用（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 后静默失效）
+pager.setPageSize(50);                     // 重置回第 1 页 + 派发 size-change（页码监听不触发）
 ```

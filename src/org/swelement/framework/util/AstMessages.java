@@ -1418,7 +1418,8 @@ public final class AstMessages {
         DEFAULTS.put("demo.tour.w14-init", "步变更回显");
         DEFAULTS.put("demo.tour.w14-echo", "当前步 {0}");
         DEFAULTS.put("demo.tour.w14-start-at", "从第 2 步开始（start(root,1)）");
-        DEFAULTS.put("demo.tour.w14-go", "跳回第 1 步（goTo(0)）");        DEFAULTS.put("palette.accessible", "命令面板");
+        DEFAULTS.put("demo.tour.w14-go", "跳回第 1 步（goTo(0)）");
+        DEFAULTS.put("palette.accessible", "命令面板");
         DEFAULTS.put("palette.placeholder", "搜索命令…");
         DEFAULTS.put("popconfirm.cancel", "取消");
         DEFAULTS.put("popconfirm.confirm", "确定");
