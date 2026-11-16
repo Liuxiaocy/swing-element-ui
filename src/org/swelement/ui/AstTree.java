@@ -357,6 +357,46 @@ public class AstTree extends AstInteractiveComponent {
         revalidate(); repaint();
     }
 
+    // --- 搜索过滤（W14-T3）---
+    /** 标签过滤谓词（null = 未过滤；{@link #filter(String)} 子串便捷口与
+     *  {@link #setFilter(java.util.function.Predicate)} 谓词口共用一源——rebuildFlatRows 挂谓词）。 */
+    private java.util.function.Predicate<String> labelFilter;
+
+    /**
+     * 按关键字过滤节点（W14-T3 便捷口）：对 {@code TreeNode.label} 做<b>子串包含匹配</b>
+     * （大小写敏感、不 trim）；{@code null} 或空串等价
+     * {@link #setFilter(java.util.function.Predicate) setFilter(null)} 清除过滤（全量恢复）。
+     * 过滤语义（命中可见 + 命中路径自动展开、呈现层不改展开字段）见
+     * {@link #setFilter(java.util.function.Predicate)}。
+     *
+     * @param keyword 关键字；null/空串清除过滤
+     */
+    public void filter(String keyword) {
+        setFilter(keyword == null || keyword.isEmpty() ? null : new java.util.function.Predicate<String>() {
+            public boolean test(String label) { return label.contains(keyword); }
+        });
+    }
+
+    /**
+     * 按谓词过滤可见节点（W14-T3；谓词对 {@code TreeNode.label} 取值）。
+     * <p><b>呈现层语义</b>：命中节点与它的全部命中祖先链保持可见，<b>命中路径自动展开</b>
+     * ——祖先链以展开态呈现（含原本折叠的），但<b>不修改</b>节点 {@code TreeNode.expanded}
+     * 字段；无命中的子树整枝滤除（全树无命中 → 零可见行）。清除过滤（传 null）后按各节点
+     * 自身既有展开态<b>全量恢复</b>。过滤激活期间选中/勾选态不受影响（命中被滤除的选中
+     * 节点保留选中、仅不可见），展开/折叠/增删节点等写 API 照常可用，重建后的可见集仍按
+     * 本谓词裁剪。</p>
+     * <p>匹配对象为 {@code TreeNode.label} 本体（不经 {@link #setNodeLabelFormatter} 的
+     * 显示文案改写）；懒装载未物化子节点的节点按已物化子集参与过滤（空子集 = 叶子语义，
+     * 装载完成自动重滤）。</p>
+     *
+     * @param p 节点标签谓词；null 清除过滤（全量恢复）
+     */
+    public void setFilter(java.util.function.Predicate<String> p) {
+        this.labelFilter = p;
+        rebuildFlatRows();
+        revalidate(); repaint();
+    }
+
     // --- W7-T2（2026-11-12）：运行时增量口 ---
 
     /**
@@ -1345,12 +1385,21 @@ public class AstTree extends AstInteractiveComponent {
         FlatRow(TreeNode node, int depth) { this.node = node; this.depth = depth; }
     }
 
-    /** 重新构建可见节点扁平列表，root 默认自动展开。 */
+    /** 重新构建可见节点扁平列表，root 默认自动展开；过滤谓词激活时走过滤分支（W14-T3）。 */
     private void rebuildFlatRows() {
         flatRows.clear();
         // root 默认展开（保证显示）
         if (root.hasChildren() && !root.isExpanded()) root.setExpanded(true);
-        flatten(root, 0);
+        if (labelFilter != null) {
+            // W14-T3：子树命中数后序累计一次（IdentityMap——TreeNode 无 equals 语义按实例
+            // 定位，nodeColors 同款），避免过滤 DFS 逐节点重复递归计数的 O(n²)
+            java.util.IdentityHashMap<TreeNode, Integer> hits =
+                    new java.util.IdentityHashMap<TreeNode, Integer>();
+            subtreeHits(root, hits);
+            flattenFiltered(root, 0, hits);
+        } else {
+            flatten(root, 0);
+        }
     }
 
     /** 递归将可见节点按 DFS 序添加至扁平列表。 */
@@ -1358,6 +1407,24 @@ public class AstTree extends AstInteractiveComponent {
         flatRows.add(new FlatRow(n, depth));
         if (!n.hasChildren() || !n.isExpanded()) return;
         for (TreeNode c : n.getChildren()) flatten(c, depth + 1);
+    }
+
+    /** 子树命中数后序累计（过滤重建专用）：节点自身命中 + 全部后代命中数，登记入 hits。 */
+    private int subtreeHits(TreeNode n, java.util.IdentityHashMap<TreeNode, Integer> hits) {
+        int c = labelFilter.test(n.label) ? 1 : 0;
+        for (TreeNode kid : n.getChildren()) c += subtreeHits(kid, hits);
+        hits.put(n, Integer.valueOf(c));
+        return c;
+    }
+
+    /** 过滤版 flatten：命中子树的节点按 DFS 序入视图；<b>命中祖先链自动展开</b>（呈现层
+     *  展开——不读节点 expanded、不改字段，清除过滤后按既有展开态全量恢复）；无命中子树
+     *  整枝滤除（hits == 0 不入视图）。 */
+    private void flattenFiltered(TreeNode n, int depth, java.util.IdentityHashMap<TreeNode, Integer> hits) {
+        if (hits.get(n).intValue() == 0) return;
+        flatRows.add(new FlatRow(n, depth));
+        if (!n.hasChildren()) return;
+        for (TreeNode kid : n.getChildren()) flattenFiltered(kid, depth + 1, hits);
     }
 
     /** 根据 Y 坐标计算对应的行索引。 */
@@ -2589,6 +2656,53 @@ public class AstTree extends AstInteractiveComponent {
             assert w7t.flatRows.size() == 4 && w7t.flatRows.get(3).node == w7tail
                     : "根下追加应生效且落末行（树内判定不得误伤根自身）, actual=" + w7t.flatRows.size();
         }
+
+        // ==================== W14-T3：filter(String)/setFilter(Predicate) 搜索过滤 ====================
+        // 契约：命中节点可见 + 命中路径自动展开（呈现层虚拟展开——不改节点 expanded 字段，
+        // 清除过滤后按既有展开态全量恢复）；无命中 → 零可见行；null/空关键字 = 清除。
+        TreeNode ftrRoot = new TreeNode("系统");
+        TreeNode ftrUsers = new TreeNode("用户管理");
+        TreeNode ftrAdmin = new TreeNode("管理员");
+        TreeNode ftrNormal = new TreeNode("普通用户");
+        ftrUsers.addChild(ftrAdmin); ftrUsers.addChild(ftrNormal);
+        ftrRoot.addChild(ftrUsers);
+        ftrRoot.addChild(new TreeNode("角色管理"));
+        AstTree ftr = new AstTree(ftrRoot);
+        assert ftr.flatRows.size() == 3 : "前置：根展开、二层折叠（3 可见行）, got " + ftr.flatRows.size();
+        ftr.filter("管理员");
+        assert ftr.flatRows.size() == 3
+                && ftr.flatRows.get(0).node == ftrRoot && ftr.flatRows.get(1).node == ftrUsers
+                && ftr.flatRows.get(2).node == ftrAdmin
+                : "命中节点可见+命中路径自动展开（系统→用户管理→管理员）, got " + ftr.flatRows.size();
+        assert !ftrUsers.isExpanded() : "呈现层展开：节点 expanded 字段不被修改";
+        ftr.setFilter(new java.util.function.Predicate<String>() {
+            public boolean test(String label) { return label.contains("管理"); }
+        });
+        assert ftr.flatRows.size() == 4
+                : "谓词口：管理×3 命中 + 根路径（4 可见行）, got " + ftr.flatRows.size();
+        ftr.setFilter(null);
+        assert ftr.flatRows.size() == 3 : "setFilter(null) 清除——按既有展开态全量恢复";
+        ftr.filter("");
+        assert ftr.flatRows.size() == 3 : "filter(\"\") 同清除（空关键字）";
+        ftr.filter("不存在xx");
+        assert ftr.flatRows.isEmpty() : "无命中 → 零可见行";
+        ftr.filter(null);
+        assert ftr.flatRows.size() == 3 : "filter(null) 清除恢复";
+        // 过滤激活期间既有展开态交互：展开/折叠照常写字段（命中路径恒以展开呈现）
+        ftr.filter("管理员");
+        ftr.collapseAll();
+        assert !ftrUsers.isExpanded() : "collapseAll 已实际折叠用户管理（字段翻转）";
+        assert ftr.flatRows.size() == 3 && ftr.flatRows.get(2).node == ftrAdmin
+                : "过滤激活下 collapseAll：命中路径仍以展开呈现（呈现层展开）, got " + ftr.flatRows.size();
+        ftr.filter(null);
+        boolean fAdminVisible = false;
+        for (FlatRow r0 : ftr.flatRows) if (r0.node == ftrAdmin) fAdminVisible = true;
+        assert ftr.flatRows.size() == 3 && ftr.flatRows.get(0).node == ftrRoot
+                && ftr.flatRows.get(1).node == ftrUsers
+                && "角色管理".equals(ftr.flatRows.get(2).node.label)
+                && !fAdminVisible
+                : "清除后按既有展开态恢复（用户管理折叠行可见、其子管理员隐藏）, got "
+                  + ftr.flatRows.size();
 
         System.out.println("AstTree self-check OK");
     }

@@ -373,13 +373,13 @@ public class AstTransfer extends AstContainerComponent {
         toRightBtn = new AstButton(toRightText, AstButton.Type.PRIMARY, false);
         sizeButton(toRightBtn, toRightText);
         toRightBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
-        toRightBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { moveRight(); }});
+        toRightBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { moveToRight(); }});
         p.add(toRightBtn);
         p.add(Box.createVerticalStrut(12));
         toLeftBtn = new AstButton(toLeftText, AstButton.Type.DEFAULT, false);
         sizeButton(toLeftBtn, toLeftText);
         toLeftBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
-        toLeftBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { moveLeft(); }});
+        toLeftBtn.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { moveToLeft(); }});
         p.add(toLeftBtn);
         p.add(Box.createVerticalGlue());
         return p;
@@ -538,8 +538,14 @@ public class AstTransfer extends AstContainerComponent {
         b.setMinimumSize(d);
     }
 
-    /** 将左面板勾选的项转移到右面板（已选）。 */
-    private void moveRight() {
+    /**
+     * 将左面板勾选的项转移到右面板（已选）（W14-T3 解封——原私有 moveRight 提公开）。
+     * <p>编程口与「→」按钮<b>同一实现同一通路</b>（按钮 actionPerformed 亦调本方法）：
+     * 转移后刷新两面板并经 {@code fireChange} 派发（legacy 单槽先、A5 多播后，与按钮路径
+     * 同源）。左面板无勾选项时为 no-op（不刷新不派发）。转移只动右面板已选集合，
+     * 勾选态随后清空（转移完成语义）。</p>
+     */
+    public void moveToRight() {
         if (leftChecked.isEmpty()) return;
         for (String k : leftChecked) rightKeys.add(k);
         leftChecked.clear();
@@ -547,13 +553,40 @@ public class AstTransfer extends AstContainerComponent {
         fireChange();
     }
 
-    /** 将右面板勾选的项转移回左面板（可选）。 */
-    private void moveLeft() {
+    /**
+     * 将右面板勾选的项转移回左面板（可选）（W14-T3 解封——原私有 moveLeft 提公开）。
+     * <p>编程口与「←」按钮同一实现同一通路（同 {@link #moveToRight()}）：移回后刷新并经
+     * {@code fireChange} 派发。右面板无勾选项时为 no-op（不刷新不派发）。</p>
+     */
+    public void moveToLeft() {
         if (rightChecked.isEmpty()) return;
         for (String k : rightChecked) rightKeys.remove(k);
         rightChecked.clear();
         refreshModels();
         fireChange();
+    }
+
+    /**
+     * 设置左右面板的临时勾选态（W14-T3；待转移标记回显——<b>≠ {@link #setSelectedKeys}
+     * 的右面板内容预设</b>）。先清空两侧既有勾选再按传入 key 逐项登记：key 在右面板
+     * （已选）登记右勾选、在左面板（待选）登记左勾选、无效 key（不在数据集中，含 null
+     * 元素）忽略。仅改勾选标记与计数/标题栏三态派生，<b>不移动任何数据项、不改已选
+     * 内容、不触发 change 监听器</b>（与勾选框点击路径同口径——勾选本身不是转移）。
+     * 业务侧随后调 {@link #moveToRight()} / {@link #moveToLeft()} 完成转移（经 fireChange
+     * 派发）。
+     *
+     * @param keys 要勾选的 key 集合，不能为 null
+     * @throws IllegalArgumentException 如果 keys 为 null
+     */
+    public void setCheckedKeys(java.util.Collection<String> keys) {
+        if (keys == null) throw new IllegalArgumentException("keys must not be null");
+        leftChecked.clear();
+        rightChecked.clear();
+        for (String k : keys) {
+            if (k == null || !allItems.containsKey(k)) continue;   // 无效 key 忽略（setSelectedKeys 同口径）
+            if (rightKeys.contains(k)) rightChecked.add(k); else leftChecked.add(k);
+        }
+        refreshModels();
     }
 
     /** 在集合中切换 key 的存在状态（存在则移除，不存在则添加）。 */
@@ -940,13 +973,13 @@ public class AstTransfer extends AstContainerComponent {
         tf.setChangeListener(new Consumer<List<Item>>() { public void accept(List<Item> sel) { fired[0]++; }});
         // 左面板勾选 1 和 3 → 移到右
         tf.leftChecked.add("1"); tf.leftChecked.add("3");
-        tf.moveRight();
-        assert tf.getSelectedKeys().size() == 2 : "moveRight 后 2 项";
+        tf.moveToRight();
+        assert tf.getSelectedKeys().size() == 2 : "moveToRight 后 2 项";
         assert tf.getSelectedKeys().contains("1") && tf.getSelectedKeys().contains("3");
         assert fired[0] == 1 : "changeListener 触发一次 fired=" + fired[0];
         // 右面板勾选 1 → 移到左
         tf.rightChecked.add("1");
-        tf.moveLeft();
+        tf.moveToLeft();
         assert !tf.getSelectedKeys().contains("1") : "moveLeft 后 1 不在右";
         assert tf.getSelectedKeys().contains("3");
         assert fired[0] == 2 : "changeListener 第二次 fired=" + fired[0];
@@ -1213,6 +1246,55 @@ public class AstTransfer extends AstContainerComponent {
         d7dup.add(new Item("dup", "乙"));
         try { t7.setData(d7dup); } catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("dup"); }
         assert threw : "setData 重复 key 应 IAE 附 key";
+
+        // ==================== W14-T3：moveToRight/moveToLeft 解封 + setCheckedKeys 勾选态 ====================
+
+        // --- moveToRight/moveToLeft（编程口与按钮同一通路——走 fireChange，legacy+多播同派发）---
+        List<Item> mvd = new ArrayList<Item>();
+        mvd.add(new Item("m1", "甲")); mvd.add(new Item("m2", "乙")); mvd.add(new Item("m3", "丙"));
+        AstTransfer tmv = new AstTransfer(mvd);
+        final int[] mvFired = {0};
+        java.util.function.Consumer<List<Item>> mvL = sel -> mvFired[0]++;
+        tmv.addChangeListener(mvL);
+        tmv.leftChecked.add("m1");
+        tmv.moveToRight();
+        assert tmv.getSelectedKeys().equals(java.util.Arrays.asList("m1")) : "moveToRight 编程口转移";
+        assert mvFired[0] == 1 : "moveToRight 走 fireChange 通路（与按钮同源）";
+        tmv.rightChecked.add("m1");
+        tmv.moveToLeft();
+        assert tmv.getSelectedKeys().isEmpty() : "moveToLeft 编程口移回";
+        assert mvFired[0] == 2 : "moveToLeft 同样经 fireChange 派发";
+        tmv.removeChangeListener(mvL);
+
+        // --- setCheckedKeys：左右面板勾选态回显（≠ setSelectedKeys 右面板内容预设）---
+        AstTransfer tck = new AstTransfer(mvd);
+        final int[] ckFired = {0};
+        tck.addChangeListener(sel -> ckFired[0]++);
+        tck.setCheckedKeys(java.util.Arrays.asList("m1", "m3"));
+        assert tck.leftChecked.size() == 2 && tck.leftChecked.contains("m1") && tck.leftChecked.contains("m3")
+                : "左面板勾选态回显";
+        assert tck.getSelectedKeys().isEmpty() : "勾选态不动已选内容（≠ setSelectedKeys）";
+        assert ckFired[0] == 0 : "勾选不触发 change（未发生转移）";
+        assert tck.leftAllBox.getState() == AstTriStateCheckBox.State.INDETERMINATE
+                : "标题栏三态随勾选派生（2/3 = 半选）";
+        tck.setCheckedKeys(java.util.Arrays.asList("m2"));
+        assert tck.leftChecked.size() == 1 && tck.leftChecked.contains("m2")
+                : "重复设置覆盖（先清后设）";
+        // 已选端 key 的勾选落到右面板
+        tck.setSelectedKeys(java.util.Arrays.asList("m3"));
+        tck.setCheckedKeys(java.util.Arrays.asList("m3", "m2"));
+        assert tck.rightChecked.contains("m3") && !tck.leftChecked.contains("m3")
+                && tck.leftChecked.contains("m2")
+                : "已选端 key 勾选入 rightChecked，待选端 key 入 leftChecked";
+        // 无效 key 忽略；null 抛 IAE（同 setSelectedKeys 口径）
+        tck.setCheckedKeys(java.util.Arrays.asList("nope"));
+        assert tck.leftChecked.isEmpty() && tck.rightChecked.isEmpty()
+                : "无效 key 忽略（先清后设后全空）";
+        boolean ckIae = false;
+        try { tck.setCheckedKeys(null); } catch (IllegalArgumentException e) { ckIae = true; }
+        assert ckIae : "setCheckedKeys(null) 应 IAE（同 setSelectedKeys）";
+        assert ckFired[0] == 1 : "setCheckedKeys 全程不触发 change（唯一一次 fire 来自 setSelectedKeys(m3)）, got "
+                + ckFired[0];
 
         System.out.println("AstTransfer self-check OK");
     }

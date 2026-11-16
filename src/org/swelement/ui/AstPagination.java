@@ -66,6 +66,9 @@ public class AstPagination extends AstAbstractComponent {
 
     private int total, pageSize = 10, current = 1;
     private final List<IntConsumer> listeners = new ArrayList<>();
+    /** W14-T3：每页条数变更多播监听（A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<IntConsumer> pageSizeListeners =
+            new org.swelement.core.WeakListenerList<IntConsumer>();
     private final javax.swing.event.EventListenerList swingListeners = new javax.swing.event.EventListenerList();
     /** 按钮间水平间隙（间距 S3/R5：4→8 = getSpaceSm() 尺码档，静态常量直取；
      *  纵向 vgap 4 不动——红线：不撑高分页行高）。 */
@@ -201,11 +204,57 @@ public class AstPagination extends AstAbstractComponent {
     public void setTotal(int t) { total = Math.max(0, t); rebuild(); }
 
     /**
-     * 设置每页条数并重新构建分页 UI。
+     * 设置每页条数并重新构建分页 UI（W14-T3 起：同时把当前页<b>重置回第 1 页</b>，
+     * 随后派发每页条数变更回调——「重置回 1 后派发」，监听器观察到一致终态）。
+     * <p><b>行为变化申报</b>：此前本方法不重置页号（页号越界时可能滞留失效页码），
+     * 现统一重置回 1（每次调用均重置——含同值重复设置，与页码变更派发「每次调用均通知」
+     * 口径一致）；页码变更监听器（{@link #addPageChangeListener(IntConsumer)}）不因重置
+     * 触发——单一 {@code pageSize} 回调通知，业务侧由本回调感知变更并按第 1 页刷新数据。</p>
      *
      * @param s 每页条数（自动修正为 ≥1）
      */
-    public void setPageSize(int s) { pageSize = Math.max(1, s); rebuild(); }
+    public void setPageSize(int s) {
+        pageSize = Math.max(1, s);
+        current = 1;   // W14-T3：size 变更重置回 1（先于派发——回调内 getCurrentPage()==1）
+        rebuild();
+        firePageSizeChange(pageSize);   // 内态同步完毕后广播（showStep 单点汇入同式）
+    }
+
+    /**
+     * 注册每页条数变更监听（W14-T3；多播，注册序触发）：{@link #setPageSize(int)} 每次调用
+     * <b>重置回第 1 页并重建 UI 之后</b>派发，回调接收新 pageSize（≥1）——回调内
+     * {@link #getCurrentPage()} 恒为 1。
+     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * 单监听器异常逐个隔离留痕（AstWizard fireStepChange 先例——不影响其余监听器，
+     * 也不窜出 setPageSize 调用链）。</p>
+     *
+     * @param l 监听器，接收新每页条数 int 值，不能为 null
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addPageSizeChangeListener(IntConsumer l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        pageSizeListeners.add(l);
+    }
+
+    /** 注销每页条数变更监听。null/未注册为无操作。 */
+    public void removePageSizeChangeListener(IntConsumer l) { pageSizeListeners.remove(l); }
+
+    /**
+     * 广播每页条数变更（快照多播 + 逐监听器异常隔离留痕——AstWizard fireStepChange 同款；
+     * 空 catch 零日志禁止，附监听器类名定位）。
+     *
+     * @param newSize 新每页条数
+     */
+    private void firePageSizeChange(int newSize) {
+        for (IntConsumer l : pageSizeListeners.snapshot()) {
+            try {
+                l.accept(newSize);
+            } catch (RuntimeException e) {
+                System.err.println("[AstPagination] page size listener " + l.getClass().getName()
+                        + " threw: " + e);
+            }
+        }
+    }
 
     /**
      * 获取当前页码。
@@ -726,6 +775,40 @@ public class AstPagination extends AstAbstractComponent {
             AstMessages.setLocale(savedLoc);
             pg.setSize(SIZE_DEFAULT); // 恢复 zh 现场
         }
+
+        // ==================== W14-T3：addPageSizeChangeListener（size 回调；重置回 1 后派发）====================
+        // 契约：setPageSize 每次调用先重置当前页回 1、重建 UI，随后派发 size 回调（回调内
+        // getCurrentPage() 已是 1——监听器观察到一致终态）；页码变更监听器不因重置触发（单一通知）。
+        AstPagination pz = new AstPagination(250, 10, 3);
+        assert pz.getCurrentPage() == 3 : "前置：初始页 3";
+        final java.util.List<Integer> szFired = new ArrayList<Integer>();
+        final java.util.List<Integer> szPageAtFire = new ArrayList<Integer>();
+        IntConsumer szL = new IntConsumer() {
+            public void accept(int s) {
+                szFired.add(Integer.valueOf(s));
+                szPageAtFire.add(Integer.valueOf(pz.getCurrentPage()));
+            }
+        };
+        pz.addPageSizeChangeListener(szL);
+        pz.setPageSize(50);
+        assert szFired.equals(java.util.Arrays.asList(Integer.valueOf(50)))
+                : "size 回调收新 pageSize, got " + szFired;
+        assert szPageAtFire.equals(java.util.Arrays.asList(Integer.valueOf(1)))
+                : "重置回 1 后派发（回调内 getCurrentPage()==1）, got " + szPageAtFire;
+        assert pz.getCurrentPage() == 1 : "setPageSize 后当前页回 1";
+        pz.removePageSizeChangeListener(szL);
+        pz.setPageSize(20);
+        assert szFired.size() == 1 : "removePageSizeChangeListener 后不再回调";
+        boolean szIae = false;
+        try { pz.addPageSizeChangeListener(null); } catch (IllegalArgumentException e) { szIae = true; }
+        assert szIae : "addPageSizeChangeListener(null) 应 IAE";
+        pz.removePageSizeChangeListener(null);   // null/未注册无操作
+        // 同值重复设置：照常派发（口径同 setCurrentPage——每次调用均通知）
+        pz.addPageSizeChangeListener(szL);
+        pz.setPageSize(20);
+        assert szFired.equals(java.util.Arrays.asList(Integer.valueOf(50), Integer.valueOf(20)))
+                : "同值重复设置照常派发, got " + szFired;
+        assert pz.getCurrentPage() == 1 : "同值设置同样重置回 1";
 
         System.out.println("AstPagination self-check OK");
     }

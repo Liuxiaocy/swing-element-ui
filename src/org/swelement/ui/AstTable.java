@@ -115,10 +115,13 @@ import java.util.function.Function;
  *       <br><b>索引口径</b>：镜像值为<b>模型视图行（src 空间）</b>；筛选场景下与门面
  *       {@link #getSelectedRow()} / {@link #getSelectedRows()}（数据视图行口径）
  *       <b>可能不等</b>。</li>
- *   <li><b>展开（数据源在模型，门面无程序化 API）</b>：展开状态的唯一数据源是模型的 expanded
- *       集合（桥按 {@code isExpandedView} 交错出展开详情行），2.0 门面<b>没有程序化展开 API</b>——
- *       展开仅由第一列行首 chevron 点击触发。直改 {@code model.toggleExpanded(raw)} 同样不会
- *       刷新内核视图（模型展开状态无变更通知；门面的 refresh 只在自身写 API 内调用）。</li>
+ *   <li><b>展开（数据源在模型；树形有门面程序化 API，C7 详情行仅 chevron 点击）</b>：展开状态
+ *       分两套独立系统（W14-T3 起门面程序化口只覆盖树形一套）——<b>树形</b> treeExpanded 集合
+ *       （{@link #setRowExpanded(int, boolean)} / {@link #expandAll()} / {@link #collapseAll()}，
+ *       门面委托模型后刷新内核视图）与 <b>C7 详情行</b> expanded 集合（桥按 {@code isExpandedView}
+ *       交错出展开详情行；无程序化门面 API，仅由第一列行首 chevron 点击触发）。直改
+ *       {@code model.toggleExpanded(raw)} / {@code model.setRowExpanded(…)} 不刷新内核视图
+ *       （模型展开状态无变更通知；门面的 refresh 只在自身写 API 内调用）。</li>
  * </ul>
  *
  * <h3>主题同步</h3>
@@ -558,6 +561,105 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         if (rows.isEmpty()) return;     // I2：空列表 no-op（对齐 removeRows 空集先例——不结构变更不收口）
         closeEditSession(true);         // Wave3 ①：无条件收口（见 javadoc 行为变化申报）
         model.addRows(rows);            // 旧口径守卫仍在模型（双入口共用同一实现）
+        core.refresh();
+        syncEmptyState();
+    }
+    /**
+     * 在指定位置插入一行数据（W14-T3；raw 行号口径——与 {@link #removeRows(int...)} /
+     * {@link #setValueAt(int, int, Object)} / {@link #setRowStatus(int, AstTableModel.Status)}
+     * 同坐标系，排序/筛选下稳定；{@code rawRow == rawRowCount()} 即末尾追加）。
+     *
+     * <p><b>先校验后收口</b>（W1-4 铁律先例，addRow/addRows/removeRows 同款）：行号越界
+     * （抛 {@link IndexOutOfBoundsException}，消息附界）、树模式（抛 {@link IllegalArgumentException}，
+     * 同 {@link AstTableModel#moveRow(int, int)} V1 边界——父行先行登记的 raw 序是树结构
+     * 不变量，中位插入会破坏它）与非法参数（{@code values} 为 null / 含 null 元素 / 长度
+     * 不匹配，抛 {@link IllegalArgumentException}）均在动第一刀之前整体拒绝，<b>不动进行中的
+     * 编辑会话</b>。参数合法时体首无条件收口进行中的单元格编辑（Wave3 ①）：stop 优先提交
+     * 按当前正确 raw 落格，随后该格<b>随行平移</b>到新键位（插入位之后的行整体下移一位）；
+     * 提交被拒（NUMBER 非法输入等）则取消。重入防护（{@code stoppingEdit}）收口于内核
+     * {@code closeEditSession} 公共入口，本方法走同一通道即获得。</p>
+     *
+     * <p><b>raw 键控状态随行平移</b>（W1 铁律「格/行底色与状态随行移动」——状态属于行业务
+     * 记录，不随位置错挂）：模型侧 C7 详情展开标记、行状态、合并单元格与内核侧编辑覆盖层/
+     * 脏行/撤销重做栈/格行自定义底色墨色四层，均按插入映射（插入位之前原位、之后整体
+     * 上移一位）平移；平移取法与模型 {@code moveRow}/{@code removeRowsInternal} 的
+     * raw 键控重排同源（越界键原样保留）。撤销单元随其键平移——插入后 {@link #undo()}
+     * 仍还原原编辑行（落新键位）。</p>
+     *
+     * <p><b>排序/筛选/分页下落位同 {@link #addRow(Object...)}</b>：模型视图按既有
+     * 筛选 → 排序 → 分页切片重建，新行落入排序位/过滤位/当前页切片（{@code rawRow} 只
+     * 决定 raw 序中的登记位置）。数据重建清空选择（UI 与模型镜像同步，addRow 同口径）。</p>
+     *
+     * @param rawRow 插入位置（原始行号，0..rawRowCount；rawRowCount = 末尾追加）
+     * @param values 行数据值，长度必须匹配叶子列数，不能包含 null 元素
+     * @throws IndexOutOfBoundsException 如果 rawRow 超出 [0, rawRowCount]（此时编辑会话不动）
+     * @throws IllegalArgumentException 如果当前处于树模式；或 values 为 null、包含 null 元素
+     *         或长度不匹配（此时编辑会话不动）
+     */
+    public void insertRow(int rawRow, Object... values) {
+        int n = model.rawRowCount();
+        if (rawRow < 0 || rawRow > n)
+            throw new IndexOutOfBoundsException("rawRow out of range [0," + n + "]: " + rawRow);
+        if (model.isTreeMode())
+            throw new IllegalArgumentException("树模式不支持 insertRow（父行先行登记的 raw 序为树结构不变量，同 moveRow V1 边界）");
+        model.checkRowValues(values);   // Wave3 ① M1：先校验（守卫与模型同源共用）——非法参数不动编辑会话
+        closeEditSession(true);         // W1-4 铁律：无条件收口（stop 提交按当前 raw 落格，随后随行平移；被拒则取消）
+        // 1 模型侧 raw 键控状态快照（旧键空间 [0, n)：C7 详情展开 / 行状态 / 合并单元格——
+        //   只读快照先于一切改写，回灌不依赖 setRows 对这些图的保存行为）
+        boolean[] expOld = new boolean[n];
+        boolean anyExp = false;
+        for (int k = 0; k < n; k++) { expOld[k] = model.isExpanded(k); if (expOld[k]) anyExp = true; }
+        int leaves = model.leafCount();
+        AstTableModel.Status[] stOld = new AstTableModel.Status[n];
+        boolean anyStatus = false;
+        for (int k = 0; k < n; k++) {
+            stOld[k] = model.getRowStatus(k);
+            if (stOld[k] != AstTableModel.Status.DEFAULT) anyStatus = true;
+        }
+        int[][][] spOld = new int[n][leaves][];
+        boolean anySpan = false;
+        for (int k = 0; k < n; k++) {
+            for (int c = 0; c < leaves; c++) {
+                spOld[k][c] = model.getSpan(k, c);
+                if (spOld[k][c][0] != 1 || spOld[k][c][1] != 1) anySpan = true;
+            }
+        }
+        // 2 内核键控层平移（旧键空间 n，模型改写之前——removeRows/moveRowForDrag 同序）：
+        //   插入映射（i < rawRow 原位、i ≥ rawRow 上移一位；纯平移无 -1 哨兵——
+        //   remapKernelStateForRemoval 的删行丢弃分支不可达），覆盖编辑覆盖层/脏行/
+        //   撤销重做栈/格行底色墨色四层
+        int[] map = new int[n];
+        for (int i = 0; i < n; i++) map[i] = i < rawRow ? i : i + 1;
+        core.remapKernelStateForRemoval(map, n);
+        // 3 模型数据插入：raw 快照插位后经模型 setRows 整体替换落位（行数组逐行拷贝、
+        //   无共享变异；视图重建走筛选→排序→切片——落位同 addRow；setRows 复位树态/清
+        //   展开/清模型侧选择，平表 insertRow 无树态可失、展开/状态经下方快照回灌）
+        java.util.List<Object[]> rows = model.rawSnapshot();
+        rows.add(rawRow, java.util.Arrays.copyOf(values, values.length));
+        model.setRows(rows);
+        // 4 模型侧 raw 键控状态回灌（平移 k ≥ rawRow → k+1；降序覆写防半更新；rowStatus/
+        //   span 覆写含中性值——旧键残条被中和为「未设」等价，越界键（≥ n）原样保留同模型口径）
+        if (anyExp) {
+            for (int k = 0; k < n; k++) {
+                if (expOld[k]) model.toggleExpanded(k < rawRow ? k : k + 1);   // setRows 清空展开集 → toggle 即登记
+            }
+        }
+        if (anyStatus) {
+            for (int k = n - 1; k >= rawRow; k--) {
+                model.setRowStatus(k + 1, stOld[k]);
+            }
+            model.setRowStatus(rawRow, AstTableModel.Status.DEFAULT);   // 原位残键中和（旧 rawRow 已上移）
+        }
+        if (anySpan) {
+            for (int k = n - 1; k >= rawRow; k--) {
+                for (int c = 0; c < leaves; c++) {
+                    int[] sp = spOld[k][c];
+                    model.setSpan(k + 1, c, sp[0], sp[1]);
+                }
+            }
+            for (int c = 0; c < leaves; c++) model.setSpan(rawRow, c, 1, 1);   // 原位残键中和
+        }
+        // 5 内核刷新 + 空态同步（addRow 同款收尾；模型侧选择清空经既有 SelectionListener 镜像清 UI）
         core.refresh();
         syncEmptyState();
     }
@@ -1301,6 +1403,73 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      */
     public void setRowExpandRenderer(Function<Integer, ? extends JComponent> fn) {
         core.setRowExpandRenderer(fn);
+    }
+
+    // ==================== 树形展开（程序化门面 API，W14-T3）====================
+    // 契约（与 C7 详情行展开「两套语义各归各」）：下列三方法是<b>树形展开</b>（treeExpanded
+    // 集合，V2 树表格）的程序化入口——不作用于 C7 详情行展开（expanded 集合，chevron 点击
+    // 触发，无程序化门面 API）；两套状态互斥共存（树模式下 C7 指示带失活，spec §5）。
+    // 与直改模型（{@code model.setRowExpanded/expandAll/collapseAll}）的区别：门面调用后
+    // 刷新内核视图（模型展开状态无变更通知，直改不刷——见 getModel() javadoc）；结构变更
+    // （子层插拔置换其后视图行号）前先收口进行中的单元格编辑（Wave3 ①，内核 chevron
+    // 路径同款）；无结构变化的调用（越界除外）为 no-op——不收口不加刷新（addRows 空集先例）。
+
+    /**
+     * 设置指定原始行的树形子层展开/收起状态（W14-T3 门面补口——树形语义，委托模型
+     * {@link AstTableModel#setRowExpanded(int, boolean)} 后刷新内核视图）。
+     * <p>仅作用于<b>树形展开</b>（treeExpanded；C7 详情行展开是另一套状态，见类顶
+     * 「模型侧状态 API」）。无子行或状态未变化的调用是 no-op（不动视图、不收口、不清选择）；
+     * 进行中的单元格编辑先收口（子层插拔置换其后视图行号——stop 优先提交按当前正确 raw
+     * 落格、随展开保持，提交被拒则取消）。内核视图随调用刷新（子行入视图/出视图）。</p>
+     *
+     * @param rawRow 原始行号（0..{@code getModel().rawRowCount()-1}）
+     * @param on     true = 展开子层，false = 收起
+     * @throws IllegalArgumentException 如果 rawRow 越界（此时编辑会话不动）
+     */
+    public void setRowExpanded(int rawRow, boolean on) {
+        // 先校验（守卫与模型同源同消息）：越界 IAE 不动编辑会话（removeRows 原子性同款）
+        if (rawRow < 0 || rawRow >= model.rawRowCount())
+            throw new IllegalArgumentException("rawRow (" + rawRow + ") 越界（当前 raw 行数 " + model.rawRowCount() + "）");
+        if (!model.hasChildren(rawRow) || model.isTreeExpanded(rawRow) == on) return;   // no-op：不结构变更不收口
+        closeEditSession(true);   // Wave3 ①：先校验后收口（内核 chevron 路径同款）
+        model.setRowExpanded(rawRow, on);
+        core.refresh();
+    }
+    /**
+     * 展开全部已登记父行（W14-T3 门面补口——树形语义，委托模型
+     * {@link AstTableModel#expandAll()} 后刷新内核视图）。
+     * <p>仅作用于<b>树形展开</b>（C7 详情行展开不受影响）；平表（无树登记）调用是 no-op。
+     * 有可展开父行时先收口进行中的单元格编辑（子层插拔置换其后视图行号——同
+     * {@link #setRowExpanded(int, boolean)}）；全部已展开（视图无变化）时 no-op 不收口。
+     * 不清选中（父行视图位次稳定，子层插拔在其后——内核收展口径）。</p>
+     */
+    public void expandAll() {
+        boolean pending = false;
+        for (int r = 0, nn = model.rawRowCount(); r < nn; r++) {
+            if (model.hasChildren(r) && !model.isTreeExpanded(r)) { pending = true; break; }
+        }
+        if (!pending) return;   // no-op：视图无变化不收口（addRows 空集先例）
+        closeEditSession(true);
+        model.expandAll();
+        core.refresh();
+    }
+    /**
+     * 收起全部已展开父行（W14-T3 门面补口——树形语义，委托模型
+     * {@link AstTableModel#collapseAll()} 后刷新内核视图）。
+     * <p>仅作用于<b>树形展开</b>（C7 详情行展开不受影响）；无已展开父行时调用是 no-op
+     * （不收口不加刷新）。有收起动作时先收口进行中的单元格编辑（同
+     * {@link #setRowExpanded(int, boolean)}）；收起后子行出视图，选中若落在被收起子行
+     * 按内核既有口径处理（桥行随重建消失）。</p>
+     */
+    public void collapseAll() {
+        boolean any = false;
+        for (int r = 0, nn = model.rawRowCount(); r < nn; r++) {
+            if (model.isTreeExpanded(r)) { any = true; break; }
+        }
+        if (!any) return;   // no-op：视图无变化不收口
+        closeEditSession(true);
+        model.collapseAll();
+        core.refresh();
     }
     /**
      * 为指定列注入自定义单元格 renderer（V2 spec §8：AstTable 嵌入 Sparkline 的官方通道）。
@@ -2594,6 +2763,134 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
             } catch (Throwable t) { b3Err[0] = t; }
         }}); } catch (Throwable t) { b3Err[0] = t; }
         if (b3Err[0] != null) throw new RuntimeException(b3Err[0]);
+
+        // ==================== W14-T3：展开门面三委托 + insertRow 定位插行 ====================
+
+        // --- ① 三委托（树形语义——treeExpanded 系统，与 C7 详情行展开两套状态各归各）：
+        //     门面调用即刷新内核视图（视图行数变化；直改模型不刷——门面补口），越界先校验
+        AstTable tw = new AstTable(new AstTableModel(java.util.Arrays.asList(
+            new AstTableColumn("名", 80), new AstTableColumn("值", 80))));
+        AstTableModel tmw = tw.getModel();
+        int twPar = tmw.addRow(-1, new Object[]{"父", 0});
+        tmw.addRow(twPar, new Object[]{"子", 1});
+        tmw.addRow(-1, new Object[]{"根2", 2});
+        tw.core.refresh();
+        assert tw.getRowCount() == 2 : "① 前置：折叠两根行, got " + tw.getRowCount();
+        tw.setRowExpanded(twPar, true);
+        assert tw.getRowCount() == 3 : "① setRowExpanded(true) 子行入视图, got " + tw.getRowCount();
+        assert tmw.isTreeExpanded(twPar) : "① treeExpanded 登记";
+        tw.setRowExpanded(twPar, false);
+        assert tw.getRowCount() == 2 : "① setRowExpanded(false) 收起";
+        tw.expandAll();
+        assert tw.getRowCount() == 3 : "① expandAll 全展开";
+        tw.collapseAll();
+        assert tw.getRowCount() == 2 : "① collapseAll 收起";
+        boolean twIae = false;
+        try { tw.setRowExpanded(99, true); } catch (IllegalArgumentException e) { twIae = true; }
+        assert twIae : "① setRowExpanded 越界 IAE（先校验——不动编辑会话口径）";
+        // 平表 no-op：无树登记时 expandAll/collapseAll 零扰动（不结构变更不收口先例）
+        AstTable twFlat = new AstTable(new AstTableColumn[]{ new AstTableColumn("x", 80) });
+        twFlat.addRow("r0"); twFlat.addRow("r1");
+        twFlat.expandAll(); twFlat.collapseAll();
+        assert twFlat.getRowCount() == 2 : "① 平表 expandAll/collapseAll no-op";
+
+        // --- ② insertRow 定位插行（raw 口径；raw 键控状态随行平移——W1 铁律「格/行底色与状态随行移动」）---
+        AstTable ti = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+        ti.addRow("a0", 0); ti.addRow("a1", 1); ti.addRow("a2", 2); ti.addRow("a3", 3);
+        // raw 键控状态预置（旧键空间）：C7 详情展开 raw3 / 行状态 raw2 / span raw3 / 格底+行底 raw1 /
+        // 编辑覆盖层+脏+撤销 raw0 与 raw1（raw1 将平移到 raw2）
+        ti.getModel().toggleExpanded(3);
+        ti.setRowStatus(2, AstTableModel.Status.WARNING);
+        ti.setSpan(3, 0, 2, 1);
+        ti.setCellBackground(1, 0, new Color(0xFF, 0x00, 0x00));
+        ti.setRowBackground(1, new Color(0x00, 0x00, 0xFF));
+        ti.setValueAt(0, 1, Integer.valueOf(9));
+        ti.setValueAt(1, 1, Integer.valueOf(8));
+        assert ti.core.undoUnitCount() == 2 : "② 前置：两个撤销单元";
+        ti.insertRow(1, "new", 99);
+        assert ti.getModel().rawRowCount() == 5 : "② 插行后 5 raw 行";
+        assert "new".equals(ti.getModel().getValueAtRaw(1, 0)) : "② 新行落 raw1";
+        assert "a0".equals(ti.getValueAt(0, 0)) && "a1".equals(ti.getValueAt(2, 0))
+            && "a3".equals(ti.getValueAt(4, 0)) : "② 原行顺移（视图序 a0,new,a1,a2,a3）";
+        // 模型侧 raw 键控状态随行平移（参考 model moveRow/removeRowsInternal 同款语义）
+        assert ti.getModel().isExpanded(4) && !ti.getModel().isExpanded(3)
+            : "② C7 展开随行平移（旧 raw3 → 新 raw4）";
+        assert ti.getModel().getRowStatus(3) == AstTableModel.Status.WARNING
+            && ti.getModel().getRowStatus(2) == AstTableModel.Status.DEFAULT
+            : "② 行状态随行平移（旧 raw2 → 新 raw3）";
+        assert ti.getModel().getSpan(4, 0)[0] == 2 : "② span 随行平移（旧 raw3 → 新 raw4）";
+        // 内核侧 raw 键控层随行平移（编辑覆盖层/脏行/撤销栈/格行底色墨色）
+        assert ti.core.isRawRowDirty(0) && !ti.core.isRawRowDirty(1)
+            : "② raw0 编辑原位（键 < 插入位不动）";
+        assert ti.core.isRawRowDirty(2)
+            : "② 脏标记随行平移（旧 raw1 → 新 raw2）";
+        assert new Color(0xFF, 0x00, 0x00).equals(ti.getCellBackground(2, 0))
+            && ti.getCellBackground(1, 0) == null
+            : "② 格底色随行平移（旧 raw1 → 新 raw2）";
+        assert new Color(0x00, 0x00, 0xFF).equals(ti.getRowBackground(2))
+            && ti.getRowBackground(1) == null
+            : "② 行底色随行平移";
+        // 撤销栈随行平移：undo 还原已平移的 raw2 编辑（旧 raw1 → 实效值回 1；若键未平移
+        // 则 undo 会错写 raw1——新行值被破坏，可借此变红）
+        ti.undo();
+        assert Integer.valueOf(1).equals(ti.getValueAt(2, 1))
+            && Integer.valueOf(99).equals(ti.getValueAt(1, 1))
+            : "② 撤销栈随行平移（undo 命中平移后的 raw2、新行不被误写）";
+
+        // --- ③ 编辑中 insertRow → 收口（W1-4 铁律：stop 提交按正确 raw 落格，随后随行平移）---
+        AstTable tc = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("名", 150), new AstTableColumn("值", 150)});
+        tc.addRow("x0", 0); tc.addRow("x1", 1); tc.addRow("x2", 2);
+        JTable jtc3 = tc.core.getTable();
+        jtc3.setSize(300, 3 * tc.getRowHeight()); jtc3.doLayout();
+        press(jtc3, 200, tc.getRowHeight() + tc.getRowHeight() / 2, 2, 0);
+        assert jtc3.isEditing() : "③ 前置：编辑会话进行中";
+        javax.swing.JTextField etf3 = (javax.swing.JTextField) jtc3.getEditorComponent();
+        etf3.setText("77");
+        tc.insertRow(0, "new0", 50);
+        assert !jtc3.isEditing() : "③ 编辑中 insertRow → 收口（编辑器关闭）";
+        assert Integer.valueOf(77).equals(tc.getValueAt(2, 1))
+            : "③ 收口提交按正确 raw 落格并随行平移（旧 raw1 → 新 raw2，实效值）";
+        assert tc.core.undoUnitCount() == 1 : "③ 提交入撤销栈恰 1 单元";
+
+        // --- ④ 先校验（非法参数不动编辑会话/撤销栈——removeRows 原子性同款）+ 越界 ---
+        boolean tiThrew = false;
+        try { tc.insertRow(1, (Object[]) null); } catch (IllegalArgumentException e) { tiThrew = true; }
+        assert tiThrew : "④ insertRow null values IAE";
+        tiThrew = false;
+        try { tc.insertRow(1, "only-one"); } catch (IllegalArgumentException e) { tiThrew = true; }
+        assert tiThrew : "④ insertRow 长度不匹配 IAE";
+        tiThrew = false;
+        try { tc.insertRow(-1, "a", 1); } catch (IndexOutOfBoundsException e) { tiThrew = true; }
+        assert tiThrew : "④ insertRow 负位 IOOBE";
+        tiThrew = false;
+        try { tc.insertRow(99, "a", 1); } catch (IndexOutOfBoundsException e) { tiThrew = true; }
+        assert tiThrew : "④ insertRow 越界 IOOBE（上界 = rawRowCount 可追加）";
+        assert tc.getModel().rawRowCount() == 4 : "④ 校验失败整体不动（原子性）";
+        assert tc.core.undoUnitCount() == 1 : "④ 非法参数不入撤销栈";
+
+        // --- ⑤ 排序/筛选下落位同 addRow（新行落排序位/过滤位）---
+        AstTable ts = new AstTable(new AstTableColumn[]{
+            new AstTableColumn("名", 80), new AstTableColumn("值", 80)});
+        ts.addRow("甲", 30); ts.addRow("乙", 10); ts.addRow("丙", 20);
+        ts.setSort(1, AstTableModel.SortDir.ASC);
+        assert Integer.valueOf(10).equals(ts.getValueAt(0, 1)) : "⑤ 前置：排序生效";
+        ts.insertRow(1, "丁", 15);
+        assert Integer.valueOf(10).equals(ts.getValueAt(0, 1))
+            && Integer.valueOf(15).equals(ts.getValueAt(1, 1))
+            && Integer.valueOf(20).equals(ts.getValueAt(2, 1))
+            && Integer.valueOf(30).equals(ts.getValueAt(3, 1))
+            : "⑤ 排序下 insertRow 落排序位（同 addRow——非 raw 插入位）";
+        ts.setSort(1, AstTableModel.SortDir.NONE);
+        ts.setFilter(0, "丙");
+        assert ts.getRowCount() == 1 : "⑤ 前置：过滤 1 行";
+        ts.insertRow(0, "丙二", 21);
+        assert ts.getRowCount() == 2 && "丙二".equals(ts.getValueAt(0, 0))
+            : "⑤ 过滤下命中行入过滤视图（同 addRow）";
+        ts.insertRow(0, "甲隐", 5);
+        assert ts.getRowCount() == 2 : "⑤ 过滤下不命中行不入过滤视图（过滤位同 addRow）";
+        assert ts.getModel().rawRowCount() == 6 : "⑤ 不命中行仍在模型（仅视图隐藏）";
 
 System.out.println("AstTable self-check OK");
     }
