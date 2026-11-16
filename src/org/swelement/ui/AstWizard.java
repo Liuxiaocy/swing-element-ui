@@ -34,8 +34,12 @@ import java.util.List;
  *       public String validateMessage() { return "必填项未填齐"; }    // 可选：错误行文案（缺省兜底）
  *   });
  *   wizard.setFinishAction(() -> submit());
+ *   wizard.addStepChangeListener((oldStep, newStep) ->
+ *           System.out.println("切步 " + oldStep + "→" + newStep));  // 弱引用持有：匿名 lambda 需保持外部引用
  *   wizard.next();                       // 前进一步（校验通过才动）
  *   wizard.previous();                   // 回退（不做校验，并收起错误行）
+ *   wizard.setCurrentStep(2);            // 直接跳步（不过 validator——定位跳转语义）
+ *   wizard.reset();                      // 回到第 0 步并收起错误行
  * </pre>
  *
  * <p><b>设计要点</b>：
@@ -94,6 +98,9 @@ public class AstWizard extends AstContainerComponent {
     private int current = 0;
     /** 完成回调；null = 未设置。 */
     private Runnable finishAction;
+    /** W14-T2：切步多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>> stepChangeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
 
     /** 步骤条（首个 addStep 时创建，后续重建）。 */
     private AstSteps stepsBar;
@@ -231,16 +238,93 @@ public class AstWizard extends AstContainerComponent {
     /** 当前步索引（0 起）。 */
     public int getCurrentStep() { return current; }
 
+    // ==================== W14-T2：切步通知 / 跳步 / 重置 ====================
+
+    /**
+     * 注册切步监听（多播，注册序触发）：所有切步路径——{@link #next()} 校验放行、
+     * {@link #previous()}、「上一步/下一步」按钮、{@link #setCurrentStep(int)} 跳步、
+     * {@link #reset()} 回零——经 {@code showStep} 单点汇入广播，回调 (old, new) 步索引
+     * （均从 0 开始）；同值不触发（无步进）；<b>校验阻止不触发</b>（next 被当前步
+     * 校验器挡下时步进未发生）。
+     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * 单监听器异常逐个隔离留痕（ThemeManager/AstForm fireFieldChange 先例——不影响
+     * 其余监听器，也不窜出切步调用链）。</p>
+     *
+     * @param l 切步回调，接收 (旧步索引, 新步索引)，不能为 null
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addStepChangeListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        stepChangeListeners.add(l);
+    }
+
+    /** 注销切步监听。null/未注册为无操作。 */
+    public void removeStepChangeListener(java.util.function.BiConsumer<Integer, Integer> l) {
+        stepChangeListeners.remove(l);
+    }
+
+    /**
+     * 直接跳步（程序直连入口）：<b>不过 validator</b>——与 {@link #next()} 的逐步
+     * 校验闸完全无关，当前步校验器返回 false 的拒绝态下跳步同样成功（校验只约束
+     * next()/「下一步」按钮的逐步前进路径，不约束定位跳转）。跳步同时收起校验
+     * 错误行（错误随步骤离开而失效，{@link #previous()} 同口径）；同值跳转为无操作
+     * （不触发切步事件）。切步通知照常广播（showStep 单点）。
+     *
+     * @param idx 目标步索引（从 0 开始）
+     * @throws IndexOutOfBoundsException 如果 idx 超出 [0, {@link #getStepCount()} - 1]
+     */
+    public void setCurrentStep(int idx) {
+        if (idx < 0 || idx >= titles.size())
+            throw new IndexOutOfBoundsException("step index out of range: " + idx);
+        if (idx == current) return;
+        clearValidationError();
+        showStep(idx);
+    }
+
+    /**
+     * 重置向导：回到第 0 步（经 {@code showStep} 单点——切步通知照常触发 (last, 0)）
+     * 并收起校验错误行；上一步按钮禁用态与末步「完成」文案随 current 重算自动还原
+     * （完成态清）。完成回调（{@link #setFinishAction}）不在重置范围内——已完成事务
+     * 无法撤销，业务侧自行处理。已在第 0 步时步进不动（无切步事件），错误行仍收起。
+     */
+    public void reset() {
+        clearValidationError();
+        if (current != 0) showStep(0);
+    }
+
     // ==================== 内部 ====================
 
-    /** 切换到指定步：内容卡 + 步骤条同步，AccessibleName = 步骤标题（最小语义）。 */
+    /**
+     * 切换到指定步：内容卡 + 步骤条同步，AccessibleName = 步骤标题（最小语义）。
+     * W14-T2：本方法是所有切步路径的唯一汇点（next/previous/按钮/setCurrentStep/reset
+     * 全走此方法）——全部内态同步完毕后经 {@link #fireStepChange} 广播 (old,new)，
+     * 监听器观察到一致终态。
+     */
     private void showStep(int idx) {
+        int old = current;
         current = idx;
         ((CardLayout) cardPanel.getLayout()).show(cardPanel, String.valueOf(idx));
         cardPanel.getAccessibleContext().setAccessibleName(AstMessages.getFmt("wizard.step.accessible", titles.get(idx)));
         if (stepsBar != null) stepsBar.setCurrent(idx);
         updateButtons();
         repaint();
+        fireStepChange(old, idx);   // W14-T2：内态同步完毕后广播（单点汇入）
+    }
+
+    /**
+     * 广播切步事件（快照多播 + 逐监听器异常隔离留痕——ThemeManager/AstForm
+     * fireFieldChange 先例，不影响其余监听器与切步流程）。
+     */
+    private void fireStepChange(int oldIdx, int newIdx) {
+        for (java.util.function.BiConsumer<Integer, Integer> l : stepChangeListeners.snapshot()) {
+            try {
+                l.accept(oldIdx, newIdx);
+            } catch (RuntimeException e) {
+                // 单个监听器异常不影响其他——但留痕（ThemeManager 批二十一复审同款：
+                // 空 catch 零日志禁止；B7 附监听器类名，半构造僵尸/真缺陷一眼定位）
+                System.err.println("[AstWizard] step change listener " + l.getClass().getName() + " threw: " + e);
+            }
+        }
     }
 
     /** 「下一步/完成」按钮：非末步前进一步（校验失败由 next 阻止）；末步（按钮=「完成」）
@@ -728,6 +812,111 @@ public class AstWizard extends AstContainerComponent {
                     : "错误行自检后主题现场应恢复";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(animSaved);
+        }
+
+        // ---- ⑧ W14-T2：切步通知 addStepChangeListener(old,new)（showStep 单点汇入）+
+        //      setCurrentStep 跳步（不过 validator——javadoc 口径钉）+ reset（回步 0+清
+        //      错误行/完成态）----
+        // 禁动画：错误行展开/收起进度断言需同步确定（⑦ 同口径）
+        boolean animSaved8 = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            // ① next() 校验放行 → (0,1)；② 校验阻止不触发
+            final java.util.List<String> wchHits = new ArrayList<String>();
+            AstWizard wch = new AstWizard();
+            wch.addStepChangeListener(new java.util.function.BiConsumer<Integer, Integer>() {
+                /** 收听。 */
+                public void accept(Integer oldIdx, Integer newIdx) { wchHits.add(oldIdx + ">" + newIdx); }
+            });
+            wch.addStep("一", new JPanel());
+            wch.addStep("二", new JPanel(), new AstWizard.StepValidator() {
+                /** 自检 ⑧ 探针：恒失败校验器（阻止 next，跳步旁路对照）。 */
+                public boolean validateStep() { return false; }
+            });
+            wch.addStep("三", new JPanel());
+            assert wch.next() : "步骤一无校验器放行";
+            assert wchHits.equals(java.util.Arrays.asList("0>1"))
+                    : "① next 触发 (old,new), got " + wchHits;
+            assert !wch.next() : "恒失败校验器阻止 next";
+            assert wchHits.size() == 1 : "② 校验阻止不触发（无步进）, got " + wchHits;
+            // ③ setCurrentStep 不过 validator：拒绝态跳步仍成功（javadoc 口径钉）
+            wch.setCurrentStep(2);
+            assert wch.getCurrentStep() == 2 : "③ 拒绝态跳步仍成功（不过 validator）";
+            assert wchHits.equals(java.util.Arrays.asList("0>1", "1>2"))
+                    : "③ 跳步触发 (1,2), got " + wchHits;
+            // 同值跳转：无操作
+            wch.setCurrentStep(2);
+            assert wchHits.size() == 2 : "③ 同值 setCurrentStep 无操作, got " + wchHits;
+            // ④ previous 同汇入
+            assert wch.previous() : "回退放行";
+            assert wchHits.equals(java.util.Arrays.asList("0>1", "1>2", "2>1"))
+                    : "④ previous 触发 (2,1), got " + wchHits;
+            // ⑤ 越界 IOOB + add(null) IAE + remove 幂等
+            try { wch.setCurrentStep(3); assert false; } catch (IndexOutOfBoundsException e) {}
+            try { wch.setCurrentStep(-1); assert false; } catch (IndexOutOfBoundsException e) {}
+            try { wch.addStepChangeListener(null); assert false; } catch (IllegalArgumentException e) {}
+            wch.removeStepChangeListener(null);   // null 无操作
+            assert wchHits.size() == 3 : "⑤ remove(null) 无操作, got " + wchHits;
+            // ⑥ 单监听器异常隔离留痕（ThemeManager/AstForm fireFieldChange 先例）：
+            //    第一监听器抛 RuntimeException 不吞第二监听器、不窜出 next 调用链
+            final java.util.List<String> wIso = new ArrayList<String>();
+            AstWizard wi = new AstWizard();
+            wi.addStepChangeListener(new java.util.function.BiConsumer<Integer, Integer>() {
+                /** 收听即炸（隔离钉探针）。 */
+                public void accept(Integer o, Integer n) {
+                    wIso.add("boom");
+                    throw new RuntimeException("wizard-listener-boom");
+                }
+            });
+            wi.addStepChangeListener(new java.util.function.BiConsumer<Integer, Integer>() {
+                /** 收听。 */
+                public void accept(Integer o, Integer n) { wIso.add(o + ">" + n); }
+            });
+            wi.addStep("一", new JPanel());
+            wi.addStep("二", new JPanel());
+            try {
+                wi.next();
+            } catch (RuntimeException e) {
+                throw new AssertionError("Wizard 切步监听器异常应被隔离，不得窜出 next 调用链", e);
+            }
+            assert wIso.equals(java.util.Arrays.asList("boom", "0>1"))
+                    : "⑥ 第一监听器抛异常后第二监听器仍应收到回调, got " + wIso;
+
+            // ⑦ reset：回步 0 + 清错误行/完成态（末步「完成」文案还原）+ 经 showStep 触发 (last,0)
+            final java.util.List<String> rHits = new ArrayList<String>();
+            AstWizard wr = new AstWizard();
+            wr.addStepChangeListener(new java.util.function.BiConsumer<Integer, Integer>() {
+                /** 收听。 */
+                public void accept(Integer o, Integer n) { rHits.add(o + ">" + n); }
+            });
+            wr.addStep("一", new JPanel());
+            wr.addStep("二", new JPanel(), new AstWizard.StepValidator() {
+                /** 自检 ⑧ 探针：恒失败校验器（制造错误行态）。 */
+                public boolean validateStep() { return false; }
+            });
+            wr.addStep("三", new JPanel());
+            wr.next();                      // 0→1
+            wr.next();                      // 校验阻止 → 错误行展开
+            assert wr.errorRow.errorProgress() == 1f : "⑦ 错误行应处展开态";
+            wr.setCurrentStep(2);           // 跳步旁路（错误行随步骤离开收起）
+            assert wr.errorRow.errorProgress() == 0f : "⑦ setCurrentStep 跳步应收起错误行";
+            assert AstMessages.get("wizard.finish").equals(wr.nextBtn.getText())
+                    : "⑦ 末步按钮=完成（完成态前置）, got " + wr.nextBtn.getText();
+            wr.reset();
+            assert wr.getCurrentStep() == 0 : "⑦ reset 回步 0";
+            assert rHits.equals(java.util.Arrays.asList("0>1", "1>2", "2>0"))
+                    : "⑦ reset 经 showStep 触发 (2,0), got " + rHits;
+            assert wr.errorRow.errorProgress() == 0f : "⑦ reset 清错误/完成态";
+            assert !wr.prevBtn.isEnabled() : "⑦ reset 后首步上一步禁用";
+            assert AstMessages.get("wizard.next").equals(wr.nextBtn.getText())
+                    : "⑦ reset 后按钮还原「下一步」（完成态清）, got " + wr.nextBtn.getText();
+            // 已在 0 步：reset 无事件、无状态抖动
+            rHits.clear();
+            wr.reset();
+            assert rHits.isEmpty() && wr.getCurrentStep() == 0 : "⑦ 已在 0 步 reset 无事件";
+            assert wr.errorRow.errorProgress() == 0f : "⑦ 0 步 reset 不重新展示错误行";
+        } finally {
+            org.swelement.core.Animator.setAnimationsEnabled(animSaved8);
         }
 
         System.out.println("AstWizard self-check OK");

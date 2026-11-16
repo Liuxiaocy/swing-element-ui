@@ -50,6 +50,8 @@ import java.util.function.Consumer;
  * AstSteps s = new AstSteps(steps);
  * s.setCurrent(2);                    // 当前在"支付"
  * s.addStepClickListener(idx -> System.out.println("点击第 " + idx));  // 弱引用持有：匿名 lambda 需保持外部引用
+ * s.addChangeListener(idx -> System.out.println("切步到 " + idx));     // 切步事件（setCurrent/next/prev/←/→ 同源，弱引用同上）
+ * s.setStepDescription(2, "请在下一步完成支付");  // 第 2 步描述（标签下方小字一行）
  * s.next();                           // 前进到第 3 步
  * s.prev();                           // 回退到第 2 步
  * s.setDirection(Direction.VERTICAL); // 切换为纵向
@@ -110,10 +112,15 @@ public class AstSteps extends AstAbstractComponent {
     /** A5：步骤点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
     private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> stepClickListeners =
             new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** W14-T2：切步多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> changeListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
     /** 步骤点击起点（拖拽判据，W6 批次 B——press 记点 / release 派发）。 */
     private java.awt.Point stepClickPress;
     /** 切换动画的插值起点索引（上一次的 current 值）；-1 表示无需插值。 */
     private int switchFrom = -1;
+    /** 每步描述文本（与 steps 等长，元素可为 null=无描述；W14-T2 描述槽位）。 */
+    private final List<String> descriptions = new ArrayList<String>();
 
     /** 节点直径（px）。 */
     private static final int NODE_D = 28;
@@ -131,6 +138,8 @@ public class AstSteps extends AstAbstractComponent {
     private static final int SIMPLE_LINE_W = 1;
     /** 标签行高预留（px），字号 14 的行高 + 余量。 */
     private static final int LABEL_H = 20;
+    /** 标签带与描述行之间的间距（px，W14-T2 描述槽位）。 */
+    private static final int DESCRIPTION_GAP = 4;
     // S-10：步骤切换动画走主题 base 档（原 SWITCH_MS=260 → 220）；SWITCH_MS 常量随之移除。
 
     /**
@@ -199,7 +208,7 @@ public class AstSteps extends AstAbstractComponent {
 
     /**
      * 设置步骤列表的底层实现。
-     * 整体替换步骤列表时会清空显式状态与图标，长度与新的 steps 对齐。
+     * 整体替换步骤列表时会清空显式状态、图标与描述，长度与新的 steps 对齐。
      *
      * @param steps 步骤名称列表
      * @throws IllegalArgumentException 如果 steps 为 null、为空或包含 null 元素
@@ -210,10 +219,11 @@ public class AstSteps extends AstAbstractComponent {
         for (String s : steps) if (s == null) throw new IllegalArgumentException("step must not be null");
         this.steps.clear();
         this.steps.addAll(steps);
-        // 步骤列表整体替换 → 显式状态与图标一并清空（长度与 steps 对齐）
+        // 步骤列表整体替换 → 显式状态/图标/描述一并清空（长度与 steps 对齐）
         this.statuses.clear();
         this.icons.clear();
-        for (int i = 0; i < steps.size(); i++) { statuses.add(null); icons.add(null); }
+        this.descriptions.clear();
+        for (int i = 0; i < steps.size(); i++) { statuses.add(null); icons.add(null); descriptions.add(null); }
     }
 
     /**
@@ -235,6 +245,9 @@ public class AstSteps extends AstAbstractComponent {
     /**
      * 设置当前步骤索引，触发切换动画。
      * 切换动画期间，节点底色与连接线在「旧状态配色」和「新状态配色」之间平滑过渡。
+     * W14-T2：本方法是所有切步路径的唯一汇点——程序调用、{@link #next()}/{@link #prev()}、
+     * ←/→ 键盘动作（actionPerformed 内同样调本方法）实际改变 current 时广播切步事件
+     * （同值调用无状态变化不触发，见 {@link #addChangeListener}）。
      *
      * @param idx 当前步骤索引（从 0 开始）
      * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
@@ -246,6 +259,7 @@ public class AstSteps extends AstAbstractComponent {
             this.switchFrom = this.current;
             this.current = idx;
             anim.go("switch", 0f, 1f);   // 0=旧状态配色，1=新状态配色
+            fireChange(idx);   // W14-T2：状态落定后广播（监听器经 getCurrent 观察到新值）
         }
         repaint();
     }
@@ -310,6 +324,46 @@ public class AstSteps extends AstAbstractComponent {
      * @return 当前步骤索引（从 0 开始）
      */
     public int getCurrent() { return current; }
+
+    // ---------- W14-T2：切步事件 ----------
+
+    /**
+     * 注册切步监听（多播，注册序触发）：任何<b>实际改变 current</b> 的路径都触发——
+     * 程序 {@link #setCurrent(int)}、{@link #next()}/{@link #prev()}（内部走 setCurrent）、
+     * ←/→ 键盘动作（II2 输入映射，actionPerformed 内同样调 setCurrent）同一汇点单点广播。
+     * 回调载荷为<b>新 current 索引</b>（{@code Consumer<Integer>} 口径，W14-T2 裁定——
+     * setCurrent 的状态载荷即新步进，旧值业务侧可自行持有）；同值 setCurrent 无状态
+     * 变化不触发；{@link #setSteps(List)} 整表重置回 0 属列表重建语义，不触发。
+     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * 单监听器异常逐个隔离留痕（ThemeManager/AstForm fireFieldChange 先例——不影响
+     * 其余监听器，也不窜出 setCurrent 调用链）。</p>
+     *
+     * @param l 切步回调，接收新 current 索引（从 0 开始），不能为 null
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addChangeListener(java.util.function.Consumer<Integer> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        changeListeners.add(l);
+    }
+
+    /** 注销切步监听。null/未注册为无操作。 */
+    public void removeChangeListener(java.util.function.Consumer<Integer> l) { changeListeners.remove(l); }
+
+    /**
+     * 广播切步事件（快照多播 + 逐监听器异常隔离留痕——ThemeManager/AstForm
+     * fireFieldChange 先例，不影响其余监听器与切步流程）。
+     */
+    private void fireChange(int newIdx) {
+        for (java.util.function.Consumer<Integer> l : changeListeners.snapshot()) {
+            try {
+                l.accept(newIdx);
+            } catch (RuntimeException e) {
+                // 单个监听器异常不影响其他——但留痕（ThemeManager 批二十一复审同款：
+                // 空 catch 零日志禁止；B7 附监听器类名，半构造僵尸/真缺陷一眼定位）
+                System.err.println("[AstSteps] change listener " + l.getClass().getName() + " threw: " + e);
+            }
+        }
+    }
 
     /**
      * 设置步骤条方向。
@@ -400,6 +454,54 @@ public class AstSteps extends AstAbstractComponent {
     public AstIcon.Type getStepIcon(int idx) {
         checkIndex(idx);
         return icons.get(idx);
+    }
+
+    // ---------- W14-T2：描述槽位 ----------
+
+    /**
+     * 设置第 idx 步的描述文本（标签下方 fontSmall 一行：横向以节点为中心居中，
+     * 纵向跟随标签左对齐；简洁风格同画——与标签口径一致）。任一步有描述时横向
+     * 首选高追加一行描述带（见 {@link #getPreferredSize()}）。
+     * 描述墨为 textSecondary 派生墨（对 fillBlank ≥4.5:1 AA——Element 原生 #909399
+     * 对白底仅 ~3:1 不达，双主题自检断言）。
+     *
+     * @param idx  步骤索引（从 0 开始）
+     * @param desc 描述文本；null 清空该步描述
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
+    public void setStepDescription(int idx, String desc) {
+        checkIndex(idx);
+        descriptions.set(idx, desc);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 获取第 idx 步的描述文本。
+     *
+     * @param idx 步骤索引（从 0 开始）
+     * @return 描述文本；未设置时返回 null
+     * @throws IndexOutOfBoundsException 如果 idx 超出有效范围
+     */
+    public String getStepDescription(int idx) {
+        checkIndex(idx);
+        return descriptions.get(idx);
+    }
+
+    /** 是否存在任一步描述（首选高是否含描述行）。 */
+    private boolean hasDescription() {
+        for (String d : descriptions) if (d != null) return true;
+        return false;
+    }
+
+    /**
+     * 描述墨：textSecondary 派生到对 fillBlank ≥4.5:1（AA——Element 原生 #909399
+     * 对白底 3.08:1 不达，字号更小的描述行更需要达标；memo 化——solidNodeInk 同式）。
+     * 包私有，自检像素钉/对比度断言共用。
+     */
+    Color descInk() {
+        return org.swelement.core.ElementTheme.ensureContrastMemo(
+                theme().getTextSecondary(), theme().getFillBlank(), 4.5f);
     }
 
     /**
@@ -563,10 +665,13 @@ public class AstSteps extends AstAbstractComponent {
             // 于是标签被容器裁掉；简洁风格 24px 更是把文字整个画到组件外面。
             // LABEL_H 是 token 常量，标签实际占高 = 平台字体 ascent+descent——macOS 逻辑
             // 字体替换后可比 Windows 高 1px+（2026-10-04 自检实证 63 > 62 裁掉下缘），
-            // 取两者较大值：Windows 尺寸不变，字体更高的平台自适应撑开。
-            java.awt.FontMetrics fmP = getFontMetrics(theme().getFontBase());
-            return new Dimension(w, labelTopY()
-                + Math.max(LABEL_H, fmP.getAscent() + fmP.getDescent()) + 2);
+            // 取两者较大值：Windows 尺寸不变，字体更高的平台自适应撑开（hLabelBandH 同式）。
+            int h = labelTopY() + hLabelBandH() + 2;
+            // 描述槽位（W14-T2）：任一步有描述 → 追加「间隙 + fontSmall 一行」+ 2px 呼吸
+            if (hasDescription()) {
+                h += DESCRIPTION_GAP + getFontMetrics(theme().getFontSmall()).getHeight() + 2;
+            }
+            return new Dimension(w, h);
         } else {
             int node = simple ? SIMPLE_DOT_D : NODE_D;
             int seg = simple ? 20 : 28;
@@ -590,6 +695,21 @@ public class AstSteps extends AstAbstractComponent {
      * 等于节点底端 + LABEL_GAP，注意不是文字基线。
      */
     private int labelTopY() { return hNodeCenterY() + hNodeRadius() + LABEL_GAP; }
+
+    /**
+     * 标签带高（横向）：预留 LABEL_H 与实际字高取大（首选高与描述行定位同式——
+     * 绘制与首选高同源，W14-T2 描述槽位从 getPreferredSize 拆出共用）。
+     */
+    private int hLabelBandH() {
+        FontMetrics fm = getFontMetrics(theme().getFontBase());
+        return Math.max(LABEL_H, fm.getAscent() + fm.getDescent());
+    }
+
+    /**
+     * 描述行顶端 Y（横向）：标签带底 + DESCRIPTION_GAP（与首选高同式，
+     * 自检像素钉按此圈定描述带）。
+     */
+    int descTopY() { return labelTopY() + hLabelBandH() + DESCRIPTION_GAP; }
 
     /**
      * 横向布局两端预留的标签边距：标签以节点为中心绘制，两端必须各留出
@@ -779,6 +899,23 @@ public class AstSteps extends AstAbstractComponent {
             g2.drawString(label, lx - tw / 2, hLabelBaseline(fmL));
         } else {
             g2.drawString(label, lx, ly + fmL.getAscent());
+        }
+        // 描述槽位（W14-T2）：标签下方 fontSmall 一行，null 不画；横向以节点为中心
+        // 居中（descTopY 同首选高公式），纵向跟随标签左对齐（标签文字底 + GAP）。
+        // 简洁风格同画——与标签口径一致。
+        String desc = descriptions.get(i);
+        if (desc != null) {
+            g2.setFont(theme().getFontSmall());
+            FontMetrics fmD = g2.getFontMetrics();
+            assertContrast(descInk(), theme().getFillBlank(), "AstSteps description");
+            g2.setColor(descInk());
+            if (labelCenter) {
+                int dw = fmD.stringWidth(desc);
+                g2.drawString(desc, cx - dw / 2, descTopY() + fmD.getAscent());
+            } else {
+                g2.drawString(desc, lx, ly + fmL.getAscent() + fmL.getDescent()
+                        + DESCRIPTION_GAP + fmD.getAscent());
+            }
         }
     }
 
@@ -1287,6 +1424,154 @@ public class AstSteps extends AstAbstractComponent {
             clickAt(s5, c2x, c2y);
             assert a5order.equals(Arrays.asList("旧:2", "二:2"))
                     : "⑤ legacy 真触发且先于多播（旧 setter 从不触发已修复）: " + a5order;
+        }
+
+        // ---- W14-T2：切步事件（setCurrent 单点汇入：程序 / next()/prev() / ←/→ 键盘
+        //      动作同源触发，载荷=新 current）+ 描述槽位（setStepDescription 渲染含文本）----
+        {
+            // ① setCurrent 路：Consumer<Integer> 载荷=新 current（W14-T2 口径裁定）
+            final java.util.List<Integer> chHits = new ArrayList<Integer>();
+            AstSteps cs = new AstSteps(Arrays.asList("一", "二", "三"));
+            java.util.function.Consumer<Integer> chl = new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer idx) { chHits.add(idx); }
+            };
+            cs.addChangeListener(chl);
+            cs.setCurrent(2);
+            assert chHits.equals(Arrays.asList(2))
+                    : "⑥ setCurrent 触发且载荷=新 current, got " + chHits;
+            cs.setCurrent(2);   // 同值：无状态变化不触发
+            assert chHits.size() == 1 : "⑥ 同值 setCurrent 不触发（无状态变化）, got " + chHits;
+            // ② ←/→ 键盘路（II2 输入映射动作，经 setCurrent 同一汇点）：尾步 → 钳尾不触发、
+            //    ← 触发；next()/prev() 内部走 setCurrent 同汇入
+            Object knW = cs.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0));
+            Object kpW = cs.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
+                    .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0));
+            cs.getActionMap().get(knW).actionPerformed(new java.awt.event.ActionEvent(cs, 0, "k"));
+            assert chHits.size() == 1 : "⑥ 尾步 → 钳尾无状态变化不触发, got " + chHits;
+            cs.getActionMap().get(kpW).actionPerformed(new java.awt.event.ActionEvent(cs, 0, "k"));
+            assert chHits.equals(Arrays.asList(2, 1))
+                    : "⑥ ←/→ 键盘路同汇入触发（载荷=新 current）, got " + chHits;
+            assert cs.next() && chHits.equals(Arrays.asList(2, 1, 2))
+                    : "⑥ next() 同汇入触发, got " + chHits;
+            assert cs.prev() && chHits.equals(Arrays.asList(2, 1, 2, 1))
+                    : "⑥ prev() 同汇入触发, got " + chHits;
+            // ③ remove 幂等 + add(null) IAE
+            cs.removeChangeListener(chl);
+            cs.removeChangeListener(chl);
+            cs.removeChangeListener(null);
+            cs.setCurrent(0);
+            assert chHits.size() == 4 : "⑥ remove 后不再触发, got " + chHits;
+            boolean chThrew = false;
+            try { cs.addChangeListener(null); } catch (IllegalArgumentException e) { chThrew = true; }
+            assert chThrew : "⑥ addChangeListener(null) 应抛 IAE";
+            // ④ 单监听器异常隔离留痕（ThemeManager/AstForm fireFieldChange 先例）：
+            //    第一监听器抛 RuntimeException 不吞第二监听器、不窜出 setCurrent 调用链
+            final java.util.List<String> chIso = new ArrayList<String>();
+            AstSteps ci = new AstSteps(Arrays.asList("一", "二", "三"));
+            ci.addChangeListener(new java.util.function.Consumer<Integer>() {
+                /** 收听即炸（隔离钉探针）。 */
+                @Override public void accept(Integer idx) {
+                    chIso.add("boom");
+                    throw new RuntimeException("steps-listener-boom");
+                }
+            });
+            ci.addChangeListener(new java.util.function.Consumer<Integer>() {
+                /** 收听。 */
+                @Override public void accept(Integer idx) { chIso.add("next:" + idx); }
+            });
+            try {
+                ci.setCurrent(1);
+            } catch (RuntimeException e) {
+                throw new AssertionError("Steps 切步监听器异常应被隔离，不得窜出 setCurrent 调用链", e);
+            }
+            assert chIso.equals(Arrays.asList("boom", "next:1"))
+                    : "⑥ 第一监听器抛异常后第二监听器仍应收到回调, got " + chIso;
+
+            // ⑤ 描述槽位：setStepDescription → 渲染含文本（绘制级像素断言）+ 高度撑开
+            AstSteps ds = new AstSteps(Arrays.asList("步骤甲", "步骤乙", "步骤丙"));
+            int hNoDesc = ds.getPreferredSize().height;
+            ds.setStepDescription(1, "第二步说明");
+            assert "第二步说明".equals(ds.getStepDescription(1)) : "⑥ getStepDescription 应回读";
+            assert ds.getStepDescription(0) == null : "⑥ 未设置步描述应为 null";
+            int hWithDesc = ds.getPreferredSize().height;
+            assert hWithDesc > hNoDesc
+                    : "⑥ 描述行应撑开首选高, got " + hWithDesc + " vs " + hNoDesc;
+            java.awt.Dimension pd = ds.getPreferredSize();
+            ds.setBounds(0, 0, pd.width, pd.height);
+            java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                    pd.width, pd.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dgg = dimg.createGraphics();
+            dgg.setColor(Color.WHITE);
+            dgg.fillRect(0, 0, pd.width, pd.height);
+            try { ds.paint(dgg); } finally { dgg.dispose(); }
+            Color wantDesc = ds.descInk();
+            int descHits = 0;
+            int descTop = ds.descTopY();
+            int descBottom = Math.min(pd.height,
+                    descTop + ds.getFontMetrics(theme().getFontSmall()).getHeight());
+            for (int y = descTop; y < descBottom; y++) {
+                for (int x = 0; x < pd.width; x++) {
+                    int rgb = dimg.getRGB(x, y);
+                    if (((rgb >>> 24) & 0xFF) < 200) continue;   // 跳过透明/抗锯齿边缘
+                    int dd = Math.abs(((rgb >> 16) & 0xFF) - wantDesc.getRed())
+                            + Math.abs(((rgb >> 8) & 0xFF) - wantDesc.getGreen())
+                            + Math.abs((rgb & 0xFF) - wantDesc.getBlue());
+                    if (dd <= 24) descHits++;
+                }
+            }
+            assert descHits >= 10
+                    : "⑥ 描述带内应含描述文字像素（渲染含文本）, got " + descHits;
+            // 清除还原
+            ds.setStepDescription(1, null);
+            assert ds.getStepDescription(1) == null : "⑥ null 清除描述";
+            assert ds.getPreferredSize().height == hNoDesc : "⑥ 清除后高度还原";
+            // 越界
+            chThrew = false;
+            try { ds.setStepDescription(9, "x"); } catch (IndexOutOfBoundsException e) { chThrew = true; }
+            assert chThrew : "⑥ setStepDescription 越上界 IOOB";
+            chThrew = false;
+            try { ds.setStepDescription(-1, "x"); } catch (IndexOutOfBoundsException e) { chThrew = true; }
+            assert chThrew : "⑥ setStepDescription 负索引";
+            // setSteps 整表替换清空描述
+            ds.setStepDescription(2, "丙说明");
+            ds.setSteps(Arrays.asList("x", "y"));
+            assert ds.getStepDescription(0) == null && ds.getStepDescription(1) == null
+                    : "⑥ setSteps 整表替换应清空描述";
+            // 双主题描述墨对比度（descInk 派生墨 on fillBlank ≥4.5 AA）
+            String savedDescTheme = theme().getName();
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    assertContrast(ds.descInk(), theme().getFillBlank(),
+                            tn + " Steps 描述墨 on fillBlank");
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedDescTheme);
+            }
+            assert savedDescTheme.equals(theme().getName()) : "⑥ 描述对比度自检后主题现场应恢复";
+            // 描述态双方向离屏绘制烟雾（纵向布局描述行不越界炸绘）
+            final Throwable[] descErr = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstSteps dh = new AstSteps(Arrays.asList("甲", "乙", "丙"));
+                dh.setStepDescription(0, "甲的说明");
+                dh.setStepDescription(2, "丙的说明");
+                dh.setCurrent(1);
+                dh.setBounds(0, 0, 400, dh.getPreferredSize().height);
+                paintTo(dh, 400, dh.getPreferredSize().height);
+                AstSteps dv = new AstSteps(Arrays.asList("甲", "乙", "丙"));
+                dv.setDirection(Direction.VERTICAL);
+                dv.setStepDescription(1, "乙的说明");
+                dv.setBounds(0, 0, 200, 240);
+                paintTo(dv, 200, 240);
+                AstSteps dsimple = new AstSteps(Arrays.asList("甲", "乙"));
+                dsimple.setSimple(true);
+                dsimple.setStepDescription(1, "简洁风格描述");
+                dsimple.setBounds(0, 0, 300, dsimple.getPreferredSize().height);
+                paintTo(dsimple, 300, dsimple.getPreferredSize().height);
+            }}); } catch (Throwable t) { descErr[0] = t; }
+            if (descErr[0] != null) throw new RuntimeException(descErr[0]);
         }
 
         // ---- W6 批次 B（T4）：Steps 接线 Robot 钉——死链诊断结论：注册→命中→fire 三段
