@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.PopupPositioner;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
@@ -260,6 +261,60 @@ public class AstPopconfirm extends AstAbstractComponent {
         open = true;
         updatePopupContent();
         popup.show(this, dir);
+    }
+
+    /**
+     * <b>虚拟锚</b>显示气泡确认卡片（W14-T6，与 {@link AstPopover#showPopover(JComponent, Rectangle)}
+     * 统一 SPI）：程序化把确认卡片弹到指定锚定区——{@code anchor} 为逻辑锚（定位基准）、
+     * {@code area} 为命中区（anchor 坐标系的锚定矩形，<b>覆盖</b> anchor 自身 bounds 作为
+     * 弹出基准，表格行内「删除」按钮等场景无需把本组件挂进行布局）。已打开时 no-op；
+     * 锚不在窗口层级时回落 {@link #showPopconfirm()} 的内部触发件锚定。
+     *
+     * @param anchor 逻辑锚组件（须已入窗口层级以取屏幕坐标），不能为 null
+     * @param area   锚定区（anchor 坐标系），不能为 null
+     * @throws IllegalArgumentException anchor 或 area 为 null
+     */
+    public void showPopconfirm(JComponent anchor, Rectangle area) {
+        if (anchor == null) throw new IllegalArgumentException("anchor must not be null");
+        if (area == null) throw new IllegalArgumentException("area must not be null");
+        if (!popupRegistered) {   // 懒注册：首次 show 入全局栈（未打开实例不滞留静态栈——Popover 同款）
+            AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
+            popupRegistered = true;
+        }
+        if (open) return;
+        open = true;
+        updatePopupContent();
+        if (!showAnchoredToArea(anchor, area)) popup.show(this, dir);   // 锚离层：回落内部触发件锚定
+    }
+
+    /**
+     * 面积锚定定位（虚拟锚路径）：area 换算屏幕矩形后跑 {@link PopupPositioner}
+     * （默认 ABOVE、放不下回退链与窗口内钳制同方向模式），落点换回 anchor 坐标系后经
+     * 坐标模式 {@code popup.show(anchor, x, y)} 挂载（上下文监听宿主 = anchor）。
+     *
+     * @return false = anchor 不在窗口层级（无法取屏幕坐标），调用方回落
+     */
+    private boolean showAnchoredToArea(JComponent anchor, Rectangle area) {
+        Window w = SwingUtilities.getWindowAncestor(anchor);
+        if (!(w instanceof RootPaneContainer)) return false;
+        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
+        Dimension size = popup.getPreferredSize();
+        Point anchorTopLeft = new Point(area.x, area.y);
+        SwingUtilities.convertPointToScreen(anchorTopLeft, anchor);   // 原地换算（void 返回）
+        Rectangle areaScreen = new Rectangle(anchorTopLeft, area.getSize());
+        Rectangle host = new Rectangle(lp.getLocationOnScreen(), lp.getSize());
+        if (host.width <= 0 || host.height <= 0) {
+            // 分层窗格未定界的极端兜底：退回默认屏约束（AstTooltip.showAnchored 同款退路）
+            host = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+        }
+        PopupPositioner.Result r = new PopupPositioner(size, host).calc(areaScreen, dir);
+        int x = Math.max(host.x, Math.min(r.location.x, host.x + host.width - size.width));
+        int y = Math.max(host.y, Math.min(r.location.y, host.y + host.height - size.height));
+        Point p = new Point(x, y);
+        SwingUtilities.convertPointFromScreen(p, anchor);
+        popup.show(anchor, p.x, p.y);
+        return true;
     }
 
     /**
@@ -555,6 +610,83 @@ public class AstPopconfirm extends AstAbstractComponent {
         } catch (Throwable ignore) { }
         if (paintErr[0] != null) throw new RuntimeException(paintErr[0]);
         assert savedTheme.equals(theme().getName()) : "selfCheck 后主题现场应恢复";
+
+        // ---- W14-T6：虚拟锚 showPopconfirm(anchor, area)（与 Popover 统一 SPI）----
+        final Throwable[] pcErr = {null};
+        final JFrame[] pcFrame = {null};
+        final AstPopconfirm[] pcHolder = {null};
+        final JLabel[] pcAnchor = {null};
+        final int[] pcConfirmed = {0};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame f = new JFrame("AstPopconfirm T6 SC");
+                    f.setSize(800, 600);
+                    f.getContentPane().setLayout(null);
+                    f.setVisible(true);
+                    JLabel anchor = new JLabel("行内锚点");
+                    anchor.setBounds(300, 260, 100, 30);
+                    f.getContentPane().add(anchor);
+                    pcFrame[0] = f; pcAnchor[0] = anchor;
+                    // 锚保持独立入窗（Popconfirm 构造器会把 invoker 收编进自身——虚拟锚场景
+                    // 本组件本体不入布局，正是该 SPI 的适用形态）：用自建触发钮形态构造
+                    AstPopconfirm pc = new AstPopconfirm("确认删除该行？", "删除");
+                    pcHolder[0] = pc;   // pc 组件本体不入窗：虚拟锚路径弹层锚定 area 而非 pc 自身
+                    pc.setOnConfirm(new Runnable() { public void run() { pcConfirmed[0]++; } });
+                    // 默认 ABOVE：弹层内容底缘 = area 顶缘 − MARGIN(8)（PopupPositioner 既有口径）
+                    pc.showPopconfirm(anchor, new Rectangle(0, 0, 100, 30));
+                    assert pc.isOpen() : "虚拟锚 showPopconfirm 应打开";
+                    final JLayeredPane lp = f.getLayeredPane();
+                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                        public boolean getAsBoolean() {
+                            for (int i = 0; i < lp.getComponentCount(); i++) {
+                                Component c = lp.getComponent(i);
+                                if (c instanceof AnimatedPopup && c.getWidth() > 0) return true;
+                            }
+                            return false;
+                        }
+                    }, 3000, "虚拟锚弹层挂载且定界");
+                    AnimatedPopup found = null;
+                    for (int i = 0; i < lp.getComponentCount(); i++) {
+                        Component c = lp.getComponent(i);
+                        if (c instanceof AnimatedPopup) { found = (AnimatedPopup) c; break; }
+                    }
+                    assert found != null : "虚拟锚路径弹层应挂载 layeredPane";
+                    Point areaTopLeft = new Point(0, 0);
+                    SwingUtilities.convertPointToScreen(areaTopLeft, anchor);
+                    // ABOVE 结构钉（避免与阴影外扩/MARGIN 实现常量像素耦合）：
+                    // ① 弹层整体在 area 上方；② 间距 ≤ MARGIN(8)+2×阴影外扩；③ 与 area 水平居中对齐
+                    int areaTopScreen = areaTopLeft.y;
+                    int popupBottomScreen = found.getLocationOnScreen().y + found.getHeight();
+                    assert popupBottomScreen < areaTopScreen : "虚拟锚 ABOVE: 弹层整体应在 area 上方, bottom="
+                            + popupBottomScreen + " areaTop=" + areaTopScreen;
+                    int gap = areaTopScreen - popupBottomScreen;
+                    assert gap <= 8 + 2 * AnimatedPopup.shadowPad()
+                            : "虚拟锚 ABOVE: 间距应= MARGIN+阴影口径上界, got " + gap;
+                    int areaCx = areaTopLeft.x + 50;   // area 宽 100 中心
+                    int popupCx = found.getLocationOnScreen().x + found.getWidth() / 2;
+                    // 容差 = 阴影外扩：坐标模式 show() 对 positioner 落点整体 −SP（库内既有口径）
+                    assert Math.abs(popupCx - areaCx) <= AnimatedPopup.shadowPad()
+                            : "虚拟锚 ABOVE: 弹层应与 area 水平居中对齐, popupCx=" + popupCx + " areaCx=" + areaCx;
+                    // 虚拟锚弹层内卡片照常工作（确认路径）
+                    assert pc.confirmBtn != null : "虚拟锚弹层应装配确认卡";
+                    pc.confirmBtn.doClick();
+                    assert !pc.isOpen() && pcConfirmed[0] == 1 : "虚拟锚弹层确认路径照常";
+                } catch (Throwable t) { pcErr[0] = t; }
+            }});
+        } catch (Throwable t) { pcErr[0] = t; }
+        boolean pcVae = false;
+        try { pcHolder[0].showPopconfirm(null, new Rectangle(0, 0, 1, 1)); } catch (IllegalArgumentException iae) { pcVae = true; }
+        assert pcVae : "虚拟锚 null anchor 应 IAE";
+        pcVae = false;
+        try { pcHolder[0].showPopconfirm(pcAnchor[0], null); } catch (IllegalArgumentException iae) { pcVae = true; }
+        assert pcVae : "虚拟锚 null area 应 IAE";
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (pcFrame[0] != null) pcFrame[0].dispose();   // 失败路径也先拆窗（防自检 JVM 挂死）
+            }});
+        } catch (Throwable ignore) { }
+        if (pcErr[0] != null) throw new RuntimeException(pcErr[0]);
 
         System.out.println("AstPopconfirm self-check OK");
     }

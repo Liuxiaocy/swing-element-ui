@@ -31,6 +31,10 @@ import java.beans.PropertyChangeListener;
  * h.remove();
  * }</pre>
  * <p>
+ * <b>W14-T6 扩展</b>：{@link #install(JComponent, String)} 带文案安装 +
+ * {@link Handle#setText(String)} 文案热更新；{@link #run(JComponent, String, Runnable)}
+ * 同步任务「安装→执行→自动卸载」单行门面（finally 保证）。
+ * <p>
  * <b>行为细节：</b>
  * <ul>
  *   <li>遮罩覆盖 target 的当前边界，随 target 移动/缩放自动同步（ComponentListener）</li>
@@ -84,6 +88,46 @@ public final class AstProgressOverlay {
         target.putClientProperty(CLIENT_KEY, handle);
         handle.doInstall();
         return handle;
+    }
+
+    /**
+     * 在 target 上安装带文案的加载遮罩（W14-T6）：遮罩内指示器下方渲染一行文案
+     * （「拼命加载中」式提示）。安装链与幂等口径与 {@link #install(JComponent)} 完全一致
+     * （重复 install 返回同一句柄，此时文案被更新为本次入参）；null 文案 = 无文案（同
+     * 单参行为）。文案可随时经 {@link Handle#setText(String)} 热更新。
+     *
+     * @param target 被遮罩的目标组件，不能为 null
+     * @param text   遮罩文案（null = 无文案）
+     * @return 遮罩句柄
+     * @throws IllegalArgumentException target 为 null
+     * @throws IllegalStateException    target 没有 JLayeredPane 祖先
+     */
+    public static Handle install(JComponent target, String text) {
+        Handle h = install(target);
+        h.setText(text);
+        return h;
+    }
+
+    /**
+     * 同步便捷门面（W14-T6）：安装带文案遮罩 → 执行任务体 → <b>自动卸载</b>遮罩
+     * （finally 保证——任务体抛异常也卸载）。适合包住一段同步加载逻辑；
+     * 异步任务请用 {@code install(target,text)} + 完成回调里 {@link Handle#remove()}。
+     *
+     * @param target 被遮罩的目标组件
+     * @param text   遮罩文案（null = 无文案）
+     * @param body   任务体，不能为 null
+     * @throws IllegalArgumentException target 或 body 为 null
+     * @throws IllegalStateException    target 没有 JLayeredPane 祖先
+     */
+    public static void run(JComponent target, String text, Runnable body) {
+        if (target == null) throw new IllegalArgumentException("target must not be null");
+        if (body == null) throw new IllegalArgumentException("body must not be null");
+        Handle h = install(target, text);
+        try {
+            body.run();
+        } finally {
+            h.remove();
+        }
     }
 
     // ==================== 遮罩句柄 ====================
@@ -146,6 +190,21 @@ public final class AstProgressOverlay {
             return overlay.getParent() != null;
         }
 
+        /**
+         * 热更新遮罩文案（W14-T6）：null = 清除文案（回到无文案形态）。安装与否均可调用；
+         * 已安装时立即重绘（EDT 调用）。
+         *
+         * @param t 新文案
+         */
+        public void setText(String t) {
+            overlay.setText(t);
+        }
+
+        /** 当前遮罩文案（null = 无文案；selfCheck 断言用）。 */
+        public String getText() {
+            return overlay.getText();
+        }
+
         /** 遮罩组件（包私有，供 selfCheck 断言）。 */
         Overlay overlay() { return overlay; }
     }
@@ -161,6 +220,8 @@ public final class AstProgressOverlay {
         /** 边界同步监听（挂在 target 上，remove 时解除） */
         private ComponentListener boundsListener;
         private PropertyChangeListener ancestorListener;
+        /** 遮罩文案（W14-T6；null/空 = 不渲染文案行——install(target) 单参零变化）。 */
+        private String text;
 
         /** 初始化：注册淡入淡出与旋转（循环）动画通道。 */
         @Override
@@ -193,6 +254,20 @@ public final class AstProgressOverlay {
         void animSetProgress(String name, float v) { anim.setProgress(name, v); }
 
         void disposeAnim() { anim.dispose(); }
+
+        // ---- 文案槽（W14-T6）：指示器下方一行居中文案 ----
+
+        /** 设置文案（null = 清除；已安装时重绘）。 */
+        void setText(String t) {
+            this.text = (t == null || t.isEmpty()) ? null : t;
+            repaint();
+        }
+
+        /** 当前文案（null = 无）。 */
+        String getText() { return text; }
+
+        /** 包私有探针（selfCheck 断言用）。 */
+        String textForTest() { return text; }
 
         /** 开始显示：启动旋转循环并淡入。 */
         void beginShow() {
@@ -302,10 +377,12 @@ public final class AstProgressOverlay {
             g2.fillRect(0, 0, w, h);
 
             // 12 段旋转指示器（AstLoading 风格，spinInk 派生色，相位回绕）
+            // 有文案时指示器上移 14px 给文案带让位（AstLoading 同款几何口径）
+            boolean hasText = text != null;
             int spinner = Math.min(SPINNER_SIZE, Math.min(w, h) - 8);
             if (spinner >= 16) {
                 Color primary = spinInk();
-                int cx = w / 2, cy = h / 2;
+                int cx = w / 2, cy = h / 2 - (hasText ? 14 : 0);
                 int lineLen = Math.max(4, Math.round(spinner * 12f / AstLoading.DEFAULT_SPINNER_SIZE));
                 int r = Math.max(lineLen / 2 + 1, spinner / 2 - lineLen / 2);
                 float strokeW = Math.max(2f, 4.5f * spinner / (float) AstLoading.DEFAULT_SPINNER_SIZE);
@@ -326,6 +403,27 @@ public final class AstProgressOverlay {
                     int x2 = (int) Math.round(cx + (r + lineLen / 2f) * cos);
                     int y2 = (int) Math.round(cy + (r + lineLen / 2f) * sin);
                     g2.drawLine(x1, y1, x2, y2);
+                }
+            }
+
+            // 文案行（W14-T6）：指示器下方居中一行，超宽省略号截断（遮罩内文案建议调用方精简）；
+            // 对遮罩底 AA 对比度由 selfCheck 双主题断言（B3：paint 期不做逐帧对比度计算）
+            if (hasText) {
+                g2.setColor(theme().getTextRegular());
+                g2.setFont(theme().getFontBase());
+                FontMetrics fm = g2.getFontMetrics();
+                String t = text;
+                int maxW = w - 24;
+                if (fm.stringWidth(t) > maxW) {
+                    String ell = "\u2026";
+                    int ellW = fm.stringWidth(ell);
+                    while (t.length() > 0 && fm.stringWidth(t) + ellW > maxW) t = t.substring(0, t.length() - 1);
+                    t = t + ell;
+                }
+                int tx = (w - fm.stringWidth(t)) / 2;
+                int ty = h / 2 - (hasText ? 14 : 0) + spinner / 2 + 18 + fm.getAscent();
+                if (ty < h - 2) {   // 目标过矮放不下文案带：放弃绘制避免越界（指示器仍完整）
+                    g2.drawString(t, tx, ty);
                 }
             }
             g2.dispose();
@@ -466,7 +564,105 @@ public final class AstProgressOverlay {
             org.swelement.core.theme.ThemeManager.setCurrent(savedOverlayTheme);
         }
 
+        // ---- W14-T6：install(target,text) 文案槽 + Handle.setText + run 自动卸载 ----
+        final javax.swing.JFrame[] txFrame = {null};
+        final JPanel[] txTarget = {null};
+        final Handle[] txHandle = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame f = new JFrame("AstProgressOverlay text SC");
+                JPanel target = new JPanel();
+                target.setPreferredSize(new Dimension(280, 200));
+                f.getContentPane().setLayout(new BorderLayout());
+                f.getContentPane().add(target, BorderLayout.CENTER);
+                f.setSize(460, 340);
+                f.setVisible(true);
+                txFrame[0] = f; txTarget[0] = target;
+                Handle h = install(target, "拼命加载中");
+                txHandle[0] = h;
+                assert h.isInstalled() : "install(target,text) 应安装";
+                assert "拼命加载中".equals(h.overlay().textForTest()) : "install(target,text) 文案应落 Overlay";
+                // 幂等口径与 install(target) 一致：重复 install 返回同一句柄、文案更新
+                assert install(target, "重复") == h : "install(target,text) 重复应幂等返回同一句柄";
+                assert "重复".equals(h.overlay().textForTest()) : "重复 install 文案应更新";
+                h.setText("文案更新");
+                assert "文案更新".equals(h.overlay().textForTest()) : "Handle.setText 应更新文案";
+            }});
+        } catch (Throwable t) {
+            disposeTxFrame(txFrame);   // 失败路径也先拆窗（防自检 JVM 挂死）
+            throw new RuntimeException(t);
+        }
+        // 绘制级：文案带存在文字墨迹（遮罩底白 178α 之上深灰文字；spinner primary 蓝蓝通道高不误计）
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                Overlay ov = txHandle[0].overlay();
+                ov.animStop("fade");
+                ov.animSetProgress("fade", 1f);
+                BufferedImage img = new BufferedImage(ov.getWidth(), ov.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g = img.createGraphics();
+                try { ov.paint(g); } finally { g.dispose(); }
+                int cy0 = ov.getHeight() / 2;
+                int darkInk = 0;
+                for (int y = cy0 + 20; y < ov.getHeight(); y++) {
+                    for (int x = 4; x < ov.getWidth() - 4; x++) {
+                        int p = img.getRGB(x, y);
+                        if (((p >>> 24) & 0xFF) > 120
+                                && ((p >> 16) & 0xFF) < 160 && ((p >> 8) & 0xFF) < 160 && (p & 0xFF) < 160) darkInk++;
+                    }
+                }
+                assert darkInk > 0 : "文案带应存在文字墨迹（install(target,text) 渲染钉）, got " + darkInk;
+                txHandle[0].remove();
+            }});
+            AwaitUtil.edtAwait(() -> !txHandle[0].isInstalled(), 3000, "text overlay removed after fade-out");
+        } catch (Throwable t) {
+            disposeTxFrame(txFrame);   // 失败路径也先拆窗（防自检 JVM 挂死）
+            throw new RuntimeException(t);
+        }
+        // run：执行体跑完自动卸载
+        final boolean[] ranBody = {false};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstProgressOverlay.run(txTarget[0], "run 中",
+                        new Runnable() { public void run() { ranBody[0] = true; } });
+            }});
+            AwaitUtil.edtAwait(() -> txTarget[0].getClientProperty(CLIENT_KEY) == null, 3000, "run 自动卸载");
+            assert ranBody[0] : "run 应执行任务体";
+            boolean runThrew = false;
+            try { run(txTarget[0], "x", null); } catch (IllegalArgumentException iae) { runThrew = true; }
+            assert runThrew : "run null body 应 IAE";
+        } catch (Throwable t) {
+            disposeTxFrame(txFrame);   // 失败路径也先拆窗（防自检 JVM 挂死）
+            throw new RuntimeException(t);
+        }
+        // 文案对比度（AA）：textRegular 对遮罩底（light=白 / dark=fillBase）双主题断言
+        String savedTxTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                org.swelement.core.theme.Theme tt = org.swelement.core.theme.ThemeManager.getCurrent();
+                Color base = tt.isDark() ? tt.getFillBase() : Color.WHITE;
+                org.swelement.core.ElementTheme.assertContrast(tt.getTextRegular(), base,
+                        tn + " progress-overlay 文案 on 遮罩底", 4.5f);
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedTxTheme);
+        }
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (txFrame[0] != null) txFrame[0].dispose();
+            }});
+        } catch (Throwable ignore) { }
+
         System.out.println("AstProgressOverlay self-check OK");
+    }
+
+    /** 自检辅助：拆掉 T6 文案钉宿主窗（失败路径防挂死——库内「真窗显式收尾」口径）。 */
+    private static void disposeTxFrame(final javax.swing.JFrame[] f) {
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (f[0] != null) f[0].dispose();
+            }});
+        } catch (Throwable ignore) { }
     }
 
     /**

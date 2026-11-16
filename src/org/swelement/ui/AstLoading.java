@@ -343,6 +343,34 @@ public class AstLoading extends AstAbstractComponent {
      */
     public int getDelay() { return showDelay; }
 
+    // ==================== service 便捷门面（W14-T6） ====================
+
+    /**
+     * <b>service 门面</b>（W14-T6）：一步创建 FULLSCREEN 加载遮罩并挂到 owner 所在窗口的
+     * glassPane 上立即显示——「开始转圈」的单行写法；返回实例供调用方在任务完成时调
+     * {@link #hideLoading()} 收口（<b>生命周期归调用方</b>：本方法不登记任何全局表，
+     * 不调 hideLoading 则遮罩一直在）。等价于文档用法
+     * {@code new AstLoading(Mode.FULLSCREEN, null) + setGlassPane + showLoading(text)}。
+     * <p>注意：会<b>替换</b>宿主窗口既有 glassPane（调用方如需还原自行暂存）；
+     * {@link #hideLoading()} 只隐藏不还原 glassPane 装配。EDT 调用（库内一致口径）。</p>
+     *
+     * @param owner 任意已入窗口层级的组件或窗口本身（定位宿主 window），不能为 null
+     * @param text 加载文案（null 视为空串）
+     * @return 已显示的 FULLSCREEN 加载遮罩实例（调用方持有并负责 {@link #hideLoading()}）
+     * @throws IllegalArgumentException owner 为 null，或不在任何窗口层级中
+     */
+    public static AstLoading service(Component owner, String text) {
+        if (owner == null) throw new IllegalArgumentException("owner must not be null");
+        Window w = owner instanceof Window ? (Window) owner : SwingUtilities.getWindowAncestor(owner);
+        if (!(w instanceof javax.swing.RootPaneContainer)) {
+            throw new IllegalArgumentException("owner must be attached to a window hierarchy");
+        }
+        AstLoading loading = new AstLoading(Mode.FULLSCREEN, null);
+        ((javax.swing.RootPaneContainer) w).getRootPane().setGlassPane(loading);
+        loading.showLoading(text);
+        return loading;
+    }
+
     /**
      * 显示加载遮罩。若设置了延迟，则延迟期满后才开始淡入。
      *
@@ -1115,6 +1143,45 @@ public class AstLoading extends AstAbstractComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedFsTheme);
         }
         assert savedFsTheme.equals(theme().getName()) : "AstLoading FULLSCREEN 回归后主题现场应恢复";
+
+        // ---- W14-T6：static service(owner,text)——全屏遮罩 + 文案（生命周期归调用方 hideLoading）----
+        final Throwable[] svcErr = {null};
+        final AstLoading[] svcHolder = {null};
+        final JFrame[] svcFrame = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame f = new JFrame("AstLoading service SC");
+                    f.setSize(400, 300);
+                    f.setVisible(true);
+                    svcFrame[0] = f;
+                    AstLoading svc = AstLoading.service(f, "服务加载中");
+                    svcHolder[0] = svc;
+                    assert svc != null && svc.getMode() == Mode.FULLSCREEN : "service 应返回 FULLSCREEN 实例";
+                    assert f.getRootPane().getGlassPane() == svc : "service 应装为宿主 glassPane";
+                    assert svc.isLoadingVisible() : "service 应立即进入加载态";
+                    assert "服务加载中".equals(svc.getText()) : "service 文案应生效";
+                    assert svc.isVisible() : "FULLSCREEN glassPane 加载期应可见";
+                    // 生命周期归调用方：hideLoading 收口
+                    svc.hideLoading();
+                    svc.anim.get("fade").stop();
+                    svc.anim.setProgress("fade", 0f);
+                    assert !svc.isLoadingVisible() : "调用方 hideLoading 后应退出加载态";
+                } catch (Throwable t) { svcErr[0] = t; }
+            }});
+        } catch (Throwable t) { svcErr[0] = t; }
+        boolean svcThrew = false;
+        try { AstLoading.service(null, "x"); } catch (IllegalArgumentException iae) { svcThrew = true; }
+        assert svcThrew : "service null owner 应 IAE";
+        svcThrew = false;
+        try { AstLoading.service(new JLabel("离层 owner"), "x"); } catch (IllegalArgumentException iae) { svcThrew = true; }
+        assert svcThrew : "service 非窗口层级 owner 应 IAE";
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (svcFrame[0] != null) svcFrame[0].dispose();   // 失败路径也先拆窗（防自检 JVM 挂死）
+            }});
+        } catch (Throwable ignore) { }
+        if (svcErr[0] != null) throw new RuntimeException(svcErr[0]);
 
         System.out.println("AstLoading self-check OK");
     }

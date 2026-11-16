@@ -1,8 +1,10 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.PopupPositioner;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -51,6 +53,17 @@ public class AstPopover extends AstAbstractComponent {
     /** hover 显示/隐藏延迟覆盖（-1=未覆盖走主题 token，I4 延迟 token 化 2026-10-23）。 */
     private int hoverShowDelayOverride = -1;
     private int hoverHideDelayOverride = -1;
+    /**
+     * open 状态变化监听（W14-T6）：payload = 打开 true / 关闭 false。所有 open 真实翻转
+     * 路径（编程 show/hidePopover、CLICK/HOVER 触发、外部点击/Esc dismiss）汇入
+     * {@link #fireOpenChange} 集中 fire 各恰一次。
+     */
+    private final java.util.List<java.util.function.Consumer<Boolean>> openChangeListeners =
+            new java.util.ArrayList<java.util.function.Consumer<Boolean>>();
+    /** 打开回调（每次 open 翻转为 true 触发；null 无回调）。 */
+    private Runnable onShow;
+    /** 关闭回调（每次 open 翻转为 false 触发，含 dismiss 路径；null 无回调）。 */
+    private Runnable onHide;
 
     /** 生效 hover 显示延迟：覆盖优先，否则主题 {@code getDelayPopoverShow()}（默认 200）。 */
     private int effectiveShowDelay() {
@@ -120,7 +133,12 @@ public class AstPopover extends AstAbstractComponent {
         this.body = body;
         this.dir = dir;
         this.popup = new AnimatedPopup();
-        popup.setDismissListener(new Runnable() { public void run() { open = false; }});
+        popup.setDismissListener(new Runnable() {
+            /** 外部点击 / Esc 关闭：同步 open 态并集中 fire hide（W14-T6 三口同源）。 */
+            public void run() {
+                if (open) { open = false; fireOpenChange(false); }
+            }
+        });
         installPopupHoverBridge();
         // 懒注册（限制批修复）：构造期 registerGlobal 使从未打开的实例永久滞留静态栈（强引用钉住
         // 整棵组件树不可回收）——改为首次 showPopover 时注册
@@ -252,9 +270,65 @@ public class AstPopover extends AstAbstractComponent {
      */
     public JComponent getBody() { return body; }
 
+    // ==================== open 事件三口（W14-T6） ====================
+
     /**
-     * 显示气泡卡片。
-     * <p>如果已打开则不重复显示。调用后 open 状态变为 true。</p>
+     * 注册 open 状态变化监听（payload = 打开 true / 关闭 false）。所有 open 真实翻转路径
+     * （编程 {@link #showPopover()}/{@link #hidePopover()}、CLICK/HOVER 触发、外部点击/Esc
+     * dismiss、虚拟锚 {@link #showPopover(JComponent, Rectangle)}）集中 fire 各恰一次；
+     * 重复 show/hide（无翻转）不 fire。
+     *
+     * @param l 监听器，不能为 null
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addOpenChangeListener(java.util.function.Consumer<Boolean> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        openChangeListeners.add(l);
+    }
+
+    /**
+     * 移除 open 状态变化监听（未注册过为 no-op）。
+     *
+     * @param l 监听器
+     */
+    public void removeOpenChangeListener(java.util.function.Consumer<Boolean> l) {
+        if (l != null) openChangeListeners.remove(l);
+    }
+
+    /**
+     * 设置打开回调（每次 open 翻转为 true 触发；null 清除）。
+     *
+     * @param r 回调
+     */
+    public void setOnShow(Runnable r) { this.onShow = r; }
+
+    /**
+     * 设置关闭回调（每次 open 翻转为 false 触发，含外部点击/Esc dismiss 路径；null 清除）。
+     *
+     * @param r 回调
+     */
+    public void setOnHide(Runnable r) { this.onHide = r; }
+
+    /** open 事件集中 fire（A5 纪律：快照广播逐监听器隔离，单监听异常不阻断其余）。 */
+    private void fireOpenChange(boolean opened) {
+        java.util.List<java.util.function.Consumer<Boolean>> snapshot =
+                new java.util.ArrayList<java.util.function.Consumer<Boolean>>(openChangeListeners);
+        for (java.util.function.Consumer<Boolean> l : snapshot) {
+            try {
+                l.accept(opened);
+            } catch (RuntimeException ex) {
+                System.err.println("[AstPopover] open change listener threw: " + ex);
+            }
+        }
+        Runnable r = opened ? onShow : onHide;
+        if (r != null) r.run();
+    }
+
+    // ==================== 显示（含虚拟锚 SPI，W14-T6） ====================
+
+    /**
+     * 显示气泡卡片（锚定内部触发器——既有口径零变化）。
+     * <p>如果已打开则不重复显示。调用后 open 状态变为 true 并 fire open 事件。</p>
      */
     public void showPopover() {
         if (!popupRegistered) {   // 懒注册：首次展示时入全局栈（限制批修复）
@@ -265,16 +339,73 @@ public class AstPopover extends AstAbstractComponent {
         open = true;
         updatePopupContent();
         popup.show(this, dir);
+        fireOpenChange(true);
+    }
+
+    /**
+     * <b>虚拟锚</b>显示气泡卡片（W14-T6，与 {@link AstPopconfirm#showPopconfirm(JComponent, Rectangle)}
+     * 统一 SPI）：程序化把卡片弹到指定锚定区——{@code anchor} 为逻辑锚（定位基准与上下文
+     * 监听宿主，如表格行内组件）、{@code area} 为命中区（anchor 坐标系的锚定矩形，<b>覆盖</b>
+     * anchor 自身 bounds 作为弹出基准）。已打开时 no-op；锚不在窗口层级时回落
+     * {@link #showPopover()} 的内部触发器锚定。open 事件与普通路径同源。
+     *
+     * @param anchor 逻辑锚组件（须已入窗口层级以取屏幕坐标），不能为 null
+     * @param area   锚定区（anchor 坐标系），不能为 null
+     * @throws IllegalArgumentException anchor 或 area 为 null
+     */
+    public void showPopover(JComponent anchor, Rectangle area) {
+        if (anchor == null) throw new IllegalArgumentException("anchor must not be null");
+        if (area == null) throw new IllegalArgumentException("area must not be null");
+        if (!popupRegistered) {   // 懒注册：首次展示时入全局栈（限制批修复）
+            AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
+            popupRegistered = true;
+        }
+        if (open) return;
+        open = true;
+        updatePopupContent();
+        if (!showAnchoredToArea(anchor, area)) popup.show(this, dir);   // 锚离层：回落内部触发器锚定
+        fireOpenChange(true);
+    }
+
+    /**
+     * 面积锚定定位（虚拟锚路径）：area 换算屏幕矩形后跑 {@link PopupPositioner}
+     * （方向回退链与窗口内钳制同方向模式），落点换回 anchor 坐标系后经坐标模式
+     * {@code popup.show(anchor, x, y)} 挂载（上下文监听宿主 = anchor）。
+     *
+     * @return false = anchor 不在窗口层级（无法取屏幕坐标），调用方回落
+     */
+    private boolean showAnchoredToArea(JComponent anchor, Rectangle area) {
+        Window w = SwingUtilities.getWindowAncestor(anchor);
+        if (!(w instanceof RootPaneContainer)) return false;
+        JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
+        Dimension size = popup.getPreferredSize();
+        Point anchorTopLeft = new Point(area.x, area.y);
+        SwingUtilities.convertPointToScreen(anchorTopLeft, anchor);   // 原地换算（void 返回）
+        Rectangle areaScreen = new Rectangle(anchorTopLeft, area.getSize());
+        Rectangle host = new Rectangle(lp.getLocationOnScreen(), lp.getSize());
+        if (host.width <= 0 || host.height <= 0) {
+            // 分层窗格未定界的极端兜底：退回默认屏约束（AstTooltip.showAnchored 同款退路）
+            host = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+        }
+        PopupPositioner.Result r = new PopupPositioner(size, host).calc(areaScreen, dir);
+        int x = Math.max(host.x, Math.min(r.location.x, host.x + host.width - size.width));
+        int y = Math.max(host.y, Math.min(r.location.y, host.y + host.height - size.height));
+        Point p = new Point(x, y);
+        SwingUtilities.convertPointFromScreen(p, anchor);
+        popup.show(anchor, p.x, p.y);
+        return true;
     }
 
     /**
      * 隐藏气泡卡片（带动画）。
-     * <p>调用后 open 状态变为 false。</p>
+     * <p>调用后 open 状态变为 false 并 fire close 事件。</p>
      */
     public void hidePopover() {
         if (!open) return;
         open = false;
         popup.hideWithAnimation(null);
+        fireOpenChange(false);
     }
 
     /**
@@ -326,7 +457,8 @@ public class AstPopover extends AstAbstractComponent {
             public void actionPerformed(ActionEvent e) {
                 hoverShowTimer = null;
                 // 计时到期时宿主可能已被移出层级/隐藏（审核 F11）——此时 show 会把弹层
-                // 弹到陈旧锚点；程序化 showPopover（表格筛选锚点等零尺寸在屏场景）不受此限
+                // 弹到陈旧锚点；程序化锚定（表格筛选锚点等零尺寸在屏场景）不受此限——
+                // W14-T6 起走 {@link #showPopover(JComponent, Rectangle)} 虚拟锚 SPI
                 if (!open && isShowing()) showPopover();
             }
         });
@@ -724,6 +856,100 @@ public class AstPopover extends AstAbstractComponent {
         dp.setShowDelay(90);
         dp.setHideDelay(45);
         assert dp.getShowDelay() == 90 && dp.getHideDelay() == 45 : "覆盖值应生效";
+
+        // ---- W14-T6：open 事件三口（addOpenChangeListener/setOnShow/setOnHide）+ 虚拟锚 showPopover(anchor,area) ----
+        final Throwable[] evErr = {null};
+        final JFrame[] evFrame = {null};
+        final AstPopover[] evPop = {null};
+        final JLabel[] evAnchor = {null};
+        final java.util.List<Boolean> evOpens = new java.util.ArrayList<Boolean>();
+        final int[] evShown = {0};
+        final int[] evHidden = {0};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame f = new JFrame("AstPopover T6 SC");
+                    f.setSize(800, 600);
+                    f.getContentPane().setLayout(null);
+                    f.setVisible(true);
+                    JLabel anchor = new JLabel("锚点");
+                    anchor.setBounds(300, 200, 100, 30);
+                    f.getContentPane().add(anchor);
+                    evFrame[0] = f; evAnchor[0] = anchor;
+                    AstPopover p = new AstPopover("事件标题", new JLabel("正文"), AnimatedPopup.Direction.BELOW);
+                    evPop[0] = p;
+                    p.addOpenChangeListener(new java.util.function.Consumer<Boolean>() {
+                        public void accept(Boolean opened) { evOpens.add(opened); }
+                    });
+                    p.setOnShow(new Runnable() { public void run() { evShown[0]++; } });
+                    p.setOnHide(new Runnable() { public void run() { evHidden[0]++; } });
+                    // ① 虚拟锚 show：area（锚坐标系命中区）为定位基准（BELOW → 弹层内容顶缘 = area 底缘 + MARGIN(8)）
+                    p.showPopover(anchor, new Rectangle(0, 0, 100, 30));
+                    assert p.isOpen() : "虚拟锚 showPopover 应打开";
+                    assert evOpens.size() == 1 && Boolean.TRUE.equals(evOpens.get(0)) : "open 监听应收到 true";
+                    assert evShown[0] == 1 : "setOnShow 应触发一次";
+                    final JLayeredPane lp = f.getLayeredPane();
+                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                        public boolean getAsBoolean() {
+                            for (int i = 0; i < lp.getComponentCount(); i++) {
+                                Component c = lp.getComponent(i);
+                                if (c instanceof AnimatedPopup && c.getWidth() > 0) return true;
+                            }
+                            return false;
+                        }
+                    }, 3000, "虚拟锚弹层挂载且定界");
+                    AnimatedPopup found = null;
+                    for (int i = 0; i < lp.getComponentCount(); i++) {
+                        Component c = lp.getComponent(i);
+                        if (c instanceof AnimatedPopup) { found = (AnimatedPopup) c; break; }
+                    }
+                    assert found != null : "虚拟锚路径弹层应挂载 layeredPane";
+                    Point areaTopLeft = new Point(0, 0);
+                    SwingUtilities.convertPointToScreen(areaTopLeft, anchor);
+                    // 期望：内容顶缘 = area 底缘 + MARGIN(8)（PopupPositioner 既有口径）
+                    int expectTop = areaTopLeft.y + 30 + 8;
+                    assert found.getLocationOnScreen().y + AnimatedPopup.shadowPad() == expectTop
+                            : "虚拟锚 BELOW 定位钉: 弹层内容顶缘应= area 底缘+MARGIN, got "
+                              + (found.getLocationOnScreen().y + AnimatedPopup.shadowPad())
+                              + " expect " + expectTop;
+                    // ② 重复虚拟锚 show 幂等（不重复开/不重复 fire）
+                    p.showPopover(anchor, new Rectangle(0, 0, 100, 30));
+                    int popups = 0;
+                    for (int i = 0; i < lp.getComponentCount(); i++) if (lp.getComponent(i) instanceof AnimatedPopup) popups++;
+                    assert popups == 1 && evOpens.size() == 1 : "重复 showPopover 幂等（弹层与事件各一）";
+                    // ③ 外部点击关闭（dismiss 路径集中 fire hide）——(5,5) 远离弹层（锚 y=200 起）
+                    Toolkit.getDefaultToolkit().getSystemEventQueue().postEvent(
+                            new MouseEvent(f, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                    java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 5, 5, 1, false, MouseEvent.BUTTON1));
+                } catch (Throwable t) { evErr[0] = t; }
+            }});
+            AwaitUtil.edtAwait(() -> !evPop[0].isOpen(), 3000, "外部点击关闭虚拟锚弹层");
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert evOpens.size() == 2 && Boolean.FALSE.equals(evOpens.get(1)) : "dismiss 关闭路径应 fire false";
+                assert evHidden[0] == 1 : "setOnHide 应经 dismiss 路径触发一次";
+                // ④ 编程 show/hidePopover 路径同样 fire（三口同源）
+                evPop[0].showPopover(evAnchor[0], new Rectangle(0, 0, 100, 30));
+                assert evShown[0] == 2 && evOpens.size() == 3 : "第二次 show 应再 fire true";
+                evPop[0].hidePopover();
+                assert evHidden[0] == 2 && evOpens.size() == 4 : "编程 hidePopover 应 fire false";
+                assert Boolean.FALSE.equals(evOpens.get(3)) : "第四拍应为 false";
+            }});
+        } catch (Throwable t) { evErr[0] = t; }
+        boolean evThrew = false;
+        try { evPop[0].showPopover(null, new Rectangle(0, 0, 1, 1)); } catch (IllegalArgumentException iae) { evThrew = true; }
+        assert evThrew : "虚拟锚 null anchor 应 IAE";
+        evThrew = false;
+        try { evPop[0].showPopover(evAnchor[0], null); } catch (IllegalArgumentException iae) { evThrew = true; }
+        assert evThrew : "虚拟锚 null area 应 IAE";
+        evThrew = false;
+        try { evPop[0].addOpenChangeListener(null); } catch (IllegalArgumentException iae) { evThrew = true; }
+        assert evThrew : "addOpenChangeListener null 应 IAE";
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (evFrame[0] != null) evFrame[0].dispose();   // 失败路径也先拆窗（防自检 JVM 挂死）
+            }});
+        } catch (Throwable ignore) { }
+        if (evErr[0] != null) throw new RuntimeException(evErr[0]);
 
         System.out.println("AstPopover self-check OK");
     }

@@ -49,6 +49,18 @@ import java.util.List;
  * （→/Enter 下一步、← 上一步、Esc 结束——窗口级绑定不依赖焦点）。V1 边界：无自动定位探测（目标由业务
  * 显式给）；单实例（同 RootPane 重入 start 即重建）；无键盘导航（Tab/Enter V2）。
  * <p>
+ * <b>W14-T6 扩展</b>：{@link #goTo(int)} 跳步 / {@link #start(JRootPane, int)} 指定起始步 /
+ * {@link #setOnStepChange} 步切换回调 / {@link #setShowClose} 步卡 × 关闭钮 /
+ * {@link #setMaskBlocking}·{@link #setTargetAreaClickable} 遮罩拦截语义。
+ * <p>
+ * <b>洞内点击组合语义矩阵</b>（{@code contains} 命中判定，即时生效）：
+ * <table border="1">
+ *   <tr><th>maskBlocking</th><th>targetAreaClickable</th><th>洞内鼠标</th></tr>
+ *   <tr><td>false（默认）</td><td>任意</td><td>透传可点（批四十二 V2 零破坏现状）</td></tr>
+ *   <tr><td>true</td><td>false（默认）</td><td>遮罩全拦截，洞仅高亮（引导期防误操作）</td></tr>
+ *   <tr><td>true</td><td>true</td><td>洞内恢复透传可点（暗幕仍拦截——两开关互补）</td></tr>
+ * </table>
+ * <p>
  * 线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstTour extends AstDisplayComponent {
@@ -102,6 +114,20 @@ public class AstTour extends AstDisplayComponent {
     private Runnable onFinished;
     /** 进行中。 */
     private boolean active;
+    /** 步切换回调（W14-T6）：每次实际展示步变化（start/goTo/next/previous）以新下标触发；null 无回调。 */
+    private java.util.function.Consumer<Integer> onStepChange;
+    /** 步卡 × 关闭钮显隐（W14-T6，默认 false——不挂零变化）。 */
+    private boolean showClose;
+    /**
+     * 遮罩全拦截（W14-T6，默认 false）。false = 洞内透传（批四十二 V2 既有零破坏）；
+     * true = 遮罩全拦截、洞仅高亮（配合 {@link #targetAreaClickable} 见组合语义矩阵）。
+     */
+    private boolean maskBlocking;
+    /**
+     * 洞内目标可点（W14-T6，默认 false）。与 {@link #maskBlocking} 互补：
+     * blocking=true 且本开关 true 时洞内恢复透传可点（组合语义矩阵见类 javadoc）。
+     */
+    private boolean targetAreaClickable;
 
     /**
      * 构造引导（≥1 步）。
@@ -137,15 +163,30 @@ public class AstTour extends AstDisplayComponent {
     }
 
     /**
-     * 开始引导（换装 glassPane 遮罩；进行中重复调用即重建）。
+     * 开始引导（换装 glassPane 遮罩；进行中重复调用即重建）。从第 0 步起步。
      *
      * @param rootPane 宿主 RootPane，null 抛 IllegalArgumentException
      */
     public void start(JRootPane rootPane) {
+        start(rootPane, 0);
+    }
+
+    /**
+     * 开始引导并指定起始步（W14-T6）：换装与 {@link #start(JRootPane)} 完全同链，
+     * 区别仅首屏直接落在 {@code startIdx} 步（说明卡/洞/步号按该步装配）。
+     *
+     * @param rootPane 宿主 RootPane，null 抛 IllegalArgumentException
+     * @param startIdx 起始步下标（[0, 步数)；越界抛 IllegalArgumentException）
+     * @throws IllegalArgumentException rootPane 为 null 或 startIdx 越界
+     */
+    public void start(JRootPane rootPane, int startIdx) {
         if (rootPane == null) throw new IllegalArgumentException("rootPane must not be null");
+        if (startIdx < 0 || startIdx >= steps.size()) {
+            throw new IllegalArgumentException("startIdx out of range [0," + steps.size() + "): " + startIdx);
+        }
         if (active) end();
         root = rootPane;
-        index = 0;
+        index = startIdx;
         originalGlass = rootPane.getGlassPane();
         overlay = new Overlay();
         rootPane.setGlassPane(overlay);
@@ -162,9 +203,67 @@ public class AstTour extends AstDisplayComponent {
         refreshStep();
     }
 
-    /** 步切换刷新（重挂说明卡）。 */
+    // ==================== 步导航扩展（W14-T6） ====================
+
+    /**
+     * 跳转到指定步（立即重挂说明卡/洞）。未进行中或下标越界为 no-op（与 next/previous
+     * 边界静默同口径）；跳转触发 {@link #setOnStepChange} 回调。
+     *
+     * @param idx 目标步下标
+     */
+    public void goTo(int idx) {
+        if (!active || idx < 0 || idx >= steps.size() || idx == index) return;
+        index = idx;
+        refreshStep();
+    }
+
+    /**
+     * 设步切换回调（W14-T6）：每次实际展示步变化（start/goTo/next/previous）以
+     * <b>新下标</b>触发；end 不触发（完成走 {@link #setOnFinished}）。null 清除。
+     *
+     * @param r 回调（payload = 新步下标）
+     */
+    public void setOnStepChange(java.util.function.Consumer<Integer> r) {
+        this.onStepChange = r;
+    }
+
+    /**
+     * 设步卡 × 关闭钮显隐（W14-T6，默认 false）。true 时每步说明卡右上角挂 ×，
+     * 点击 = {@link #end()}（触发 onFinished）。下次步卡装配生效（start/切步时）。
+     *
+     * @param b 是否显示 × 关闭钮
+     */
+    public void setShowClose(boolean b) {
+        this.showClose = b;
+    }
+
+    /**
+     * 设遮罩是否全拦截（W14-T6）。默认 false = 洞内透传（批四十二 V2 既有行为，零破坏）；
+     * true = 遮罩全拦截、洞仅高亮，但 {@link #setTargetAreaClickable(boolean)} 为 true 时
+     * 洞内恢复可点（组合语义矩阵见类 javadoc）。即时生效。
+     *
+     * @param b 是否全拦截
+     */
+    public void setMaskBlocking(boolean b) {
+        this.maskBlocking = b;
+    }
+
+    /**
+     * 设洞内目标是否可点（W14-T6，默认 false）。与 {@link #setMaskBlocking(boolean)} 互补：
+     * blocking=true 时本开关 true 让洞内恢复透传可点（引导期既拦截暗幕又放行目标交互）。
+     * 即时生效。
+     *
+     * @param b 洞内是否可点
+     */
+    public void setTargetAreaClickable(boolean b) {
+        this.targetAreaClickable = b;
+    }
+
+    /** 步切换刷新（重挂说明卡 + 步切换回调）。 */
     private void refreshStep() {
         overlay.showStep(steps.get(index), index, steps.size());
+        java.util.function.Consumer<Integer> r = onStepChange;
+        if (r != null) r.accept(index);
     }
 
     /** 下一步（末步 = 完成收口）。 */
@@ -245,12 +344,14 @@ public class AstTour extends AstDisplayComponent {
         }
 
         /** V2 洞内透传（批四十二）：洞内返回 false（鼠标落到目标组件——交互式引导）；
-         *  说明卡区域恒 true（卡上按钮可点）。 */
+         *  说明卡区域恒 true（卡上按钮可点）。
+         *  W14-T6 组合语义矩阵：默认（blocking=false）洞内透传零破坏；blocking=true 洞内
+         *  全拦截（仅高亮）；blocking=true 且 targetAreaClickable=true 洞内恢复透传可点。 */
         @Override
         public boolean contains(int x, int y) {
             if (card != null && card.getBounds().contains(x, y)) return true;
             Rectangle hole = holeBounds(steps.isEmpty() ? null : steps.get(index));
-            if (hole != null && hole.contains(x, y)) return false;
+            if (hole != null && hole.contains(x, y) && (!maskBlocking || targetAreaClickable)) return false;
             return super.contains(x, y);
         }
 
@@ -333,7 +434,7 @@ public class AstTour extends AstDisplayComponent {
             p.setBorder(javax.swing.BorderFactory.createCompoundBorder(
                     javax.swing.BorderFactory.createLineBorder(theme().getBorderBase()),
                     javax.swing.BorderFactory.createEmptyBorder(12, 14, 10, 14)));
-            // 头：标题 + 步号
+            // 头：标题 + 步号（+ × 关闭钮——setShowClose(true) 时，W14-T6）
             JPanel head = new JPanel(new BorderLayout(8, 0));
             head.setOpaque(false);
             JLabel title = new JLabel(step.getTitle());
@@ -343,7 +444,15 @@ public class AstTour extends AstDisplayComponent {
             JLabel no = new JLabel(AstMessages.getFmt("tour.step-of", idx + 1, total));
             no.setFont(theme().getFontBase());
             no.setForeground(theme().getTextSecondary());
-            head.add(no, BorderLayout.EAST);
+            JPanel headEast = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+            headEast.setOpaque(false);
+            headEast.add(no);
+            if (showClose) {
+                AstCloseButton closeBtn = new AstCloseButton();
+                closeBtn.setOnClose(new Runnable() { public void run() { end(); } });
+                headEast.add(closeBtn);
+            }
+            head.add(headEast, BorderLayout.EAST);
             p.add(head, BorderLayout.NORTH);
             // 描述：<html> 自动换行的视图是 paint 时才建的——布局阶段偏好尺寸恒为单行
             // 口径，两行文本会被压进单行高（上下截断，目标三实证）。构建时按字体度量
@@ -549,6 +658,86 @@ public class AstTour extends AstDisplayComponent {
         assert after3 == before3 : "R1 反复引导监听不泄漏, before=" + before3 + " after=" + after3;
         frame3.dispose();
 
+        // ---- W14-T6：goTo / start(root,startIdx) / setOnStepChange / setShowClose / setMaskBlocking / setTargetAreaClickable ----
+        JFrame frame6 = new JFrame("tour-t6");
+        frame6.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        final javax.swing.JLabel focus6 = new javax.swing.JLabel("目标");
+        focus6.setPreferredSize(new Dimension(120, 40));
+        // 与 frame2 同构布局（NORTH FlowLayout 保小尺寸）——洞心不落说明卡的干净几何前提同款
+        JPanel north6 = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        north6.setOpaque(false);
+        north6.add(focus6);
+        frame6.getContentPane().add(north6, BorderLayout.NORTH);
+        frame6.setSize(400, 260);
+        frame6.setLocationRelativeTo(null);
+        frame6.setVisible(true);
+        try {
+            AstTour t6 = new AstTour(new TourStep(focus6, "步一", "d"),
+                    new TourStep(null, "步二", null), new TourStep(focus6, "步三", null));
+            final java.util.List<Integer> stepEvents6 = new java.util.ArrayList<Integer>();
+            t6.setOnStepChange(new java.util.function.Consumer<Integer>() {
+                public void accept(Integer idx) { stepEvents6.add(idx); }
+            });
+            t6.start(frame6.getRootPane());
+            assert stepEvents6.size() == 1 && stepEvents6.get(0) == 0 : "start 应以起始步触发 onStepChange";
+            t6.goTo(2);
+            assert t6.getCurrentIndex() == 2 : "goTo 应跳步并挂 refreshStep";
+            assert stepEvents6.get(stepEvents6.size() - 1) == 2 : "goTo 应触发 onStepChange";
+            t6.goTo(-1);
+            t6.goTo(3);
+            assert t6.getCurrentIndex() == 2 : "goTo 越界应 no-op";
+            t6.previous();
+            assert t6.getCurrentIndex() == 1 : "previous 照常";
+            assert stepEvents6.get(stepEvents6.size() - 1) == 1 : "previous 应触发 onStepChange";
+            t6.end();
+            // start(root, startIdx) 起始步
+            t6.start(frame6.getRootPane(), 1);
+            assert t6.isActive() && t6.getCurrentIndex() == 1 : "start(root,startIdx) 起始步生效";
+            boolean sidxThrew = false;
+            try { t6.start(frame6.getRootPane(), 3); } catch (IllegalArgumentException e) { sidxThrew = true; }
+            assert sidxThrew : "start 越界起始步应 IAE";
+            sidxThrew = false;
+            try { t6.start(frame6.getRootPane(), -1); } catch (IllegalArgumentException e) { sidxThrew = true; }
+            assert sidxThrew : "start 负起始步应 IAE";
+            t6.end();
+            // setShowClose：步卡 × 钮 → 直派监听（= 用户点击）→ end + onFinished
+            final boolean[] fin6 = {false};
+            AstTour t6c = new AstTour(new TourStep(null, "s", null));
+            t6c.setShowClose(true);
+            t6c.setOnFinished(new Runnable() { public void run() { fin6[0] = true; } });
+            t6c.start(frame6.getRootPane());
+            Component glass6 = frame6.getRootPane().getGlassPane();
+            int closeBtns = countDescendants(glass6, AstCloseButton.class);
+            assert closeBtns >= 1 : "showClose(true) 步卡应挂 × 钮, got " + closeBtns;
+            AstCloseButton cb6 = findCloseButton(glass6);
+            assert cb6 != null && cb6.getActionListeners().length >= 1 : "× 钮应挂关闭回调";
+            cb6.getActionListeners()[0].actionPerformed(null);
+            assert !t6c.isActive() && fin6[0] : "× 点击 = end + onFinished";
+            // 对照：默认不挂 ×（零变化）
+            AstTour t6d = new AstTour(new TourStep(null, "s", null));
+            t6d.start(frame6.getRootPane());
+            assert countDescendants(frame6.getRootPane().getGlassPane(), AstCloseButton.class) == 0
+                    : "默认步卡不挂 ×（零变化）";
+            t6d.end();
+            // maskBlocking × targetAreaClickable 组合语义矩阵（洞内判定）
+            AstTour t6m = new AstTour(new TourStep(focus6, "s", "d"));
+            t6m.start(frame6.getRootPane());
+            java.awt.Rectangle hole6 = t6m.overlay.holeBounds(t6m.steps.get(0));
+            assert hole6 != null && hole6.width > 0 : "目标可见洞非空";
+            int hcx6 = hole6.x + hole6.width / 2, hcy6 = hole6.y + hole6.height / 2;
+            assert !t6m.overlay.contains(hcx6, hcy6) : "默认 blocking=false 洞内透传（零破坏）";
+            t6m.setMaskBlocking(true);
+            assert t6m.overlay.contains(hcx6, hcy6) : "blocking=true 洞内全拦截（仅高亮）";   // 变异删分支在此红
+            t6m.setTargetAreaClickable(true);
+            assert !t6m.overlay.contains(hcx6, hcy6) : "blocking+targetAreaClickable 洞内可点（互补）";
+            t6m.setTargetAreaClickable(false);
+            t6m.setMaskBlocking(false);
+            assert !t6m.overlay.contains(hcx6, hcy6) : "复位默认透传";
+            t6m.end();
+        } finally {
+            frame6.dispose();
+        }
+
         // ---- ③ 窗外 start IAE ----
         threw = false;
         try { tour.start(null); } catch (IllegalArgumentException e) { threw = true; }
@@ -636,6 +825,18 @@ public class AstTour extends AstDisplayComponent {
             }
         }
         return n;
+    }
+
+    /** 自检辅助：首个 AstCloseButton 实例（showClose × 钮直派用）。 */
+    private static AstCloseButton findCloseButton(Component c) {
+        if (c instanceof AstCloseButton) return (AstCloseButton) c;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                AstCloseButton r = findCloseButton(child);
+                if (r != null) return r;
+            }
+        }
+        return null;
     }
 
     /**

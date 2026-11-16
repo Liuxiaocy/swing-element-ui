@@ -22,6 +22,10 @@ import java.util.function.Function;
  *   AstTooltip.attach(btn, "编辑内容", AnimatedPopup.Direction.RIGHT, AstTooltip.Effect.LIGHT);
  *   AstTooltip.detach(btn);
  *
+ * <p><b>manual 模式（W14-T6）</b>：{@link #show(JComponent, String)} / {@link #hide()} /
+ * {@link #isShowing()}——程序化按需弹（不挂监听、不停驻延迟），与悬停驱动<b>互斥</b>：
+ * manual 显示期间悬停不抢弹层，hide 后悬停驱动恢复（契约见 show javadoc）。</p>
+ *
  * <p><b>动态文案（P2 增强，2026-09-27）</b>：悬停时才知晓文案的自绘组件（如
  * AstDescriptions 截断条目 tooltip——截断与否依赖当前宽度，只在悬停时计算）用
  * {@link #attachDynamic} 挂载 Provider：{@code AstTooltip.attachDynamic(target,
@@ -85,6 +89,13 @@ public class AstTooltip {
     private static String currentText;
     private static Effect currentEffect;
     private static JComponent currentInvoker;
+    /**
+     * manual 模式占用标志（{@link #show(JComponent, String)}..{@link #hide()}）：占用期间
+     * 悬停驱动（{@link #scheduleShow}/{@link #showPopupFor}）一律守卫返回——manual 与悬停
+     * <b>互斥</b>（共享弹层单例不被悬停抢占；manual hide 后悬停驱动自动恢复）。
+     * 契约javadoc 写死于 {@link #show(JComponent, String)}。
+     */
+    private static boolean manualShowing;
 
     static {
         sharedPopup = new AnimatedPopup();
@@ -307,7 +318,7 @@ public class AstTooltip {
     }
 
     /**
-     * 包内扩展：带<b>锚定矩形解析器</b>的动态 tooltip（自绘网格组件的格级锚定——
+     * 带<b>锚定矩形解析器</b>的动态 tooltip（W14-T6 提为 public——自绘网格组件的格级锚定，
      * 如 AstDescriptions 省略条目 tooltip 锚定悬停格子，而非整组件 bounds）。
      * provider/停驻计时/移动即收起等语义与
      * {@link #attachDynamic(JComponent, Function, AnimatedPopup.Direction, Effect)} 完全一致，
@@ -316,9 +327,14 @@ public class AstTooltip {
      * 按方向弹出——BELOW 为主、放不下翻 ABOVE 的回退链与窗口内钳制语义同
      * AnimatedPopup 方向模式（PopupPositioner + 分层窗格约束面）。
      *
-     * @param anchor 悬停点 → 锚定矩形（null 解析器 = 不锚定，同四参行为）
+     * @param target   要绑定动态 Tooltip 的组件，不能为 null
+     * @param provider 悬停点（组件坐标）→ 文案；返回 null = 该点无提示内容（不弹），不能为 null
+     * @param dir      Tooltip 弹出的方向，不能为 null
+     * @param effect   Tooltip 的主题效果（DARK 深色 / LIGHT 浅色），不能为 null
+     * @param anchor   悬停点 → 锚定矩形（null 解析器 = 不锚定，同四参行为）
+     * @throws IllegalArgumentException 如果 target/provider/dir/effect 为 null
      */
-    static void attachDynamic(JComponent target, Function<Point, String> provider,
+    public static void attachDynamic(JComponent target, Function<Point, String> provider,
                               AnimatedPopup.Direction dir, Effect effect,
                               Function<Point, Rectangle> anchor) {
         if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
@@ -383,7 +399,59 @@ public class AstTooltip {
             sharedPopup.hideWithAnimation(null);
             currentInvoker = null;
             maxBalloonWidth = DEFAULT_MAX_W;
+            manualShowing = false;   // manual 目标被 detach：解除互斥占用（防悬停驱动被永久封锁）
         }
+    }
+
+    // ==================== manual 模式（W14-T6）：static show/hide/isShowing ====================
+
+    /**
+     * <b>manual 模式</b>：立即为指定组件显示 Tooltip（不挂监听、不停驻延迟——程序化按需弹）。
+     * 使用默认方向（下方）与深色主题，复用 {@link #attach} 同一共享全局弹层单例。
+     *
+     * <p><b>manual 与悬停互斥（契约）</b>：manual 显示期间，悬停驱动（attach/attachDynamic
+     * 的 mouseEntered→停驻计时）一律不触发、不抢占共享弹层（已在停驻计时中的也会在到期时
+     * 被守卫拦下）；{@link #hide()} 之后悬停驱动自动恢复。对 manual 目标本调用<b>不挂任何
+     * 鼠标监听</b>，提示生命周期完全由调用方控制（show → 业务窗口 → hide）。</p>
+     *
+     * @param target 锚定组件（须已在窗口层级中显示；未显示静默忽略），不能为 null
+     * @param text   Tooltip 显示的文本内容，不能为 null
+     * @throws IllegalArgumentException 如果 target 或 text 为 null
+     */
+    public static void show(JComponent target, String text) {
+        if (target == null) throw new IllegalArgumentException("target JComponent must not be null");
+        if (text == null) throw new IllegalArgumentException("tooltip text must not be null");
+        if (!target.isShowing()) return;   // 离层目标无处锚定——静默忽略（showPopupFor 同口径）
+        manualShowing = true;
+        currentInvoker = target;
+        currentText = text;
+        currentEffect = Effect.DARK;
+        maxBalloonWidth = DEFAULT_MAX_W;
+        balloon.setSize(balloon.getPreferredSize());
+        sharedPopup.show(target, AnimatedPopup.Direction.BELOW);
+    }
+
+    /**
+     * 收起共享 Tooltip 弹层（manual 或悬停来源均可）并解除 manual 占用——此后悬停驱动恢复。
+     * 未显示时为 no-op。注意弹层收起带淡出动画（从层级摘除异步完成），
+     * {@link #isShowing()} 在淡出完成前仍为 true。
+     */
+    public static void hide() {
+        manualShowing = false;
+        if (currentInvoker != null) {
+            sharedPopup.hideWithAnimation(null);
+            currentInvoker = null;
+            maxBalloonWidth = DEFAULT_MAX_W;
+        }
+    }
+
+    /**
+     * 共享 Tooltip 弹层当前是否已挂载显示（manual 与悬停共用同一单例，含淡出动画期间）。
+     *
+     * @return true 表示弹层在显示层级中
+     */
+    public static boolean isShowing() {
+        return sharedPopup.getParent() != null;
     }
 
     /** 内部类：保存 Tooltip 绑定信息。 */
@@ -428,6 +496,7 @@ public class AstTooltip {
 
     /** 延迟指定时间后显示 Tooltip 弹出层。 */
     private static void scheduleShow(final JComponent target) {
+        if (manualShowing) return;   // W14-T6 互斥：manual 占用期间悬停驱动不抢弹层（javadoc 契约）
         cancelPendingTimer(target);
         Timer tm = new Timer(effectiveShowDelay(), null); // I4：token 化延迟（默认 300）
         tm.setRepeats(false);
@@ -459,6 +528,7 @@ public class AstTooltip {
 
     /** 为目标组件和绑定信息实际显示弹出层。 */
     private static void showPopupFor(JComponent target, Attached at) {
+        if (manualShowing) return;   // W14-T6 互斥：manual show 前已排队的停驻计时到期也不得抢占
         if (!target.isShowing()) return;
         // 动态分支：文案在显示时刻按当前悬停点解析（null = 该点无提示内容 → 不显示）
         Function<Point, String> provider = dynamicProviders.get(target);
@@ -760,6 +830,107 @@ public class AstTooltip {
         AstTooltip.resetShowDelay();
         assert AstTooltip.getShowDelay() == org.swelement.core.theme.ThemeManager.getCurrent().getDelayTooltipShow()
                 : "复位后应回落 token";
+
+        // ---- W14-T6：manual 模式（static show/hide/isShowing）+ 与悬停驱动互斥 ----
+        // 0) 参数校验 + 离层目标静默忽略（无处锚定不弹——showPopupFor 同口径）
+        threw = false;
+        try { AstTooltip.show(null, "x"); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "show null target must throw IAE"; threw = false;
+        try { AstTooltip.show(new JLabel(), null); } catch (IllegalArgumentException iae) { threw = true; }
+        assert threw : "show null text must throw IAE";
+        AstTooltip.show(new JLabel("离层"), "不弹");
+        assert !AstTooltip.isShowing() : "离层目标 show 应静默忽略";
+
+        final Throwable[] manualErr = {null};
+        final JFrame[] manualFrame = {null};
+        final JButton[] manualHost = {null};
+        final JButton[] hoverHost = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstTooltip.setShowDelay(60);   // 悬停路径提速（收尾复位）
+                    JFrame f = new JFrame("Tooltip manual SC");
+                    f.setSize(800, 600);
+                    f.getContentPane().setLayout(null);
+                    f.setVisible(true);
+                    JButton mh = new JButton("manual host");
+                    mh.setBounds(80, 80, 140, 36);
+                    f.getContentPane().add(mh);
+                    JButton hh = new JButton("hover host");
+                    hh.setBounds(320, 80, 140, 36);
+                    f.getContentPane().add(hh);
+                    manualFrame[0] = f; manualHost[0] = mh; hoverHost[0] = hh;
+                    AstTooltip.attach(hh, "hover tip", AnimatedPopup.Direction.BELOW, Effect.DARK);
+                    // ① manual show → 提示出现 + isShowing true
+                    AstTooltip.show(mh, "手动提示");
+                    assert AstTooltip.isShowing() : "manual show 后 isShowing 应为 true";
+                    assert sharedPopup.getParent() != null : "manual show 后共享弹层应挂载";
+                    assert "手动提示".equals(currentTextForTest()) : "manual 文案应渲染进共享弹层";
+                    // ② 悬停互斥（变异删守卫在此红）：manual 显示期间悬停驱动不抢弹层
+                    //    —— 派发后由调用线程等悬停延迟到期再断言（EDT 内 sleep 会堵死 Timer）
+                    hoverHost[0].dispatchEvent(new MouseEvent(hoverHost[0],
+                            MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 2, 2, 0, false));
+                } catch (Throwable t) { manualErr[0] = t; }
+            }});
+            // 悬停延迟窗口流逝（条件化等待——禁新增 sleep 口径）：守卫在位 = 弹层不被抢。
+            // 分阶段门控（manualErr 为空才进下一阶段）：首错保留原文直抵 rethrow，不被后续
+            // 等待的超时覆写（变异红证直指互斥钉）。
+            final long mutexWindowEnd = System.currentTimeMillis() + 60 + 180;
+            if (manualErr[0] == null) {
+                AwaitUtil.edtAwait(() -> System.currentTimeMillis() >= mutexWindowEnd, 3000, "悬停延迟窗口流逝");
+            }
+            if (manualErr[0] == null) {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert sharedPopup.getParent() != null : "manual 弹层应保持挂载";
+                        assert "手动提示".equals(currentTextForTest())
+                                : "manual 期间悬停不得抢弹层（互斥守卫）, got " + currentTextForTest();
+                        // ③ manual hide → 逻辑隐藏（动画摘除由调用线程等待）
+                        AstTooltip.hide();
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
+            if (manualErr[0] == null) {
+                AwaitUtil.edtAwait(() -> sharedPopup.getParent() == null, 3000, "manual hide 后弹层摘除");
+            }
+            if (manualErr[0] == null) {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert !AstTooltip.isShowing() : "manual hide 后 isShowing 应为 false";
+                        // ④ hide 后悬停驱动恢复（互斥解除）
+                        hoverHost[0].dispatchEvent(new MouseEvent(hoverHost[0],
+                                MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 2, 2, 0, false));
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
+            if (manualErr[0] == null) {
+                AwaitUtil.edtAwait(() -> sharedPopup.getParent() != null
+                        && "hover tip".equals(currentTextForTest()), 3000, "manual hide 后悬停驱动恢复");
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert sharedPopup.getParent() != null : "manual hide 后悬停驱动应恢复（弹层重现）";
+                        assert "hover tip".equals(currentTextForTest())
+                                : "manual hide 后悬停文案应回归, got " + currentTextForTest();
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
+        } catch (Throwable t) { manualErr[0] = t; }
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstTooltip.resetShowDelay();
+                // 收尾：强制收起共享弹层 + 解绑悬停目标（防悬挂 Timer 拖住 JVM——既有口径）
+                if (hoverHost[0] != null) {
+                    hoverHost[0].dispatchEvent(new MouseEvent(hoverHost[0],
+                            MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 2, 2, 0, false));
+                    AstTooltip.detach(hoverHost[0]);
+                }
+                sharedPopup.setVisible(false);
+                assert sharedPopup.getParent() == null : "manual 钉收尾后共享弹层应摘除";
+                if (manualFrame[0] != null) manualFrame[0].dispose();
+            }});
+        } catch (Throwable ignore) { }
+        if (manualErr[0] != null) throw new RuntimeException(manualErr[0]);
+
         System.out.println("AstTooltip self-check OK");
     }
     /**
