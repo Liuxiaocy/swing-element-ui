@@ -411,8 +411,9 @@ public class AstTooltip {
      *
      * <p><b>manual 与悬停互斥（契约）</b>：manual 显示期间，悬停驱动（attach/attachDynamic
      * 的 mouseEntered→停驻计时）一律不触发、不抢占共享弹层（已在停驻计时中的也会在到期时
-     * 被守卫拦下）；{@link #hide()} 之后悬停驱动自动恢复。对 manual 目标本调用<b>不挂任何
-     * 鼠标监听</b>，提示生命周期完全由调用方控制（show → 业务窗口 → hide）。</p>
+     * 被守卫拦下）；悬停<b>退出路径</b>（mouseExited/mousePressed）同样让位——不提前收起
+     * manual 提示、不遗留互斥悬挂态；{@link #hide()} 之后悬停驱动自动恢复。对 manual 目标
+     * 本调用<b>不挂任何鼠标监听</b>，提示生命周期完全由调用方控制（show → 业务窗口 → hide）。</p>
      *
      * @param target 锚定组件（须已在窗口层级中显示；未显示静默忽略），不能为 null
      * @param text   Tooltip 显示的文本内容，不能为 null
@@ -519,6 +520,9 @@ public class AstTooltip {
     /** 取消待触发定时器并立即隐藏当前目标组件的弹出层。 */
     private static void cancelPendingAndHide(JComponent target) {
         cancelPendingTimer(target);
+        if (manualShowing) return;   // W14-T6 互斥（评审修复轮 1 出口缝）：manual 占用期悬停退出路径
+                                     // （MOUSE_EXITED/mousePressed）让位——不提前收起 manual 提示
+                                     // （show() javadoc 生命周期契约），也不遗留 manualShowing 悬挂态
         if (currentInvoker == target) {
             sharedPopup.hideWithAnimation(null);
             currentInvoker = null;
@@ -845,6 +849,7 @@ public class AstTooltip {
         final JFrame[] manualFrame = {null};
         final JButton[] manualHost = {null};
         final JButton[] hoverHost = {null};
+        final JButton[] manualAttachHost = {null};   // ⑤ 出口缝钉宿主：manual 目标自身挂 attach 悬停提示
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                 try {
@@ -859,8 +864,12 @@ public class AstTooltip {
                     JButton hh = new JButton("hover host");
                     hh.setBounds(320, 80, 140, 36);
                     f.getContentPane().add(hh);
-                    manualFrame[0] = f; manualHost[0] = mh; hoverHost[0] = hh;
+                    JButton ma = new JButton("manual+attach host");
+                    ma.setBounds(520, 80, 160, 36);
+                    f.getContentPane().add(ma);
+                    manualFrame[0] = f; manualHost[0] = mh; hoverHost[0] = hh; manualAttachHost[0] = ma;
                     AstTooltip.attach(hh, "hover tip", AnimatedPopup.Direction.BELOW, Effect.DARK);
+                    AstTooltip.attach(ma, "attach tip", AnimatedPopup.Direction.BELOW, Effect.DARK);
                     // ① manual show → 提示出现 + isShowing true
                     AstTooltip.show(mh, "手动提示");
                     assert AstTooltip.isShowing() : "manual show 后 isShowing 应为 true";
@@ -914,6 +923,64 @@ public class AstTooltip {
                     } catch (Throwable t) { manualErr[0] = t; }
                 }});
             }
+            // ⑤ 出口缝互斥钉（评审修复轮 1）：manual 目标自身挂 attach 悬停提示——程序 show 后
+            //    MOUSE_EXITED/mousePressed 不得提前收起 manual 提示（show() javadoc「生命周期完全
+            //    由调用方控制」契约；出口守卫与 scheduleShow/showPopupFor 的 enter 路径对称）
+            if (manualErr[0] == null) {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JButton ma = manualAttachHost[0];
+                        AstTooltip.show(ma, "手动提示2");
+                        assert AstTooltip.isShowing() : "出口缝钉: manual show 应生效";
+                        ma.dispatchEvent(new MouseEvent(ma,
+                                MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 2, 2, 0, false));
+                        ma.dispatchEvent(new MouseEvent(ma, MouseEvent.MOUSE_PRESSED,
+                                System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                                2, 2, 1, false, MouseEvent.BUTTON1));
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
+            if (manualErr[0] == null) {
+                // 出口观察窗：撤守卫变异在此窗内收起 manual 弹层（淡出 220ms 完成后可判定）
+                final long exitWindowEnd = System.currentTimeMillis() + 400;
+                AwaitUtil.edtAwait(() -> System.currentTimeMillis() >= exitWindowEnd, 3000, "出口缝观察窗流逝");
+            }
+            if (manualErr[0] == null) {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert sharedPopup.getParent() != null
+                                : "出口缝: MOUSE_EXITED/mousePressed 不得收起 manual 提示";
+                        assert AstTooltip.isShowing() : "出口缝: manual isShowing 应保持 true";
+                        assert "手动提示2".equals(currentTextForTest())
+                                : "出口缝: manual 文案不得被出口路径扰动, got " + currentTextForTest();
+                        // ⑥ 调用方 hide() 照常收口（生命周期归调用方）
+                        AstTooltip.hide();
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
+            if (manualErr[0] == null) {
+                AwaitUtil.edtAwait(() -> sharedPopup.getParent() == null, 3000, "出口缝后 hide 摘除");
+            }
+            if (manualErr[0] == null) {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert !AstTooltip.isShowing() : "出口缝后 hide 应摘除";
+                        // ⑦ 出口路径不得遗留 manual 悬挂态：hide 后该目标悬停驱动照常恢复
+                        manualAttachHost[0].dispatchEvent(new MouseEvent(manualAttachHost[0],
+                                MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(), 0, 2, 2, 0, false));
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
+            if (manualErr[0] == null) {
+                AwaitUtil.edtAwait(() -> sharedPopup.getParent() != null
+                        && "attach tip".equals(currentTextForTest()), 3000, "出口缝后 attach 悬停恢复");
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        assert "attach tip".equals(currentTextForTest())
+                                : "出口缝后 attach 悬停应恢复, got " + currentTextForTest();
+                    } catch (Throwable t) { manualErr[0] = t; }
+                }});
+            }
         } catch (Throwable t) { manualErr[0] = t; }
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {
@@ -923,6 +990,11 @@ public class AstTooltip {
                     hoverHost[0].dispatchEvent(new MouseEvent(hoverHost[0],
                             MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 2, 2, 0, false));
                     AstTooltip.detach(hoverHost[0]);
+                }
+                if (manualAttachHost[0] != null) {
+                    manualAttachHost[0].dispatchEvent(new MouseEvent(manualAttachHost[0],
+                            MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, 2, 2, 0, false));
+                    AstTooltip.detach(manualAttachHost[0]);
                 }
                 sharedPopup.setVisible(false);
                 assert sharedPopup.getParent() == null : "manual 钉收尾后共享弹层应摘除";
