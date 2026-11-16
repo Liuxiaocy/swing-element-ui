@@ -346,6 +346,22 @@ public class AstTabs extends AstAbstractComponent {
     }
 
     /**
+     * 设置指定标签标题（W14-T4）：标题宽度变化联动表头命中几何（tabWidth/tabPositions
+     * 同源实时计算，无额外缓存）与选中页指示条重排（{@link #slideIndicator} 按新文字宽
+     * 重算居中位置——含改非选中页标题时前驱宽度变化的位移重排）。
+     *
+     * @param index 标签索引（越界抛 IAE，消息附值）
+     * @param title 新标题
+     * @throws IllegalArgumentException 如果 index 越界（消息附值）
+     */
+    public void setTabTitle(int index, String title) {
+        checkTabIndex(index);
+        titles.set(index, title);
+        slideIndicator();
+        repaint();
+    }
+
+    /**
      * 移除指定标签及其内容面板（B1）。移除后：
      * <ul>
      *   <li>关闭的是<b>选中</b>标签 → 选中（焦点）移到相邻标签（优先后继，末位取前驱），
@@ -543,14 +559,44 @@ public class AstTabs extends AstAbstractComponent {
         for (ChangeListener l : ls) l.stateChanged(ev);
     }
 
+    // ==================== W14-T4：页签离开前拦截（before-leave veto） ====================
+
+    /**
+     * 页签离开前拦截器（W14-T4）：{@code test} 收<b>目标页</b>索引，返回 false 阻止本次
+     * 切换（选中状态与 {@link ChangeListener} 通知均不变）；null = 不拦截（默认）。
+     * <p><b>拦截点 = {@link #setSelectedIndex} 主路径单点收口</b>——三个切换入口统一经过：
+     * 点击页签表头（mousePressed → setSelectedIndex）、键盘方向键（keyPressed :222 区 →
+     * {@link #moveActive} → setSelectedIndex）、编程式 setSelectedIndex。
+     * <b>× 关闭不经本拦截器</b>：关闭走独立 removeTab 通路（第 1 节裁决——切换拦截语义
+     * 只管「换页」，不阻止「关页」）。</p>
+     */
+    private java.util.function.Predicate<Integer> beforeLeaveListener;
+
+    /**
+     * 设置页签离开前拦截器（W14-T4）。
+     * <p>拦截范围写死：点击页签表头 / 键盘方向键 / 编程式 {@link #setSelectedIndex}
+     * 三入口统一拦截（单点收口于 setSelectedIndex）；<b>× 关闭不受拦截</b>（独立
+     * removeTab 通路，不征询拦截器）。返回 false 时选中状态与 ChangeListener 通知
+     * 均保持不变。</p>
+     *
+     * @param l 拦截器（收目标页索引，返回 false 阻止切换；null = 清除）
+     */
+    public void setBeforeLeaveListener(java.util.function.Predicate<Integer> l) {
+        this.beforeLeaveListener = l;
+    }
+
     /**
      * 设置当前选中的标签索引。
+     * <p>W14-T4：切换前征询 {@link #beforeLeaveListener}（三入口单点收口）——
+     * 被否决时状态与通知均不变。</p>
      *
      * @param i 目标索引，超出范围或与当前值相同则忽略
      * @throws IndexOutOfBoundsException 如果 i 为负或 &gt;= 标签数量
      */
     public void setSelectedIndex(int i) {
         if (i < 0 || i >= titles.size() || i == selected) return;
+        // W14-T4 三入口单点拦截：目标页被否决 → 本次切换整体取消（状态/通知均不变）
+        if (beforeLeaveListener != null && !beforeLeaveListener.test(Integer.valueOf(i))) return;
         selected = i;
         cards.show(cardPanel, String.valueOf(i));
         anim.go("content", 0f, 1f);
@@ -1417,6 +1463,130 @@ public class AstTabs extends AstAbstractComponent {
                     org.swelement.core.Animator.setAnimationsEnabled(animPrev8);
                 }
             }
+        }
+
+        // ===== W14-T4：setTabTitle（改题重排 indicator）+ setBeforeLeaveListener（三入口拦截、× 不拦）=====
+        {
+            // --- ① setTabTitle：标题改写 + 指示条/命中几何重排 + 越界 IAE ---
+            final AstTabs tt = new AstTabs(new String[]{"甲", "乙", "丙"}, 0);
+            tt.setBounds(0, 0, 400, 240);
+            tt.setSelectedIndex(1);
+            tt.anim.setProgress("indX", 1f); tt.anim.setProgress("indW", 1f);
+            java.awt.image.BufferedImage ttImg = new java.awt.image.BufferedImage(400, 240,
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D ttG = ttImg.createGraphics();
+            try { tt.paint(ttG); } finally { ttG.dispose(); }   // 触发 indicatorInit 落定
+            FontMetrics ttfm = tt.getFontMetrics(theme().getFontSmall());
+            tt.setTabTitle(1, "乙乙乙乙乙");
+            assert "乙乙乙乙乙".equals(tt.titles.get(1)) : "setTabTitle 标题应改写, got " + tt.titles.get(1);
+            assert Math.abs(tt.indWTo - (ttfm.stringWidth("乙乙乙乙乙") + IND_EXTRA)) < 0.51f
+                    : "改题后指示条宽应重排为 新文字宽+IND_EXTRA, got " + tt.indWTo;
+            assert tt.tabWidth(1, ttfm) == 2 * TAB_PAD_X + ttfm.stringWidth("乙乙乙乙乙")
+                    : "命中几何应随新标题, got " + tt.tabWidth(1, ttfm);
+            // 非 selected 页改题：前驱变宽 → 指示条 x 按新几何重排（slideIndicator 单点重算）
+            float indXBefore = tt.indXTo;
+            tt.setTabTitle(0, "甲甲甲甲甲甲甲甲");
+            int[] ttxs = tt.tabPositions();
+            int ttContentW = ttfm.stringWidth("乙乙乙乙乙");
+            float expectIndX = ttxs[1] + (tt.tabWidth(1, ttfm) - ttContentW - IND_EXTRA) / 2f;
+            assert Math.abs(tt.indXTo - expectIndX) < 0.51f
+                    : "前驱改题后指示条 x 应按新几何重排, expect " + expectIndX + " got " + tt.indXTo;
+            assert tt.indXTo != indXBefore : "前驱变宽应使指示条 x 实际移动";
+            boolean ttThrew = false;
+            try { tt.setTabTitle(3, "x"); } catch (IllegalArgumentException e) { ttThrew = true; }
+            assert ttThrew : "setTabTitle(3) 越界应 IAE";
+            ttThrew = false;
+            try { tt.setTabTitle(-1, "x"); } catch (IllegalArgumentException e) { ttThrew = true; }
+            assert ttThrew : "setTabTitle(-1) 越界应 IAE";
+
+            // --- ② setBeforeLeaveListener：三入口拦截（编程/键盘/点击）+ × 不拦 ---
+            // 三入口各自独立实例（互不污染；拦截器恒 false）；断言经收集器汇总——
+            // 变异（删 setSelectedIndex 单点拦截）时单次运行三入口一致钉红。
+            final java.util.List<Integer> vetoProg = new ArrayList<Integer>();
+            final java.util.List<Integer> vetoKey = new ArrayList<Integer>();
+            final java.util.List<Integer> vetoClick = new ArrayList<Integer>();
+            final AstTabs blProg = new AstTabs(new String[]{"T0", "T1", "T2"}, 0);
+            final AstTabs blKey = new AstTabs(new String[]{"T0", "T1", "T2"}, 0);
+            final AstTabs blClick = new AstTabs(new String[]{"T0", "T1", "T2"}, 0);
+            final int[] chProg = {0}, chKey = {0}, chClick = {0};
+            blProg.addChangeListener(new ChangeListener() {
+                public void stateChanged(javax.swing.event.ChangeEvent e) { chProg[0]++; }
+            });
+            blKey.addChangeListener(new ChangeListener() {
+                public void stateChanged(javax.swing.event.ChangeEvent e) { chKey[0]++; }
+            });
+            blClick.addChangeListener(new ChangeListener() {
+                public void stateChanged(javax.swing.event.ChangeEvent e) { chClick[0]++; }
+            });
+            blProg.setBeforeLeaveListener(new java.util.function.Predicate<Integer>() {
+                public boolean test(Integer target) { vetoProg.add(target); return false; }
+            });
+            blKey.setBeforeLeaveListener(new java.util.function.Predicate<Integer>() {
+                public boolean test(Integer target) { vetoKey.add(target); return false; }
+            });
+            blClick.setBeforeLeaveListener(new java.util.function.Predicate<Integer>() {
+                public boolean test(Integer target) { vetoClick.add(target); return false; }
+            });
+            final java.util.List<String> blFailures = new ArrayList<String>();
+            // 入口 1：编程 setSelectedIndex
+            try {
+                blProg.setSelectedIndex(1);
+                if (blProg.getSelectedIndex() != 0) throw new AssertionError(
+                        "beforeLeave=false 应拦截编程 setSelectedIndex, got " + blProg.getSelectedIndex());
+                if (chProg[0] != 0) throw new AssertionError(
+                        "拦截时 ChangeListener 不得触发, got " + chProg[0]);
+                if (vetoProg.size() != 1 || vetoProg.get(0).intValue() != 1) throw new AssertionError(
+                        "拦截器应收目标页索引 1, got " + vetoProg);
+            } catch (AssertionError ae) { blFailures.add("编程入口: " + ae.getMessage()); }
+            // 入口 2：键盘（keyPressed :222 区 → moveActive → setSelectedIndex 单漏斗）
+            try {
+                blKey.moveActive(1);
+                if (blKey.getSelectedIndex() != 0) throw new AssertionError(
+                        "beforeLeave=false 应拦截键盘 moveActive 入口, got " + blKey.getSelectedIndex());
+                if (chKey[0] != 0) throw new AssertionError(
+                        "键盘入口拦截时 ChangeListener 不得触发, got " + chKey[0]);
+                if (vetoKey.size() != 1) throw new AssertionError(
+                        "键盘入口应征询拦截器, got " + vetoKey);
+            } catch (AssertionError ae) { blFailures.add("键盘入口: " + ae.getMessage()); }
+            // 入口 3：点击页签表头（mousePressed → setSelectedIndex）
+            try {
+                FontMetrics blfm = blClick.getFontMetrics(theme().getFontSmall());
+                int[] blxs = blClick.tabPositions();
+                blClick.dispatchEvent(new MouseEvent(blClick, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0,
+                        blxs[1] + blClick.tabWidth(1, blfm) / 2, HEADER_H / 2, 1, false));
+                if (blClick.getSelectedIndex() != 0) throw new AssertionError(
+                        "beforeLeave=false 应拦截点击页签入口, got " + blClick.getSelectedIndex());
+                if (chClick[0] != 0) throw new AssertionError(
+                        "点击入口拦截时 ChangeListener 不得触发, got " + chClick[0]);
+                if (vetoClick.size() != 1) throw new AssertionError(
+                        "点击入口应征询拦截器, got " + vetoClick);
+            } catch (AssertionError ae) { blFailures.add("点击入口: " + ae.getMessage()); }
+            if (!blFailures.isEmpty()) {
+                throw new AssertionError("beforeLeave 三入口拦截钉失败: " + blFailures);
+            }
+            // × 关闭不受拦：tab 2 可关闭，点击 × → 独立 removeTab 通路照常关闭（不征询拦截器）
+            blClick.setTabClosable(2, true);
+            FontMetrics blfm2 = blClick.getFontMetrics(theme().getFontSmall());
+            int[] blxs2 = blClick.tabPositions();
+            blClick.dispatchEvent(new MouseEvent(blClick, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0,
+                    blxs2[2] + blClick.tabWidth(2, blfm2) - CLOSE_HIT_W / 2, HEADER_H / 2, 1, false));
+            assert blClick.titles.size() == 2
+                    : "× 关闭不受 beforeLeave 拦截（独立 removeTab 通路）, got " + blClick.titles.size();
+            assert blClick.getSelectedIndex() == 0 : "关闭非选中页选中不变, got " + blClick.getSelectedIndex();
+            assert vetoClick.size() == 1 : "× 关闭不得征询拦截器, got " + vetoClick;
+            assert chClick[0] == 0 : "关闭非选中页不得触发 change, got " + chClick[0];
+            // 放行 → 恢复切换并通知；清除 → 默认放行
+            blProg.setBeforeLeaveListener(new java.util.function.Predicate<Integer>() {
+                public boolean test(Integer target) { return true; }
+            });
+            blProg.setSelectedIndex(1);
+            assert blProg.getSelectedIndex() == 1 : "beforeLeave=true 应放行编程入口, got " + blProg.getSelectedIndex();
+            assert chProg[0] == 1 : "放行后 ChangeListener 应触发, got " + chProg[0];
+            blProg.setBeforeLeaveListener(null);
+            blProg.setSelectedIndex(2);
+            assert blProg.getSelectedIndex() == 2 : "清除拦截器后默认放行, got " + blProg.getSelectedIndex();
         }
 
         System.out.println("AstTabs self-check OK");

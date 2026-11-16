@@ -109,6 +109,8 @@ public class AstMenu extends AstInteractiveComponent {
         final int index;
         /** 项前置图标（2026-11-07 反馈功能④；null = 无图标）。 */
         AstIcon.Type icon;
+        /** 项级启用标志（W14-T4）：false = 灰显（disabledInk）且点击不可触发。 */
+        boolean enabled = true;
 
         Entry(String label, Runnable action, int idx) { this(label, action, null, null, idx); }
 
@@ -203,6 +205,7 @@ public class AstMenu extends AstInteractiveComponent {
                 if (!isEnabled()) return;
                 int[] hit = hitTest(e.getX(), e.getY());
                 if (hit[0] < 0) return;
+                if (!entries.get(hit[0]).enabled) return;   // W14-T4：项级禁用不可触发
                 onEntryClick(hit[0], hit[1], entries.get(hit[0]));
             }
             /**
@@ -407,6 +410,112 @@ public class AstMenu extends AstInteractiveComponent {
         }
     }
 
+    // ==================== W14-T4：项级移除/清空/禁用 ====================
+
+    /**
+     * 移除指定索引的菜单项（W14-T4）：通道键缓存与首选尺寸随 entries 重建
+     * （{@link #rebuildChannelKeys} + revalidate）。
+     * <p>结构变化附带状态收口：激活项坐标映射（删选中之前的项 → active 前移一位；
+     * 删选中项本身 → 清除）、已展开子菜单全部收起（expand 通道按索引命名，移除后
+     * 平移语义不保，收起最稳）、待展开定时器与弹层关闭、hover 短路缓存失效、
+     * hover/sh 通道归零（防移位行残留旧行淡染）。首项变更时容器 AccessibleName
+     * 同步刷新。
+     *
+     * @param index 要移除的菜单项索引
+     * @throws IndexOutOfBoundsException 索引越界（消息附值）
+     */
+    public void removeMenuItem(int index) {
+        if (index < 0 || index >= entries.size())
+            throw new IndexOutOfBoundsException("menu item index out of range: " + index
+                    + " (size " + entries.size() + ")");
+        entries.remove(index);
+        resetTransientState();
+        rebuildChannelKeys();
+        if (active == index) {
+            active = -1;
+        } else if (active > index) {
+            active--;
+        }
+        slideIndicator();
+        updateAccessibleName();
+        recomputePreferredSize();
+        repaint();
+    }
+
+    /**
+     * 移除全部菜单项（W14-T4）：激活/展开/弹层等瞬态全部收口，容器 AccessibleName
+     * 清空；空表上调用为幂等 no-op。
+     */
+    public void clearMenuItems() {
+        if (entries.isEmpty()) return;
+        entries.clear();
+        resetTransientState();
+        rebuildChannelKeys();
+        active = -1;
+        updateAccessibleName();
+        recomputePreferredSize();
+        repaint();
+    }
+
+    /**
+     * 设置指定菜单项的启用标志（W14-T4）：false = 灰显（{@link #disabledInk()}，
+     * 与 SubMenuItem 禁用墨同源）且点击不可触发（mousePressed 入口门控）；
+     * 不影响已激活项的高亮保持（禁用仍可经 {@link #setActive} 程序化激活，
+     * 与 AstTabs.setTabEnabled「禁用选中标签保持显示」同族口径）。
+     *
+     * @param index   菜单项索引
+     * @param enabled true = 可用（默认）
+     * @throws IndexOutOfBoundsException 索引越界（消息附值）
+     */
+    public void setItemEnabled(int index, boolean enabled) {
+        if (index < 0 || index >= entries.size())
+            throw new IndexOutOfBoundsException("menu item index out of range: " + index
+                    + " (size " + entries.size() + ")");
+        entries.get(index).enabled = enabled;
+        repaint();
+    }
+
+    /**
+     * 查询指定菜单项是否可用（W14-T4）。
+     *
+     * @param index 菜单项索引
+     * @return true 可用（默认）
+     * @throws IndexOutOfBoundsException 索引越界（消息附值）
+     */
+    public boolean isItemEnabled(int index) {
+        if (index < 0 || index >= entries.size())
+            throw new IndexOutOfBoundsException("menu item index out of range: " + index
+                    + " (size " + entries.size() + ")");
+        return entries.get(index).enabled;
+    }
+
+    /**
+     * 结构变更（移除/清空）后的瞬态收口：弹层与待展开定时器关闭、hover 短路缓存
+     * 失效（-2 哨兵）、现存行 hover/sh 通道归零（防移位行残留旧行淡染）、
+     * 已展开子菜单全部收起（索引键通道在结构变化后不保平移语义）。
+     */
+    private void resetTransientState() {
+        cancelSubmenuHoverOpen();
+        subPopup.setVisible(false);
+        lastHitParent = -2;
+        lastHitSub = -2;
+        for (int i = 0; i < entries.size(); i++) {
+            anim.goTo("hover_" + i, 0f);
+            Entry en = entries.get(i);
+            if (en.isSub()) {
+                for (int s = 0; s < en.subLabels.length; s++) {
+                    String ch = "sh_" + i + "_" + s;
+                    if (anim.has(ch)) anim.goTo(ch, 0f);
+                }
+            }
+        }
+        for (int old : new java.util.ArrayList<Integer>(expandedSet)) {
+            anim.goTo("expand_" + old, 0f);
+        }
+        expandedSet.clear();
+        activeSub = -1;
+    }
+
     /**
      * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
      * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
@@ -423,10 +532,14 @@ public class AstMenu extends AstInteractiveComponent {
     /**
      * M3-14 无障碍基础：菜单容器 AccessibleName = 首项标签。
      * <p>AstMenu 无标题 API，主项行为自绘（非组件、不逐项设名）——容器级语义名
-     * 让屏幕阅读器可定位菜单；entries 只追加，首项确立后稳定。</p>
+     * 让屏幕阅读器可定位菜单；entries 只追加，首项确立后稳定。
+     * W14-T4：结构移除（removeMenuItem/clearMenuItems）后空表清空语义名。</p>
      */
     private void updateAccessibleName() {
-        if (entries.isEmpty()) return;
+        if (entries.isEmpty()) {
+            getAccessibleContext().setAccessibleName(null);
+            return;
+        }
         getAccessibleContext().setAccessibleName(entries.get(0).label);
     }
 
@@ -1020,8 +1133,11 @@ public class AstMenu extends AstInteractiveComponent {
                 g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover) : rowFill());
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
                 // 行文字 = textPrimary（原硬编码 0x303133 系 light 值，行底 token 化后随主题）；
-                // activeInk 仅选中态（hover 不再染主色墨，评审批 D）
-                g2.setColor(i == active ? activeInk() : theme().getTextPrimary());
+                // activeInk 仅选中态（hover 不再染主色墨，评审批 D）；
+                // W14-T4：项级禁用行灰显 disabledInk（与 SubMenuItem 禁用墨同源；选中态保持高亮）
+                Color rowInkV = i == active ? activeInk()
+                        : (!en.enabled ? disabledInk() : theme().getTextPrimary());
+                g2.setColor(rowInkV);
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
                 // 原 16 与 token 本就一致，零视觉变化）
@@ -1033,7 +1149,8 @@ public class AstMenu extends AstInteractiveComponent {
                     Graphics2D ig = (Graphics2D) g2.create();
                     ig.translate(textX, y + (ROW_H - isz) / 2);
                     AstIcon.paintIcon(ig, en.icon,
-                            i == active ? activeInk() : theme().getTextRegular(), isz, 0f);
+                            i == active ? activeInk()
+                                    : (!en.enabled ? disabledInk() : theme().getTextRegular()), isz, 0f);
                     ig.dispose();
                     textX += isz + theme().getSpaceSm();
                 }
@@ -1084,8 +1201,10 @@ public class AstMenu extends AstInteractiveComponent {
                 // 行底 = fillBlank；悬停淡染 → fillBase 灰底（评审批 D：与选中分层）
                 g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover) : rowFill());
                 g2.fillRect(x, 0, w, HEADER_H);
-                // 行文字 = textPrimary（activeInk 仅选中态，评审批 D）
-                g2.setColor(i == active ? activeInk() : theme().getTextPrimary());
+                // 行文字 = textPrimary（activeInk 仅选中态，评审批 D）；
+                // W14-T4：项级禁用行灰显 disabledInk（与竖向行同律；选中态保持高亮）
+                g2.setColor(i == active ? activeInk()
+                        : (!en.enabled ? disabledInk() : theme().getTextPrimary()));
                 g2.setFont(mainFont);
                 // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化，与竖向行统一；
                 // 原 12 魔法数，+4px 记录于报告）
@@ -1096,7 +1215,8 @@ public class AstMenu extends AstInteractiveComponent {
                     Graphics2D ig = (Graphics2D) g2.create();
                     ig.translate(textXh, (HEADER_H - isz) / 2);
                     AstIcon.paintIcon(ig, en.icon,
-                            i == active ? activeInk() : theme().getTextRegular(), isz, 0f);
+                            i == active ? activeInk()
+                                    : (!en.enabled ? disabledInk() : theme().getTextRegular()), isz, 0f);
                     ig.dispose();
                     textXh += isz + theme().getSpaceSm();
                 }
@@ -1862,6 +1982,86 @@ public class AstMenu extends AstInteractiveComponent {
             m4b.setMode(AstMenu.MODE_VERTICAL);
             m4b.addMenuItem("同文", new Runnable() { public void run() {}});
             assert m4.getPreferredSize().height > 0 : "图标菜单可测量";
+        }
+
+        // ===== W14-T4：removeMenuItem/clearMenuItems/setItemEnabled（项级增删与禁用）=====
+        {
+            AstMenu rm = new AstMenu();
+            rm.setMode(AstMenu.MODE_VERTICAL);
+            rm.addMenuItem("甲", null);
+            rm.addMenuItem("乙", null);
+            rm.addMenuItem("丙", null);
+            // 越界 IOOBE（消息附值）
+            boolean rmThrew = false;
+            try { rm.removeMenuItem(3); } catch (IndexOutOfBoundsException e) { rmThrew = true; }
+            assert rmThrew : "removeMenuItem(3) 越界应 IOOBE";
+            rmThrew = false;
+            try { rm.removeMenuItem(-1); } catch (IndexOutOfBoundsException e) { rmThrew = true; }
+            assert rmThrew : "removeMenuItem(-1) 越界应 IOOBE";
+            // 删除后条目减 + 布局重排 + 通道键缓存重建
+            rm.removeMenuItem(1);   // 删「乙」
+            assert rm.entries.size() == 2 && "甲".equals(rm.entries.get(0).label)
+                    && "丙".equals(rm.entries.get(1).label) : "removeMenuItem 后条目应为 [甲, 丙]";
+            assert rm.getPreferredSize().height == 2 * ROW_H
+                    : "removeMenuItem 后首选高度应重排为 2*ROW_H, got " + rm.getPreferredSize().height;
+            assert rm.hoverKeys.length == 2 && rm.expandKeys.length == 2 && rm.subKeysCache.length == 2
+                    : "removeMenuItem 后通道键缓存应重建, got hover=" + rm.hoverKeys.length;
+            // 激活映射：删选中之前的项 → active 前移；删选中项本身 → 清除
+            rm.setActive(1);        // 激活「丙」
+            rm.removeMenuItem(0);   // 删「甲」（选中之前）
+            assert rm.getActiveIndex() == 0 : "删选中之前的项 active 座标应前移, got " + rm.getActiveIndex();
+            rm.removeMenuItem(0);   // 删「丙」（选中项本身）
+            assert rm.getActiveIndex() == -1 : "删选中项本身 active 座标应清除, got " + rm.getActiveIndex();
+            assert rm.entries.isEmpty() : "删除后应空";
+            // 展开态收口：删除时已展开子菜单全部收起（索引键通道不保平移语义）
+            AstMenu re = new AstMenu();
+            re.setMode(AstMenu.MODE_VERTICAL);
+            re.addMenuItem("首页", null);
+            re.addSubMenu("设置", new String[]{"权限"}, new Runnable[]{null});
+            re.toggleExpanded(1);
+            re.anim.stopAll();
+            re.anim.setProgress("expand_1", 1f);
+            re.removeMenuItem(0);
+            assert re.getExpandedIndex() == -1 : "removeMenuItem 应收起全部已展开子菜单, got " + re.getExpandedIndex();
+            re.anim.stopAll();
+
+            // setItemEnabled：标志回读 + 点击不可触发 + 恢复后可触发 + 越界 IOOBE
+            final boolean[] enClicked = {false};
+            AstMenu en = new AstMenu();
+            en.addMenuItem("启用", null);
+            en.addMenuItem("禁用", new Runnable() { public void run() { enClicked[0] = true; }});
+            en.setItemEnabled(1, false);
+            assert !en.isItemEnabled(1) && en.isItemEnabled(0) : "setItemEnabled 标志回读";
+            boolean enThrew = false;
+            try { en.setItemEnabled(9, true); } catch (IndexOutOfBoundsException e) { enThrew = true; }
+            assert enThrew : "setItemEnabled(9) 越界应 IOOBE";
+            enThrew = false;
+            try { en.isItemEnabled(-1); } catch (IndexOutOfBoundsException e) { enThrew = true; }
+            assert enThrew : "isItemEnabled(-1) 越界应 IOOBE";
+            // 禁用态离屏渲染不抛 + 点击不可触发（真实鼠标路径）
+            int enW0 = en.entryExtent(en.entries.get(0));
+            int enClickX = enW0 + en.entryExtent(en.entries.get(1)) / 2;
+            en.setSize(enW0 + en.entryExtent(en.entries.get(1)), HEADER_H);
+            java.awt.image.BufferedImage enImg = new java.awt.image.BufferedImage(
+                    en.getWidth(), HEADER_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D enG = enImg.createGraphics();
+            try { en.paint(enG); } finally { enG.dispose(); }
+            en.dispatchEvent(new MouseEvent(en, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, enClickX, HEADER_H / 2, 1, false));
+            assert !enClicked[0] : "项级禁用点击不可触发";
+            en.setItemEnabled(1, true);
+            en.dispatchEvent(new MouseEvent(en, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0, enClickX, HEADER_H / 2, 1, false));
+            assert enClicked[0] : "恢复启用后点击应触发";
+            // clearMenuItems：清空 + 状态清除 + AccessibleName 清 + 幂等
+            en.clearMenuItems();
+            assert en.entries.isEmpty() : "clearMenuItems 后应空";
+            assert en.getActiveIndex() == -1 : "clear 后 active 座标应清除";
+            assert en.getPreferredSize().height == HEADER_H
+                    : "clear 后横向首选高度应回 HEADER_H, got " + en.getPreferredSize().height;
+            assert en.getAccessibleContext().getAccessibleName() == null : "clear 后容器 AccessibleName 座标应清空";
+            en.clearMenuItems();   // 幂等
+            en.anim.stopAll();
         }
 
 System.out.println("AstMenu self-check OK");

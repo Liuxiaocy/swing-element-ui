@@ -12,6 +12,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
@@ -182,6 +183,60 @@ public class AstAnchor extends AstContainerComponent {
         return activeIndex >= 0 ? items.get(activeIndex).getTarget() : null;
     }
 
+    // ==================== W14-T4：编程滚动 ====================
+
+    /**
+     * 编程滚动到指定索引的锚点（W14-T4）：经绑定的 JScrollPane viewport 落位——
+     * 目标顶对齐视口顶 + {@link #THRESHOLD} 余量（与点击路径同式），clamp 到视图范围；
+     * 滚动后激活该锚点（滚动触发的视口联动高亮同源收敛）。未绑定时退化为目标的
+     * {@code scrollRectToVisible}（与点击路径同式——父链自动寻找到所在滚动容器）。
+     *
+     * @param index 锚点索引
+     * @throws IndexOutOfBoundsException 索引越界（消息附值）
+     */
+    public void scrollTo(int index) {
+        if (index < 0 || index >= items.size())
+            throw new IndexOutOfBoundsException("anchor index out of range: " + index
+                    + " (size " + items.size() + ")");
+        scrollToTarget(items.get(index).getTarget());
+    }
+
+    /**
+     * 编程滚动到指定目标组件的锚点（W14-T4）：语义同 {@link #scrollTo(int)}；
+     * 目标不在锚点集内（或 null）时为 no-op——不滚动不改激活（与 {@link #setActive}
+     * 面板外清除同族口径，不抛）。
+     *
+     * @param target 锚点目标组件
+     */
+    public void scrollToAnchor(JComponent target) {
+        if (target == null) return;
+        for (AnchorItem item : items) {
+            if (item.getTarget() == target) {
+                scrollToTarget(target);
+                return;
+            }
+        }
+    }
+
+    /** 滚动落位 + 激活（bind 走 viewport.setViewPosition 直落视口坐标；未绑定走点击路径）。 */
+    private void scrollToTarget(JComponent target) {
+        if (bound != null && bound.getViewport().getView() != null) {
+            Rectangle vr = SwingUtilities.convertRectangle(
+                    target.getParent(), target.getBounds(), bound.getViewport().getView());
+            int vh = bound.getViewport().getViewRect().height;
+            int y = vr.y - THRESHOLD;
+            int max = bound.getViewport().getView().getHeight() - vh;
+            if (max < 0) max = 0;
+            if (y < 0) y = 0;
+            if (y > max) y = max;
+            bound.getViewport().setViewPosition(new Point(0, y));
+        } else {
+            target.scrollRectToVisible(
+                    new Rectangle(0, -THRESHOLD, 1, target.getHeight() + 2 * THRESHOLD));
+        }
+        setActive(target);
+    }
+
     // ==================== 渲染 ====================
 
     /** 锚点行重建。 */
@@ -308,6 +363,53 @@ public class AstAnchor extends AstContainerComponent {
         anchor.unbind();   // 幂等
         Dimension pref = anchor.getPreferredSize();
         assert pref.width == 120 && pref.height == 3 * 26 + 8 : "首选尺寸, got " + pref;
+
+        // ---- ②-b W14-T4：scrollTo(int)/scrollToAnchor(JComponent) 编程滚动（经绑定 viewport）----
+        {
+            JPanel content2 = new JPanel();
+            content2.setLayout(new javax.swing.BoxLayout(content2, javax.swing.BoxLayout.Y_AXIS));
+            final JPanel secTop = new JPanel();
+            secTop.setPreferredSize(new Dimension(400, 300));
+            final JPanel secBottom = new JPanel();
+            secBottom.setPreferredSize(new Dimension(400, 300));
+            content2.add(secTop);
+            content2.add(secBottom);
+            content2.setSize(400, 600);
+            content2.doLayout();
+            JScrollPane sp2 = new JScrollPane(content2);
+            sp2.setPreferredSize(new Dimension(420, 200));
+            sp2.setSize(420, 200);
+            sp2.doLayout();
+            AstAnchor anchor2 = new AstAnchor(new AnchorItem("顶", secTop), new AnchorItem("底", secBottom));
+            anchor2.bind(sp2);
+            assert sp2.getViewport().getViewRect().y == 0
+                    : "初始视口应在顶, got " + sp2.getViewport().getViewRect().y;
+            // scrollTo(index)：滚到底部锚点 → 视口下移 + 激活
+            anchor2.scrollTo(1);
+            int yBottom = sp2.getViewport().getViewRect().y;
+            assert yBottom > 0 : "scrollTo(1) 后视口应下移, got " + yBottom;
+            assert anchor2.getActive() == secBottom : "scrollTo 后应激活底部锚点, got " + anchor2.getActive();
+            // scrollToAnchor(JComponent)：滚回顶部锚点 → 视口回移 + 激活
+            anchor2.scrollToAnchor(secTop);
+            int yTop = sp2.getViewport().getViewRect().y;
+            assert yTop < yBottom : "scrollToAnchor(top) 视口应回移, got " + yTop;
+            assert anchor2.getActive() == secTop : "scrollToAnchor 后应激活顶锚点, got " + anchor2.getActive();
+            // 未知目标 no-op：视口与激活均不动（scrollToAnchor(null) 同族安全）
+            anchor2.scrollTo(1);
+            int yBot2 = sp2.getViewport().getViewRect().y;
+            anchor2.scrollToAnchor(new JPanel());
+            assert sp2.getViewport().getViewRect().y == yBot2 : "未知目标滚动应 no-op";
+            assert anchor2.getActive() == secBottom : "未知目标不应改变激活, got " + anchor2.getActive();
+            anchor2.scrollToAnchor(null);
+            // 越界 IOOBE
+            threw = false;
+            try { anchor2.scrollTo(2); } catch (IndexOutOfBoundsException e) { threw = true; }
+            assert threw : "scrollTo(2) 越界应 IOOBE";
+            threw = false;
+            try { anchor2.scrollTo(-1); } catch (IndexOutOfBoundsException e) { threw = true; }
+            assert threw : "scrollTo(-1) 越界应 IOOBE";
+            anchor2.unbind();
+        }
 
         // ---- ③ 双主题渲染烟雾 ----
         String savedTheme = theme().getName();
