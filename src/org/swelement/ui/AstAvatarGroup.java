@@ -1,15 +1,21 @@
 package org.swelement.ui;
 
+import org.swelement.core.AnimatedPopup;
 import org.swelement.framework.AstContainerComponent;
+import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLayeredPane;
 import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,12 +51,14 @@ public class AstAvatarGroup extends AstContainerComponent {
             new Color(0xE6, 0xA2, 0x3C), new Color(0xF5, 0x6C, 0x6C),
             new Color(0x90, 0x93, 0x99), new Color(0x8E, 0x71, 0xD1)};
 
-    /** 成员名单字（每枚一字符）。 */
-    private final List<Character> members = new ArrayList<Character>();
+    /** 成员全名（每枚头像取首字符绘制；W14-T1 起存全名供全名提示）。 */
+    private final List<String> members = new ArrayList<String>();
     /** 超出计数（&gt; 0 时渲染 +N 尾枚）。 */
     private int overflow;
     /** 直径。 */
     private int size = DEFAULT_SIZE;
+    /** 成员全名提示开关（W14-T1；默认 false——不挂任何监听，行为与旧版零变化）。 */
+    private boolean nameTooltipEnabled;
 
     /**
      * 构造空头像组。
@@ -75,7 +83,7 @@ public class AstAvatarGroup extends AstContainerComponent {
             }
         }
         for (String n : names) {
-            members.add(n.charAt(0));
+            members.add(n);
         }
         revalidate();
         repaint();
@@ -108,6 +116,46 @@ public class AstAvatarGroup extends AstContainerComponent {
 
     /** @return 成员数 */
     public int getMemberCount() { return members.size(); }
+
+    /**
+     * 开关成员全名提示（W14-T1）：启用后悬停成员枚停驻即显示其<b>完整名单</b>（非头像
+     * 单字）——复用库内 {@link AstTooltip#attachDynamic} 悬停机制（共享弹层 + 停驻延迟 +
+     * 移动即收起重计），命中检测由 {@link #memberNameAt} 提供：悬停 +N 尾枚 / 组外空白
+     * → null 不弹。默认 false：不挂载任何监听，行为与旧版逐位一致（零变化）。
+     * <p>须在 EDT 上调用（库内一致口径）；重复设置同值幂等。</p>
+     *
+     * @param b {@code true} 启用 / {@code false} 关闭
+     */
+    public void setNameTooltipEnabled(boolean b) {
+        if (b == nameTooltipEnabled) return;
+        nameTooltipEnabled = b;
+        if (b) {
+            AstTooltip.attachDynamic(this, new java.util.function.Function<Point, String>() {
+                @Override public String apply(Point p) { return memberNameAt(p); }
+            });
+        } else {
+            AstTooltip.detach(this);
+        }
+    }
+
+    /** @return 成员全名提示是否启用（默认 false） */
+    public boolean isNameTooltipEnabled() { return nameTooltipEnabled; }
+
+    /**
+     * 悬停点 → 成员全名命中检测（包私有供自检）：自后往前遍历（后枚左压——上层优先）
+     * 圆内命中即返回该成员全名；不落任何成员圆内（含 +N 尾枚/空白）返回 null（不弹语义）。
+     */
+    String memberNameAt(Point p) {
+        if (p == null) return null;
+        int r = size / 2;
+        int cy = 1 + r;   // paintComponent 成员圆起点 y=1
+        for (int i = members.size() - 1; i >= 0; i--) {
+            int cx = i * pitch() + r;
+            int dx = p.x - cx, dy = p.y - cy;
+            if (dx * dx + dy * dy <= r * r) return members.get(i);
+        }
+        return null;
+    }
 
     /**
      * 直径（px，24..48）。
@@ -150,7 +198,7 @@ public class AstAvatarGroup extends AstContainerComponent {
                     RenderingHints.VALUE_ANTIALIAS_ON);
             int x = 0;
             for (int i = 0; i < members.size(); i++) {
-                drawAvatar(g2, x, 1, members.get(i), RING[i % RING.length]);
+                drawAvatar(g2, x, 1, members.get(i).charAt(0), RING[i % RING.length]);
                 x += pitch();
             }
             if (overflow > 0) {
@@ -205,6 +253,7 @@ public class AstAvatarGroup extends AstContainerComponent {
             err[0] = t;
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
+        selfCheckTooltipProbe();   // W14-T1：端到端 hover 探针（AstTooltip 既有范式）
         System.out.println("AstAvatarGroup self-check OK");
     }
 
@@ -290,6 +339,118 @@ public class AstAvatarGroup extends AstContainerComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
+
+        // ---- ④ W14-T1 成员全名提示：默认 false 零变化 + 命中检测（后枚左压 topmost-wins）----
+        AstAvatarGroup tg = new AstAvatarGroup();
+        assert !tg.isNameTooltipEnabled() : "全名提示默认应关闭（零变化锚）";
+        assert AstTooltip.resolveDynamicForTest(tg, new Point(1, 1)) == null
+                : "默认不应挂载动态 tooltip provider";
+        tg.addMembers("张三丰", "李四");
+        int ccy = 1 + tg.getDiameter() / 2;   // 圆心 y = 17（直径 32，y 起点 1）
+        assert "张三丰".equals(tg.memberNameAt(new Point(6, ccy)))
+                : "首枚独立区命中应返回全名, got " + tg.memberNameAt(new Point(6, ccy));
+        assert "李四".equals(tg.memberNameAt(new Point(tg.pitch() + 16, ccy)))
+                : "次枚圆心应命中次枚全名, got " + tg.memberNameAt(new Point(tg.pitch() + 16, ccy));
+        assert "李四".equals(tg.memberNameAt(new Point(16, ccy)))
+                : "叠压区应按后枚左压命中上层（topmost-wins）, got "
+                  + tg.memberNameAt(new Point(16, ccy));
+        assert tg.memberNameAt(new Point(60, ccy)) == null : "组外不应命中";
+        assert tg.memberNameAt(new Point(16, 1 + 32 + 6)) == null : "圆外不应命中";
+    }
+
+    /**
+     * ⑤ W14-T1 全名提示端到端探针（AstTooltip 既有范式：可见窗口 + 合成鼠标事件 +
+     * 停驻延迟，AstDescriptions 同款）：
+     * a. 启用 → hover 首枚独立区 → 共享弹层出现、文案 = 成员<b>全名</b>（非头像单字）；
+     *    MOUSE_EXITED → 收起；
+     * b. 默认关闭 → hover 停驻到期 → 不弹（零变化回归钉）。
+     * 收尾强制同步收起共享弹层并 dispose 窗口（防悬挂 Timer 拖住自检 JVM）。
+     */
+    private static void selfCheckTooltipProbe() {
+        final Throwable[] err = {null};
+        final JFrame[] jfHolder = {null};
+        final AstAvatarGroup[] gHolder = {null};
+        // ---- a. 启用 → hover 成员 → 全名弹层 ----
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstAvatarGroup g2 = new AstAvatarGroup();
+                g2.addMembers("张三丰", "李四");
+                g2.setNameTooltipEnabled(true);
+                JFrame jf = new JFrame("AstAvatarGroup tooltip self-check");
+                jf.setSize(600, 400);
+                jf.getContentPane().setLayout(null);
+                g2.setBounds(40, 40, g2.getPreferredSize().width, g2.getPreferredSize().height);
+                jf.getContentPane().add(g2);
+                jfHolder[0] = jf;
+                gHolder[0] = g2;
+                jf.setVisible(true);
+                // hover 首枚独立区 (6,17)（叠压区按 topmost 归次枚——见 ④ 命中检测钉）；
+                // 交互钉口径：MOUSE_ENTERED + MOUSE_MOVED 直派到成员位置（W11 R4 / AstDescriptions ⑨ 同款）
+                g2.dispatchEvent(new MouseEvent(g2, MouseEvent.MOUSE_ENTERED,
+                        System.currentTimeMillis(), 0, 6, 17, 0, false));
+                g2.dispatchEvent(new MouseEvent(g2, MouseEvent.MOUSE_MOVED,
+                        System.currentTimeMillis(), 0, 6, 17, 0, false));
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        AwaitUtil.edtAwait(() -> {
+            JLayeredPane lp0 = jfHolder[0].getLayeredPane();
+            for (int i = 0; i < lp0.getComponentCount(); i++) {
+                if (lp0.getComponent(i) instanceof AnimatedPopup) return true;
+            }
+            return false;
+        }, 3000, "avatar group tooltip mounted after dwell");
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert "张三丰".equals(AstTooltip.currentTextForTest())
+                            : "tooltip 文案应为成员全名（非头像单字）, got "
+                              + AstTooltip.currentTextForTest();
+                    gHolder[0].dispatchEvent(new MouseEvent(gHolder[0], MouseEvent.MOUSE_EXITED,
+                            System.currentTimeMillis(), 0, -1, -1, 0, false));
+                    AstTooltip.detach(gHolder[0]);
+                } finally {
+                    AstTooltip.hideSharedForTest();   // 同步收起共享弹层（防悬挂 Timer 拖住 JVM）
+                    jfHolder[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        // ---- b. 默认关闭 → 停驻到期不弹（零变化回归钉）----
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstAvatarGroup g3 = new AstAvatarGroup();
+                g3.addMembers("张三丰", "李四");
+                JFrame jf = new JFrame("AstAvatarGroup tooltip none self-check");
+                jf.setSize(400, 300);
+                jf.getContentPane().setLayout(null);
+                g3.setBounds(20, 20, g3.getPreferredSize().width, g3.getPreferredSize().height);
+                jf.getContentPane().add(g3);
+                jfHolder[0] = jf;
+                gHolder[0] = g3;
+                jf.setVisible(true);
+                g3.dispatchEvent(new MouseEvent(g3, MouseEvent.MOUSE_ENTERED,
+                        System.currentTimeMillis(), 0, 6, 17, 0, false));
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
+        try { Thread.sleep(AstTooltip.effectiveShowDelay() + 150); } catch (InterruptedException ignore) { }
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JLayeredPane lp = jfHolder[0].getLayeredPane();
+                    for (int i = 0; i < lp.getComponentCount(); i++) {
+                        assert !(lp.getComponent(i) instanceof AnimatedPopup)
+                                : "默认关闭时 hover 不应弹出任何 tooltip 弹层";
+                    }
+                    AstTooltip.detach(gHolder[0]);
+                } finally {
+                    AstTooltip.hideSharedForTest();
+                    jfHolder[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { err[0] = t; }
+        if (err[0] != null) throw new RuntimeException(err[0]);
     }
 
     /**

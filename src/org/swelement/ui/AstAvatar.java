@@ -58,6 +58,17 @@ public class AstAvatar extends AstDisplayComponent {
      */
     public enum AvatarShape { CIRCLE, SQUARE }
 
+    /**
+     * 图片适配模式（W14-T1，Element UI avatar fit 语义）：仅作用于图标模式（text 模式不适用）。
+     * <ul>
+     *   <li>{@link #CONTAIN} — 既有口径：图标原样居中绘制、不缩放填充（默认值，
+     *       构造路径行为零变化）；</li>
+     *   <li>{@link #COVER} — 等比放大至铺满头像（scale = max(size/w, size/h)），
+     *       超出部分沿头像形状路径裁剪（圆形/方形同一裁剪路径）。</li>
+     * </ul>
+     */
+    public enum Fit { CONTAIN, COVER }
+
     /** 圆形头像。@deprecated 用 {@link AvatarShape#CIRCLE}。 */
     @Deprecated
     public static final int CIRCLE = 0, /** 圆角方形头像。@deprecated 用 {@link AvatarShape#SQUARE}。 */ SQUARE = 1;
@@ -78,10 +89,15 @@ public class AstAvatar extends AstDisplayComponent {
     private final int shape;
     /** 背景填充色；null = 主题占位底（fillBase，paint 期解析，随主题运行时切换）。 */
     private final Color bg;
-    /** 文本内容（首字母或双字符）。 */
-    private final String text;
-    /** 图标（可为 null，表示使用文本模式）。 */
-    private final ImageIcon icon;
+    /** 文本内容（首字母或双字符）。W14-T1 解封：{@link #setText(String)} 运行时可改。 */
+    private String text;
+    /** 图标（可为 null，表示使用文本模式）。W14-T1 解封：{@link #setIcon(ImageIcon)} 运行时可换。 */
+    private ImageIcon icon;
+    /**
+     * 图片适配模式（默认 {@link Fit#CONTAIN} = 既有口径零变化）。
+     * W14-T1：{@link #setFit(Fit)} 运行时可切。
+     */
+    private Fit fit = Fit.CONTAIN;
     /** 右上角角标组件。 */
     private final AstBadge badge;
 
@@ -223,6 +239,51 @@ public class AstAvatar extends AstDisplayComponent {
     public void setBadgeDot(boolean b)  { badge.setDot(b); }
 
     /**
+     * 运行时改文本（W14-T1 解封——不可变契约破，行为变化随 W14-T7 CHANGELOG）。
+     * <p>null 归一为空串（构造器同口径）；绘取前 2 字符的口径不变；重绘即时生效。</p>
+     *
+     * @param text 新文本（null 视同空串）
+     */
+    public void setText(String text) {
+        this.text = text == null ? "" : text;
+        repaint();
+    }
+
+    /** @return 当前文本（构造器/setText 归一后的非 null 值） */
+    public String getText() { return text; }
+
+    /**
+     * 运行时换图标（W14-T1 解封——不可变契约破，行为变化随 W14-T7 CHANGELOG）。
+     * <p>null 切回文本模式（构造器 icon=null 同语义）；icon 非空时压过 text 绘制；
+     * 重绘即时生效。icon 模式绘制口径由 {@link #setFit(Fit)} 决定。</p>
+     *
+     * @param icon 新图标（null = 文本模式）
+     */
+    public void setIcon(ImageIcon icon) {
+        this.icon = icon;
+        repaint();
+    }
+
+    /** @return 当前图标（null = 文本模式） */
+    public ImageIcon getIcon() { return icon; }
+
+    /**
+     * 设置图片适配模式（W14-T1）：{@link Fit#CONTAIN}（默认，既有口径零变化）/
+     * {@link Fit#COVER}（等比放大铺满、沿形状路径裁剪）。
+     *
+     * @param fit 适配模式，null 抛 IllegalArgumentException（库内惯例）
+     */
+    public void setFit(Fit fit) {
+        if (fit == null) throw new IllegalArgumentException("fit must not be null");
+        if (fit == this.fit) return;
+        this.fit = fit;
+        repaint();
+    }
+
+    /** @return 当前图片适配模式（默认 {@link Fit#CONTAIN}） */
+    public Fit getFit() { return fit; }
+
+    /**
      * 方形头像圆角直径：radiusBase=4（评审批 D：原 radiusBase×2=8，EP 惯例 4）。
      * 包私有供 selfCheck 断言。
      */
@@ -232,6 +293,16 @@ public class AstAvatar extends AstDisplayComponent {
     Color bgLiftedColor() {
         Color bgBase = bg != null ? bg : theme().getFillBase();
         return new Color(lerp(bgBase, lerp(bgBase, Color.WHITE, 0.15f), 1f * 0.5f).getRGB());
+    }
+
+    /** W14-T1 自检渲染助手：hover=0 离屏绘制整组件，返回 (size+2×BADGE_PAD)² ARGB 图。 */
+    private static java.awt.image.BufferedImage renderPinned(AstAvatar c) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                c.getPreferredSize().width, c.getPreferredSize().height,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try { c.anim.setProgress("hover", 0f); c.paintComponent(g); } finally { g.dispose(); }
+        return img;
     }
 
     @Override protected void paintComponent(Graphics g) {
@@ -259,9 +330,24 @@ public class AstAvatar extends AstDisplayComponent {
         Color fg = pickTextColorForBg(bgPaint);
         assertContrast(fg, bgPaint, "AstAvatar shape=" + shape + " lum=" + String.format("%.2f", luminance(bgPaint)));
         if (icon != null) {
-            int iw = Math.min(icon.getIconWidth(), Math.max(4, size - 8));
-            int ih = Math.min(icon.getIconHeight(), Math.max(4, size - 8));
-            icon.paintIcon(this, g2, (size - iw) / 2, (size - ih) / 2);
+            if (fit == Fit.COVER) {
+                // W14-T1 COVER：等比放大铺满（scale = max(size/w, size/h)），超出部分沿
+                // 头像形状路径 s 裁剪（圆形/方形同一路径）；setClip(null) 为文档化清除口径
+                int iw = icon.getIconWidth(), ih = icon.getIconHeight();
+                if (iw > 0 && ih > 0) {
+                    double scale = Math.max((double) size / iw, (double) size / ih);
+                    int dw = (int) Math.round(iw * scale), dh = (int) Math.round(ih * scale);
+                    java.awt.Shape oldClip = g2.getClip();
+                    g2.clip(s);
+                    g2.drawImage(icon.getImage(), (size - dw) / 2, (size - dh) / 2, dw, dh, this);
+                    g2.setClip(oldClip);
+                }
+            } else {
+                // CONTAIN（默认）：既有口径逐字保留（图标原样居中绘制、不缩放填充——零变化）
+                int iw = Math.min(icon.getIconWidth(), Math.max(4, size - 8));
+                int ih = Math.min(icon.getIconHeight(), Math.max(4, size - 8));
+                icon.paintIcon(this, g2, (size - iw) / 2, (size - ih) / 2);
+            }
         } else if (text.length() > 0) {
             g2.setColor(fg);
             Font f = theme().getFontSmall().deriveFont(Font.BOLD, Math.max(theme().getFontSmall().getSize2D() * 0.7f, size * 0.4f));
@@ -479,6 +565,142 @@ public class AstAvatar extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedAvTheme);
         }
         assert savedAvTheme.equals(theme().getName()) : "AstAvatar dark 回归后主题现场应恢复";
+        // ---- W14-T1：text/icon 解封（setText/setIcon）+ Fit 枚举（CONTAIN 默认零变化 / COVER 裁剪铺满）----
+        {
+            // 默认 Fit = CONTAIN（零变化锚）；setFit(null) IAE（库内惯例）
+            AstAvatar fdef = new AstAvatar('A', SIZE_DEFAULT, CIRCLE);
+            assert fdef.getFit() == AstAvatar.Fit.CONTAIN : "默认 Fit 应为 CONTAIN, got " + fdef.getFit();
+            boolean fitThrew = false;
+            try { fdef.setFit(null); } catch (IllegalArgumentException e) { fitThrew = true; }
+            assert fitThrew : "setFit(null) 应 IAE（库内惯例）";
+        }
+        {
+            // setText 钉：渲染文本变化（像素 diff）+ setter 调度 repaint（变异靶：删 setText
+            // 重绘 → 此断言红，md5 与 green 互异）
+            final int[] repaints = {0};
+            AstAvatar tx = new AstAvatar(new Color(0x111111), "AB", SIZE_DEFAULT, CIRCLE) {
+                @Override public void repaint() { repaints[0]++; super.repaint(); }
+            };
+            tx.setBounds(0, 0, SIZE_DEFAULT, SIZE_DEFAULT);
+            tx.doLayout();
+            java.awt.image.BufferedImage t1 = renderPinned(tx);
+            repaints[0] = 0;   // 隔离计数：renderPinned 内 anim.setProgress 触发组件 repaint
+                               // （AnimationManager M3#16 通道重绘），清零后专测 setText 重绘
+            tx.setText("CD");
+            assert "CD".equals(tx.getText()) : "setText 后 getText 应为新文本";
+            assert repaints[0] > 0 : "setText 应调度 repaint（重绘即时生效）";
+            java.awt.image.BufferedImage t2 = renderPinned(tx);
+            int diff = 0;
+            for (int y = 0; y < t1.getHeight(); y++) {
+                for (int x = 0; x < t1.getWidth(); x++) {
+                    if (t1.getRGB(x, y) != t2.getRGB(x, y)) diff++;
+                }
+            }
+            assert diff > 50 : "setText 后渲染文本应变化（AB→CD）, diff=" + diff;
+            tx.setText(null);
+            assert tx.getText().isEmpty() : "setText(null) 应归一空串（构造器同口径）";
+        }
+        {
+            // setIcon 钉：像素换图（红→蓝）+ 引用换图 + icon/text 模式优先级
+            // （icon 非空压过 text；setIcon(null) 切回文本模式——构造器 icon=null 同语义）
+            java.awt.image.BufferedImage red = new java.awt.image.BufferedImage(
+                    24, 24, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D rg = red.createGraphics();
+            rg.setColor(Color.RED); rg.fillRect(0, 0, 24, 24); rg.dispose();
+            java.awt.image.BufferedImage blue = new java.awt.image.BufferedImage(
+                    24, 24, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D blug = blue.createGraphics();
+            blug.setColor(new Color(0x2244CC)); blug.fillRect(0, 0, 24, 24); blug.dispose();
+            ImageIcon ri = new ImageIcon(red);
+            AstAvatar ic = new AstAvatar(ri, SIZE_DEFAULT, CIRCLE);
+            assert ic.getIcon() == ri : "构造后 getIcon 应为原引用";
+            ic.setBounds(0, 0, SIZE_DEFAULT, SIZE_DEFAULT);
+            ic.doLayout();
+            int cpx = renderPinned(ic).getRGB(BADGE_PAD + 20, BADGE_PAD + 20);
+            assert ((cpx >> 16) & 0xFF) > 200 && ((cpx >> 8) & 0xFF) < 80 && (cpx & 0xFF) < 80
+                    : "图标头像圆心应呈红, px=" + Integer.toHexString(cpx);
+            ImageIcon biBlue = new ImageIcon(blue);
+            ic.setIcon(biBlue);
+            assert ic.getIcon() == biBlue : "setIcon 后 getIcon 应为新引用";
+            int bpx = renderPinned(ic).getRGB(BADGE_PAD + 20, BADGE_PAD + 20);
+            assert ((bpx >> 16) & 0xFF) < 80 && (bpx & 0xFF) > 150
+                    : "setIcon 后圆心应呈新图（蓝）, px=" + Integer.toHexString(bpx);
+            // 模式优先级：text+icon 同设 → icon 胜；setIcon(null) → 文本模式回归
+            AstAvatar mixed = new AstAvatar(new Color(0x111111), "XY", SIZE_DEFAULT, CIRCLE);
+            mixed.setIcon(ri);
+            mixed.setBounds(0, 0, SIZE_DEFAULT, SIZE_DEFAULT);
+            mixed.doLayout();
+            int mpx = renderPinned(mixed).getRGB(BADGE_PAD + 20, BADGE_PAD + 20);
+            assert ((mpx >> 16) & 0xFF) > 200 : "icon 非空时应压过 text 绘图标, px=" + Integer.toHexString(mpx);
+            mixed.setIcon(null);
+            assert mixed.getIcon() == null : "setIcon(null) 应切回文本模式";
+            java.awt.image.BufferedImage m2 = renderPinned(mixed);
+            int ink = 0;
+            for (int y = BADGE_PAD + 6; y < BADGE_PAD + 34; y++) {
+                for (int x = BADGE_PAD + 6; x < BADGE_PAD + 34; x++) {
+                    int p = m2.getRGB(x, y);
+                    if (((p >> 16) & 0xFF) > 180 && ((p >> 8) & 0xFF) > 180 && (p & 0xFF) > 180) ink++;
+                }
+            }
+            assert ink > 10 : "setIcon(null) 后应回归文本模式（白字墨迹）, ink=" + ink;
+        }
+        {
+            // Fit 钉：40×20 双色图（左红右蓝）。CONTAIN = 既有口径（图标原样绘于 (4,10)，
+            // 圆内上带 y<10 露占位底）；COVER scale = max(40/40, 40/20) = 2 → 绘于 (-20,0)
+            // 铺满圆、沿形状路径裁剪（圆形/方形同一路径）
+            java.awt.image.BufferedImage duo = new java.awt.image.BufferedImage(
+                    40, 20, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D dg = duo.createGraphics();
+            dg.setColor(Color.RED); dg.fillRect(0, 0, 20, 20);
+            dg.setColor(new Color(0x2244CC)); dg.fillRect(20, 0, 20, 20);
+            dg.dispose();
+            AstAvatar cz = new AstAvatar(new ImageIcon(duo), SIZE_DEFAULT, CIRCLE);
+            cz.setBounds(0, 0, SIZE_DEFAULT, SIZE_DEFAULT);
+            cz.doLayout();
+            // 默认零变化锚：显式 setFit(CONTAIN) 后渲染与默认逐位一致
+            java.awt.image.BufferedImage c1 = renderPinned(cz);
+            cz.setFit(AstAvatar.Fit.CONTAIN);
+            java.awt.image.BufferedImage c2 = renderPinned(cz);
+            int sameCnt = 0, tot = c1.getWidth() * c1.getHeight();
+            for (int y = 0; y < c1.getHeight(); y++) {
+                for (int x = 0; x < c1.getWidth(); x++) {
+                    if (c1.getRGB(x, y) == c2.getRGB(x, y)) sameCnt++;
+                }
+            }
+            assert sameCnt == tot : "显式 CONTAIN 应与默认渲染逐位一致（零变化）, same="
+                    + sameCnt + "/" + tot;
+            // CONTAIN 基线几何：图标原尺寸绘于 (4,10) → 采样 (14,5) 在圆内、图标外 → 露占位底
+            int cp = c2.getRGB(BADGE_PAD + 14, BADGE_PAD + 5);
+            boolean redLike = ((cp >> 16) & 0xFF) > 200 && ((cp >> 8) & 0xFF) < 80 && (cp & 0xFF) < 80;
+            boolean blueLike = ((cp >> 16) & 0xFF) < 80 && (cp & 0xFF) > 150;
+            assert !redLike && !blueLike : "CONTAIN 应保持既有不缩放口径（(14,5) 露占位底）, px="
+                    + Integer.toHexString(cp);
+            // COVER：铺满 + 沿圆形裁剪
+            cz.setFit(AstAvatar.Fit.COVER);
+            assert cz.getFit() == AstAvatar.Fit.COVER : "setFit(COVER) 后 getFit 应为 COVER";
+            java.awt.image.BufferedImage c3 = renderPinned(cz);
+            int lp = c3.getRGB(BADGE_PAD + 14, BADGE_PAD + 5);   // 图像系 (17,2)：左半 → 红
+            assert ((lp >> 16) & 0xFF) > 200 && ((lp >> 8) & 0xFF) < 80 && (lp & 0xFF) < 80
+                    : "COVER 左半应呈红（等比放大铺满）, px=" + Integer.toHexString(lp);
+            int rp = c3.getRGB(BADGE_PAD + 26, BADGE_PAD + 5);   // 图像系 (23,2)：右半 → 蓝
+            assert ((rp >> 16) & 0xFF) < 80 && (rp & 0xFF) > 150
+                    : "COVER 右半应呈蓝, px=" + Integer.toHexString(rp);
+            int corner = c3.getRGB(BADGE_PAD + 2, BADGE_PAD + 2); // 圆外角点 → 裁剪透明
+            assert (corner >>> 24) < 120 : "COVER 应沿圆形路径裁剪（圆外透明）, px="
+                    + Integer.toHexString(corner);
+            // 方形同一路径：COVER 在 SQUARE 形态同样铺满裁剪（采样点在圆角矩形内）
+            AstAvatar sq = new AstAvatar(new ImageIcon(duo), SIZE_DEFAULT, AstAvatar.AvatarShape.SQUARE);
+            sq.setFit(AstAvatar.Fit.COVER);
+            sq.setBounds(0, 0, SIZE_DEFAULT, SIZE_DEFAULT);
+            sq.doLayout();
+            java.awt.image.BufferedImage s3 = renderPinned(sq);
+            int slp = s3.getRGB(BADGE_PAD + 14, BADGE_PAD + 5);
+            int srp = s3.getRGB(BADGE_PAD + 26, BADGE_PAD + 5);
+            assert ((slp >> 16) & 0xFF) > 200 && ((slp >> 8) & 0xFF) < 80
+                    : "方形 COVER 左半应呈红, px=" + Integer.toHexString(slp);
+            assert ((srp >> 16) & 0xFF) < 80 && (srp & 0xFF) > 150
+                    : "方形 COVER 右半应呈蓝, px=" + Integer.toHexString(srp);
+        }
         System.out.println("AstAvatar self-check OK");
     }
     /**
