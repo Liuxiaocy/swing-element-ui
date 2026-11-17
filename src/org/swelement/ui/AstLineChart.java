@@ -98,6 +98,113 @@ public class AstLineChart extends AstChart {
      */
     public boolean isArea() { return area; }
 
+    // ==================== 轴范围钉死（W16 T1 轴范围族） ====================
+
+    /**
+     * 钉死 X 域覆盖（类目指数单位，{@code setXRange} 写入）：null = auto（全量类目，
+     * 既有行为零变化）；非 null = X 轴窗口精确为 [min, max)，并为 dataZoom 分数基准。
+     */
+    private double[] xRangeOverride;
+    /**
+     * 钉死值域覆盖（{@code setYRange} 写入）：null = auto 派生（既有行为零变化）；
+     * 非 null = 主轴值域精确为 {min, max}。
+     */
+    private double[] yRangeOverride;
+
+    /**
+     * 钉死 X 域（W16 轴范围族；类目指数单位）：X 轴窗口精确为 {@code [min, max)}——
+     * <b>钉死域为 dataZoom 分数基准</b>：基类 zoomStartIndex/zoomEndIndex 按 totalCount
+     * 的分数换算改为相对钉死域（窗口 = 钉死域起点 + 分数 × 钉死域宽度，映射回全量类目
+     * 索引）。语义要点：
+     * <ul>
+     *   <li>先设范围后开 zoom 语义自洽：zoom 开关只管滑块带显示，钉死域恒为窗口基准——
+     *       关闭 zoom 不清窗口状态（模型独立，AstChart {@code setZoomEnabled} 既有口径），
+     *       恢复显示时窗口仍在钉死域内；</li>
+     *   <li>类目带位仍为全量绝对位置（窗口子集落在全量带位上，与 dataZoom 既有语义
+     *       一致）；窗外类目不绘线、不绘标签、不参与 hover/刷选（窗口过滤同源）；</li>
+     *   <li>min/max 超出类目范围时使用处钳制到 [0, 类目数]。</li>
+     * </ul>
+     *
+     * @param min 钉死域起点（类目指数，须有限且 &lt; max）
+     * @param max 钉死域终点（排他，须有限）
+     * @throws IllegalArgumentException 当 min/max 非有限值（NaN/±∞），或 min ≥ max
+     */
+    public void setXRange(double min, double max) {
+        xRangeOverride = checkedRange(min, max, "xRange");
+        repaint();
+    }
+
+    /**
+     * 钉死主轴值域（W16 轴范围族）：值域精确为 {@code [min, max]}——取代派生全程
+     * （极值统计、参考线折叠、±8% padding）；<b>钉死域与 niceTicks=精确</b>：比例尺域
+     * 恰为 {@code [min, max]}，刻度仍按 {@code niceTicks(·,·,5)} 计算供网格/标签，但
+     * <b>不复对 nice 首末刻度</b>（与 plotCtx/locateHover 既有的 {@code tickAlignedScale}
+     * 域对齐行为的契约差异——钉死 [0,47] 时值 47 数据点贴绘图区顶）。Y 仅主轴：副轴
+     * （{@code secondaryDomain}）独立派生域不涉。
+     *
+     * @param min 域下端（须有限且 &lt; max）
+     * @param max 域上端（须有限）
+     * @throws IllegalArgumentException 当 min/max 非有限值（NaN/±∞），或 min ≥ max
+     */
+    public void setYRange(double min, double max) {
+        yRangeOverride = checkedRange(min, max, "yRange");
+        repaint();
+    }
+
+    /** 钉死域入参校验（非有限值与 min ≥ max 统一拒绝；消息含轴名与违规值）。 */
+    private static double[] checkedRange(double min, double max, String axis) {
+        if (Double.isNaN(min) || Double.isInfinite(min)
+                || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException(axis + " must be finite: " + min + ", " + max);
+        }
+        if (min >= max) {
+            throw new IllegalArgumentException(axis + " requires min < max: " + min + ", " + max);
+        }
+        return new double[]{min, max};
+    }
+
+    /** 钉死 X 域钳入 [0, totalCount] 的起点（类目指数；null 覆盖时不应调用）。 */
+    private int pinnedXStart(int totalCount) {
+        return Math.max(0, Math.min(totalCount, (int) Math.floor(xRangeOverride[0])));
+    }
+
+    /** 钉死 X 域钳入 [0, totalCount] 的终点（排他；ceil 保小数端点向上取整）。 */
+    private int pinnedXEnd(int totalCount) {
+        return Math.max(0, Math.min(totalCount, (int) Math.ceil(xRangeOverride[1])));
+    }
+
+    /**
+     * 钉死域 × dataZoom 分数对接（W16 T1 核心契约）：zoomStart/EndIndex 按 totalCount
+     * 的分数换算改为<b>相对钉死域</b>——窗口 = 钉死域起点 + 分数 × 钉死域宽度，映射回
+     * 全量类目索引。未钉死（null）委托基类，既有行为零变化。
+     */
+    @Override
+    protected int zoomStartIndex(int totalCount) {
+        if (xRangeOverride == null) return super.zoomStartIndex(totalCount);
+        int a = pinnedXStart(totalCount);
+        if (!isZoomEnabled() || getZoom().isDefault() || totalCount <= 0) return a;
+        int w = pinnedXEnd(totalCount) - a;
+        if (w <= 0) return a;
+        return Math.min(a + (int) Math.floor(getZoom().getStart() * w), Math.max(a, totalCount - 1));
+    }
+
+    /**
+     * 钉死域 × dataZoom 分数对接（终点，排他）：{@code max(起点+1, 钉死域终点)} 钳制
+     * 与基类「恒 &gt; 起点」同口径；未钉死委托基类。
+     */
+    @Override
+    protected int zoomEndIndex(int totalCount) {
+        if (xRangeOverride == null) return super.zoomEndIndex(totalCount);
+        int a = zoomStartIndex(totalCount);
+        int b = pinnedXEnd(totalCount);
+        if (!isZoomEnabled() || getZoom().isDefault() || totalCount <= 0) {
+            return Math.max(a + 1, b);
+        }
+        int w = b - a;
+        if (w <= 0) return Math.min(a + 1, Math.max(totalCount, a + 1));
+        return Math.max(a + 1, Math.min(b, a + (int) Math.ceil(getZoom().getEnd() * w)));
+    }
+
     // ==================== 绘制 ====================
 
     /**
@@ -121,8 +228,10 @@ public class AstLineChart extends AstChart {
     }
 
     /** 值域：主轴（axis 0）可见系列极值 ± 8% padding（不强制 0 基线，spec §8.2）。
-     *  未登记副轴时主轴系列=全量可见（逐值同旧，零回归）。 */
+     *  未登记副轴时主轴系列=全量可见（逐值同旧，零回归）。
+     *  W16 T1：yRangeOverride 钉死时精确返回 {min, max}（取代派生全程）。 */
     private double[] domain() {
+        if (yRangeOverride != null) return yRangeOverride;
         return domain(axisArrays(paintSeries(), 0), true);
     }
 
@@ -230,9 +339,11 @@ public class AstLineChart extends AstChart {
         // 值域/类目刻度保持全量（缩略条需数据全貌，y 轴不随窗口跳动）
         int from = zoomStartIndex(d.getCategoryCount());
         int to = zoomEndIndex(d.getCategoryCount());
-        double[] dm = domain(axisArrays(ps, 0), true); // 主域：主轴系列（参考线并入）
+        double[] dm = domain(); // 主域（W16 T1：含 yRangeOverride 钉死覆盖；未钉死=主轴系列派生，参考线并入）
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
-        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
+        // 域对齐 nice 刻度（首尾重叠修复）；钉死值域（W16 T1）比例尺精确不复对 nice
+        LinearScale vs = yRangeOverride != null ? new LinearScale(dm[0], dm[1])
+                                                : tickAlignedScale(dm[0], dm[1]);
         // 副轴（V2 双轴，spec §3）：外层 plot 原样，内层收缩矩形承载全部图元与 hover 几何
         // ——关闭（无可见副轴系列）时 inner==plot，每个几何消费点逐值同旧（零回归红线）
         boolean hasSec = hasSecondarySeries();
@@ -441,9 +552,10 @@ public class AstLineChart extends AstChart {
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         double[] dm = domain();
-        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）；
-        // 副轴系列按副域取 y（各系列自分域，spec §5）
-        LinearScale vs = tickAlignedScale(dm[0], dm[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度；钉死值域精确不复对 nice，W16 T1）——
+        // 像素口径一致（V3 T6 一致性纪律）；副轴系列按副域取 y（各系列自分域，spec §5）
+        LinearScale vs = yRangeOverride != null ? new LinearScale(dm[0], dm[1])
+                                                : tickAlignedScale(dm[0], dm[1]);
         LinearScale secVs = null;
         if (hasSecondarySeries()) {
             double[] secDm = secondaryDomain();
@@ -1396,6 +1508,111 @@ public class AstLineChart extends AstChart {
             }
             assert inkBelow : "⑬c 斜排标签墨迹应垂入单行带之下（45° 生效）";
             assert !inkAtEdge : "⑬c 斜排标签不应触组件底缘（预算内不被裁剪）";
+
+            // ⑭（W16 T1）轴范围钉死族：setYRange 值域精确（比例尺不复对 nice——钉死 [0,47]
+            // 时值 47 数据点贴绘图区顶，若误走对齐刻度（域扩至 nice 末档 50）点下移 ~6%H
+            // 探针必红）；setXRange 钉死域为 dataZoom 分数基准（zoomStart/EndIndex 按
+            // totalCount 分数换算改为相对钉死域——先设范围后开 zoom 语义自洽；关闭 zoom
+            // 不清窗口 :686 既有；zoom 带拖拽后窗口恒在钉死域内）；min≥max/非有限值 IAE。
+            ChartData dR14 = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dR14.addSeries(new Series("R", 5d, 47d));
+            AstLineChart lr14 = new AstLineChart(dR14);
+            lr14.setSize(480, 320);
+            lr14.setYRange(0, 47); // 值域精确 + 比例尺精确：值 47 点贴绘图区顶
+            double[] dm14 = lr14.domainForTest();
+            assert dm14[0] == 0d && dm14[1] == 47d
+                    : "setYRange(0,47) 后值域应为钉死精确 {0,47}, got "
+                      + java.util.Arrays.toString(dm14);
+            BufferedImage img14 = render(lr14);
+            Rectangle plot14 = lr14.lastPlotRect();
+            CategoryScale cs14 = new CategoryScale(2);
+            int px14 = (int) (plot14.x + cs14.bandCenter(1) * plot14.width);
+            assert hasColorNear(img14, px14, plot14.y + 2, colorOf(lr14, 0), 3)
+                    : "钉死域 [0,47] 比例尺应精确（值 47 数据点贴顶, tick 不复对 nice）";
+            // IAE：min≥max 与非有限值
+            int iae14 = 0;
+            try { lr14.setXRange(3, 3); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("min < max")) iae14++;
+            }
+            try { lr14.setXRange(9, 2); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("min < max")) iae14++;
+            }
+            try { lr14.setYRange(0, Double.NaN); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("must be finite")) iae14++;
+            }
+            try { lr14.setXRange(Double.NEGATIVE_INFINITY, 2); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("must be finite")) iae14++;
+            }
+            assert iae14 == 4 : "setXRange/setYRange min≥max/非有限值应 IAE×4, got " + iae14;
+
+            // setXRange 钉死域 × dataZoom 分数基准（12 类目单调数据，复用 ⑤d 口径）
+            ChartData d14b = new ChartData(java.util.Arrays.asList(
+                    "1月", "2月", "3月", "4月", "5月", "6月",
+                    "7月", "8月", "9月", "10月", "11月", "12月"));
+            double[] v14 = new double[12];
+            for (int i = 0; i < 12; i++) v14[i] = 10d * (i + 1);
+            d14b.addSeries(new Series("M", v14));
+            AstLineChart lx14 = new AstLineChart(d14b);
+            lx14.setSize(480, 320);
+            lx14.setXRange(2, 8); // 钉死域 = 类目 [2,8)
+            assert lx14.zoomStartIndex(12) == 2 && lx14.zoomEndIndex(12) == 8
+                    : "钉死域应即默认窗口 [2,8), got ["
+                      + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
+            BufferedImage img14b = render(lx14);
+            Rectangle plot14b = lx14.lastPlotRect();
+            CategoryScale cs12b = new CategoryScale(12);
+            double[] dm14b = lx14.domainForTest();
+            org.swelement.chart.LinearScale vs14b = tickAlignedScale(dm14b[0], dm14b[1]);
+            int outX14 = (int) (plot14b.x + cs12b.bandCenter(1) * plot14b.width);
+            int inX14 = (int) (plot14b.x + cs12b.bandCenter(5) * plot14b.width);
+            int outY14 = lx14.plotYForTest(vs14b, plot14b, 20d);
+            int inY14 = lx14.plotYForTest(vs14b, plot14b, 60d);
+            assert !hasColorNear(img14b, outX14, outY14, colorOf(lx14, 0), 6)
+                    : "钉死域外 cat1 不应有折线";
+            assert hasColorNear(img14b, inX14, inY14, colorOf(lx14, 0), 6)
+                    : "钉死域内 cat5 应有折线";
+            // 先设范围后开 zoom：语义自洽（默认全窗 → 窗口仍在钉死域内）
+            lx14.setZoomEnabled(true);
+            assert lx14.zoomStartIndex(12) == 2 && lx14.zoomEndIndex(12) == 8
+                    : "开 zoom（默认全窗）后窗口应仍为钉死域 [2,8)";
+            // zoom 分数相对钉死域：[0.25,0.75]×钉死域宽 6 → [2+1, 2+5) = [3,7)（非全量 [3,9)）
+            lx14.getZoom().setRange(0.25, 0.75);
+            assert lx14.zoomStartIndex(12) == 3 && lx14.zoomEndIndex(12) == 7
+                    : "zoom 分数应相对钉死域：0.25/0.75×[2,8) → [3,7), got ["
+                      + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
+            // 关闭 zoom 不清窗口（:686 既有 × 钉死域组合）：模型保持、显示回钉死域基准窗
+            lx14.setZoomEnabled(false);
+            assert lx14.getZoom().getStart() == 0.25 && lx14.getZoom().getEnd() == 0.75
+                    : "关闭 zoom 不清窗口状态（模型独立）";
+            assert lx14.zoomStartIndex(12) == 2 && lx14.zoomEndIndex(12) == 8
+                    : "关闭后显示应回钉死域基准窗 [2,8)";
+            lx14.setZoomEnabled(true);
+            assert lx14.zoomStartIndex(12) == 3 && lx14.zoomEndIndex(12) == 7
+                    : "重新开启后窗口应恢复钉死域内 [3,7)";
+            // 交互钉（dispatchEvent 直派 zoomBand MOUSE 序列，W12 先例）：窗拖 +25% 带宽
+            // → 窗口平移且恒在钉死域内
+            render(lx14); // band 矩形 paint 后有效
+            Rectangle band14 = lx14.zoomBandRect();
+            long stamp14 = System.currentTimeMillis();
+            int mods14 = MouseEvent.BUTTON1_DOWN_MASK;
+            int winMid14 = band14.x + (int) Math.round(
+                    (lx14.getZoom().getStart() + lx14.getZoom().getEnd()) / 2 * band14.width);
+            int midY14 = band14.y + band14.height / 2;
+            lx14.dispatchEvent(new MouseEvent(lx14, MouseEvent.MOUSE_PRESSED,
+                    stamp14, mods14, winMid14, midY14, 1, false));
+            lx14.dispatchEvent(new MouseEvent(lx14, MouseEvent.MOUSE_DRAGGED,
+                    stamp14, mods14, winMid14 + band14.width / 4, midY14, 1, false));
+            lx14.dispatchEvent(new MouseEvent(lx14, MouseEvent.MOUSE_RELEASED,
+                    stamp14, mods14, winMid14 + band14.width / 4, midY14, 1, false));
+            assert lx14.zoomStartIndex(12) >= 2 && lx14.zoomEndIndex(12) <= 8
+                    : "zoom 带拖拽后窗口应恒在钉死域 [2,8) 内, got ["
+                      + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
+            // 钉死域越界钳制：上限超过类目数钳到全量（窗口 reset 回全窗后按钉死域取整窗）
+            lx14.getZoom().reset();
+            lx14.setXRange(4, 99);
+            assert lx14.zoomStartIndex(12) == 4 && lx14.zoomEndIndex(12) == 12
+                    : "钉死域上限应钳到类目数 [4,12), got ["
+                      + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

@@ -110,6 +110,65 @@ public class AstScatterChart extends AstChart {
     @Override
     protected boolean supportsZoom() { return true; }
 
+    // ==================== 轴范围钉死（W16 T1 轴范围族） ====================
+
+    /**
+     * 钉死 X 域覆盖（{@code setXRange} 写入）：null = auto 派生（既有行为零变化）；
+     * 非 null = X 域精确为 {min, max}，并为 dataZoom 分数基准。
+     */
+    private double[] xRangeOverride;
+    /**
+     * 钉死值域覆盖（{@code setYRange} 写入）：null = auto 派生（既有行为零变化）；
+     * 非 null = 主轴 y 域精确为 {min, max}。
+     */
+    private double[] yRangeOverride;
+
+    /**
+     * 钉死 X 域（W16 轴范围族）：X 域精确为 {@code [min, max]}——取代可见点极值派生
+     * 全程（无 padding/退化外扩）；<b>钉死域为 dataZoom 分数基准</b>：zoomActive 时
+     * X 域收缩为钉死域的窗口子域（窗口 = 钉死域起点 + 分数 × 钉死域宽度，既有
+     * {@code domainForTest(true)} 收缩式不变、基准改为钉死域）；窗口外点不绘制/不命中、
+     * 刷选索引保持全量绝对（既有口径不变）。
+     *
+     * @param min 域下端（须有限且 &lt; max）
+     * @param max 域上端（须有限）
+     * @throws IllegalArgumentException 当 min/max 非有限值（NaN/±∞），或 min ≥ max
+     */
+    public void setXRange(double min, double max) {
+        xRangeOverride = checkedRange(min, max, "xRange");
+        repaint();
+    }
+
+    /**
+     * 钉死主轴值域（W16 轴范围族）：y 域精确为 {@code [min, max]}——取代派生全程
+     * （极值统计、参考线折叠、±8% padding）；<b>钉死域与 niceTicks=精确</b>：比例尺域
+     * 恰为 {@code [min, max]}，刻度仍按 {@code niceTicks(·,·,5)} 计算供网格/标签，但
+     * <b>不复对 nice 首末刻度</b>（与 paintPlot/locateHover/hitTestBrush 既有的
+     * {@code tickAlignedScale} 域对齐行为的契约差异）。Y 仅主轴：副轴
+     * （{@code secondaryDomain}）独立派生域不涉；zoom 只收缩 x 域，y 域保持钉死全值
+     * （既有口径）。
+     *
+     * @param min 域下端（须有限且 &lt; max）
+     * @param max 域上端（须有限）
+     * @throws IllegalArgumentException 当 min/max 非有限值（NaN/±∞），或 min ≥ max
+     */
+    public void setYRange(double min, double max) {
+        yRangeOverride = checkedRange(min, max, "yRange");
+        repaint();
+    }
+
+    /** 钉死域入参校验（非有限值与 min ≥ max 统一拒绝；消息含轴名与违规值）。 */
+    private static double[] checkedRange(double min, double max, String axis) {
+        if (Double.isNaN(min) || Double.isInfinite(min)
+                || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException(axis + " must be finite: " + min + ", " + max);
+        }
+        if (min >= max) {
+            throw new IllegalArgumentException(axis + " requires min < max: " + min + ", " + max);
+        }
+        return new double[]{min, max};
+    }
+
     /** null = 清空（解挂监听）。非 null = 挂监听 + enter 入场。 */
     public void setXYData(XYChartData d) {
         if (xyData != null) xyData.removeListener(dataListener);
@@ -302,9 +361,12 @@ public class AstScatterChart extends AstChart {
         double[] xd = domainForTest(true), yd = domainForTest(false);
         double[] xTicks = LinearScale.niceTicks(xd[0], xd[1], 5);
         double[] yTicks = LinearScale.niceTicks(yd[0], yd[1], 5);
-        // 域对齐 nice 刻度（首尾重叠修复）：双值轴 X/Y 两侧刻度首末恰落绘图区边缘
-        LinearScale xs = tickAlignedScale(xd[0], xd[1]);
-        LinearScale ys = tickAlignedScale(yd[0], yd[1]);
+        // 域对齐 nice 刻度（首尾重叠修复）：双值轴 X/Y 两侧刻度首末恰落绘图区边缘；
+        // 钉死域（W16 T1）比例尺精确不复对 nice
+        LinearScale xs = xRangeOverride != null ? new LinearScale(xd[0], xd[1])
+                                                : tickAlignedScale(xd[0], xd[1]);
+        LinearScale ys = yRangeOverride != null ? new LinearScale(yd[0], yd[1])
+                                                : tickAlignedScale(yd[0], yd[1]);
         // 副轴（V2+ 双轴）：外层 plot 原样，内层收缩矩形承载全部图元与命中几何
         // ——关闭（无可见副轴系列）时 inner==plot，每个几何消费点逐值同旧（零回归红线）
         boolean hasSec = isScatterSecondary();
@@ -387,10 +449,13 @@ public class AstScatterChart extends AstChart {
         List<XYSeries> series = visibleSeriesXY();
         if (ps.isEmpty()) return null;
         double[] xd = domainForTest(true), yd = domainForTest(false);
-        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）；
-        // 副轴开启时副轴系列按副域取 y（各系列自分域，spec §5 家族口径）
-        LinearScale xs = tickAlignedScale(xd[0], xd[1]);
-        LinearScale ys = tickAlignedScale(yd[0], yd[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度；钉死域精确不复对 nice，W16 T1）——
+        // 像素口径一致（V3 T6 一致性纪律）；副轴开启时副轴系列按副域取 y（各系列自分域，
+        // spec §5 家族口径）
+        LinearScale xs = xRangeOverride != null ? new LinearScale(xd[0], xd[1])
+                                                : tickAlignedScale(xd[0], xd[1]);
+        LinearScale ys = yRangeOverride != null ? new LinearScale(yd[0], yd[1])
+                                                : tickAlignedScale(yd[0], yd[1]);
         LinearScale secVs = null;
         if (isScatterSecondary()) {
             double[] secDm = secondaryDomain();
@@ -523,6 +588,18 @@ public class AstScatterChart extends AstChart {
      * locateHover 共用本方法——paint/locate 域口径天然一致（V3 T6 一致性纪律）。
      */
     double[] domainForTest(boolean isX) {
+        // 钉死域（W16 T1）：精确 {min,max} 取代派生全程（无 padding/无参考线折叠/无退化
+        // 外扩）；x 域在 zoomActive 时收缩为钉死域的窗口子域（分数基准=钉死域，既有
+        // 收缩式不变）
+        double[] pinned = isX ? xRangeOverride : yRangeOverride;
+        if (pinned != null) {
+            if (isX && zoomActive()) {
+                double s = getZoom().getStart(), e = getZoom().getEnd();
+                double span = pinned[1] - pinned[0];
+                return new double[]{pinned[0] + span * s, pinned[0] + span * e};
+            }
+            return pinned;
+        }
         double dmin = Double.MAX_VALUE, dmax = -Double.MAX_VALUE;
         if (xyData != null) {
             for (XYSeries s : xyData.getXYSeries()) {
@@ -627,10 +704,12 @@ public class AstScatterChart extends AstChart {
         List<double[][]> ps = paintPoints();
         if (ps.isEmpty()) return out;
         double[] xd = domainForTest(true), yd = domainForTest(false);
-        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）；
-        // 副轴开启时副轴系列按副域取 y（各系列自分域）
-        LinearScale xs = tickAlignedScale(xd[0], xd[1]);
-        LinearScale ys = tickAlignedScale(yd[0], yd[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度；钉死域精确不复对 nice，W16 T1）——
+        // 像素口径一致（V3 T6 一致性纪律）；副轴开启时副轴系列按副域取 y（各系列自分域）
+        LinearScale xs = xRangeOverride != null ? new LinearScale(xd[0], xd[1])
+                                                : tickAlignedScale(xd[0], xd[1]);
+        LinearScale ys = yRangeOverride != null ? new LinearScale(yd[0], yd[1])
+                                                : tickAlignedScale(yd[0], yd[1]);
         LinearScale secVs = null;
         if (isScatterSecondary()) {
             double[] secDm = secondaryDomain();
@@ -1146,6 +1225,100 @@ public class AstScatterChart extends AstChart {
             assert allDm[0] == 0d && allDm[1] == 1d
                     : "全部系列登记副轴时主域应退化 {0,1}, got " + java.util.Arrays.toString(allDm);
             render(scAll); // 主轴 {0,1} 照画，不抛异常即通过
+
+            // ⑩（W16 T1）轴范围钉死族：setXRange/setYRange 钉死精确域（取代派生全程，
+            // 比例尺不复对 nice）；setXRange 钉死域为 dataZoom 分数基准；zoom 窗口外点
+            // 不命中/刷选索引全量绝对（:609/:880-931 既有口径 × 钉死域组合回归）；
+            // 关闭 zoom 不清窗口；min≥max/非有限值 IAE。
+            XYChartData dR10 = new XYChartData();
+            dR10.addXYSeries(new XYSeries("R",
+                    new double[]{10, 5}, new double[]{30, 170}, new double[]{37, 100}));
+            AstScatterChart sr10 = new AstScatterChart(dR10);
+            sr10.setSize(480, 320);
+            sr10.setYRange(0, 170); // 钉死精确 y 域（派生 ≈[-3.2, 178.2] 被取代）
+            double[] yd10 = sr10.yDomainForTest();
+            assert yd10[0] == 0d && yd10[1] == 170d
+                    : "setYRange(0,170) 后 y 域应为钉死精确值, got " + java.util.Arrays.toString(yd10);
+            sr10.setXRange(10, 37); // 钉死精确 x 域（zoom 默认全窗 → 域即钉死值）
+            double[] xd10 = sr10.xDomainForTest();
+            assert xd10[0] == 10d && xd10[1] == 37d
+                    : "setXRange(10,37) 后 x 域应为钉死精确值, got " + java.util.Arrays.toString(xd10);
+            // 比例尺精确像素钉：点 (30,170) 恰贴绘图区顶（y 精确域 normalize(170)=1）、
+            // 点 (37,100) 恰贴绘图区右缘（x 精确域 normalize(37)=1）；若误走
+            // tickAlignedScale（y 域扩至 nice 末档 200、x 域扩至 40）两点各内缩
+            // ~15%H/~10%W，探针必红
+            BufferedImage img10 = render(sr10);
+            Rectangle plot10 = sr10.lastPlotRect();
+            int pxTop10 = (int) (plot10.x + (30d - 10d) / 27d * plot10.width);
+            assert hasColorNear(img10, pxTop10, plot10.y + 1, colorOf(sr10, 0), 4)
+                    : "钉死 y 域比例尺应精确：点 (30,170) 应贴绘图区顶（tick 不复对 nice）";
+            int pxRight10 = (int) (plot10.x + (37d - 10d) / 27d * plot10.width);
+            int pyRight10 = plot10.y + (int) ((1d - 100d / 170d) * plot10.height);
+            assert hasColorNear(img10, pxRight10, pyRight10, colorOf(sr10, 0), 4)
+                    : "钉死 x 域比例尺应精确：点 (37,100) 应贴绘图区右缘（tick 不复对 nice）";
+            // IAE：min≥max 与非有限值
+            int iae10 = 0;
+            try { sr10.setXRange(3, 3); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("min < max")) iae10++;
+            }
+            try { sr10.setYRange(9, 2); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("min < max")) iae10++;
+            }
+            try { sr10.setXRange(0, Double.NaN); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("must be finite")) iae10++;
+            }
+            try { sr10.setYRange(Double.POSITIVE_INFINITY, 1); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("must be finite")) iae10++;
+            }
+            assert iae10 == 4 : "setXRange/setYRange min≥max/非有限值应 IAE×4, got " + iae10;
+            // zoom 分数相对钉死域：[0.5,1]×钉死域宽 27 → x 域 [23.5,37]
+            sr10.setZoomEnabled(true);
+            sr10.getZoom().setRange(0.5, 1.0);
+            double[] xdZ10 = sr10.xDomainForTest();
+            assert Math.abs(xdZ10[0] - 23.5d) < 1e-9 && Math.abs(xdZ10[1] - 37d) < 1e-9
+                    : "zoom 分数应相对钉死域：0.5/1.0×[10,37] → [23.5,37], got "
+                      + java.util.Arrays.toString(xdZ10);
+            double[] ydZ10 = sr10.yDomainForTest();
+            assert ydZ10[0] == 0d && ydZ10[1] == 170d
+                    : "zoom 只收缩 x 域，y 域钉死值应保持";
+            // zoom 窗口外点不命中 × 刷选全量绝对索引（既有口径回归）：dispatchEvent
+            // 真实拖拽全 plot 选区。点集全部严格域内（钉死域边缘点像素位恰落 plot 边缘、
+            // ±2px 内缩选区天然不含——auto 域 ±8% padding 时代从不触边的既有几何口径），
+            // 窗外判定纯由 x 过滤承担：窗 [23.5,37] 外点 (12,40) 不命中
+            XYChartData dBr10 = new XYChartData();
+            dBr10.addXYSeries(new XYSeries("B",
+                    new double[]{12, 40}, new double[]{26, 80}, new double[]{35, 120}));
+            AstScatterChart sb10 = new AstScatterChart(dBr10);
+            sb10.setSize(480, 320);
+            sb10.setXRange(10, 37);
+            sb10.setYRange(0, 170);
+            sb10.setZoomEnabled(true);
+            sb10.getZoom().setRange(0.5, 1.0); // 窗 [23.5,37]
+            sb10.setBrushEnabled(true);
+            render(sb10);
+            Rectangle bPlot10 = sb10.lastPlotRect();
+            final List<Integer> sel10 = new ArrayList<Integer>();
+            AstChart.BrushListener bl10 = new AstChart.BrushListener() {
+                public void brushSelected(List<Integer> idx, List<double[]> pts) {
+                    sel10.clear();
+                    sel10.addAll(idx);
+                }
+                public void brushCleared() { }
+            };
+            sb10.addBrushListener(bl10);
+            long stamp10 = System.currentTimeMillis();
+            int mods10 = MouseEvent.BUTTON1_DOWN_MASK;
+            dragBrush(sb10, stamp10, mods10, bPlot10.x + 2, bPlot10.y + 2,
+                    bPlot10.x + bPlot10.width - 2, bPlot10.y + bPlot10.height - 2);
+            assert sel10.equals(java.util.Arrays.asList(1, 2))
+                    : "钉死域+zoom 窗口外点 (12,40) 不应命中，命中索引保持全量绝对, got " + sel10;
+            sb10.setBrushEnabled(false);
+            // 关闭 zoom：窗口模型保持，x 域回钉死全值
+            sr10.setZoomEnabled(false);
+            assert sr10.getZoom().getStart() == 0.5d && sr10.getZoom().getEnd() == 1.0d
+                    : "关闭 zoom 不清窗口状态（模型独立）";
+            double[] xdOff10 = sr10.xDomainForTest();
+            assert xdOff10[0] == 10d && xdOff10[1] == 37d : "关闭后 x 域应回钉死全值";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

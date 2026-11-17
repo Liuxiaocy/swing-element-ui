@@ -92,6 +92,57 @@ public class AstBarChart extends AstChart {
      */
     public boolean isHorizontal() { return horizontal; }
 
+    // ==================== 值域钉死（W16 T1 轴范围族） ====================
+
+    /**
+     * 钉死值域覆盖（{@code setYRange} 写入、{@code setAutoRange} 清空）：null = auto
+     * 派生（既有行为零变化）；非 null = 值轴域精确为 {min, max}。
+     */
+    private double[] rangeOverride;
+
+    /**
+     * 钉死值域（W16 轴范围族）：值轴域精确为 {@code [min, max]}——「YRange」=值域语义，
+     * horizontal 模式值轴是 X（类目轴纵排），本方法同样锚该值轴（条长按钉死域取值）。
+     * <ul>
+     *   <li>只锚主轴：副轴（{@code secondaryDomain}）独立派生域不涉；</li>
+     *   <li><b>取代派生全程</b>：含 0 基线、堆叠 pos/neg 累计与参考线折叠——用户显式
+     *       钉死即最终域，域外柱按比例尺钳制贴边渲染；</li>
+     *   <li><b>钉死域与 niceTicks=精确</b>：比例尺域恰为 {@code [min, max]}，刻度仍按
+     *       {@code niceTicks(·,·,5)} 计算供网格/标签，但<b>不复对 nice 首末刻度</b>
+     *       （与 paintPlot/locateHover 既有的 {@code tickAlignedScale} 域对齐行为的
+     *       契约差异——钉死 [0,47] 时值 47 柱顶贴绘图区顶，而非对齐刻度末档 50 处）；</li>
+     *   <li>{@link #setAutoRange} 清除恢复派生。</li>
+     * </ul>
+     *
+     * @param min 域下端（须有限且 &lt; max）
+     * @param max 域上端（须有限）
+     * @throws IllegalArgumentException 当 min/max 非有限值（NaN/±∞），或 min ≥ max
+     */
+    public void setYRange(double min, double max) {
+        rangeOverride = checkedRange(min, max);
+        repaint();
+    }
+
+    /**
+     * 清除钉死值域，恢复 auto 派生（含 0 基线/堆叠累计/参考线折叠的既有口径）并重绘。
+     */
+    public void setAutoRange() {
+        rangeOverride = null;
+        repaint();
+    }
+
+    /** 钉死域入参校验（非有限值与 min ≥ max 统一拒绝；消息含违规值）。 */
+    private static double[] checkedRange(double min, double max) {
+        if (Double.isNaN(min) || Double.isInfinite(min)
+                || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException("yRange must be finite: " + min + ", " + max);
+        }
+        if (min >= max) {
+            throw new IllegalArgumentException("yRange requires min < max: " + min + ", " + max);
+        }
+        return new double[]{min, max};
+    }
+
     // ==================== 绘制 ====================
 
     /**
@@ -144,7 +195,10 @@ public class AstBarChart extends AstChart {
         int n = d.getCategoryCount();
         double[] dm = domain();
         double[] ticks = LinearScale.niceTicks(dm[0], dm[1], 5);
-        LinearScale vs = tickAlignedScale(dm[0], dm[1]); // 域对齐 nice 刻度（首尾重叠修复）
+        // 钉死域（W16 T1）比例尺精确 [min,max] 不复对 nice；auto 派生保持 tickAlignedScale
+        // 域对齐（首尾重叠修复）既有行为零变化
+        LinearScale vs = rangeOverride != null ? new LinearScale(dm[0], dm[1])
+                                               : tickAlignedScale(dm[0], dm[1]);
         lastBars.clear();
         lastBarSeries.clear();
         CategoryScale cs = new CategoryScale(n);
@@ -323,8 +377,10 @@ public class AstBarChart extends AstChart {
         int n = d.getCategoryCount();
         CategoryScale cs = new CategoryScale(n);
         double[] dm = domain();
-        // 与 paintPlot 同源（域对齐 nice 刻度）——像素口径一致（V3 T6 一致性纪律）
-        LinearScale vs = tickAlignedScale(dm[0], dm[1]);
+        // 与 paintPlot 同源（域对齐 nice 刻度；钉死域精确不复对 nice）——像素口径一致
+        // （V3 T6 一致性纪律）
+        LinearScale vs = rangeOverride != null ? new LinearScale(dm[0], dm[1])
+                                               : tickAlignedScale(dm[0], dm[1]);
         List<double[]> ps = paintSeries();
         List<Series> series = visibleSeries();
         int cat = -1;
@@ -434,6 +490,7 @@ public class AstBarChart extends AstChart {
      * 值域回全量可见与渲染口径一致。
      */
     private double[] domain() {
+        if (rangeOverride != null) return rangeOverride; // 钉死值域（W16 T1，取代派生全程）
         List<double[]> ps = paintSeries();
         return domain(horizontal ? ps : axisArrays(ps, 0), true);
     }
@@ -937,6 +994,83 @@ public class AstBarChart extends AstChart {
             assert allDmB[0] == 0d && allDmB[1] == 1d
                     : "全部系列登记副轴时主域应退化 {0,1}, got " + java.util.Arrays.toString(allDmB);
             render(bAll); // 主轴 {0,1} 照画，不抛异常即通过
+
+            // ⑬（W16 T1）轴范围钉死族：setYRange 钉死值域精确（域=钉死值本身，取代含 0
+            // 基线的派生与堆叠 pos/neg 累计派生全程）；比例尺不复对 nice（tickAlignedScale
+            // 既有行为的契约差异——钉死 [0,47] 时值 47 柱顶贴绘图区顶，若误走对齐刻度
+            // （域扩至 nice 末档 50）柱顶下移 ~6%H 必红）；horizontal 模式「YRange」=值域
+            // 语义（值轴是 X，条尖贴右缘）；setAutoRange 恢复派生；min≥max/非有限值 IAE。
+            ChartData dRng = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dRng.addSeries(new Series("R", 5d, 47d));
+            AstBarChart rng = new AstBarChart(dRng);
+            rng.setSize(480, 320);
+            rng.setYRange(0, 50); // 值域精确 0..50
+            double[] dmRng = rng.domain();
+            assert dmRng[0] == 0d && dmRng[1] == 50d
+                    : "setYRange(0,50) 后值域应为钉死精确 {0,50}, got "
+                      + java.util.Arrays.toString(dmRng);
+            render(rng); // 钉死域渲染不抛异常
+            rng.setYRange(0, 47); // 比例尺精确：值 47 柱顶贴绘图区顶
+            BufferedImage imgRng = render(rng);
+            Rectangle plotRng = rng.lastPlotRect();
+            int cxRng = (int) (plotRng.x + new CategoryScale(2).bandCenter(1) * plotRng.width);
+            int topRng = topOfBar(imgRng, cxRng, effectiveColorOf(rng, 0), plotRng);
+            assert topRng >= 0 && Math.abs(topRng - plotRng.y) <= 1
+                    : "钉死域 [0,47] 比例尺应精确（值 47 柱顶贴绘图区顶, tick 不复对 nice）, got top="
+                      + topRng + " plot.y=" + plotRng.y;
+            // horizontal：值轴是 X——「YRange」仍锚值轴，值 47 条尖贴绘图区右缘
+            rng.setHorizontal(true);
+            imgRng = render(rng);
+            plotRng = rng.lastPlotRect();
+            int cyRng = (int) (plotRng.y + new CategoryScale(2).bandCenter(1) * plotRng.height);
+            int tipRng = -1;
+            for (int x = plotRng.x + plotRng.width - 1; x >= plotRng.x && tipRng < 0; x--) {
+                if (colorNear(imgRng, x, cyRng, effectiveColorOf(rng, 0))) tipRng = x;
+            }
+            assert tipRng >= 0 && Math.abs(tipRng - (plotRng.x + plotRng.width - 1)) <= 1
+                    : "horizontal 下 setYRange 应锚值轴（X）：值 47 条尖贴右缘, got tip=" + tipRng
+                      + " right=" + (plotRng.x + plotRng.width - 1);
+            rng.setHorizontal(false);
+            // setAutoRange 恢复派生（对照=同数据新实例的派生域 {0,47}）
+            rng.setYRange(-10, 30);
+            dmRng = rng.domain();
+            assert dmRng[0] == -10d && dmRng[1] == 30d
+                    : "setYRange(-10,30) 应取代含 0 基线的派生域, got " + java.util.Arrays.toString(dmRng);
+            rng.setAutoRange();
+            ChartData dCtrl = new ChartData(java.util.Arrays.asList("甲", "乙"));
+            dCtrl.addSeries(new Series("R", 5d, 47d));
+            double[] dmCtrl = new AstBarChart(dCtrl).domain();
+            dmRng = rng.domain();
+            assert dmRng[0] == dmCtrl[0] && dmRng[1] == dmCtrl[1]
+                    : "setAutoRange 后应恢复派生域, got " + java.util.Arrays.toString(dmRng)
+                      + " ctrl " + java.util.Arrays.toString(dmCtrl);
+            // IAE：min≥max 与非有限值；失败设置不改变状态
+            int iaeRng = 0;
+            double[] dmBeforeIae = rng.domain();
+            try { rng.setYRange(5, 5); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("min < max")) iaeRng++;
+            }
+            try { rng.setYRange(6, 2); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("min < max")) iaeRng++;
+            }
+            try { rng.setYRange(0, Double.NaN); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("must be finite")) iaeRng++;
+            }
+            try { rng.setYRange(Double.POSITIVE_INFINITY, 1); } catch (IllegalArgumentException e) {
+                if (e.getMessage().contains("must be finite")) iaeRng++;
+            }
+            assert iaeRng == 4 : "min≥max/非有限值应 IAE×4, got " + iaeRng;
+            assert rng.domain()[0] == dmBeforeIae[0] && rng.domain()[1] == dmBeforeIae[1]
+                    : "失败的 setYRange 不应改变域";
+            // 堆叠 pos/neg 累计派生被钉死域取代（堆叠派生域 {0,330} → 钉死 {0,100}）
+            AstBarChart stRng = new AstBarChart(sample());
+            stRng.setSize(480, 320);
+            stRng.setStacked(true);
+            stRng.setYRange(0, 100);
+            dmRng = stRng.domain();
+            assert dmRng[0] == 0d && dmRng[1] == 100d
+                    : "堆叠下钉死域应取代 pos/neg 累计派生, got " + java.util.Arrays.toString(dmRng);
+            render(stRng); // 超域柱裁剪渲染不抛异常
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
