@@ -80,3 +80,24 @@ AstSparkline sp = new AstSparkline(45.2, 45.6, 44.9, 45.3);
 sp.setMaxPoints(60);        // 滚动窗口 60 点：超窗首部滑出（保尾部）
 sp.appendValue(45.1);       // 追加单值，不启 tween；NaN/±∞ 跳过（监控实景见 demo「实时监控实景」页）
 ```
+
+## 固定值域（W16）
+
+`setValueRange(double min, double max)`——锁定绘制归一域为 `[min, max]`：LINE/BAR 两形态
+的值→画布映射均以此为准（多序列/多实例同刻度对齐场景）。**越界值钳画布**（域外值映射点
+钳至画布上下缘，不裁剪、不缩放域）；**BAR 零基线钳画布**——固定域不含 0 时零基线反算
+越出画布即钳至画布缘（柱体自画布缘起算，如域 [2,10] 柱自底缘起）；自适应域的 ±1 全等值
+守卫不劫持固定域（域宽即 [min, max] 原样使用）。`clearValueRange()`——清除恢复按
+[数据 min, 数据 max] 自适应；`isValueRangeFixed()`——固定域是否生效。NaN/±∞ 或
+max ≤ min 抛 IAE。
+
+```java
+import org.swelement.ui.AstSparkline;
+
+AstSparkline spark = new AstSparkline(3, 5, 4, 8, 7, 10, 12, 11);
+spark.setType(AstSparkline.SparklineType.BAR);
+spark.setValueRange(2, 10);
+spark.isValueRangeFixed();   // -> true（12/11 越上界钳顶缘，柱自底缘起算——域不含 0）
+spark.clearValueRange();
+spark.isValueRangeFixed();   // -> false（恢复 [3, 12] 数据自适应）
+```

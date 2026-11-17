@@ -384,6 +384,24 @@ public final class ChartPages {
                 }
             }
         });
+        // 「钉死值域」（W16-T1 轴范围族）：setYRange(0, 50) 钉死值轴域精确 [0,50]——取代
+        // 含 0 基线派生全程（域=钉死值本身不复对 nice，值 50 柱顶贴绘图区顶）；setAutoRange()
+        // 清除恢复派生（本族唯一有解除口的组件）
+        final JLabel barRangeEcho = lbl(AstMessages.getFmt("demo.chart.bar.w16-echo", "auto"));
+        final AstButton barPinBtn = new AstButton(AstMessages.get("demo.chart.bar.w16-range"), AstButton.Type.PRIMARY, false);
+        final AstButton barAutoBtn = new AstButton(AstMessages.get("demo.chart.bar.w16-auto"));
+        barPinBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                bar.setYRange(0d, 50d);
+                barRangeEcho.setText(AstMessages.getFmt("demo.chart.bar.w16-echo", "0..50"));
+            }
+        });
+        barAutoBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                bar.setAutoRange();
+                barRangeEcho.setText(AstMessages.getFmt("demo.chart.bar.w16-echo", "auto"));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.bar.section")));
         p.add(row(null, fixed(bar, CHART_W, CHART_H)));
@@ -391,6 +409,7 @@ public final class ChartPages {
                 lbl(AstMessages.get("demo.chart.stacked")), stacked, lbl(AstMessages.get("demo.chart.secondary-axis")), dualAxis, lbl(AstMessages.get("demo.chart.bar.secondary-hint"))));
         p.add(row(AstMessages.get("demo.common.props"), lbl(AstMessages.get("demo.chart.horizontal")), horizontal, lbl(AstMessages.get("demo.chart.custom-palette")), palette,
                 refLines, lbl(AstMessages.get("demo.chart.refline-hint"))));
+        p.add(row(AstMessages.get("demo.chart.w16"), barPinBtn, barAutoBtn, barRangeEcho));
         p.add(chartCompare("AstBarChart", new Supplier<JComponent>() {
             public JComponent get() { return newBarChart(); }
         }, 440, 260));
@@ -454,12 +473,37 @@ public final class ChartPages {
                 lineRealtimeTimer.start();
             }
         });
+        // 「钉死轴域」（W16-T1 轴范围族）：setXRange(4, 9) 钉死 X 窗口（类目指数 [4,9) 排他
+        // ——仅 5-9 月带位，钉死域为 dataZoom 分数基准）；setYRange(0, 150) 钉死主轴值域精确。
+        // 两口均无解除门面（钉死随实例生命周期持续——登记长尾候选），按钮点击后自禁用，
+        // 恢复 auto 派生请新建实例（主题切换整页重建即新实例）
+        final JLabel linePinEcho = lbl(AstMessages.getFmt("demo.chart.line.w16-echo", "auto", "auto"));
+        final boolean[] xPinned = {false};
+        final AstButton pinXBtn = new AstButton(AstMessages.get("demo.chart.line.w16-pin-x"), AstButton.Type.PRIMARY, false);
+        final AstButton pinYBtn = new AstButton(AstMessages.get("demo.chart.line.w16-pin-y"), AstButton.Type.PRIMARY, false);
+        pinXBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                line.setXRange(4d, 9d);
+                xPinned[0] = true;
+                pinXBtn.setEnabled(false);
+                linePinEcho.setText(AstMessages.getFmt("demo.chart.line.w16-echo", "[4,9)", "auto"));
+            }
+        });
+        pinYBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                line.setYRange(0d, 150d);
+                pinYBtn.setEnabled(false);
+                linePinEcho.setText(AstMessages.getFmt("demo.chart.line.w16-echo",
+                        xPinned[0] ? "[4,9)" : "auto", "[0,150]"));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.line.section")));
         p.add(row(null, fixed(line, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstLineChart", line), lbl(AstMessages.get("demo.chart.smooth")), smooth,
                 lbl(AstMessages.get("demo.chart.area")), area, lbl(AstMessages.get("demo.chart.secondary-axis")), dualAxis, lbl(AstMessages.get("demo.chart.realtime")), realtime,
                 lbl(AstMessages.get("demo.chart.realtime-hint"))));
+        p.add(row(AstMessages.get("demo.chart.w16"), pinXBtn, pinYBtn, linePinEcho, lbl(AstMessages.get("demo.chart.line.w16-hint"))));
         p.add(chartCompare("AstLineChart", new Supplier<JComponent>() {
             public JComponent get() { return newLineChart(); }
         }, 440, 260));
@@ -479,11 +523,40 @@ public final class ChartPages {
         vLegend.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(java.awt.event.ItemEvent e) { pie.setLegendVertical(vLegend.isSelected()); }
         });
+        // 「切片显隐」（W16-T2 显隐门面）：setSliceVisible(0, visible) 与图例/标签点击同一
+        // 状态源（itemVisible BitSet 单源——渲染/图例/标签三源恒一致）；isSliceVisible(0)
+        // 读回。关闭唯一可见切片被「至少一个可见」守卫静默忽略（与图例点击同口径）
+        final JLabel sliceEcho = lbl(AstMessages.getFmt("demo.chart.pie.w16-hide-echo",
+                Boolean.valueOf(pie.isSliceVisible(0))));
+        final AstSwitch hideSlice = new AstSwitch();
+        hideSlice.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                pie.setSliceVisible(0, hideSlice.isSelected());
+                sliceEcho.setText(AstMessages.getFmt("demo.chart.pie.w16-hide-echo",
+                        Boolean.valueOf(pie.isSliceVisible(0))));
+            }
+        });
+        // 「持久高亮」（W16-T2）：setHighlightedSlice(2) 为 hover 之外的持久态——视觉沿用
+        // hover 外扩语言但为静态全量；并存规则=高亮优先于 hover（悬停其他切片时 C 仍外扩）；
+        // -1 为规范清除值
+        final JLabel hlEcho = lbl(AstMessages.getFmt("demo.chart.pie.w16-highlight-echo",
+                AstMessages.get("demo.chart.cat-c")));
+        final AstSwitch hlSlice = new AstSwitch();
+        hlSlice.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                pie.setHighlightedSlice(hlSlice.isSelected() ? 2 : -1);
+                hlEcho.setText(AstMessages.getFmt("demo.chart.pie.w16-highlight-echo",
+                        hlSlice.isSelected() ? AstMessages.get("demo.chart.cat-c") : "-"));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.pie.section")));
         p.add(row(null, fixed(pie, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstPieChart", pie),
                 lbl(AstMessages.get("demo.chart.donut")), donut, lbl(AstMessages.get("demo.chart.v-legend")), vLegend));
+        p.add(row(AstMessages.get("demo.chart.w16"), lbl(AstMessages.get("demo.chart.pie.w16-hide")), hideSlice, sliceEcho,
+                lbl(AstMessages.get("demo.chart.pie.w16-highlight")), hlSlice, hlEcho,
+                lbl(AstMessages.get("demo.chart.pie.w16-hint"))));
         p.add(chartCompare("AstPieChart", new Supplier<JComponent>() {
             public JComponent get() { return newPieChart(); }
         }, 440, 260));
@@ -530,11 +603,59 @@ public final class ChartPages {
                 }
             }
         });
+        // 「钉死轴域」（W16-T1 轴范围族，同 Line 款）：setXRange(5, 40) 钉死 X 域精确
+        // （数据坐标，取代可见点极值派生）、setYRange(0, 60) 钉死 Y 域——均无解除口
+        // （钉死随实例生命周期持续），点击后自禁用；钉死域外新点不绘制/不命中（既有过滤）
+        final JLabel scPinEcho = lbl(AstMessages.getFmt("demo.chart.scatter.w16-echo", "auto", "auto"));
+        final boolean[] scX = {false};
+        final AstButton scPinX = new AstButton(AstMessages.get("demo.chart.scatter.w16-pin-x"), AstButton.Type.PRIMARY, false);
+        final AstButton scPinY = new AstButton(AstMessages.get("demo.chart.scatter.w16-pin-y"), AstButton.Type.PRIMARY, false);
+        scPinX.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                scatter.setXRange(5d, 40d);
+                scX[0] = true;
+                scPinX.setEnabled(false);
+                scPinEcho.setText(AstMessages.getFmt("demo.chart.scatter.w16-echo", "[5,40]", "auto"));
+            }
+        });
+        scPinY.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                scatter.setYRange(0d, 60d);
+                scPinY.setEnabled(false);
+                scPinEcho.setText(AstMessages.getFmt("demo.chart.scatter.w16-echo",
+                        scX[0] ? "[5,40]" : "auto", "[0,60]"));
+            }
+        });
+        // 「追加点」（W16-T2 实时流门面）：appendPoint(0, x, y) 走 XYSeries 写入通道并触发
+        // XYChartData 变更通知（tween 入场 + 重绘免手动 fireChanged）；固定种子确定 X 递增
+        final JLabel appendEcho = lbl(AstMessages.getFmt("demo.chart.scatter.w16-append-echo", 0));
+        final int[] appendSeq = {0};
+        final AstButton appendBtn = new AstButton(AstMessages.get("demo.chart.scatter.w16-append"), AstButton.Type.PRIMARY, false);
+        appendBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int n = appendSeq[0]++;
+                scatter.appendPoint(0, 45d + 3d * n, 30d + 4d * (n % 4));
+                appendEcho.setText(AstMessages.getFmt("demo.chart.scatter.w16-append-echo", 3 + appendSeq[0]));
+            }
+        });
+        // 「系列显隐」（W16-T2 纯门面 + 行为变化）：setXYSeriesVisible(0, visible) 直写
+        // XYSeries.setVisible 状态源（渲染/命中/图例全链过滤）——基类 setSeriesVisible 对
+        // 散点原抛 no chart data，本门面使其可用化（随 W16 CHANGELOG 声明；API 无守卫/
+        // 图例点击保留「至少一个可见」守卫）
+        final AstSwitch serVisible = new AstSwitch();
+        serVisible.setSelected(true);
+        serVisible.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                scatter.setXYSeriesVisible(0, serVisible.isSelected());
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.scatter.section")));
         p.add(row(null, fixed(scatter, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstScatterChart", scatter), lbl(AstMessages.get("demo.chart.brush")), brush,
                 lbl(AstMessages.get("demo.chart.secondary-axis")), dualAxis, brushInfo));
+        p.add(row(AstMessages.get("demo.chart.w16"), scPinX, scPinY, scPinEcho, appendBtn, appendEcho,
+                lbl(AstMessages.get("demo.chart.scatter.w16-visible")), serVisible));
         p.add(chartCompare("AstScatterChart", new Supplier<JComponent>() {
             public JComponent get() { return newScatterChart(); }
         }, 440, 260));
@@ -543,10 +664,29 @@ public final class ChartPages {
     private static JComponent demoRadarChart() {
         final AstRadarChart radar = newRadarChart();
         radar.setTitle(AstMessages.get("demo.chart.radar.title"));
+        // 「分维锁定」（W16-T4）：setMax(0, 60) 仅锁第 0 维（产品）值域上界——显式优先
+        // 三级（分维 > 全局 100 > 自适应），该维两系列值 90/78 超出 60 按上界截读；
+        // clearMax(0) 恢复该维回落全局锁定
+        final JLabel dimEcho = lbl(AstMessages.getFmt("demo.chart.radar.w16-echo", "100"));
+        final AstButton dimPin = new AstButton(AstMessages.get("demo.chart.radar.w16-dim"), AstButton.Type.PRIMARY, false);
+        final AstButton dimClear = new AstButton(AstMessages.get("demo.chart.radar.w16-dim-clear"));
+        dimPin.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                radar.setMax(0, 60d);
+                dimEcho.setText(AstMessages.getFmt("demo.chart.radar.w16-echo", "60"));
+            }
+        });
+        dimClear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                radar.clearMax(0);
+                dimEcho.setText(AstMessages.getFmt("demo.chart.radar.w16-echo", "100"));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.radar.section")));
         p.add(row(null, fixed(radar, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstRadarChart", radar)));
+        p.add(row(AstMessages.get("demo.chart.w16"), dimPin, dimClear, dimEcho));
         p.add(chartCompare("AstRadarChart", new Supplier<JComponent>() {
             public JComponent get() { return newRadarChart(); }
         }, 440, 260));
@@ -555,10 +695,31 @@ public final class ChartPages {
     private static JComponent demoBoxPlotChart() {
         final AstBoxPlotChart box = newBoxPlotChart();
         box.setTitle(AstMessages.get("demo.chart.box.title"));
+        // 「样本组压缩」（W16-T4）：BoxPlotData.fromSamples(类目, 样本[])——Tukey hinges
+        // 四分位 + 1.5·IQR 自动异常点（须尖取栅栏内极值）；样本 9 个（102 越上栅栏 97.5
+        // 自动成异常点），setBoxPlotData 换数据实景
+        final JLabel boxEcho = lbl(" ");
+        final AstButton fromBtn = new AstButton(AstMessages.get("demo.chart.box.w16-from"), AstButton.Type.PRIMARY, false);
+        final AstButton resetBtn = new AstButton(AstMessages.get("demo.common.refresh"));
+        fromBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                box.setBoxPlotData(BoxPlotData.fromSamples(AstMessages.get("demo.chart.box.w16-group"),
+                        new double[]{52, 60, 65, 70, 72, 75, 78, 85, 102}));
+                boxEcho.setText(AstMessages.getFmt("demo.chart.box.w16-echo", 1));
+            }
+        });
+        resetBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                box.setBoxPlotData(newBoxPlotData());
+                boxEcho.setText(" ");
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.box.section")));
         p.add(row(null, fixed(box, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstBoxPlotChart", box)));
+        p.add(row(AstMessages.get("demo.chart.w16"), fromBtn, resetBtn, boxEcho,
+                lbl(AstMessages.get("demo.chart.box.w16-hint"))));
         p.add(chartCompare("AstBoxPlotChart", new Supplier<JComponent>() {
             public JComponent get() { return newBoxPlotChart(); }
         }, 440, 260));
@@ -574,14 +735,47 @@ public final class ChartPages {
                 candle.setColorMode(intl.isSelected() ? ColorMode.INTERNATIONAL : ColorMode.CHINA);
             }
         });
+        // 「滚动窗口」（W16-T4 CandleData 类目同步契约）：append(c) 同步追加自动类目名
+        // （"K"+1 起序）——两列表长度耦合；removeOldest() 头部同步各 −1。新烛按末烛收盘
+        // 确定派生（阳线 open=close−2 high=close+1 low=close−3）
+        final CandleData cd = candle.getCandleData();
+        final JLabel candleEcho = lbl(candleCountText(cd));
+        final AstButton candleAppend = new AstButton(AstMessages.get("demo.chart.candle.w16-append"), AstButton.Type.PRIMARY, false);
+        final AstButton candleRemove = new AstButton(AstMessages.get("demo.chart.candle.w16-remove"));
+        candleAppend.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Candle last = cd.get(cd.size() - 1);
+                double close = last.getClose();
+                cd.append(new Candle(close - 2d, close + 1d, close - 3d, close + 0.5d));
+                candleEcho.setText(candleCountText(cd));
+            }
+        });
+        candleRemove.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                cd.removeOldest();
+                candleEcho.setText(candleCountText(cd));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.candle.section")));
         p.add(row(null, fixed(candle, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstCandlestickChart", candle), lbl(AstMessages.get("demo.chart.intl")), intl));
+        p.add(row(AstMessages.get("demo.chart.w16"), candleAppend, candleRemove, candleEcho));
         p.add(chartCompare("AstCandlestickChart", new Supplier<JComponent>() {
             public JComponent get() { return newCandlestickChart(); }
         }, 440, 260));
         return p;
+    }
+    /** K 线滚动窗口回显（W16-T5）：根数 × 类目数（append/removeOldest 两列表长度耦合的读证）。 */
+    private static String candleCountText(CandleData d) {
+        return AstMessages.getFmt("demo.chart.candle.w16-echo",
+                Integer.valueOf(d.size()), Integer.valueOf(d.getCategories().size()));
+    }
+    /** Treemap drill 状态回显（W16-T5）：当前根名 × children 下标链 × 可上钻。 */
+    private static String drillStateText(AstTreemap t) {
+        return AstMessages.getFmt("demo.chart.treemap.w16-echo",
+                t.getCurrentNode().getName(), java.util.Arrays.toString(t.getDrillPath()),
+                Boolean.valueOf(t.canDrillUp()));
     }
     private static JComponent demoWaterfallChart() {
         final AstWaterfallChart waterfall = newWaterfallChart();
@@ -608,10 +802,27 @@ public final class ChartPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         funnel.putClientProperty("demo.a5.funnelStageClick", onStageClick);
         funnel.addStageClickListener(onStageClick);
+        // 「组件级色板覆写」（W16-T4）：setPalette(Color...) 自建口（本组件不继承 AstChart）
+        // ——槽位=绘制段序，主题切换后覆写仍生效（onThemeUpdated 只重解析默认表不动覆写）；
+        // clearPalette() 恢复主题默认表
+        final JLabel palEcho = lbl(AstMessages.getFmt("demo.chart.funnel.w16-echo", Boolean.FALSE));
+        final AstSwitch palOverride = new AstSwitch();
+        palOverride.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (palOverride.isSelected()) {
+                    funnel.setPalette(new Color(0x00A6A6), new Color(0xE6A23C), new Color(0x67C23A));
+                } else {
+                    funnel.clearPalette();
+                }
+                palEcho.setText(AstMessages.getFmt("demo.chart.funnel.w16-echo",
+                        Boolean.valueOf(funnel.isPaletteOverridden())));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.funnel.section")));
         p.add(row(null, fixed(funnel, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstFunnel", funnel), stageEcho));
+        p.add(row(AstMessages.get("demo.chart.w16"), lbl(AstMessages.get("demo.chart.funnel.w16-palette")), palOverride, palEcho));
         p.add(chartCompare("AstFunnel", new Supplier<JComponent>() {
             public JComponent get() { return newFunnel(); }
         }, 440, 260));
@@ -758,6 +969,36 @@ public final class ChartPages {
         p.add(row(null, fixed(heat, CHART_W, 240)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstHeatmap", heat),
                 lbl(AstMessages.get("demo.chart.log-scale")), logScale, setCell, cellEcho, setEcho));
+        // ---- 固定值域 + 值格式化器（W16-T4）：setValueRange(0, 24) 锁定着色归一域——
+        //      单元格着色与右侧色条 min/max 标注同源走固定域（域外值归一分钳 [0,1]）；
+        //      setValueFormatter 改 hover tooltip 值与色条标注两处文案（同一 formatValue
+        //      单源），null 清除回落 String.valueOf。formatter 字段为组件强持有（非 A5
+        //      弱监听面），client property 仅循本页强持有纪律同款挂备 ----
+        final java.util.function.DoubleFunction<String> fmt = new java.util.function.DoubleFunction<String>() {
+            public String apply(double v) {
+                return Double.isNaN(v) ? "-" : AstMessages.getFmt("demo.chart.heatmap.w16-fmt-val", (int) v);
+            }
+        };
+        heat.putClientProperty("demo.a5.heatValueFmt", fmt);
+        final AstSwitch fixedRange = new AstSwitch();
+        fixedRange.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (fixedRange.isSelected()) heat.setValueRange(0d, 24d);
+                else heat.clearValueRange();
+            }
+        });
+        final JLabel fmtEcho = lbl(AstMessages.getFmt("demo.chart.heatmap.w16-fmt-echo", "-"));
+        final AstSwitch fmtSwitch = new AstSwitch();
+        fmtSwitch.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                heat.setValueFormatter(fmtSwitch.isSelected() ? fmt : null);
+                fmtEcho.setText(AstMessages.getFmt("demo.chart.heatmap.w16-fmt-echo",
+                        fmtSwitch.isSelected() ? "v=N" : "-"));
+            }
+        });
+        p.add(row(AstMessages.get("demo.chart.w16"), lbl(AstMessages.get("demo.chart.heatmap.w16-range")), fixedRange,
+                lbl(AstMessages.get("demo.chart.heatmap.w16-fmt")), fmtSwitch, fmtEcho,
+                lbl(AstMessages.get("demo.chart.heatmap.w16-hint"))));
         p.add(chartCompare("AstHeatmap", new Supplier<JComponent>() {
             public JComponent get() { return newHeatmap(); }
         }, 440, 200));
@@ -813,7 +1054,10 @@ public final class ChartPages {
         return p;
     }
     private static JComponent demoSankey() {
-        final AstSankey sankey = newSankey();
+        // 数据引用本页持有（W16-T5）：构造即订阅 SankeyData.addListener——数据 addNode/
+        // addLink 后自动惰性失效布局缓存 + 合并去抖单次重排，免手动 refresh
+        final SankeyData sd = newSankeyData();
+        final AstSankey sankey = new AstSankey(sd);
         // ---- 节点/连线点击回调（W6 批次 B）：addNodeClickListener / addLinkClickListener
         //      双注册——左键无拖拽命中节点矩形回调节点名，未中节点而中缎带回调 Link；节点命中优先 ----
         final JLabel sankeyEcho = lbl(AstMessages.get("demo.chart.click.sankey-echo-init"));
@@ -833,10 +1077,31 @@ public final class ChartPages {
         };
         sankey.putClientProperty("demo.a5.sankeyLinkClick", onSankeyLink);
         sankey.addLinkClickListener(onSankeyLink);
+        // ---- 自动重排（W16-T4）：追加节点+连线（重名 IAE——计数器保证唯一名），数据监听
+        //      触发自动重排（W6 点击命中态随新布局同步重建）；refresh() 手动口不经去抖窗口 ----
+        final JLabel layoutEcho = lbl(AstMessages.getFmt("demo.chart.sankey.w16-echo",
+                Integer.valueOf(sd.nodeCount()), Integer.valueOf(sd.linkCount())));
+        final int[] newSeq = {0};
+        final AstButton addNode = new AstButton(AstMessages.get("demo.chart.sankey.w16-add"), AstButton.Type.PRIMARY, false);
+        addNode.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                newSeq[0]++;
+                String name = AstMessages.getFmt("demo.chart.sankey.w16-new-node", newSeq[0]);
+                sd.addNode(name);                                   // 自动重排（数据监听）
+                sd.addLink(AstMessages.get("demo.chart.grid"), name, 20d);
+                layoutEcho.setText(AstMessages.getFmt("demo.chart.sankey.w16-echo",
+                        Integer.valueOf(sd.nodeCount()), Integer.valueOf(sd.linkCount())));
+            }
+        });
+        final AstButton refreshBtn = new AstButton(AstMessages.get("demo.chart.sankey.w16-refresh"));
+        refreshBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { sankey.refresh(); }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.sankey.section")));
         p.add(row(null, fixed(sankey, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstSankey", sankey), sankeyEcho));
+        p.add(row(AstMessages.get("demo.chart.w16"), addNode, refreshBtn, layoutEcho));
         p.add(chartCompare("AstSankey", new Supplier<JComponent>() {
             public JComponent get() { return newSankey(); }
         }, 440, 260));
@@ -860,10 +1125,20 @@ public final class ChartPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         treemap.putClientProperty("demo.a5.treemapLeafClick", onLeafClick);
         treemap.addLeafClickListener(onLeafClick);
+        // ---- drill 状态监听（W16-T4 A5 四件套）：三条触发路径全覆盖（叶子点击自动下钻/
+        //      drillDown/drillUp——均派发；setRoot 换根不派发）；回显 getCurrentNode（当前
+        //      根名）/getDrillPath（children 下标链，与 drillDown 入参同构）/canDrillUp ----
+        final JLabel drillEcho = lbl(drillStateText(treemap));
+        final Consumer<TreemapNode> onDrill = new Consumer<TreemapNode>() {
+            public void accept(TreemapNode node) { drillEcho.setText(drillStateText(treemap)); }
+        };
+        treemap.putClientProperty("demo.a5.treemapDrill", onDrill);
+        treemap.addDrillListener(onDrill);
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.treemap.section")));
         p.add(row(null, fixed(treemap, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstTreemap", treemap), up, hint, leafEcho));
+        p.add(row(AstMessages.get("demo.chart.w16"), drillEcho));
         p.add(chartCompare("AstTreemap", new Supplier<JComponent>() {
             public JComponent get() { return newTreemap(); }
         }, 440, 260));
@@ -875,11 +1150,25 @@ public final class ChartPages {
         final AstSparkline bars = new AstSparkline(3, 5, 4, 8, 7, 10, 12, 11);
         bars.setType(AstSparkline.SparklineType.BAR);
         bars.setPreferredSize(new Dimension(240, 64));
+        // 「固定值域」（W16-T4，锚 BAR 实例）：setValueRange(2, 10) 锁定归一域——固定域不含
+        // 0 时 BAR 零基线反算越出画布即钳画布缘（柱自底缘起算）、越界值（12/11>10）钳顶缘；
+        // clearValueRange 恢复数据自适应
+        final JLabel sparkEcho = lbl(AstMessages.getFmt("demo.chart.sparkline.w16-echo", Boolean.FALSE));
+        final AstSwitch fixedRange = new AstSwitch();
+        fixedRange.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (fixedRange.isSelected()) bars.setValueRange(2d, 10d);
+                else bars.clearValueRange();
+                sparkEcho.setText(AstMessages.getFmt("demo.chart.sparkline.w16-echo",
+                        Boolean.valueOf(bars.isValueRangeFixed())));
+            }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.sparkline.section")));
         p.add(row(null, line, bars));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstSparkline", line),
                 lbl(AstMessages.get("demo.chart.sparkline.hint"))));
+        p.add(row(AstMessages.get("demo.chart.w16"), lbl(AstMessages.get("demo.chart.sparkline.w16-range")), fixedRange, sparkEcho));
         p.add(chartCompare("AstSparkline", new Supplier<JComponent>() {
             public JComponent get() {
                 AstSparkline s = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);
@@ -1037,12 +1326,45 @@ public final class ChartPages {
             }
         });
         refreshControlInfo(cc, info);
+        // ---- 固定控制限（W16-T3）：setControlLimitsFixed(12.72, 12.86, 12.58) 三参精确生效
+        //      ——判异 σ=(UCL−CL)/3 反推、限不随 appendSample 滚动重算（「限固定、数据滚动」）；
+        //      clearControlLimitsFixed() 恢复派生。仅 I 模式（本页未设子组——合法）
+        final JLabel fixedEcho = lbl(controlLimitsText(cc));
+        final AstSwitch fixedLimits = new AstSwitch();
+        fixedLimits.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (fixedLimits.isSelected()) cc.setControlLimitsFixed(12.72d, 12.86d, 12.58d);
+                else cc.clearControlLimitsFixed();
+                fixedEcho.setText(controlLimitsText(cc));
+                refreshControlInfo(cc, info);
+            }
+        });
+        // ---- 违例快照监听（W16-T3 A5 弱引用多播）：appendSample/setSamples 判异后派发
+        //      违例索引快照（其余判异重算入口不派发）。「追加样本」按钮现场派发——12.65 落
+        //      固定限 LCL 12.58 之上不越 R1，看快照随数据滚动更新；初值读当前判异
+        //      （注册不派发——派发时机钉在两个数据入口） ----
+        final JLabel violEcho = lbl(AstMessages.getFmt("demo.chart.control.w16-viol-echo",
+                Integer.valueOf(cc.getViolations().size())));
+        final Consumer<List<Integer>> onViolations = new Consumer<List<Integer>>() {
+            public void accept(List<Integer> snap) {
+                violEcho.setText(AstMessages.getFmt("demo.chart.control.w16-viol-echo", snap.size()));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        cc.putClientProperty("demo.a5.ccViolation", onViolations);
+        cc.addViolationListener(onViolations);
+        final AstButton appendSampleBtn = new AstButton(AstMessages.get("demo.chart.control.w16-append"), AstButton.Type.PRIMARY, false);
+        appendSampleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { cc.appendSample(12.65d); }
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.control.section")));
         p.add(row(null, fixed(cc, CHART_W, CHART_H)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstControlChart", cc),
                 lbl(AstMessages.get("demo.chart.control.mr")), mr, lbl(AstMessages.get("demo.chart.control.rules")), rules, customBtn));
         p.add(row(null, info));
+        p.add(row(AstMessages.get("demo.chart.w16"), lbl(AstMessages.get("demo.chart.control.w16-fixed")), fixedLimits,
+                fixedEcho, appendSampleBtn, violEcho, lbl(AstMessages.get("demo.chart.control.w16-hint"))));
         p.add(chartCompare("AstControlChart", new Supplier<JComponent>() {
             public JComponent get() { return newControlChart(); }
         }, 440, 260));
@@ -1053,6 +1375,12 @@ public final class ChartPages {
         String cap = cc.getCapabilitySummary();
         info.setText(AstMessages.getFmt("demo.chart.control.info", cc.getViolations().size(),
                 cap.isEmpty() ? "" : AstMessages.getFmt("demo.chart.control.cap", cap)));
+    }
+    /** 控制限三参回显（W16-T5）：getControlLimits 单源（固定限生效回传固定值）。 */
+    private static String controlLimitsText(AstControlChart cc) {
+        double[] lm = cc.getControlLimits();
+        return lm == null ? "-" : AstMessages.getFmt("demo.chart.control.w16-fixed-echo",
+                Double.valueOf(lm[0]), Double.valueOf(lm[1]), Double.valueOf(lm[2]));
     }
     private static JComponent demoParetoChart() {
         final AstParetoChart pareto = newParetoChart();
@@ -1295,6 +1623,10 @@ public final class ChartPages {
     }
     /** 3 类目五数 + 各 1-2 异常点（异常点在须线之外，验证空心圆绘制）。 */
     private static AstBoxPlotChart newBoxPlotChart() {
+        return new AstBoxPlotChart(newBoxPlotData());
+    }
+    /** 箱线数据工厂（W16-T5 从 newBoxPlotChart 抽出——页面与换数据实景共用）。 */
+    private static BoxPlotData newBoxPlotData() {
         BoxPlotData d = new BoxPlotData();
         d.add(AstMessages.get("demo.chart.group-a"), 60, 70, 78, 85, 95);
         d.addOutlier(AstMessages.get("demo.chart.group-a"), 52);
@@ -1303,7 +1635,7 @@ public final class ChartPages {
         d.addOutlier(AstMessages.get("demo.chart.group-b"), 45);
         d.add(AstMessages.get("demo.chart.group-c"), 62, 71, 76, 83, 92);
         d.addOutlier(AstMessages.get("demo.chart.group-c"), 99);
-        return new AstBoxPlotChart(d);
+        return d;
     }
     private static AstHeatmap newHeatmap() {
         HeatmapData d = new HeatmapData(
@@ -1336,6 +1668,10 @@ public final class ChartPages {
     }
     /** 能量流三列样本：源 2（火电/水电）→ 中 1（电网）→ 目标 2（工业/民用）。 */
     private static AstSankey newSankey() {
+        return new AstSankey(newSankeyData());
+    }
+    /** 桑基数据工厂（W16-T5 从 newSankey 抽出——页面持引用演示数据变更自动重排）。 */
+    private static SankeyData newSankeyData() {
         SankeyData d = new SankeyData();
         d.addNode(AstMessages.get("demo.chart.thermal"));
         d.addNode(AstMessages.get("demo.chart.hydro"));
@@ -1346,7 +1682,7 @@ public final class ChartPages {
         d.addLink(AstMessages.get("demo.chart.hydro"), AstMessages.get("demo.chart.grid"), 40);
         d.addLink(AstMessages.get("demo.chart.grid"), AstMessages.get("demo.chart.industry"), 55);
         d.addLink(AstMessages.get("demo.chart.grid"), AstMessages.get("demo.chart.residential"), 45);
-        return new AstSankey(d);
+        return d;
     }
     /**
      * SPC 控制图样本：OP40 孔径 24 件抽检（mm）——第 5-8 点爬升触发 Nelson R3（6 点单调

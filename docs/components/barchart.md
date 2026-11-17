@@ -114,3 +114,25 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 值域钉死（W16 轴范围族）
+
+`setYRange(double min, double max)`——值轴域**精确**钉死为 `[min, max]`：「YRange」=
+值域语义（horizontal 模式值轴是 X，本方法同样锚该值轴）。取代派生全程（含 0 基线、堆叠
+pos/neg 累计与参考线折叠）；**钉死域与 niceTicks = 精确**——比例尺域恰为 `[min, max]`
+不复对 nice 首末刻度（钉死 [0,47] 时值 47 柱顶贴绘图区顶，而非对齐刻度末档 50 处）；
+域外柱按比例尺钳制贴边渲染。只锚主轴（副轴独立派生域不涉）。
+`setAutoRange()`——清除钉死恢复 auto 派生（**本族唯一带解除口的组件**；Line/Scatter
+钉死随实例生命周期持续，无解除口）。min/max 非有限值或 min ≥ max 抛 IAE。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstBarChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("一月", "二月", "三月"));
+data.addSeries(new Series("收入", 10, 30, 20));
+AstBarChart chart = new AstBarChart(data);
+chart.setYRange(0, 50);    // 值轴域精确 [0,50]——不复对 nice，值 50 柱顶贴绘图区顶
+chart.setAutoRange();      // 恢复派生（含 0 基线的既有口径）
+```

@@ -49,3 +49,28 @@ final java.util.function.Consumer<Integer> onStage = new java.util.function.Cons
 };
 funnel.addStageClickListener(onStage);   // onStage 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 组件级色板覆写（W16）
+
+`setPalette(Color...)`——组件级色板覆写（本组件不继承 `AstChart`、无基类口，自建）：
+槽位 = 绘制段序，超槽位循环取模同默认表；null/空参清除；元素 null 表示该槽回落主题默认
+表。**主题切换后覆写仍生效**（`onThemeUpdated` 只重解析主题默认表，覆写字段不动，null 槽
+随新主题回落新默认表）；优先级叙事对齐 `AstChart` 基类口径：数据级 > 组件级（本方法）>
+主题默认表。`clearPalette()`——清除覆写恢复主题默认表；`isPaletteOverridden()`——覆写
+是否生效。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstFunnel;
+
+ChartData data = new ChartData(java.util.Arrays.asList("访问", "咨询", "成交"));
+data.addSeries(new Series("转化", 100, 60, 30));
+AstFunnel funnel = new AstFunnel(data);
+funnel.setPalette(new java.awt.Color(0x00A6A6),
+                  new java.awt.Color(0xE6A23C),
+                  new java.awt.Color(0x67C23A));   // 三段逐槽覆写
+funnel.isPaletteOverridden();                      // -> true
+funnel.clearPalette();
+funnel.isPaletteOverridden();                      // -> false（回落主题默认表）
+```

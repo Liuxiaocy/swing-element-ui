@@ -270,3 +270,42 @@ cc.setMaxSamples(120);      // 滚动窗口 120 样本：超窗滑出 + 控制�
 cc.appendSample(12.72);     // SPC 在线采样（Timer 周期推送实景见 demo「实时监控实景」页）
 // cc.appendData("x", 1.0); // 恒抛 UOE——请改用 appendSample(double)
 ```
+
+## 固定控制限与违例监听（W16）
+
+`setControlLimitsFixed(double cl, double ucl, double lcl)`——三参**精确**固定（非 nice
+对齐、非窗口派生）。生效后 I 图控制限**不随** `appendSample`/`setSamples` 的滚动窗口
+rebuild 重算（「限固定、数据滚动」），`getControlLimits()` 回传固定值；判异 σ 口径 =
+**(UCL−CL)/3 反推**（Nelson 规则、自定义规则与 hover 归因同吃反推 σ）。仅 I 模式——
+X̄-R 子组模式调用抛 IAE（fixed 在手时切子组亦 IAE，先 clear）。三参相等（σ 反推 = 0）
+为合法输入，回落既有零变异降级语义（判异空）；不满足 lcl ≤ cl ≤ ucl 或非有限值抛 IAE。
+能力摘要（Cp/Cpk）σ̂ 恒数据派生，MR 副图散布口径仍按窗口派生——fixed 只固定 I 图三线。
+`clearControlLimitsFixed()`——清除恢复派生通道（未设时静默无操作，幂等）。
+`addViolationListener(Consumer<List<Integer>>)`——判异违例索引快照监听：`appendSample`/
+`setSamples` 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；**其余判异重算
+入口不派发**——派发时机钉在两个数据入口）。A5 弱引用注册——匿名 lambda 无外部引用会被
+GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。注销走
+`removeViolationListener`（未注册时无操作）。
+
+```java
+import org.swelement.ui.AstControlChart;
+import java.util.List;
+
+AstControlChart chart = new AstControlChart();
+chart.setSamples(new double[]{
+        12.70, 12.72, 12.69, 12.71, 12.73, 12.74, 12.76, 12.78, 12.80, 12.77,
+        12.75, 12.72, 12.71, 12.70, 12.68, 12.69, 12.71, 12.73, 12.74, 12.72,
+        12.90, 12.71, 12.70, 12.69});
+final java.util.function.Consumer<List<Integer>> onViolations = new java.util.function.Consumer<List<Integer>>() {
+    public void accept(List<Integer> snap) {
+        System.out.println("违例点：" + snap);   // 快照升序（默认 Nelson 全规则下爬升段 2..14 与越 UCL 的 20 并集）
+    }
+};
+chart.addViolationListener(onViolations);   // onViolations 须保持外部引用（A5 弱引用纪律）
+chart.setControlLimitsFixed(12.72, 12.86, 12.58);
+chart.getControlLimits();                   // -> [12.72, 12.86, 12.58]（三参精确）
+chart.appendSample(12.65);                  // 数据滚动（25 样本）——限仍 [12.72, 12.86, 12.58] 不重算
+chart.clearControlLimitsFixed();            // 恢复派生：限随窗口重算
+```
+
+自检：`java -ea -cp out org.swelement.ui.AstControlChart`

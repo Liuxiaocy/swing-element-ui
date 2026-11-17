@@ -865,8 +865,9 @@ public class AstQrCode extends AstDisplayComponent {
      * <b>入参纠错档 + 模式</b>（纯数字/字母数字/字节三模式择优判据与 encode 一致）。
      * <p><b>与 {@link #canEncode} 的口径差（javadoc 写死）</b>：canEncode 恒以容量最宽的
      * L 档判定「是否存在可编码档位」，本方法以<b>入参 EC 档</b>精确判定——同内容两口径可
-     * 不同（如 280 字节：{@code requiredVersion(·, 0)}=11 而
-     * {@code requiredVersion(·, 1)}=−1、canEncode=true）。
+     * 不同（W16-T5 勘误：原例「280 字节 → (·,1)=−1」数值失实——280B 字节模式 M 档实容
+     * v12；−1 案例应为 2953 字节（v40-L 满载）：{@code requiredVersion(·, 0)}=40 而
+     * {@code requiredVersion(·, 1)}=−1、canEncode=true——与自检钉一致）。
      * <p>超容量（v40 该档不容）返回 <b>−1 不抛</b>（查询语义，与 canEncode false 不抛
      * 同族）；content null/空 或 ecLevel 非 0..3 抛 IllegalArgumentException。
      *

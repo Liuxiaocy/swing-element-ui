@@ -1111,7 +1111,18 @@ public final class DataPages {
         cards.add(url);
         cards.add(sn);
         p.add(row(null, cards));
-        p.add(row(null, lbl(AstMessages.get("demo.qrcode.hint"))));
+        // ---- 版本容量查询（W16-T4）：requiredVersion(content, ecLevel) EC 入签名——版本
+        //      容量依赖纠错档+模式；与 canEncode（恒按最宽 L 档判定）的口径差实景：
+        //      同 280 字节内容 L 档 v11 容得下、M 档超容量 −1 而 canEncode 仍 true。
+        //      回显值构建期真跑查询（非写死文案） ----
+        final String urlContent = "https://mes.example.com/lot/LOT-2609-118";
+        final StringBuilder longContent = new StringBuilder();
+        for (int i = 0; i < 280; i++) longContent.append('a');   // 280 字节纯小写（字节模式）
+        JLabel verEcho = lbl(AstMessages.getFmt("demo.qrcode.w16-echo",
+                Integer.valueOf(AstQrCode.requiredVersion(urlContent, 1)),          // M
+                Integer.valueOf(AstQrCode.requiredVersion("SN-20261007-001", 3)),   // H
+                Integer.valueOf(AstQrCode.requiredVersion(longContent.toString(), 1)))); // M：280B 超容量 −1
+        p.add(row(null, verEcho, lbl(AstMessages.get("demo.qrcode.hint"))));
         return p;
     }
     /** 工单列表页（AstListPage 模板实景）：AstGrid 筛选 + 工具行 + 5 列工单表 + bind 真实翻页。 */

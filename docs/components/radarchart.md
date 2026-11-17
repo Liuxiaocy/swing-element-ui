@@ -65,3 +65,25 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 radar.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 分维值域上界（W16）
+
+`setMax(int dim, double max)`——仅锁定第 `dim` 维的值域上界，其余维度不受影响。
+**覆盖语义（显式优先三级）**：分维显式（本方法）> 全局锁定（`setMax(double)`）> 按数据
+自适应 nice——该维设过分维值后全局与自适应均被覆盖；`clearMax(int dim)` 恢复该维回落
+全局/自适应（`clearMax()` 无参版清全局，两通道互不牵连）。校验对齐全局版：NaN/≤0/±∞
+抛 IAE；dim 越界（负数，或数据在位时 ≥ 类目数）抛 IndexOutOfBoundsException（dim 与值
+同时非法先报 dim）；失败不改任何状态。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstRadarChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("产品", "价格", "服务", "速度"));
+data.addSeries(new Series("A", 90, 75, 85, 80));
+AstRadarChart chart = new AstRadarChart(data);
+chart.setMax(100);         // 全局锁定各维上界 100
+chart.setMax(0, 60);       // 仅第 0 维（产品）上界 60——显式优先级覆盖全局
+chart.clearMax(0);         // 第 0 维回落全局 100
+```

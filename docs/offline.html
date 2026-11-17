@@ -2644,7 +2644,24 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中柱：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>值域钉死（W16 轴范围族）</h2>
+<p><code>setYRange(double min, double max)</code>——值轴域<strong>精确</strong>钉死为 <code>[min, max]</code>：「YRange」=</p>
+<p>值域语义（horizontal 模式值轴是 X，本方法同样锚该值轴）。取代派生全程（含 0 基线、堆叠</p>
+<p>pos/neg 累计与参考线折叠）；<strong>钉死域与 niceTicks = 精确</strong>——比例尺域恰为 <code>[min, max]</code></p>
+<p>不复对 nice 首末刻度（钉死 [0,47] 时值 47 柱顶贴绘图区顶，而非对齐刻度末档 50 处）；</p>
+<p>域外柱按比例尺钳制贴边渲染。只锚主轴（副轴独立派生域不涉）。</p>
+<p><code>setAutoRange()</code>——清除钉死恢复 auto 派生（<strong>本族唯一带解除口的组件</strong>；Line/Scatter</p>
+<p>钉死随实例生命周期持续，无解除口）。min/max 非有限值或 min ≥ max 抛 IAE。</p>
+<pre><code>import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstBarChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("一月", "二月", "三月"));
+data.addSeries(new Series("收入", 10, 30, 20));
+AstBarChart chart = new AstBarChart(data);
+chart.setYRange(0, 50);    // 值轴域精确 [0,50]——不复对 nice，值 50 柱顶贴绘图区顶
+chart.setAutoRange();      // 恢复派生（含 0 基线的既有口径）</code></pre></div>
 <div class="page" id="page_components_barcode"><h1>Barcode 条码</h1>
 <p>Code 128-B 一维码的生成与展示（批二十六）：设备铭牌、批次标签、追溯码——与</p>
 <p><a href="scanfield.md">ScanField</a>（扫码输入）<strong>一扫一显成对</strong>，扫码侧收码入账、条码侧</p>
@@ -2885,7 +2902,27 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中箱组 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>样本组压缩（W16）</h2>
+<p><code>static BoxPlotData fromSamples(String category, double[] samples)</code>——样本组工厂：对样本</p>
+<p>（防御拷贝后）升序排序，按 <strong>Tukey 四分位（hinges）</strong>压缩为单类目五数箱线装入新建数据集</p>
+<p>返回。<code>addSampleGroup(String, double[])</code>——同口径压缩入箱（可累计多组）。分位口径：</p>
+<p>median = 全体中位数（偶数 n 取中间两值均值）；奇数 n 中位数归入两半（Q1/Q3 = 各半的</p>
+<p>中位数）、偶数 n 对半切分。<strong>1.5·IQR 自动异常点</strong>：IQR = Q3 − Q1，样本低于 Q1 − 1.5·IQR</p>
+<p>或高于 Q3 + 1.5·IQR 者进 outliers（升序）；五数 min/max 取<strong>栅栏内（非异常）样本</strong>的</p>
+<p>极值（经典箱线须尖口径）。整组恰通知一次；category null/重复、samples null/空或含</p>
+<p>NaN/±∞ 抛 IAE。</p>
+<pre><code>import org.swelement.chart.BoxPlotData;
+
+BoxPlotData data = BoxPlotData.fromSamples("样本组",
+        new double[]{52, 60, 65, 70, 72, 75, 78, 85, 102});
+BoxPlotData.BoxItem it = data.getItem(0);
+it.getMin();      // -&gt; 52.0（须尖取栅栏内极值）
+it.getQ1();       // -&gt; 65.0（Tukey hinges：下半含中位）
+it.getMedian();   // -&gt; 72.0
+it.getQ3();       // -&gt; 78.0
+it.getMax();      // -&gt; 85.0（原始 max 102 为异常点不作须尖）
+it.getOutliers(); // -&gt; [102.0]（&gt; Q3 + 1.5·IQR = 97.5 自动检出）</code></pre></div>
 <div class="page" id="page_components_breadcrumb"><h1>Breadcrumb 面包屑</h1>
 <p>显示当前页面的路径，并支持回到任意上级页面。</p>
 <h2>基本用法</h2>
@@ -3285,7 +3322,24 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中 K 线：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>K 线滚动窗口（W16）</h2>
+<p><code>CandleData.append(Candle)</code>——追加一根 K 线并<strong>同步追加</strong>一个自动类目名（`"K" + 追加前</p>
+<p>类目数 + 1`，1 起序）：candles 与 categories <strong>同步各 +1</strong>（每根 K 线恰对应本次新增类目，</p>
+<p>两列表长度耦合契约），成功后通知一次（组件重绘）。<code>removeOldest()</code>——移除最旧一根 K 线</p>
+<p>并<strong>同步移除</strong>首个类目名（头部同步各 −1，<code>append</code> 的逆操作）；无 K 线时 no-op（不动、</p>
+<p>不通知）。null K 线抛 IAE。</p>
+<pre><code>import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
+
+CandleData data = new CandleData(java.util.Arrays.asList("d1"));
+data.add(new Candle(100, 104, 98, 103));
+data.append(new Candle(103, 106, 101, 105));
+data.size();                        // -&gt; 2
+data.getCategories();               // -&gt; [d1, K2]（append 同步追加自动类目名）
+data.removeOldest();
+data.size();                        // -&gt; 1（首根 K 线与其类目一并滑出）
+data.getCategories();               // -&gt; [K2]</code></pre></div>
 <div class="page" id="page_components_card"><h1>Card 卡片</h1>
 <p>带标题栏、边框与阴影的信息卡片容器，用于信息展示和内容组织。</p>
 <h2>基本用法</h2>
@@ -4711,7 +4765,40 @@ AstControlChart cc = new AstControlChart();
 cc.setSamples(new double[]{12.70, 12.72, 12.69, 12.71, 12.73});
 cc.setMaxSamples(120);      // 滚动窗口 120 样本：超窗滑出 + 控制限按窗口重算
 cc.appendSample(12.72);     // SPC 在线采样（Timer 周期推送实景见 demo「实时监控实景」页）
-// cc.appendData("x", 1.0); // 恒抛 UOE——请改用 appendSample(double)</code></pre></div>
+// cc.appendData("x", 1.0); // 恒抛 UOE——请改用 appendSample(double)</code></pre>
+<h2>固定控制限与违例监听（W16）</h2>
+<p><code>setControlLimitsFixed(double cl, double ucl, double lcl)</code>——三参<strong>精确</strong>固定（非 nice</p>
+<p>对齐、非窗口派生）。生效后 I 图控制限<strong>不随</strong> <code>appendSample</code>/<code>setSamples</code> 的滚动窗口</p>
+<p>rebuild 重算（「限固定、数据滚动」），<code>getControlLimits()</code> 回传固定值；判异 σ 口径 =</p>
+<p><strong>(UCL−CL)/3 反推</strong>（Nelson 规则、自定义规则与 hover 归因同吃反推 σ）。仅 I 模式——</p>
+<p>X̄-R 子组模式调用抛 IAE（fixed 在手时切子组亦 IAE，先 clear）。三参相等（σ 反推 = 0）</p>
+<p>为合法输入，回落既有零变异降级语义（判异空）；不满足 lcl ≤ cl ≤ ucl 或非有限值抛 IAE。</p>
+<p>能力摘要（Cp/Cpk）σ̂ 恒数据派生，MR 副图散布口径仍按窗口派生——fixed 只固定 I 图三线。</p>
+<p><code>clearControlLimitsFixed()</code>——清除恢复派生通道（未设时静默无操作，幂等）。</p>
+<p><code>addViolationListener(Consumer&lt;List&lt;Integer&gt;&gt;)</code>——判异违例索引快照监听：<code>appendSample</code>/</p>
+<p><code>setSamples</code> 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；**其余判异重算</p>
+<p>入口不派发**——派发时机钉在两个数据入口）。A5 弱引用注册——匿名 lambda 无外部引用会被</p>
+<p>GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。注销走</p>
+<p><code>removeViolationListener</code>（未注册时无操作）。</p>
+<pre><code>import org.swelement.ui.AstControlChart;
+import java.util.List;
+
+AstControlChart chart = new AstControlChart();
+chart.setSamples(new double[]{
+        12.70, 12.72, 12.69, 12.71, 12.73, 12.74, 12.76, 12.78, 12.80, 12.77,
+        12.75, 12.72, 12.71, 12.70, 12.68, 12.69, 12.71, 12.73, 12.74, 12.72,
+        12.90, 12.71, 12.70, 12.69});
+final java.util.function.Consumer&lt;List&lt;Integer&gt;&gt; onViolations = new java.util.function.Consumer&lt;List&lt;Integer&gt;&gt;() {
+    public void accept(List&lt;Integer&gt; snap) {
+        System.out.println("违例点：" + snap);   // 快照升序（默认 Nelson 全规则下爬升段 2..14 与越 UCL 的 20 并集）
+    }
+};
+chart.addViolationListener(onViolations);   // onViolations 须保持外部引用（A5 弱引用纪律）
+chart.setControlLimitsFixed(12.72, 12.86, 12.58);
+chart.getControlLimits();                   // -&gt; [12.72, 12.86, 12.58]（三参精确）
+chart.appendSample(12.65);                  // 数据滚动（25 样本）——限仍 [12.72, 12.86, 12.58] 不重算
+chart.clearControlLimitsFixed();            // 恢复派生：限随窗口重算</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstControlChart</code></p></div>
 <div class="page" id="page_components_crudpage"><h1>CrudPage 增删改查页</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：在四槽列表页 <code>AstListPage</code></p>
 <p>（布局本职：filter / toolbar / table / pagination）之上向上生长的**三通道 CRUD</p>
@@ -6709,7 +6796,27 @@ final java.util.function.Consumer&lt;Integer&gt; onStage = new java.util.functio
         System.out.println("命中漏斗段 " + stage);
     }
 };
-funnel.addStageClickListener(onStage);   // onStage 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+funnel.addStageClickListener(onStage);   // onStage 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>组件级色板覆写（W16）</h2>
+<p><code>setPalette(Color...)</code>——组件级色板覆写（本组件不继承 <code>AstChart</code>、无基类口，自建）：</p>
+<p>槽位 = 绘制段序，超槽位循环取模同默认表；null/空参清除；元素 null 表示该槽回落主题默认</p>
+<p>表。<strong>主题切换后覆写仍生效</strong>（<code>onThemeUpdated</code> 只重解析主题默认表，覆写字段不动，null 槽</p>
+<p>随新主题回落新默认表）；优先级叙事对齐 <code>AstChart</code> 基类口径：数据级 &gt; 组件级（本方法）&gt;</p>
+<p>主题默认表。<code>clearPalette()</code>——清除覆写恢复主题默认表；<code>isPaletteOverridden()</code>——覆写</p>
+<p>是否生效。</p>
+<pre><code>import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstFunnel;
+
+ChartData data = new ChartData(java.util.Arrays.asList("访问", "咨询", "成交"));
+data.addSeries(new Series("转化", 100, 60, 30));
+AstFunnel funnel = new AstFunnel(data);
+funnel.setPalette(new java.awt.Color(0x00A6A6),
+                  new java.awt.Color(0xE6A23C),
+                  new java.awt.Color(0x67C23A));   // 三段逐槽覆写
+funnel.isPaletteOverridden();                      // -&gt; true
+funnel.clearPalette();
+funnel.isPaletteOverridden();                      // -&gt; false（回落主题默认表）</code></pre></div>
 <div class="page" id="page_components_gantt"><h1>Gantt 甘特图</h1>
 <p>设备排程/工单工序的甘特视图：左侧资源行标签列 + 顶部时间轴 + 状态色块条 +</p>
 <p>当前线 + 条悬停气泡 + <strong>拖拽调度</strong>（<code>setDragEnabled(true)</code> 开启——默认关闭保持只读；</p>
@@ -7127,7 +7234,34 @@ HeatmapData d = new HeatmapData(Arrays.asList("周一", "周二"),
         Arrays.asList("早班", "中班"), new double[][]{{3, 8}, {7, 2}});
 AstHeatmap heat = new AstHeatmap(d, LinearColorScale.blueGreenRed());
 heat.setValue(0, 1, 12.5);             // 单格 8 → 12.5：色阶按新极值重归一
-heat.setValue(1, 0, Double.NaN);       // NaN = 置空格（不画不命中）</code></pre></div>
+heat.setValue(1, 0, Double.NaN);       // NaN = 置空格（不画不命中）</code></pre>
+<h2>固定值域与值格式化器（W16）</h2>
+<p><code>setValueRange(double min, double max)</code>——锁定着色归一域为 <code>[min, max]</code>：单元格着色与</p>
+<p>右侧色条 min/max 标注<strong>同源</strong>走 <code>getRangeMin()</code>/<code>getRangeMax()</code>（固定域下色条标注显示</p>
+<p>固定域两端而非数据极值）；域外值归一分钳 [0,1]（不外溢色阶端点）。<code>clearValueRange()</code></p>
+<p>恢复按 [数据 min, 数据 max] 归一；<code>isValueRangeFixed()</code>——固定域是否生效。</p>
+<p><code>setValueFormatter(DoubleFunction&lt;String&gt;)</code>——值格式化器（<code>AstGauge.setValueFormatter</code></p>
+<p>同款口径）：作用于 hover 单元格 tooltip 值与色条 min/max 标注<strong>两处</strong>（同一 <code>formatValue</code></p>
+<p>单源）；null 清除回落默认 <code>String.valueOf</code>。NaN/±∞ 或 max ≤ min 抛 IAE。</p>
+<pre><code>import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.ui.AstHeatmap;
+
+HeatmapData data = new HeatmapData(
+        java.util.Arrays.asList("一", "二"), java.util.Arrays.asList("A", "B"),
+        new double[][]{{5, 12}, {9, 16}});
+AstHeatmap heat = new AstHeatmap(data, LinearColorScale.blueGreenRed());
+heat.setValueRange(0, 24);
+heat.getRangeMin();   // -&gt; 0.0（固定域下界——色条标注同源）
+heat.getRangeMax();   // -&gt; 24.0
+heat.clearValueRange();
+heat.getRangeMin();   // -&gt; 5.0（回落数据 min）
+heat.getRangeMax();   // -&gt; 16.0（回落数据 max）
+heat.setValueFormatter(new java.util.function.DoubleFunction&lt;String&gt;() {
+    public String apply(double v) { return "值 " + (int) v; }
+});
+heat.getValueFormatter().apply(12.7);   // -&gt; "值 12"（tooltip 与色条标注同走此路）
+heat.setValueFormatter(null);           // 回落 String.valueOf</code></pre></div>
 <div class="page" id="page_components_icon"><h1>Icon 图标</h1>
 <p>矢量图标组件：112 种自绘线稿图标（线宽随尺寸缩放），实现 <code>javax.swing.Icon</code> 可直接用于 JLabel / JButton 等组件，另提供零实例的静态绘制入口。</p>
 <h2>基本用法</h2>
@@ -7831,7 +7965,27 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中折点：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>轴域钉死（W16 轴范围族）</h2>
+<p><code>setXRange(double min, double max)</code>——X 轴窗口<strong>精确</strong>钉死为 <code>[min, max)</code>（类目指数单位，</p>
+<p>排他）。<strong>钉死域为 dataZoom 分数基准</strong>：缩放窗口 = 钉死域起点 + 分数 × 钉死域宽度（先设</p>
+<p>范围后开 zoom 语义自洽；关闭 zoom 不清窗口状态）；窗外类目不绘线、不绘标签、不参与</p>
+<p>hover/刷选；min/max 超出类目范围时钳到 [0, 类目数]（完全越界为空窗，渲染与交互安全）。</p>
+<p><code>setYRange(double min, double max)</code>——主轴值域<strong>精确</strong>钉死 <code>[min, max]</code>（取代极值统计、</p>
+<p>参考线折叠与 ±8% padding；<strong>钉死域与 niceTicks = 精确</strong>不复对首末刻度；Y 仅主轴，副轴</p>
+<p>独立派生域不涉）。两口均无解除门面——钉死随实例生命周期持续，恢复 auto 派生请新建实例</p>
+<p>（Bar 同族以 <code>setAutoRange()</code> 解除；解除口已登记长尾候选）。非有限值或 min ≥ max 抛 IAE。</p>
+<pre><code>import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstLineChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList(
+        "一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月"));
+data.addSeries(new Series("销量", 82, 78, 90, 86, 95, 102, 118, 112, 96, 88));
+AstLineChart chart = new AstLineChart(data);
+chart.setXRange(4, 9);     // X 窗口精确 [4,9)——仅五月..九月带位（dataZoom 分数以此为基准）
+chart.setYRange(0, 150);   // 值域精确 [0,150]——不复对 nice 首末刻度
+// 无解除口：恢复 auto 派生请新建实例（钉死随实例生命周期持续）</code></pre></div>
 <div class="page" id="page_components_loading"><h1>Loading 加载</h1>
 <p>全局加载遮罩：12 段弧线旋转指示器（Element UI 经典环形进度，约 1s 一圈）+ 可选文字</p>
 <p>提示。两种模式：WRAP 包裹任意 JComponent 并在其上铺遮罩；FULLSCREEN 作为 JFrame 的</p>
@@ -8882,7 +9036,31 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中扇区：" + e.getCategory());   // 系列槽恒 -1（单系列）
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>切片显隐与持久高亮（W16）</h2>
+<p><code>setSliceVisible(int, boolean)</code> / <code>isSliceVisible(int)</code>——类目扇区显隐的<strong>公开门面</strong>：</p>
+<p>与图例点击 / 标签点击<strong>同一状态源</strong>（<code>itemVisible</code> BitSet 单源，渲染/图例/标签三源恒一致），</p>
+<p>生效时同样驱动图例 alpha 过渡。幂等（设为当前可见性无操作）；「至少一个可见」守卫沿用——</p>
+<p>隐藏唯一可见项被<strong>静默忽略</strong>（与图例点击同口径，不抛异常）；无数据 / 索引越界静默忽略，</p>
+<p><code>isSliceVisible</code> 越界回 true（BitSet「未设置位 = 可见」默认语义）。</p>
+<p><code>setHighlightedSlice(int)</code>——hover 之外的<strong>持久高亮态</strong>：视觉沿用 hover 的沿角平分线外扩</p>
+<p>语言但为静态全量；<strong>高亮优先于 hover</strong>（悬停其他切片时高亮切片保持外扩，两者并存互不</p>
+<p>压制；悬停高亮切片自身取静态全量、不叠加过渡）；高亮不影响 hover 定位与 tooltip；</p>
+<p><code>-1</code> 为规范清除值（其他负值等价清除）。</p>
+<pre><code>import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstPieChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("A", "B", "C"));
+data.addSeries(new Series("V", 40, 30, 30));
+AstPieChart chart = new AstPieChart(data);
+chart.setSliceVisible(0, false);
+chart.isSliceVisible(0);          // -&gt; false（切片 A 隐藏，图例同步变暗）
+chart.setSliceVisible(0, true);
+chart.isSliceVisible(0);          // -&gt; true
+chart.setHighlightedSlice(2);     // 切片 C 持久外扩高亮（优先于 hover）
+chart.setHighlightedSlice(-1);    // 清除高亮</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstPieChart</code></p></div>
 <div class="page" id="page_components_popconfirm"><h1>Popconfirm 气泡确认框</h1>
 <p>点击触发件弹出带【取消】【确定】两钮的小卡片，确认后才执行危险操作（表格行删除、</p>
 <p>废弃单据等）。比 <a href="dialog.md">Dialog</a> 轻（非模态、不打断上下文），比「点了就删」安全；</p>
@@ -9225,7 +9403,25 @@ boolean huge = AstQrCode.canEncode(hugeText.toString());     // → false（超 
 <li><strong>反色码</strong>（深色主题）见绘制节——打印以浅色宿主为准；</li>
 <li>旋转不做。</li>
 </ul>
-<p>自检：<code>java -ea -cp out org.swelement.ui.AstQrCode</code></p></div>
+<p>自检：<code>java -ea -cp out org.swelement.ui.AstQrCode</code></p>
+<h2>版本容量查询（W16）</h2>
+<p><code>static requiredVersion(String content, int ecLevel)</code>——按 <code>encode</code> 同款「版本容量搜索</p>
+<p>循环」（v1..40 逐档容量拟合）返回容纳内容的<strong>最小版本</strong>（1..40），版本容量依赖**入参</p>
+<p>纠错档 + 模式**（纯数字/字母数字/字节三模式择优判据与 encode 一致）。</p>
+<p><strong>与 <code>canEncode</code> 的口径差</strong>：canEncode 恒以容量最宽的 L 档判定「是否存在可编码档位」，</p>
+<p>本方法以<strong>入参 EC 档</strong>精确判定——同内容两口径可不同（2953 字节 v40-L 满载：</p>
+<p><code>requiredVersion(·, 0)</code>=40 而 <code>requiredVersion(·, 1)</code>=−1、canEncode=true）。</p>
+<p>超容量返回 <strong>−1 不抛</strong>（查询语义）；content null/空 或 ecLevel 非 0..3（<code>EcLevel</code></p>
+<p>ordinal）抛 IAE。</p>
+<pre><code>import org.swelement.ui.AstQrCode;
+
+AstQrCode.requiredVersion("https://mes.example.com/lot/LOT-2609-118", 1);   // -&gt; 3（39B·M 档 → v3）
+AstQrCode.requiredVersion("SN-20261007-001", 3);                            // -&gt; 2（15B·H 档 → v2）
+AstQrCode.requiredVersion("0123456789", 3);                                 // -&gt; 1（纯数字走数字模式，容量更宽）
+StringBuilder b280 = new StringBuilder();
+for (int i = 0; i &lt; 280; i++) b280.append('x');
+AstQrCode.requiredVersion(b280.toString(), 0);   // -&gt; 11（280B·L 档）
+AstQrCode.requiredVersion(b280.toString(), 1);   // -&gt; 12（同内容 M 档容量更紧 → 版本升档）</code></pre></div>
 <div class="page" id="page_components_radarchart"><h1>RadarChart 雷达图</h1>
 <p>N 维等角雷达（N≥3），数据复用 ChartData（类目=维度、系列=对象）；同心多边形网格</p>
 <p>（borderBase 一档深灰，比轴线更明显）、入场生长、数据过渡、hover 维度提示与图例显隐；</p>
@@ -9284,7 +9480,24 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中维度 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-radar.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+radar.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>分维值域上界（W16）</h2>
+<p><code>setMax(int dim, double max)</code>——仅锁定第 <code>dim</code> 维的值域上界，其余维度不受影响。</p>
+<p><strong>覆盖语义（显式优先三级）</strong>：分维显式（本方法）&gt; 全局锁定（<code>setMax(double)</code>）&gt; 按数据</p>
+<p>自适应 nice——该维设过分维值后全局与自适应均被覆盖；<code>clearMax(int dim)</code> 恢复该维回落</p>
+<p>全局/自适应（<code>clearMax()</code> 无参版清全局，两通道互不牵连）。校验对齐全局版：NaN/≤0/±∞</p>
+<p>抛 IAE；dim 越界（负数，或数据在位时 ≥ 类目数）抛 IndexOutOfBoundsException（dim 与值</p>
+<p>同时非法先报 dim）；失败不改任何状态。</p>
+<pre><code>import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstRadarChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList("产品", "价格", "服务", "速度"));
+data.addSeries(new Series("A", 90, 75, 85, 80));
+AstRadarChart chart = new AstRadarChart(data);
+chart.setMax(100);         // 全局锁定各维上界 100
+chart.setMax(0, 60);       // 仅第 0 维（产品）上界 60——显式优先级覆盖全局
+chart.clearMax(0);         // 第 0 维回落全局 100</code></pre></div>
 <div class="page" id="page_components_radio"><h1>Radio 单选框</h1>
 <p>一组备选项中进行单选。</p>
 <h2>基本用法</h2>
@@ -9710,7 +9923,24 @@ final java.util.function.Consumer&lt;SankeyData.Link&gt; onLink =
         System.out.println("命中连线：" + link.getSrc() + " → " + link.getDst());
     }
 };
-sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>数据变更自动重排与 refresh（W16）</h2>
+<p>构造即订阅 <code>SankeyData.addListener</code>——数据 <code>addNode</code>/<code>addLink</code> 等变更后<strong>自动重排</strong>：</p>
+<p>惰性失效布局缓存 + <strong>单次 repaint 合并去抖</strong>（连续多变异合并为一帧重排，免调用方逐次</p>
+<p>手动 <code>refresh</code>）。<code>refresh()</code>——手动立即重排口：清布局/缎带缓存与 hover 命中态并重绘，</p>
+<p><strong>不经去抖窗口</strong>（调用后恰一次 repaint）。重排后 W6 点击/hover **命中态随新布局同步</p>
+<p>重建**（lastLayout 单点重登——点击命中测试防陈旧布局窗口）。</p>
+<pre><code>import org.swelement.chart.SankeyData;
+import org.swelement.ui.AstSankey;
+
+SankeyData data = new SankeyData();
+data.addNode("火电");
+data.addNode("电网");
+data.addLink("火电", "电网", 60);
+AstSankey chart = new AstSankey(data);   // 构造即订阅——自动重排生效
+data.addNode("储能");                     // 数据变更 → 惰性失效 + 合并去抖单次重排
+data.addLink("电网", "储能", 20);         // 与上一变异合并为一次 repaint
+chart.refresh();                          // 可选：手动立即重排（不经去抖窗口）</code></pre></div>
 <div class="page" id="page_components_scanfield"><h1>ScanField 扫码输入框</h1>
 <p>扫码枪（键盘仿真：快速字符流 + Enter 结尾）的车间级输入框（P2-E）：连续作业</p>
 <p><strong>零额外点击</strong>、同码误扫<strong>去重</strong>、空码<strong>视觉反馈</strong>——批次绑定、工位报工的核心交互。</p>
@@ -9901,7 +10131,34 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中点：系列内序 " + e.getCategory() + " · 系列绝对序 " + e.getSeries());
     }
 };
-scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>轴域钉死与实时流/显隐门面（W16）</h2>
+<p><code>setXRange(double, double)</code> / <code>setYRange(double, double)</code>——X/Y 域<strong>精确</strong>钉死（数据坐标</p>
+<p>单位，取代可见点极值派生；Y 仅主轴；无解除口，恢复 auto 请新建实例）。钉死域外点不绘制、</p>
+<p>不命中、不参与刷选（dataZoom 窗口过滤同源既有口径）。</p>
+<p><code>appendPoint(int series, double x, double y)</code>——向指定系列追加一个数据点（实时流门面）：</p>
+<p>走 <code>XYSeries</code> 点集写入通道并<strong>触发 <code>XYChartData</code> 变更通知</strong>——tween 入场（新点直接落</p>
+<p>终值）与重绘免调用方手动 <code>fireChanged()</code>；非有限值按既有口径跳过绘制与命中；dataZoom</p>
+<p>窗口外新点不绘制/不命中。系列越界抛 IndexOutOfBoundsException。</p>
+<p><code>setXYSeriesVisible(int idx, boolean visible)</code>——XY 系列显隐<strong>纯门面</strong>：直写</p>
+<p><code>XYSeries.setVisible</code> 状态源，渲染/命中/图例全链过滤；<strong>无「至少一个可见」守卫</strong></p>
+<p>（图例点击通道保留守卫）。</p>
+<p><strong>行为变化（随 W16 CHANGELOG 声明）</strong>：基类 <code>setSeriesVisible</code> 对散点恒抛</p>
+<p><code>no chart data</code>（散点走 XYChartData、基类 data 恒 null）——本门面使组件级系列显隐对</p>
+<p>散点可用。</p>
+<pre><code>import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+import org.swelement.ui.AstScatterChart;
+
+XYChartData data = new XYChartData();
+data.addXYSeries(new XYSeries("A", new double[]{10, 20}, new double[]{25, 40}, new double[]{40, 15}));
+AstScatterChart chart = new AstScatterChart(data);
+chart.appendPoint(0, 45, 30);
+chart.getXYData().getXYSeries().get(0).getPoints().size();   // -&gt; 4（追加点已入点集并触发重绘）
+chart.setXYSeriesVisible(0, false);
+chart.getXYData().getXYSeries().get(0).isVisible();          // -&gt; false（渲染/命中/图例全链隐藏）
+chart.setXYSeriesVisible(0, true);                           // 恢复显示
+chart.setXRange(5, 40);                                      // X 域精确钉死（无解除口）</code></pre></div>
 <div class="page" id="page_components_scheduleboard"><h1>ScheduleBoard 排产看板</h1>
 <p>产线 × 时段的工单排布网格（批二十八，新场景）：统计头（四状态计数）+ 产线行</p>
 <p>（行名 + 行负载 + 时段槽位列，槽内工单卡：状态 tag / 单号 / 产品 / 数量进度）+</p>
@@ -10768,7 +11025,23 @@ table.setColumnRenderer("趋势", new DefaultTableCellRenderer() {
 
 AstSparkline sp = new AstSparkline(45.2, 45.6, 44.9, 45.3);
 sp.setMaxPoints(60);        // 滚动窗口 60 点：超窗首部滑出（保尾部）
-sp.appendValue(45.1);       // 追加单值，不启 tween；NaN/±∞ 跳过（监控实景见 demo「实时监控实景」页）</code></pre></div>
+sp.appendValue(45.1);       // 追加单值，不启 tween；NaN/±∞ 跳过（监控实景见 demo「实时监控实景」页）</code></pre>
+<h2>固定值域（W16）</h2>
+<p><code>setValueRange(double min, double max)</code>——锁定绘制归一域为 <code>[min, max]</code>：LINE/BAR 两形态</p>
+<p>的值→画布映射均以此为准（多序列/多实例同刻度对齐场景）。<strong>越界值钳画布</strong>（域外值映射点</p>
+<p>钳至画布上下缘，不裁剪、不缩放域）；<strong>BAR 零基线钳画布</strong>——固定域不含 0 时零基线反算</p>
+<p>越出画布即钳至画布缘（柱体自画布缘起算，如域 [2,10] 柱自底缘起）；自适应域的 ±1 全等值</p>
+<p>守卫不劫持固定域（域宽即 [min, max] 原样使用）。<code>clearValueRange()</code>——清除恢复按</p>
+<p>[数据 min, 数据 max] 自适应；<code>isValueRangeFixed()</code>——固定域是否生效。NaN/±∞ 或</p>
+<p>max ≤ min 抛 IAE。</p>
+<pre><code>import org.swelement.ui.AstSparkline;
+
+AstSparkline spark = new AstSparkline(3, 5, 4, 8, 7, 10, 12, 11);
+spark.setType(AstSparkline.SparklineType.BAR);
+spark.setValueRange(2, 10);
+spark.isValueRangeFixed();   // -&gt; true（12/11 越上界钳顶缘，柱自底缘起算——域不含 0）
+spark.clearValueRange();
+spark.isValueRangeFixed();   // -&gt; false（恢复 [3, 12] 数据自适应）</code></pre></div>
 <div class="page" id="page_components_spcanalysispage"><h1>SpcAnalysisPage SPC 质量分析工作台</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：「灌一批样本、看图、看判异归因、看</p>
 <p>过程能力」场景的一行级收敛。布局三区：顶控制条（AstSegmented 三段</p>
@@ -12978,7 +13251,42 @@ final java.util.function.Consumer&lt;String[]&gt; onLeaf = new java.util.functio
         System.out.println("命中叶子路径：" + Arrays.toString(chain));   // 根级点上海 → [销售, 华东, 上海]
     }
 };
-treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）</code></pre>
+<h2>下钻导航状态与监听（W16）</h2>
+<p><code>addDrillListener(Consumer&lt;TreemapNode&gt;)</code>——drill 状态变更监听，<strong>三条触发路径全覆盖</strong>：</p>
+<p>叶子点击（press 自动下钻）、<code>drillDown(int...)</code>、<code>drillUp()</code> 成功后回调 <code>accept(新当前根)</code></p>
+<p>（与 <code>getCurrentNode()</code> 同引用）；非法路径 IAE 失败、空栈 <code>drillUp</code> no-op 均不派发；</p>
+<p><strong><code>setRoot</code> 换根重置不派发</strong>（换根是数据面替换而非下钻导航）。A5 弱引用注册——匿名</p>
+<p>lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持</p>
+<p>引用；注销走 <code>removeDrillListener</code>（未注册时无操作）。<code>getCurrentNode()</code>——当前显示根（恒非 null）；<code>getDrillPath()</code>——当前根相对初始根</p>
+<p>的 children 下标链（<strong>与 <code>drillDown</code> 入参同构</strong>——<code>drillDown(getDrillPath())</code> 可精确还原</p>
+<p>层级）；<code>canDrillUp()</code>——下钻栈非空。</p>
+<p><strong>逐级入栈语义</strong>：<code>drillDown</code> 跳级路径每一级的父节点都进下钻栈——跳级 <code>drillDown(0, 1)</code></p>
+<p>后需两次 <code>drillUp</code> 回原根（<code>getDrillPath</code> 对跳级同样精确可推导）。</p>
+<pre><code>import org.swelement.chart.TreemapNode;
+import org.swelement.ui.AstTreemap;
+import java.util.Arrays;
+import java.util.function.Consumer;
+
+TreemapNode tree = TreemapNode.group("全渠道", Arrays.asList(
+        TreemapNode.group("华东", Arrays.asList(
+                TreemapNode.leaf("上海", 60), TreemapNode.leaf("苏州", 25))),
+        TreemapNode.leaf("华南", 30)));
+AstTreemap chart = new AstTreemap(tree);
+final Consumer&lt;TreemapNode&gt; onDrill = new Consumer&lt;TreemapNode&gt;() {
+    public void accept(TreemapNode node) {
+        System.out.println("当前根：" + node.getName());   // onDrill 须保持外部引用（A5 弱引用纪律）
+    }
+};
+chart.addDrillListener(onDrill);
+chart.getDrillPath();                       // -&gt; []（根态）
+chart.drillDown(0, 1);                      // 全渠道 → 华东 → 苏州（逐级入栈）
+chart.getCurrentNode().getName();           // -&gt; "苏州"
+chart.getDrillPath();                       // -&gt; [0, 1]（与 drillDown 入参同构）
+chart.canDrillUp();                         // -&gt; true
+chart.drillUp();
+chart.getCurrentNode().getName();           // -&gt; "华东"（逐级回溯一级）
+chart.getDrillPath();                       // -&gt; [0]</code></pre></div>
 <div class="page" id="page_components_treeselect"><h1>TreeSelect 树形选择</h1>
 <p>下拉弹层内嵌树形控件的层级选择组件（部门树 / 分类树 / 区域树）：触发框显示选中路径或占位文案，点击展开弹层，点选树节点后自动收起；可开启弹层顶部搜索框实时过滤。</p>
 <h2>基本用法</h2>

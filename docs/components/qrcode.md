@@ -105,3 +105,26 @@ boolean huge = AstQrCode.canEncode(hugeText.toString());     // → false（超 
 - 旋转不做。
 
 自检：`java -ea -cp out org.swelement.ui.AstQrCode`
+
+## 版本容量查询（W16）
+
+`static requiredVersion(String content, int ecLevel)`——按 `encode` 同款「版本容量搜索
+循环」（v1..40 逐档容量拟合）返回容纳内容的**最小版本**（1..40），版本容量依赖**入参
+纠错档 + 模式**（纯数字/字母数字/字节三模式择优判据与 encode 一致）。
+**与 `canEncode` 的口径差**：canEncode 恒以容量最宽的 L 档判定「是否存在可编码档位」，
+本方法以**入参 EC 档**精确判定——同内容两口径可不同（2953 字节 v40-L 满载：
+`requiredVersion(·, 0)`=40 而 `requiredVersion(·, 1)`=−1、canEncode=true）。
+超容量返回 **−1 不抛**（查询语义）；content null/空 或 ecLevel 非 0..3（`EcLevel`
+ordinal）抛 IAE。
+
+```java
+import org.swelement.ui.AstQrCode;
+
+AstQrCode.requiredVersion("https://mes.example.com/lot/LOT-2609-118", 1);   // -> 3（39B·M 档 → v3）
+AstQrCode.requiredVersion("SN-20261007-001", 3);                            // -> 2（15B·H 档 → v2）
+AstQrCode.requiredVersion("0123456789", 3);                                 // -> 1（纯数字走数字模式，容量更宽）
+StringBuilder b280 = new StringBuilder();
+for (int i = 0; i < 280; i++) b280.append('x');
+AstQrCode.requiredVersion(b280.toString(), 0);   // -> 11（280B·L 档）
+AstQrCode.requiredVersion(b280.toString(), 1);   // -> 12（同内容 M 档容量更紧 → 版本升档）
+```

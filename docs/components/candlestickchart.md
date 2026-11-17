@@ -86,3 +86,25 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## K 线滚动窗口（W16）
+
+`CandleData.append(Candle)`——追加一根 K 线并**同步追加**一个自动类目名（`"K" + 追加前
+类目数 + 1`，1 起序）：candles 与 categories **同步各 +1**（每根 K 线恰对应本次新增类目，
+两列表长度耦合契约），成功后通知一次（组件重绘）。`removeOldest()`——移除最旧一根 K 线
+并**同步移除**首个类目名（头部同步各 −1，`append` 的逆操作）；无 K 线时 no-op（不动、
+不通知）。null K 线抛 IAE。
+
+```java
+import org.swelement.chart.Candle;
+import org.swelement.chart.CandleData;
+
+CandleData data = new CandleData(java.util.Arrays.asList("d1"));
+data.add(new Candle(100, 104, 98, 103));
+data.append(new Candle(103, 106, 101, 105));
+data.size();                        // -> 2
+data.getCategories();               // -> [d1, K2]（append 同步追加自动类目名）
+data.removeOldest();
+data.size();                        // -> 1（首根 K 线与其类目一并滑出）
+data.getCategories();               // -> [K2]
+```

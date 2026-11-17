@@ -68,3 +68,43 @@ final java.util.function.Consumer<String[]> onLeaf = new java.util.function.Cons
 };
 treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 下钻导航状态与监听（W16）
+
+`addDrillListener(Consumer<TreemapNode>)`——drill 状态变更监听，**三条触发路径全覆盖**：
+叶子点击（press 自动下钻）、`drillDown(int...)`、`drillUp()` 成功后回调 `accept(新当前根)`
+（与 `getCurrentNode()` 同引用）；非法路径 IAE 失败、空栈 `drillUp` no-op 均不派发；
+**`setRoot` 换根重置不派发**（换根是数据面替换而非下钻导航）。A5 弱引用注册——匿名
+lambda 无外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持
+引用；注销走 `removeDrillListener`（未注册时无操作）。`getCurrentNode()`——当前显示根（恒非 null）；`getDrillPath()`——当前根相对初始根
+的 children 下标链（**与 `drillDown` 入参同构**——`drillDown(getDrillPath())` 可精确还原
+层级）；`canDrillUp()`——下钻栈非空。
+**逐级入栈语义**：`drillDown` 跳级路径每一级的父节点都进下钻栈——跳级 `drillDown(0, 1)`
+后需两次 `drillUp` 回原根（`getDrillPath` 对跳级同样精确可推导）。
+
+```java
+import org.swelement.chart.TreemapNode;
+import org.swelement.ui.AstTreemap;
+import java.util.Arrays;
+import java.util.function.Consumer;
+
+TreemapNode tree = TreemapNode.group("全渠道", Arrays.asList(
+        TreemapNode.group("华东", Arrays.asList(
+                TreemapNode.leaf("上海", 60), TreemapNode.leaf("苏州", 25))),
+        TreemapNode.leaf("华南", 30)));
+AstTreemap chart = new AstTreemap(tree);
+final Consumer<TreemapNode> onDrill = new Consumer<TreemapNode>() {
+    public void accept(TreemapNode node) {
+        System.out.println("当前根：" + node.getName());   // onDrill 须保持外部引用（A5 弱引用纪律）
+    }
+};
+chart.addDrillListener(onDrill);
+chart.getDrillPath();                       // -> []（根态）
+chart.drillDown(0, 1);                      // 全渠道 → 华东 → 苏州（逐级入栈）
+chart.getCurrentNode().getName();           // -> "苏州"
+chart.getDrillPath();                       // -> [0, 1]（与 drillDown 入参同构）
+chart.canDrillUp();                         // -> true
+chart.drillUp();
+chart.getCurrentNode().getName();           // -> "华东"（逐级回溯一级）
+chart.getDrillPath();                       // -> [0]
+```

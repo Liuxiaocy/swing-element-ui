@@ -109,3 +109,37 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 轴域钉死与实时流/显隐门面（W16）
+
+`setXRange(double, double)` / `setYRange(double, double)`——X/Y 域**精确**钉死（数据坐标
+单位，取代可见点极值派生；Y 仅主轴；无解除口，恢复 auto 请新建实例）。钉死域外点不绘制、
+不命中、不参与刷选（dataZoom 窗口过滤同源既有口径）。
+
+`appendPoint(int series, double x, double y)`——向指定系列追加一个数据点（实时流门面）：
+走 `XYSeries` 点集写入通道并**触发 `XYChartData` 变更通知**——tween 入场（新点直接落
+终值）与重绘免调用方手动 `fireChanged()`；非有限值按既有口径跳过绘制与命中；dataZoom
+窗口外新点不绘制/不命中。系列越界抛 IndexOutOfBoundsException。
+
+`setXYSeriesVisible(int idx, boolean visible)`——XY 系列显隐**纯门面**：直写
+`XYSeries.setVisible` 状态源，渲染/命中/图例全链过滤；**无「至少一个可见」守卫**
+（图例点击通道保留守卫）。
+**行为变化（随 W16 CHANGELOG 声明）**：基类 `setSeriesVisible` 对散点恒抛
+`no chart data`（散点走 XYChartData、基类 data 恒 null）——本门面使组件级系列显隐对
+散点可用。
+
+```java
+import org.swelement.chart.XYChartData;
+import org.swelement.chart.XYSeries;
+import org.swelement.ui.AstScatterChart;
+
+XYChartData data = new XYChartData();
+data.addXYSeries(new XYSeries("A", new double[]{10, 20}, new double[]{25, 40}, new double[]{40, 15}));
+AstScatterChart chart = new AstScatterChart(data);
+chart.appendPoint(0, 45, 30);
+chart.getXYData().getXYSeries().get(0).getPoints().size();   // -> 4（追加点已入点集并触发重绘）
+chart.setXYSeriesVisible(0, false);
+chart.getXYData().getXYSeries().get(0).isVisible();          // -> false（渲染/命中/图例全链隐藏）
+chart.setXYSeriesVisible(0, true);                           // 恢复显示
+chart.setXRange(5, 40);                                      // X 域精确钉死（无解除口）
+```

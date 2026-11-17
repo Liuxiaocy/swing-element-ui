@@ -76,3 +76,25 @@ final java.util.function.Consumer<SankeyData.Link> onLink =
 };
 sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 数据变更自动重排与 refresh（W16）
+
+构造即订阅 `SankeyData.addListener`——数据 `addNode`/`addLink` 等变更后**自动重排**：
+惰性失效布局缓存 + **单次 repaint 合并去抖**（连续多变异合并为一帧重排，免调用方逐次
+手动 `refresh`）。`refresh()`——手动立即重排口：清布局/缎带缓存与 hover 命中态并重绘，
+**不经去抖窗口**（调用后恰一次 repaint）。重排后 W6 点击/hover **命中态随新布局同步
+重建**（lastLayout 单点重登——点击命中测试防陈旧布局窗口）。
+
+```java
+import org.swelement.chart.SankeyData;
+import org.swelement.ui.AstSankey;
+
+SankeyData data = new SankeyData();
+data.addNode("火电");
+data.addNode("电网");
+data.addLink("火电", "电网", 60);
+AstSankey chart = new AstSankey(data);   // 构造即订阅——自动重排生效
+data.addNode("储能");                     // 数据变更 → 惰性失效 + 合并去抖单次重排
+data.addLink("电网", "储能", 20);         // 与上一变异合并为一次 repaint
+chart.refresh();                          // 可选：手动立即重排（不经去抖窗口）
+```

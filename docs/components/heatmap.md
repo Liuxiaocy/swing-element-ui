@@ -121,3 +121,35 @@ AstHeatmap heat = new AstHeatmap(d, LinearColorScale.blueGreenRed());
 heat.setValue(0, 1, 12.5);             // 单格 8 → 12.5：色阶按新极值重归一
 heat.setValue(1, 0, Double.NaN);       // NaN = 置空格（不画不命中）
 ```
+
+## 固定值域与值格式化器（W16）
+
+`setValueRange(double min, double max)`——锁定着色归一域为 `[min, max]`：单元格着色与
+右侧色条 min/max 标注**同源**走 `getRangeMin()`/`getRangeMax()`（固定域下色条标注显示
+固定域两端而非数据极值）；域外值归一分钳 [0,1]（不外溢色阶端点）。`clearValueRange()`
+恢复按 [数据 min, 数据 max] 归一；`isValueRangeFixed()`——固定域是否生效。
+`setValueFormatter(DoubleFunction<String>)`——值格式化器（`AstGauge.setValueFormatter`
+同款口径）：作用于 hover 单元格 tooltip 值与色条 min/max 标注**两处**（同一 `formatValue`
+单源）；null 清除回落默认 `String.valueOf`。NaN/±∞ 或 max ≤ min 抛 IAE。
+
+```java
+import org.swelement.chart.HeatmapData;
+import org.swelement.chart.LinearColorScale;
+import org.swelement.ui.AstHeatmap;
+
+HeatmapData data = new HeatmapData(
+        java.util.Arrays.asList("一", "二"), java.util.Arrays.asList("A", "B"),
+        new double[][]{{5, 12}, {9, 16}});
+AstHeatmap heat = new AstHeatmap(data, LinearColorScale.blueGreenRed());
+heat.setValueRange(0, 24);
+heat.getRangeMin();   // -> 0.0（固定域下界——色条标注同源）
+heat.getRangeMax();   // -> 24.0
+heat.clearValueRange();
+heat.getRangeMin();   // -> 5.0（回落数据 min）
+heat.getRangeMax();   // -> 16.0（回落数据 max）
+heat.setValueFormatter(new java.util.function.DoubleFunction<String>() {
+    public String apply(double v) { return "值 " + (int) v; }
+});
+heat.getValueFormatter().apply(12.7);   // -> "值 12"（tooltip 与色条标注同走此路）
+heat.setValueFormatter(null);           // 回落 String.valueOf
+```

@@ -157,3 +157,28 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 轴域钉死（W16 轴范围族）
+
+`setXRange(double min, double max)`——X 轴窗口**精确**钉死为 `[min, max)`（类目指数单位，
+排他）。**钉死域为 dataZoom 分数基准**：缩放窗口 = 钉死域起点 + 分数 × 钉死域宽度（先设
+范围后开 zoom 语义自洽；关闭 zoom 不清窗口状态）；窗外类目不绘线、不绘标签、不参与
+hover/刷选；min/max 超出类目范围时钳到 [0, 类目数]（完全越界为空窗，渲染与交互安全）。
+`setYRange(double min, double max)`——主轴值域**精确**钉死 `[min, max]`（取代极值统计、
+参考线折叠与 ±8% padding；**钉死域与 niceTicks = 精确**不复对首末刻度；Y 仅主轴，副轴
+独立派生域不涉）。两口均无解除门面——钉死随实例生命周期持续，恢复 auto 派生请新建实例
+（Bar 同族以 `setAutoRange()` 解除；解除口已登记长尾候选）。非有限值或 min ≥ max 抛 IAE。
+
+```java
+import org.swelement.chart.ChartData;
+import org.swelement.chart.Series;
+import org.swelement.ui.AstLineChart;
+
+ChartData data = new ChartData(java.util.Arrays.asList(
+        "一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月"));
+data.addSeries(new Series("销量", 82, 78, 90, 86, 95, 102, 118, 112, 96, 88));
+AstLineChart chart = new AstLineChart(data);
+chart.setXRange(4, 9);     // X 窗口精确 [4,9)——仅五月..九月带位（dataZoom 分数以此为基准）
+chart.setYRange(0, 150);   // 值域精确 [0,150]——不复对 nice 首末刻度
+// 无解除口：恢复 auto 派生请新建实例（钉死随实例生命周期持续）
+```

@@ -67,3 +67,28 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 样本组压缩（W16）
+
+`static BoxPlotData fromSamples(String category, double[] samples)`——样本组工厂：对样本
+（防御拷贝后）升序排序，按 **Tukey 四分位（hinges）**压缩为单类目五数箱线装入新建数据集
+返回。`addSampleGroup(String, double[])`——同口径压缩入箱（可累计多组）。分位口径：
+median = 全体中位数（偶数 n 取中间两值均值）；奇数 n 中位数归入两半（Q1/Q3 = 各半的
+中位数）、偶数 n 对半切分。**1.5·IQR 自动异常点**：IQR = Q3 − Q1，样本低于 Q1 − 1.5·IQR
+或高于 Q3 + 1.5·IQR 者进 outliers（升序）；五数 min/max 取**栅栏内（非异常）样本**的
+极值（经典箱线须尖口径）。整组恰通知一次；category null/重复、samples null/空或含
+NaN/±∞ 抛 IAE。
+
+```java
+import org.swelement.chart.BoxPlotData;
+
+BoxPlotData data = BoxPlotData.fromSamples("样本组",
+        new double[]{52, 60, 65, 70, 72, 75, 78, 85, 102});
+BoxPlotData.BoxItem it = data.getItem(0);
+it.getMin();      // -> 52.0（须尖取栅栏内极值）
+it.getQ1();       // -> 65.0（Tukey hinges：下半含中位）
+it.getMedian();   // -> 72.0
+it.getQ3();       // -> 78.0
+it.getMax();      // -> 85.0（原始 max 102 为异常点不作须尖）
+it.getOutliers(); // -> [102.0]（> Q3 + 1.5·IQR = 97.5 自动检出）
+```
