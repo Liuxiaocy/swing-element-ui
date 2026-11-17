@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
+import org.swelement.core.theme.Space;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.HoverFadeBehavior;
 import org.swelement.core.theme.ThemeManager;
@@ -42,6 +43,10 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>无头卡片（标题为空）不绘制标题栏，内容区顶置</li>
  *   <li>多内容模式下相邻组件间距可通过 {@link #setContentGap(int)} 调整</li>
  *   <li>标题过长自动省略，显示省略号</li>
+ *   <li>标题栏区可整体替换为自定义头部（{@link #setHeader(JComponent)}，null 恢复默认）；
+ *       正文内边距可按 {@link Space} 档位或 {@link Insets} 逐边设置
+ *       （{@link #setBodyPadding(Space)}/{@link #setBodyPadding(Insets)}，null 回落主题
+ *       {@code getSpaceGroup()} 默认——W15-T3）</li>
  * </ul>
  *
  * @author swelement
@@ -81,6 +86,10 @@ public class AstCard extends AstDisplayComponent {
     private JComponent[] contentParts;
     private int contentGap = DEFAULT_CONTENT_GAP;
     private final JPanel headerActions;
+    /** 自定义头部组件（W15-T3；null = 默认标题栏——标题自绘 + 右沿操作区）。 */
+    private JComponent customHeader;
+    /** 正文内边距（W15-T3；null = 主题默认 {@code getSpaceGroup()}——token 回落）。 */
+    private Insets bodyPadding;
     /** HOVER 模式的悬停监听句柄：运行时切走 HOVER 时要能摘除。 */
     private HoverFadeBehavior hoverFade;
 
@@ -298,6 +307,66 @@ public class AstCard extends AstDisplayComponent {
     }
 
     /**
+     * 替换标题栏区为自定义头部组件（W15-T3）：头部占据整个 48px 标题栏区（无头卡片
+     * 为 0 高区——不显示），内置标题文字不再绘制（分隔线保留——卡片家族观感连续），
+     * 右沿操作区（{@link #addHeaderAction}）让位隐藏；头部样式（背景/边框等）由调用方
+     * 自理。{@code null} 摘除恢复默认标题栏（对称口径，javadoc 写死）。
+     *
+     * @param h 自定义头部组件；null = 恢复默认标题栏
+     */
+    public void setHeader(JComponent h) {
+        if (customHeader != null) remove(customHeader);
+        customHeader = h;
+        if (h != null) add(h);
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 获取自定义头部组件。
+     *
+     * @return 自定义头部；null = 默认标题栏
+     */
+    public JComponent getHeader() { return customHeader; }
+
+    /**
+     * 设置正文内边距（W15-T3，档位口）：内容区四周统一按 {@link Space} 档位内缩。
+     * {@code null} 清除恢复主题默认（{@code getSpaceGroup()}——token 回落对称口径，
+     * javadoc 写死）。
+     *
+     * @param s 间距档位；null = 清除恢复主题默认
+     */
+    public void setBodyPadding(Space s) {
+        if (s == null) {
+            setBodyPadding((Insets) null);
+            return;
+        }
+        int px = s.resolve(theme());
+        setBodyPadding(new Insets(px, px, px, px));
+    }
+
+    /**
+     * 设置正文内边距（W15-T3，逐边口）：内容区按 {@link Insets} 逐边内缩（支持非对称）。
+     * {@code null} 清除恢复主题默认（{@code getSpaceGroup()}）。
+     *
+     * @param insets 内边距（防御性拷贝）；null = 清除恢复主题默认
+     */
+    public void setBodyPadding(Insets insets) {
+        bodyPadding = insets == null ? null : (Insets) insets.clone();
+        revalidate();
+        repaint();
+    }
+
+    /** 当前生效的正文内边距四边值（bodyPadding 优先，未设置回落主题 getSpaceGroup()）。 */
+    private int bodyPadTop() { return bodyPadding != null ? bodyPadding.top : theme().getSpaceGroup(); }
+
+    private int bodyPadBottom() { return bodyPadding != null ? bodyPadding.bottom : theme().getSpaceGroup(); }
+
+    private int bodyPadLeft() { return bodyPadding != null ? bodyPadding.left : theme().getSpaceGroup(); }
+
+    private int bodyPadRight() { return bodyPadding != null ? bodyPadding.right : theme().getSpaceGroup(); }
+
+    /**
      * 设置阴影层级（预留接口）。
      *
      * <p>当前仅支持二元悬停阴影，此方法保留供未来多级阴影扩展使用。</p>
@@ -363,19 +432,26 @@ public class AstCard extends AstDisplayComponent {
         int h = getHeight() - in.top - in.bottom - 2 * pad;
         w = Math.max(0, w); h = Math.max(0, h);
         int titleH = isHeadless() ? 0 : 48;
-        // headerActions align to the right; use full width minus 8+8 from edges, full 48 title bar height
-        headerActions.setBounds(x, y, Math.max(0, w), titleH);
-        headerActions.setVisible(titleH > 0);
-        // content body padded 语义 token getSpaceGroup() top/bottom/left/right（语义层：
-        // 组件内边距基准，三层映射 group → 尺码层 lg 档 → 24px。T3 间距 token 化取 element；
-        // 间距 S2 容器慷慨化 element→group（16→24），标题左缘同步对齐），
+        // W15-T3：自定义头部占据整个标题栏区（右沿操作区让位隐藏）；否则默认标题栏布局
+        if (customHeader != null) {
+            customHeader.setBounds(x, y, Math.max(0, w), titleH);
+            customHeader.setVisible(titleH > 0);
+            headerActions.setVisible(false);
+        } else {
+            // headerActions align to the right; use full width minus 8+8 from edges, full 48 title bar height
+            headerActions.setBounds(x, y, Math.max(0, w), titleH);
+            headerActions.setVisible(titleH > 0);
+        }
+        // content body padded：正文内边距（W15-T3 setBodyPadding 显式档优先；未设置走语义
+        // token getSpaceGroup()——组件内边距基准，三层映射 group → 尺码层 lg 档 → 24px，
         // below title bar separator line (drawn at y+titleH)
         if (content != null) {
-            int padTB = theme().getSpaceGroup(), padLR = theme().getSpaceGroup();
-            int contentY = y + titleH + padTB;
-            int contentH = Math.max(0, h - titleH - 2 * padTB);
-            int contentX = x + padLR;
-            int contentW = Math.max(0, w - 2 * padLR);
+            int padT = bodyPadTop(), padB = bodyPadBottom();
+            int padL = bodyPadLeft(), padR = bodyPadRight();
+            int contentY = y + titleH + padT;
+            int contentH = Math.max(0, h - titleH - padT - padB);
+            int contentX = x + padL;
+            int contentW = Math.max(0, w - padL - padR);
             content.setBounds(contentX, contentY, contentW, contentH);
         }
     }
@@ -391,11 +467,14 @@ public class AstCard extends AstDisplayComponent {
     public Dimension getPreferredSize() {
         int titleH = isHeadless() ? 0 : 48;
         int pad = shadowPadPx(); // 带阴影态首选尺寸含四周阴影外边距
-        int padEl = theme().getSpaceGroup(); // 内容区内边距语义 token（S2：element→group，左右 + 上下各一档 → lg=24）
+        // 内容区内边距：setBodyPadding 显式档优先（W15-T3），未设置走语义 token
+        // getSpaceGroup()（S2：element→group，左右 + 上下各一档 → lg=24）
+        int padT = bodyPadTop(), padB = bodyPadBottom();
+        int padL = bodyPadLeft(), padR = bodyPadRight();
         // 内容隐藏（如批十 AstSectionCard 折叠态）不贡献首选尺寸——隐藏即标题栏高度语义
         boolean showBody = content != null && content.isVisible();
-        int cw = showBody ? content.getPreferredSize().width + 2 * padEl + 2 * pad : 360;
-        int ch = titleH + 2 * padEl + (showBody ? content.getPreferredSize().height : 0) + 2 * pad;
+        int cw = showBody ? content.getPreferredSize().width + padL + padR + 2 * pad : 360;
+        int ch = titleH + padT + padB + (showBody ? content.getPreferredSize().height : 0) + 2 * pad;
         return new Dimension(Math.max(240, cw), Math.max(120, ch));
     }
 
@@ -475,6 +554,8 @@ public class AstCard extends AstDisplayComponent {
         // Title bar separator at by+48 (1px, BORDER_BASE)
         g2.setColor(theme().getBorderBase());
         g2.drawLine(bx, by + 48, bx + bw, by + 48);
+        // W15-T3：自定义头部接管标题栏区——内置标题文字不再绘制（分隔线保留）
+        if (customHeader != null) { g2.dispose(); return; }
         // Title string: bold 16px, bx+20, baseline vertically centered in 48px title bar
         g2.setColor(theme().getTextPrimary());
         assertContrast(theme().getTextPrimary(), bg, "AstCard.title");
@@ -789,6 +870,69 @@ public class AstCard extends AstDisplayComponent {
             // setTitle("") 显式空串 → 无头（与 null 同口径）
             tc.setTitle("");
             assert tc.isHeadless() : "置空标题应变无头";
+        }
+
+        // ---- W15-T3：setHeader 替换标题栏区 + setBodyPadding 正文内边距 ----
+        {
+            // setHeader(JComponent)：自定义头部占据 48px 标题栏区，内置标题让位、右沿操作区隐藏；
+            // setHeader(null) 摘除恢复默认标题栏。
+            AstCard hc = new AstCard("默认标题");
+            JPanel bodyH = new JPanel();
+            hc.setContent(bodyH);
+            JPanel custom = new JPanel();
+            custom.setPreferredSize(new java.awt.Dimension(100, 48));
+            hc.setHeader(custom);
+            assert hc.getHeader() == custom : "setHeader 读回";
+            hc.setBounds(0, 0, 400, 300);
+            hc.doLayout();
+            assert custom.getParent() == hc : "自定义头部应挂到卡上";
+            assert custom.getX() == 0 && custom.getY() == 0
+                    && custom.getWidth() == 400 && custom.getHeight() == 48
+                    : "自定义头部应占据标题栏区 (0,0,400,48), got " + custom.getBounds();
+            assert !hc.headerActions.isVisible() : "自定义头部接管后右沿操作区应让位隐藏";
+            // 离屏绘制烟测：自定义头部 + 卡体不抛（对比度断言走既有路径）
+            java.awt.image.BufferedImage hImg = new java.awt.image.BufferedImage(
+                    400, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D hG = hImg.createGraphics();
+            try { hc.paintComponent(hG); } finally { hG.dispose(); }
+            hc.setHeader(null);
+            hc.doLayout();
+            assert hc.getHeader() == null : "setHeader(null) 摘除读回";
+            assert custom.getParent() == null : "setHeader(null) 应摘除自定义头部";
+            assert hc.headerActions.isVisible() : "恢复默认标题栏后右沿操作区应可见";
+            // setBodyPadding(Space)：正文内边距按档位生效
+            AstCard pc = new AstCard("内边距");
+            JPanel bodyP = new JPanel();
+            pc.setContent(bodyP);
+            pc.setBodyPadding(Space.MD);
+            pc.setBounds(0, 0, 400, 300);
+            pc.doLayout();
+            int md15 = theme().getSpaceMd();
+            assert bodyP.getX() == md15 : "setBodyPadding(Space.MD) 左内边距应为 " + md15
+                    + ", got " + bodyP.getX();
+            assert bodyP.getY() == 48 + md15 : "顶内边距应为 48+" + md15 + ", got " + bodyP.getY();
+            assert bodyP.getWidth() == 400 - 2 * md15 : "左右内边距应各 " + md15
+                    + ", got 宽 " + bodyP.getWidth();
+            assert bodyP.getHeight() == 300 - 48 - 2 * md15 : "上下内边距应各 " + md15
+                    + ", got 高 " + bodyP.getHeight();
+            // setBodyPadding(Insets)：非对称内边距逐边生效
+            pc.setBodyPadding(new Insets(5, 10, 15, 20));
+            pc.doLayout();
+            assert bodyP.getX() == 10 && bodyP.getY() == 48 + 5 : "Insets 左/顶内边距, got "
+                    + bodyP.getX() + "/" + bodyP.getY();
+            assert bodyP.getWidth() == 400 - 10 - 20 : "Insets 左右内边距独立, got 宽 " + bodyP.getWidth();
+            assert bodyP.getHeight() == 300 - 48 - 5 - 15 : "Insets 上下内边距独立, got 高 " + bodyP.getHeight();
+            // 首选尺寸同源（非对称档计入对应边）
+            Dimension prefP = pc.getPreferredSize();
+            assert prefP.height == Math.max(120, 48 + 5 + 15 + bodyP.getPreferredSize().height)
+                    : "首选高应含标题栏48+上下独立内边距, got " + prefP.height;
+            // null 清除恢复主题默认（token 回落对称口径；双 overload 下 null 需显式转型）
+            pc.setBodyPadding((Insets) null);
+            pc.doLayout();
+            int gp15 = theme().getSpaceGroup();
+            assert bodyP.getX() == gp15 && bodyP.getY() == 48 + gp15
+                    : "setBodyPadding(null) 应回落 getSpaceGroup()=" + gp15 + ", got "
+                      + bodyP.getX() + "/" + bodyP.getY();
         }
 
         System.out.println("AstCard self-check OK");

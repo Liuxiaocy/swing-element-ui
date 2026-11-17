@@ -61,6 +61,8 @@ public class AstContainer extends AstContainerComponent {
     private int asideWidth = ASIDE_W;
     /** 当前页脚高度（默认 {@link #FOOTER_H}）。 */
     private int footerHeight = FOOTER_H;
+    /** 侧边栏折叠态（W15-T3）：true 时侧边栏槽隐藏（宽/高归零，内容区扩展占满）。 */
+    private boolean asideCollapsed;
 
     private final int direction;
     private JComponent header, aside, mainComp, footer;
@@ -173,7 +175,8 @@ public class AstContainer extends AstContainerComponent {
     /**
      * 设置侧边栏组件。会自动设置宽度/高度、边框和背景色。
      * 水平模式下宽度为当前 asideWidth（默认 {@link #ASIDE_W}，可经 {@link #setAsideWidth(int)} 调整），
-     * 垂直模式下高度为 40px。
+     * 垂直模式下高度为 40px。若当前处于折叠态（{@link #setAsideCollapsed(true)} 先于
+     * 本调用），侧边栏槽保持隐藏。
      *
      * @param a 侧边栏组件，不能为 null
      * @throws IllegalArgumentException 如果 a 为 null
@@ -196,6 +199,24 @@ public class AstContainer extends AstContainerComponent {
         west.add(a, BorderLayout.CENTER);
         revalidate();
     }
+
+    /**
+     * 折叠/展开侧边栏（W15-T3）：折叠即隐藏侧边栏槽（水平 WEST / 垂直 NORTH 收起，
+     * 内容区扩展占满）；展开恢复 {@link #setAsideWidth(int)} 定宽。同值调用无操作；
+     * 折叠状态先于 {@link #setAside} 落位同样生效（挂载后保持隐藏）。
+     *
+     * @param collapsed true 折叠，false 展开
+     */
+    public void setAsideCollapsed(boolean collapsed) {
+        if (this.asideCollapsed == collapsed) return;
+        this.asideCollapsed = collapsed;
+        west.setVisible(!collapsed);
+        revalidate();
+        repaint();
+    }
+
+    /** @return 侧边栏是否处于折叠态（默认 false，W15-T3） */
+    public boolean isAsideCollapsed() { return asideCollapsed; }
 
     /**
      * 设置主内容区组件。会自动设置内边距：四边统一 {@code getSpaceElement()}=16
@@ -381,6 +402,63 @@ public class AstContainer extends AstContainerComponent {
         assert threw : "setAsideWidth(159) 应 IAE"; threw = false;
         try { c2.setFooterHeight(31); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "setFooterHeight(31) 应 IAE";
+
+        // —— W15-T3：aside 折叠开关（setAsideCollapsed/isAsideCollapsed）——
+        // 几何断言取「主区扩展 + 收起态可见性」（aside 收起后其 bounds 由父布局跳过而滞留
+        // 旧值，Component.isVisible() 随父链翻转为收起态的确定性判据）；revalidate 异步，
+        // 测试内手动重跑布局链（c3 → centerStack → [west] → center）验证几何同步
+        // （AstCard.setShadow 自检同款先例「revalidate 异步，测试内手动重跑布局」）。
+        final int[] asideW15 = {-1, -1, -1, -1};   // [折叠后主宽, 展开后主宽, 展开后 aside 宽, 先折叠后挂 aside 宽]
+        final Throwable[] w15err = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstContainer c3 = new AstContainer(HORIZONTAL);
+                JPanel a3 = new JPanel(); a3.setBackground(Color.white);
+                JPanel m3 = new JPanel(); m3.setBackground(Color.white);
+                c3.setAside(a3); c3.setMain(m3);
+                JFrame jf3 = new JFrame();
+                try {
+                    jf3.setContentPane(c3);
+                    jf3.setSize(900, 600);
+                    jf3.pack();   // pack 顺带 addNotify 建 peer（既有块同款）
+                    assert !c3.isAsideCollapsed() : "默认不折叠";
+                    assert a3.getWidth() == ASIDE_W : "前置：aside 可见宽应为 ASIDE_W, got " + a3.getWidth();
+                    asideW15[1] = m3.getWidth();   // 展开态主区宽（基准）
+                    c3.setAsideCollapsed(true);
+                    c3.doLayout(); c3.centerStack.doLayout(); c3.center.doLayout();
+                    assert c3.isAsideCollapsed() : "isAsideCollapsed 读回";
+                    // 收起态判据：west 槽隐藏（BorderLayout 跳过不可见子项的区域分配——
+                    // 内容区扩展占满，aside 随 0 宽隐藏槽整体收起；其自身 bounds 滞留旧值
+                    // 无布局意义）
+                    assert !c3.west.isVisible() : "折叠后侧边栏槽应隐藏";
+                    asideW15[0] = m3.getWidth();   // 折叠后主区宽
+                    c3.setAsideCollapsed(false);
+                    c3.doLayout(); c3.centerStack.doLayout(); c3.west.doLayout(); c3.center.doLayout();
+                    assert c3.west.isVisible() : "展开后侧边栏槽恢复可见";
+                    asideW15[2] = a3.getWidth();
+                } finally { jf3.dispose(); }
+                // 先折叠后挂 aside（状态先于组件落位同样生效：aside 从未被布局 → 宽 0）
+                AstContainer c4 = new AstContainer(HORIZONTAL);
+                c4.setAsideCollapsed(true);
+                JPanel a4 = new JPanel(); a4.setBackground(Color.white);
+                JPanel m4 = new JPanel(); m4.setBackground(Color.white);
+                c4.setAside(a4); c4.setMain(m4);
+                JFrame jf4 = new JFrame();
+                try {
+                    jf4.setContentPane(c4);
+                    jf4.setSize(900, 600);
+                    jf4.pack();
+                    assert c4.isAsideCollapsed() : "先折叠后挂 aside 状态保持";
+                    assert !c4.west.isVisible() : "先折叠后挂 aside 应保持收起";
+                    asideW15[3] = a4.getWidth();
+                } finally { jf4.dispose(); }
+            }});
+        } catch (Throwable t) { w15err[0] = t; }
+        if (w15err[0] != null) throw new RuntimeException("aside collapse EDT block failed", w15err[0]);
+        assert asideW15[0] == asideW15[1] + ASIDE_W
+                : "折叠后主区应扩展 ASIDE_W=" + ASIDE_W + ", " + asideW15[0] + " vs " + asideW15[1];
+        assert asideW15[2] == ASIDE_W : "展开应恢复 aside 宽 ASIDE_W=" + ASIDE_W + ", got " + asideW15[2];
+        assert asideW15[3] == 0 : "先折叠后挂 aside 宽应为 0, got " + asideW15[3];
         System.out.println("AstContainer self-check OK");
     }
     /**

@@ -51,8 +51,10 @@ public class AstWatermark extends AstContainerComponent {
 
     /** 被包装内容。 */
     private final JComponent content;
-    /** 水印文字。 */
+    /** 水印文字（多行以 '\n' 分隔——绘制按行拆分，W15-T3）。 */
     private String text;
+    /** 水印可见性（默认 true——W15-T3 开关，false 时只绘内容层）。 */
+    private boolean watermarkVisible = true;
     /** 平铺间距（px，两方向同距）。 */
     private int gap = 100;
     /** 旋转角（度，逆时针为正——绘制取负）。 */
@@ -87,21 +89,66 @@ public class AstWatermark extends AstContainerComponent {
     // ==================== 属性 API ====================
 
     /**
-     * 换水印文字（重绘）。
+     * 换水印文字（重绘；W15-T3 起可变参多行口）。
      *
-     * @param t 新文字，null/空白抛 IllegalArgumentException
+     * <p>多参调用按 {@code '\n'} 连接为多行水印文本（{@link #getText()} 读回含
+     * {@code '\n'}；绘制按 {@code '\n'} 拆行，行距 = 字体行高）；单参调用行为与历史
+     * 版本一致（可变参退化）。契约写死：{@code lines} 为 null/空参、或拼接后全文空白、
+     * 或任一元素为 null 时抛 {@code IllegalArgumentException}（消息沿用既有
+     * 「text must not be null or empty」口径；行内空串元素合法——绘制为空行）。</p>
+     *
+     * @param lines 水印文字行（可变参；null/空白抛 IllegalArgumentException）
      */
-    public void setText(String t) {
-        if (t == null || t.trim().isEmpty()) {
+    public void setText(String... lines) {
+        if (lines == null || lines.length == 0) {
             throw new IllegalArgumentException("text must not be null or empty");
         }
-        if (t.equals(text)) return;
-        this.text = t;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i] == null) {
+                throw new IllegalArgumentException("text must not be null or empty");
+            }
+            if (i > 0) sb.append('\n');
+            sb.append(lines[i]);
+        }
+        String joined = sb.toString();
+        if (joined.trim().isEmpty()) {
+            throw new IllegalArgumentException("text must not be null or empty");
+        }
+        if (joined.equals(text)) return;
+        this.text = joined;
         repaint();
     }
 
-    /** @return 水印文字 */
+    /** @return 水印文字（多行以 '\n' 分隔） */
     public String getText() { return text; }
+
+    /**
+     * 设置水印可见性（W15-T3）：{@code false} 时只绘内容层（不绘水印平铺），恢复
+     * {@code true} 重现；默认 {@code true}（零变化）。同值调用无操作。
+     *
+     * @param visible true 显示水印，false 隐藏
+     */
+    public void setWatermarkVisible(boolean visible) {
+        if (this.watermarkVisible == visible) return;
+        this.watermarkVisible = visible;
+        repaint();
+    }
+
+    /** @return 水印是否可见（默认 true） */
+    public boolean isWatermarkVisible() { return watermarkVisible; }
+
+    /**
+     * 重绘原点声明（W15-T3 修正坑④）：水印以 {@link #paint} 覆盖<b>整个</b> bounds
+     * 叠加于内容之上，子组件（内容层）任意区域的脏区重绘都必须提升为整个水印容器
+     * 重绘，否则脏区上方的水印墨迹不会被重画（滚动容器内水印随视口重绘漂移/残缺）。
+     * 返回 {@code true} 后 RepaintManager 将本组件作为重绘原点（Swing 语义，
+     * JViewport 同款），滚动容器内水印不再漂移。
+     */
+    @Override
+    public boolean isPaintingOrigin() {
+        return true;
+    }
 
     /**
      * 平铺间距（两方向同距）。
@@ -205,10 +252,11 @@ public class AstWatermark extends AstContainerComponent {
         return content.getPreferredSize();
     }
 
-    /** 绘制：子层照常，随后平铺水印（旋转 + 透明 textPrimary）。 */
+    /** 绘制：子层照常，随后平铺水印（旋转 + 透明 textPrimary）；隐藏态只绘内容层。 */
     @Override
     public void paint(Graphics g) {
         super.paint(g);
+        if (!watermarkVisible) return;   // W15-T3 可见性开关：false 不绘水印（零差异）
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -233,18 +281,25 @@ public class AstWatermark extends AstContainerComponent {
                         g2.translate(-x, -y);
                     }
                 }
-            } else {                                             // 文字水印（原有路径）
+            } else {                                             // 文字水印（W15-T3 多行：\n 拆行）
                 g2.setColor(ink);
                 Font f = t.getFontBase();
                 g2.setFont(f);
                 java.awt.FontMetrics fm = g2.getFontMetrics(f);
+                String[] lines = text.split("\n", -1);
+                int lineH = fm.getHeight();
+                int maxLineW = 0;
+                for (String line : lines) maxLineW = Math.max(maxLineW, fm.stringWidth(line));
                 // 网格覆盖：旋转后文字 footprint 外扩，负边距起铺避免角落空洞
-                int margin = Math.max(fm.stringWidth(text), fm.getHeight());
+                // （单行 = max(串宽, 行高)——与历史公式逐位一致，零变化）
+                int margin = Math.max(maxLineW, lineH * lines.length);
                 for (int y = -margin; y < h + margin; y += gap) {
                     for (int x = -margin; x < w + margin; x += gap) {
                         g2.translate(x, y);
                         g2.rotate(Math.toRadians(rotationDeg));
-                        g2.drawString(text, 0, 0);
+                        for (int i = 0; i < lines.length; i++) {
+                            g2.drawString(lines[i], 0, i * lineH);
+                        }
                         g2.rotate(-Math.toRadians(rotationDeg));
                         g2.translate(-x, -y);
                     }
@@ -452,6 +507,99 @@ public class AstWatermark extends AstContainerComponent {
             ThemeManager.setCurrent(savedTheme);
         }
         assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
+
+        // ---- ⑥ W15-T3：可见性开关 / 多行（\n 拆行）/ isPaintingOrigin（坑④）----
+        // （仍在 EDT 上——runSelfCheck 整体经 selfCheck 的 invokeAndWait 派发）
+        // ⑥a 可见性开关：默认 true 零变化；false 不绘水印（与无水印基准逐像素一致）
+        AstCard visCard = new AstCard("可见性内容 CONTENT");
+        AstWatermark vis = new AstWatermark(visCard, "可见性 WM");
+        assert vis.isWatermarkVisible() : "水印默认可见（零变化）";
+        vis.setSize(360, 240);
+        vis.doLayout();
+        visCard.setSize(360, 240);
+        visCard.doLayout();
+        java.awt.image.BufferedImage plainVis = new java.awt.image.BufferedImage(
+                360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gpv = plainVis.createGraphics();
+        try { visCard.paint(gpv); } finally { gpv.dispose(); }
+        vis.setWatermarkVisible(false);
+        assert !vis.isWatermarkVisible() : "setWatermarkVisible(false) 读回";
+        java.awt.image.BufferedImage hiddenVis = new java.awt.image.BufferedImage(
+                360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ghv = hiddenVis.createGraphics();
+        try { vis.paint(ghv); } finally { ghv.dispose(); }
+        int hiddenDiff = 0;
+        for (int y = 0; y < 240; y += 2) {
+            for (int x = 0; x < 360; x += 2) {
+                if (plainVis.getRGB(x, y) != hiddenVis.getRGB(x, y)) hiddenDiff++;
+            }
+        }
+        assert hiddenDiff == 0 : "visible=false 应不绘水印（与纯内容逐像素一致）, diff=" + hiddenDiff;
+        vis.setWatermarkVisible(true);
+        assert vis.isWatermarkVisible() : "恢复可见读回";
+        java.awt.image.BufferedImage shownVis = new java.awt.image.BufferedImage(
+                360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gsv = shownVis.createGraphics();
+        try { vis.paint(gsv); } finally { gsv.dispose(); }
+        int shownDiff = 0;
+        for (int y = 0; y < 240; y += 2) {
+            for (int x = 0; x < 360; x += 2) {
+                if (plainVis.getRGB(x, y) != shownVis.getRGB(x, y)) shownDiff++;
+            }
+        }
+        assert shownDiff > 100 : "恢复可见应重现水印, diff=" + shownDiff;
+
+        // ⑥b 多行（\n 拆行）：两行版相对单行版下方多出一行墨迹（差分显著增多）
+        AstCard mlCardA = new AstCard("多行基准 CONTENT");
+        AstCard mlCardB = new AstCard("多行基准 CONTENT");
+        AstWatermark mlA = new AstWatermark(mlCardA, "行甲");
+        AstWatermark mlB = new AstWatermark(mlCardB, "行甲\n行乙");
+        assert "行甲\n行乙".equals(mlB.getText()) : "多行 getText 以 \\n 连接";
+        mlA.setSize(360, 240); mlA.doLayout(); mlCardA.setSize(360, 240); mlCardA.doLayout();
+        mlB.setSize(360, 240); mlB.doLayout(); mlCardB.setSize(360, 240); mlCardB.doLayout();
+        int inkA = diffVsPlain(mlCardA, mlA);
+        int inkB = diffVsPlain(mlCardB, mlB);
+        assert inkA > 100 : "前置：单行水印墨迹显著, got " + inkA;
+        assert inkB > inkA : "多行水印应多出一行墨迹（差分增多）, " + inkB + " vs " + inkA;
+        // ⑥c setText(String...) 契约：多参连接 / 单参兼容 / null・空参・全空白 IAE（既有口径写死）
+        mlB.setText("工号 10086", "内审资料 · 张三");
+        assert "工号 10086\n内审资料 · 张三".equals(mlB.getText()) : "多参 setText 以 \\n 连接";
+        mlB.setText("单行回退");
+        assert "单行回退".equals(mlB.getText()) : "单参 setText 兼容（可变参退化）";
+        threw = false;
+        try { mlB.setText(); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setText() 空参应 IAE";
+        threw = false;
+        try { mlB.setText((String[]) null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setText(null) 应 IAE";
+        threw = false;
+        try { mlB.setText("行甲", null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setText 含 null 行应 IAE";
+        threw = false;
+        try { mlB.setText("  \n  "); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "全空白应 IAE";
+        // ⑥d isPaintingOrigin（坑④）：水印容器声明为重绘原点——子区重绘提升为整件重绘，
+        //     滚动容器内水印不随视口重绘漂移（Swing RepaintManager 语义）
+        assert mlB.isPaintingOrigin() : "坑④：isPaintingOrigin 应返回 true";
+    }
+
+    /** W15-T3 ⑥ 辅助：水印渲染图与纯内容基准图的差分像素数（步长 2 网格采样）。 */
+    private static int diffVsPlain(AstCard plainCard, AstWatermark wm) {
+        java.awt.image.BufferedImage plain = new java.awt.image.BufferedImage(
+                360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gp = plain.createGraphics();
+        try { plainCard.paint(gp); } finally { gp.dispose(); }
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                360, 240, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { wm.paint(g); } finally { g.dispose(); }
+        int diff = 0;
+        for (int y = 0; y < 240; y += 2) {
+            for (int x = 0; x < 360; x += 2) {
+                if (plain.getRGB(x, y) != bi.getRGB(x, y)) diff++;
+            }
+        }
+        return diff;
     }
 
     /**

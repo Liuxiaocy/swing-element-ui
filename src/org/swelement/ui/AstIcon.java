@@ -341,7 +341,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     /** 当前图标类型。 */
     private Type type;
-    /** 图标前景色。 */
+    /** 图标前景色；null = 跟随主题（每次 paint 现取主题色——W15-T3 陷阱⑨推翻）。 */
     private Color color;
     /** 图标边长（px），范围 [12, 64]。 */
     private int size;
@@ -400,6 +400,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     /**
      * 使用枚举类型构造图标，指定颜色和尺寸。
+     *
+     * <p>初始颜色契约（W15-T3 后）：构造器仍要求显式颜色（不能为 null）；
+     * 要<b>跟随主题</b>请在构造后调 {@link #setThemeColor()} 或 {@link #setColor(null)}。</p>
      *
      * @param type  图标类型枚举，不能为 null
      * @param color 前景色，不能为 null
@@ -472,7 +475,8 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     /**
      * 获取图标前景色。
      *
-     * @return 当前颜色
+     * @return 当前颜色；null = 跟随主题（{@link #setColor(null)}/{@link #setThemeColor()}
+     *         后的哨兵值——每次 paint 现取主题色，W15-T3）
      */
     public Color getColor() {
         return color;
@@ -508,14 +512,46 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     }
 
     /**
-     * 设置图标前景色，设置后自动重绘。
+     * 设置图标前景色，设置后自动重绘（W15-T3 陷阱⑨推翻——行为变化，随 T7 CHANGELOG 声明）：
+     * {@code null} 不再抛 {@code IllegalArgumentException}，表示<b>跟随主题</b>——每次
+     * 绘制现取主题色（状态图标取语义色 token：INFO→getInfo、SUCCESS→getSuccess、
+     * WARNING→getWarning、ERROR→getDanger；其余类型取 {@code getTextRegular()}），
+     * 主题切换后下次绘制自动换色；显式颜色恒定使用。
+     * <p>具名等价口：{@link #setThemeColor()}（语义与 {@code setColor(null)} 等效，
+     * javadoc 写死关系）。
      *
-     * @param c 前景色，不能为 null
+     * @param c 前景色；null = 跟随主题
      */
     public void setColor(Color c) {
-        if (c == null) throw new IllegalArgumentException("color must not be null");
         this.color = c;
         repaint();
+    }
+
+    /**
+     * 跟随主题色（W15-T3 具名口）：与 {@code setColor(null)} 语义<b>等效</b>——每次绘制
+     * 现取主题色（状态图标取语义色 token、其余取 {@code getTextRegular()}），主题切换后
+     * 自动换色；显式色恢复走 {@link #setColor(Color)}。
+     */
+    public void setThemeColor() {
+        this.color = null;
+        repaint();
+    }
+
+    /**
+     * 有效前景色（绘制单源）：显式色优先；null（跟随主题）现取主题 token——状态图标
+     * 取语义色（INFO→getInfo、SUCCESS→getSuccess、WARNING→getWarning、ERROR→getDanger，
+     * 与静态绘制器 null 回落契约同源），其余类型取 {@code getTextRegular()}。
+     */
+    private Color effectiveColor() {
+        if (color != null) return color;
+        Theme t = ThemeManager.getCurrent();
+        switch (type) {
+            case INFO:    return t.getInfo();
+            case SUCCESS: return t.getSuccess();
+            case WARNING: return t.getWarning();
+            case ERROR:   return t.getDanger();
+            default:      return t.getTextRegular();
+        }
     }
 
     /**
@@ -687,23 +723,25 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     /**
      * Icon 契约绘制：在指定位置以当前旋转相位绘制矢量图标（供 JLabel/JButton 等
      * 宿主使用；组件自绘走 {@code paintComponent} 同一底层绘制函数）。
+     * 颜色经 {@link #effectiveColor()} 单源解析（null 跟随主题现取，W15-T3）。
      */
     @Override
     public void paintIcon(Component c, Graphics g, int x, int y) {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.translate(x, y);
-        AstIcon.paintIcon(g2, type, color, size, spinPhase);
+        AstIcon.paintIcon(g2, type, effectiveColor(), size, spinPhase);
         g2.dispose();
     }
 
     /**
      * 组件自绘：在组件原点按类型/颜色/尺寸与旋转相位绘制矢量图标（自旋动画驱动
-     * spinPhase）。
+     * spinPhase）。颜色经 {@link #effectiveColor()} 单源解析（null 跟随主题现取，W15-T3）。
      */
     @Override
     protected void paintComponent(Graphics g) {
+        Color effective = effectiveColor();
         if (pulseT <= 0f) {
-            paintIcon((Graphics2D) g, type, color, size, spinPhase, drawProgress);
+            paintIcon((Graphics2D) g, type, effective, size, spinPhase, drawProgress);
             return;
         }
         Graphics2D g2 = (Graphics2D) g.create();
@@ -714,7 +752,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             g2.translate(cx, cy);
             g2.scale(s, s);
             g2.translate(-cx, -cy);
-            paintIcon(g2, type, color, size, spinPhase, drawProgress);
+            paintIcon(g2, type, effective, size, spinPhase, drawProgress);
         } finally {
             g2.dispose();
         }
@@ -2488,12 +2526,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         }
         assert threw : "setType bad";
         threw = false;
-        try {
-            new AstIcon(CHECK).setColor(null);
-        } catch (IllegalArgumentException e) {
-            threw = true;
-        }
-        assert threw : "setColor null";
+        // W15-T3 陷阱⑨推翻：setColor(null) = 跟随主题（每次 paint 现取主题色），不再 IAE
+        AstIcon followPin = new AstIcon(Type.CHECK, Color.BLACK, 16);
+        followPin.setColor(null);   // null 不再抛——跟随主题哨兵
+        assert followPin.getColor() == null : "setColor(null) 后 getColor()==null（跟随主题哨兵）";
+        followPin.setThemeColor();   // 具名口与 setColor(null) 等效
+        assert followPin.getColor() == null : "setThemeColor() 应与 setColor(null) 等效";
         threw = false;
         try {
             new AstIcon(CHECK).setSizeValue(4);
@@ -2891,7 +2929,82 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             ig.dispose();
         }
 
+        // W15-T3 跟随主题钉：setColor(null) 每次 paint 现取主题色（状态图标取语义 token，
+        // 其余取 textRegular）；setThemeColor() 具名口等效；主题切换后墨色随主题变化。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    AstIcon fol = new AstIcon(Type.CHECK, Color.BLACK, 24);
+                    fol.setColor(null);
+                    fol.setBounds(0, 0, 24, 24);
+                    // 注：tol=40——白底(255)与暗色主题 textRegular(≈207 灰)逐通道差可能
+                    // 邻近，故 sameImage 交叉验证前置（跟随渲染须随主题切换变化）。
+                    Color trLight = ThemeManager.getCurrent().getTextRegular();
+                    java.awt.image.BufferedImage imgL = paintToImage(fol);
+                    assert hasNearInk(imgL, trLight, 40)
+                            : "setColor(null) 应以当前主题 textRegular 渲染";
+                    // setThemeColor() 具名口等效（显式色 → 具名口 → 现取主题）
+                    AstIcon fol2 = new AstIcon(Type.CHECK, Color.RED, 24);
+                    fol2.setThemeColor();
+                    fol2.setBounds(0, 0, 24, 24);   // paintToImage 需组件 bounds（clip 源）
+                    assert fol2.getColor() == null : "setThemeColor() 应与 setColor(null) 等效";
+                    java.awt.image.BufferedImage imgL2 = paintToImage(fol2);
+                    assert hasNearInk(imgL2, trLight, 40) : "setThemeColor() 后应现取主题色渲染";
+                    // 状态图标 null 跟随语义色 token
+                    AstIcon info = new AstIcon(Type.INFO, Color.BLACK, 24);
+                    info.setColor(null);
+                    info.setBounds(0, 0, 24, 24);
+                    java.awt.image.BufferedImage imgInfo = paintToImage(info);
+                    assert hasNearInk(imgInfo, ThemeManager.getCurrent().getInfo(), 40)
+                            : "状态图标 setColor(null) 应跟随语义色 token";
+                    // 主题切换 → null 跟随应现取新主题色（墨色随主题变化）
+                    String savedFol = ThemeManager.getCurrent().getName();
+                    try {
+                        ThemeManager.setCurrent("element-light".equals(savedFol)
+                                ? "element-dark" : "element-light");
+                        Color trNew = ThemeManager.getCurrent().getTextRegular();
+                        java.awt.image.BufferedImage imgD = paintToImage(fol);
+                        assert !sameImage(imgL, imgD) : "null 跟随渲染应随主题切换变化";
+                        assert hasNearInk(imgD, trNew, 40)
+                                : "主题切换后 null 跟随应现取新主题色";
+                    } finally {
+                        if (!ThemeManager.getCurrent().getName().equals(savedFol)) {
+                            ThemeManager.setCurrent(savedFol);
+                        }
+                    }
+                    assert savedFol.equals(ThemeManager.getCurrent().getName()) : "主题现场应恢复";
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+
         System.out.println("AstIcon self-check OK (" + TYPES.length + " icons)");
+    }
+
+    /** W15-T3 跟随钉辅助：白底图中是否存在与 target 距离 ≤ tol 的像素（逐通道距离）。 */
+    private static boolean hasNearInk(java.awt.image.BufferedImage img, Color target, int tol) {
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int px = img.getRGB(x, y);
+                int dr = Math.abs(((px >> 16) & 0xFF) - target.getRed());
+                int dg = Math.abs(((px >> 8) & 0xFF) - target.getGreen());
+                int db = Math.abs((px & 0xFF) - target.getBlue());
+                if (dr <= tol && dg <= tol && db <= tol) return true;
+            }
+        }
+        return false;
+    }
+
+    /** W15-T3 跟随钉辅助：两图是否逐像素相同（尺寸不同即不同）。 */
+    private static boolean sameImage(java.awt.image.BufferedImage a, java.awt.image.BufferedImage b) {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return false;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) return false;
+            }
+        }
+        return true;
     }
 
     /** selfCheck 辅助：组件本体离屏渲染（白底——墨迹面积可比）。 */

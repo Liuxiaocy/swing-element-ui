@@ -17,8 +17,13 @@ import java.util.List;
  *
  * <p>通过 {@link #addStyleRange(int, int, StyleRange)} 对文本区间应用前景色 / 背景色 /
  * 粗体 / 下划线样式；绘制时按区间分段渲染（bold 派生字体、下划线画线、bg 填充段背景），
- * 无样式区间使用主题 {@code getTextRegular} 默认色。<b>单行组件，不做折行</b>：
+ * 无样式区间使用默认区间前景（用户 {@code setForeground} 基准优先，未设置走主题
+ * {@code getTextRegular}，W15-T3）。<b>单行组件，不做折行</b>：
  * 超出首选宽度的文本按 Swing 惯例向右溢出，不换行。</p>
+ *
+ * <p>字体/前景基准（W15-T3）：{@code setFont}/{@code setForeground} 显式设置即为基准，
+ * 主题切换后保留（onThemeUpdated 不再强制重置）；未设置走主题 token；
+ * {@code null} 清除恢复主题（对称口径）。</p>
  *
  * <h3>功能特性：</h3>
  * <ul>
@@ -59,6 +64,10 @@ public class AstStyledLabel extends AstDisplayComponent {
 
     /** 标签文本 */
     private String text = "";
+    /** 用户基准字体（null = 未设置，回落主题 {@code getFontBase()}——token 回落纪律）。 */
+    private Font userFont;
+    /** 用户基准前景色（null = 未设置，默认区间回落主题 {@code getTextRegular()}）。 */
+    private Color userFg;
     /** 已添加的区间样式（添加顺序保留；重叠时后添加覆盖先添加） */
     private final List<RangeStyle> ranges = new ArrayList<RangeStyle>();
 
@@ -160,14 +169,15 @@ public class AstStyledLabel extends AstDisplayComponent {
     public AstStyledLabel() { }
 
     /**
-     * 初始化：组件字体对齐主题基准（paint 基线与字体度量一致性依赖它）；
+     * 初始化：swing 字体对齐主题基准（paint 基线与字体度量一致性依赖它；不经
+     * {@link #setFont(Font)}——不标记用户基准，未设置时继续随主题 token 走，W15-T3）；
      * W6 批次 B 起挂范围点击手势（press 记点 + release 左键无拖拽派发——见
      * {@link #addRangeClickListener}）。
      */
     @Override
     protected void initComponent() {
         super.initComponent();
-        setFont(theme().getFontBase()); // 组件字体 = 主题基准（paint 基线 / FM 一致性依赖它）
+        super.setFont(theme().getFontBase()); // swing 字体 = 主题基准（paint 基线 / FM 一致性依赖它）
         addMouseListener(new java.awt.event.MouseAdapter() {
             private java.awt.Point press;
             @Override public void mousePressed(java.awt.event.MouseEvent e) {
@@ -216,6 +226,35 @@ public class AstStyledLabel extends AstDisplayComponent {
      * @return 标签文本
      */
     public String getText() { return text; }
+
+    /**
+     * 设置标签字体基准（W15-T3）：显式设置的字体成为分段度量（computeRuns/
+     * getCharIndexAt/getPreferredSize/paint 分段字体派生）的基准字体，主题切换后保留；
+     * {@code null} 清除恢复主题 {@code getFontBase()}（对称口径，javadoc 写死）。
+     *
+     * @param f 基准字体；null = 清除恢复主题
+     */
+    @Override
+    public void setFont(Font f) {
+        userFont = f;
+        super.setFont(effectiveBaseFont());   // swing 字体与有效基准对齐（paint 基线一致性）
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 设置默认区间前景色基准（W15-T3）：无样式区间（及样式区间未指定 fg 时）的回落色；
+     * 显式设置后主题切换保留，其对主题底色的可读性（WCAG AA）由调用方负责（类 javadoc
+     * 既有口径——组件不拦截任意颜色组合）；{@code null} 清除恢复主题
+     * {@code getTextRegular()}（对称口径，javadoc 写死）。
+     *
+     * @param c 默认区间前景色；null = 清除恢复主题
+     */
+    @Override
+    public void setForeground(Color c) {
+        userFg = c;
+        repaint();
+    }
 
     /**
      * 为 [start, start+length) 区间添加样式。
@@ -334,8 +373,18 @@ public class AstStyledLabel extends AstDisplayComponent {
         return new Dimension(w + PAD_X * 2, fm.getHeight() + PAD_Y * 2);
     }
 
-    /** 基准字体（bold 由 paint 时派生，不改基准）。 */
-    private Font getBaseFont() { return theme().getFontBase(); }
+    /**
+     * 有效基准字体（bold 由 paint 时派生，不改基准）：用户 {@link #setFont(Font)} 设置
+     * 优先，未设置回落主题 {@code getFontBase()}（W15-T3 token 回落纪律——分段度量、
+     * 首选尺寸、paint、字符定位同源）。
+     */
+    private Font getBaseFont() { return effectiveBaseFont(); }
+
+    /** 用户基准优先取字体；未设置回落主题 fontBase。 */
+    private Font effectiveBaseFont() { return userFont != null ? userFont : theme().getFontBase(); }
+
+    /** 默认区间前景：用户设置优先，未设置回落主题 textRegular。 */
+    private Color defaultFg() { return userFg != null ? userFg : theme().getTextRegular(); }
 
     /**
      * 计算绘制段：把字符下标按样式分组合并为连续 Run。
@@ -376,7 +425,8 @@ public class AstStyledLabel extends AstDisplayComponent {
 
     /**
      * 自绘富文本标签：按 computeRuns 分段，逐段应用前景色/段背景/粗斜体/下划线
-     * （未指定前景色回落 textRegular），段背景先于文字填充。
+     * （未指定前景色回落默认区间前景——用户 {@code setForeground} 基准优先，未设置走
+     * 主题 textRegular，W15-T3），段背景先于文字填充。
      */
     @Override
     protected void paintComponent(Graphics g) {
@@ -390,7 +440,7 @@ public class AstStyledLabel extends AstDisplayComponent {
                 FontMetrics rfm = g2.getFontMetrics(runFont);
                 g2.setFont(runFont);
                 Color fg = (run.style != null && run.style.getFg() != null)
-                        ? run.style.getFg() : theme().getTextRegular();
+                        ? run.style.getFg() : defaultFg();
                 // 段背景填充（先于文字）
                 if (run.style != null && run.style.getBg() != null) {
                     g2.setColor(run.style.getBg());
@@ -413,11 +463,15 @@ public class AstStyledLabel extends AstDisplayComponent {
         }
     }
 
-    /** 主题切换：刷新字体 token 并重排、重绘。 */
+    /**
+     * 主题切换：未设用户基准时 swing 字体随新主题基准对齐并重排、重绘（W15-T3——
+     * 用户 {@code setFont}/{@code setForeground} 基准保留，不再强制重置；未设置走
+     * 新主题 token）。
+     */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme,
                                   org.swelement.core.theme.Theme newTheme) {
-        setFont(newTheme.getFontBase());
+        if (userFont == null) super.setFont(newTheme.getFontBase());   // 未设置才回落（用户基准保留）
         revalidate();
         repaint();
     }
@@ -691,7 +745,72 @@ public class AstStyledLabel extends AstDisplayComponent {
             }
         }
 
+        // ---- 组⑧ W15-T3：setFont/setForeground 作基准 + 主题切换基准保留 ----
+        {
+            AstStyledLabel w15 = new AstStyledLabel("基准甲");
+            Font themeBase = theme().getFontBase();
+            // ① 未设置：回落主题 token（首选高 = fontBase 行高 + 上下内距）
+            assert w15.getPreferredSize().height == w15.getFontMetrics(themeBase).getHeight() + PAD_Y * 2
+                    : "⑧ 未设置字体应回落主题 fontBase, got " + w15.getPreferredSize().height;
+            // ② setFont(大号) 作基准：首选高按用户字体度量
+            Font bigW15 = themeBase.deriveFont(28f);
+            assert w15.getFontMetrics(bigW15).getHeight() > w15.getFontMetrics(themeBase).getHeight()
+                    : "⑧ 前置：大号字体行高应更大";
+            w15.setFont(bigW15);
+            assert w15.getPreferredSize().height == w15.getFontMetrics(bigW15).getHeight() + PAD_Y * 2
+                    : "⑧ setFont 应作基准（首选高按用户字体）, got " + w15.getPreferredSize().height;
+            // setFont(null) 清除恢复主题
+            w15.setFont(null);
+            assert w15.getPreferredSize().height == w15.getFontMetrics(themeBase).getHeight() + PAD_Y * 2
+                    : "⑧ setFont(null) 应回落主题 fontBase";
+            // ③ setForeground(绿) 作默认区间前景（无样式区间像素变绿）；null 清除回落 textRegular
+            java.awt.Color greenW15 = new java.awt.Color(0, 150, 0);
+            w15.setForeground(greenW15);
+            Dimension pW15 = w15.getPreferredSize();
+            w15.setSize(pW15.width, pW15.height);
+            BufferedImage gw = snap(w15);
+            assert hasPixelNear(gw, greenW15, 60) : "⑧ setForeground 应作默认区间前景（绿色像素）";
+            w15.setForeground(null);
+            BufferedImage gn = snap(w15);
+            assert !hasPixelNear(gn, greenW15, 60) : "⑧ setForeground(null) 应清除（绿像素消失）";
+            assert hasPixelNear(gn, theme().getTextRegular(), 60)
+                    : "⑧ setForeground(null) 应回落主题 textRegular";
+            // ④ 主题切换后用户基准保留（onThemeUpdated 不再强制重置——W15-T3 钉）
+            w15.setForeground(greenW15);
+            w15.setFont(bigW15);
+            String saved8 = theme().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent(
+                        "element-light".equals(saved8) ? "element-dark" : "element-light");
+                assert w15.getPreferredSize().height == w15.getFontMetrics(bigW15).getHeight() + PAD_Y * 2
+                        : "⑧ 主题切换后用户字体基准应保留（不得强制重置）, got " + w15.getPreferredSize().height;
+                Dimension pw8 = w15.getPreferredSize();
+                w15.setSize(pw8.width, pw8.height);
+                BufferedImage g8 = snap(w15);
+                assert hasPixelNear(g8, greenW15, 60) : "⑧ 主题切换后用户前景基准应保留（绿像素仍在）";
+            } finally {
+                if (!theme().getName().equals(saved8)) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(saved8);
+                }
+            }
+            assert saved8.equals(theme().getName()) : "⑧ 主题现场应恢复";
+        }
+
         System.out.println("AstStyledLabel self-check OK");
+    }
+
+    /** W15-T3 组⑧辅助：图中是否存在与 target 距离 ≤ tol 的不透明像素（逐通道距离）。 */
+    private static boolean hasPixelNear(BufferedImage bi, Color target, int tol) {
+        for (int y = 0; y < bi.getHeight(); y++) {
+            for (int x = 0; x < bi.getWidth(); x++) {
+                int px = bi.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 60) continue;
+                if (Math.abs(((px >> 16) & 0xFF) - target.getRed()) <= tol
+                        && Math.abs(((px >> 8) & 0xFF) - target.getGreen()) <= tol
+                        && Math.abs((px & 0xFF) - target.getBlue()) <= tol) return true;
+            }
+        }
+        return false;
     }
 
     // ==================== 自检辅助 ====================

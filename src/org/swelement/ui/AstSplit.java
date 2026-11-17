@@ -24,6 +24,9 @@ import java.awt.*;
  *  - 默认比例 0.3 在首次获得真实尺寸时按当前方向一次性应用（doLayout 钩子），
  *    之后交还用户拖动；resizeWeight 继续负责窗口缩放时的增量分配；
  *    同值 setOrientation 为无操作（不重播比例、不清用户拖动位）
+ *  - 折叠族（W15-T3）：setFirstCollapsed/setSecondCollapsed/isCollapsed（记录折叠前
+ *    分隔线位置、展开恢复）/setFirstMinimumSize/setSecondMinimumSize（显式覆盖钳制，
+ *    null 恢复默认语义）/setInitialRatio（首显比例，默认 0.3 零变化）
  */
 public class AstSplit extends AstContainerComponent {
 
@@ -37,6 +40,18 @@ public class AstSplit extends AstContainerComponent {
     private final JSplitPane split;
     /** 默认比例是否已应用（首次获得真实尺寸时应用一次，此后不再干预用户拖动）。 */
     private boolean ratioApplied;
+    /** 首显比例（W15-T3，默认 {@link #DEFAULT_RESIZE_WEIGHT} 零变化）：首次定尺寸一次性落位。 */
+    private double initialRatio = DEFAULT_RESIZE_WEIGHT;
+    /** first 折叠态（W15-T3）。 */
+    private boolean firstCollapsed;
+    /** second 折叠态（W15-T3）。 */
+    private boolean secondCollapsed;
+    /** 折叠前分隔线位置（恢复锚；-1 = 无记录）。 */
+    private int lastUserDivider = -1;
+    /** 用户显式 first 最小尺寸（null = 默认钳制语义；W15-T3）。 */
+    private Dimension userFirstMin;
+    /** 用户显式 second 最小尺寸（null = 自然值；W15-T3）。 */
+    private Dimension userSecondMin;
 
     /**
      * 构造水平主从分栏，默认比例 first:second = 0.3:0.7。
@@ -50,7 +65,7 @@ public class AstSplit extends AstContainerComponent {
         if (second == null) throw new IllegalArgumentException("second must not be null");
         setLayout(new BorderLayout());
         split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, first, second);
-        applyFirstMinimumSize();
+        applyMinimums();
         split.setContinuousLayout(true);
         split.setOneTouchExpandable(false);
         split.setResizeWeight(DEFAULT_RESIZE_WEIGHT);
@@ -71,6 +86,10 @@ public class AstSplit extends AstContainerComponent {
 
     /**
      * 设置窗口缩放时的增量分配权重（0.0=增量全给 second，1.0=全给 first）。
+     * 同步更新首显比例 {@link #setInitialRatio}（W15-T3 耦合随修：首显比例历史上即
+     * resizeWeight——applyRatio 旧实现按权重落位，AstTraceabilityView(0.6)/
+     * AstMasterDetailView(0.4)/AstBomExplorerView/AstSpcAnalysisPage(0.55) 依赖首显
+     * 按权重落位，同步保证零行为变化；显式 {@code setInitialRatio} 仅改首显、不动本权重）。
      *
      * @param weight 权重，须在 [0.0, 1.0] 内
      * @throws IllegalArgumentException 如果 weight 越界
@@ -79,6 +98,7 @@ public class AstSplit extends AstContainerComponent {
         if (weight < 0.0 || weight > 1.0)
             throw new IllegalArgumentException("resizeWeight must be in [0.0, 1.0]: " + weight);
         split.setResizeWeight(weight);
+        initialRatio = weight;   // 首显比例与既有权重耦合随修（W15-T3，见 javadoc）
     }
 
     /** 获取增量分配权重。 */
@@ -97,7 +117,7 @@ public class AstSplit extends AstContainerComponent {
         if (orientation == split.getOrientation()) return; // 同值早退：保护用户拖动位
         split.setOrientation(orientation);
         split.setDividerSize(DIVIDER_SIZE); // 部分 L&F 换向时会重置分隔线宽
-        applyFirstMinimumSize();
+        applyMinimums();
         ratioApplied = false;
         applyRatio();
     }
@@ -106,19 +126,145 @@ public class AstSplit extends AstContainerComponent {
     public int getOrientation() { return split.getOrientation(); }
 
     /**
-     * 按当前方向重算首组件最小尺寸（遗留清理 2026-09-23：构造期冻结 → 每次换向重算）：
-     * 水平→首（左）组件最小宽 {@value #MIN_FIRST_SIZE}px，高取其**当下**自然最小高；
-     * 垂直→首（上）组件最小尺寸交还自然值（{@code setMinimumSize(null)} 后不再钳制），
-     * 沿分隔轴的塌缩下限由组件自身最小尺寸语义决定。
+     * 统一最小尺寸应用（W15-T3 由 applyFirstMinimumSize 扩展）：先清两侧钳制读「当下」
+     * 自然值，再按优先级落位——水平默认 first 最小宽 {@value #MIN_FIRST_SIZE}px（既有
+     * 语义不变；垂直交还自然值）→ 用户显式 {@link #setFirstMinimumSize}/
+     * {@link #setSecondMinimumSize} 覆盖 → 折叠态（{@link #setFirstCollapsed}/
+     * {@link #setSecondCollapsed}）钳零优先级最高（展开时上面各分支自动恢复）。
      */
-    private void applyFirstMinimumSize() {
+    private void applyMinimums() {
         Component first = split.getLeftComponent();
+        Component second = split.getRightComponent();
         // 先清上次钳制，读组件"当下"的自然最小值——而非冻结构造期快照
         first.setMinimumSize(null);
+        second.setMinimumSize(null);
         if (split.getOrientation() == JSplitPane.HORIZONTAL_SPLIT) {
             Dimension natural = first.getMinimumSize();
-            first.setMinimumSize(new Dimension(MIN_FIRST_SIZE, natural.height));
+            if (userFirstMin != null) first.setMinimumSize(new Dimension(userFirstMin));
+            else first.setMinimumSize(new Dimension(MIN_FIRST_SIZE, natural.height));
+        } else if (userFirstMin != null) {
+            first.setMinimumSize(new Dimension(userFirstMin));
         }
+        if (userSecondMin != null) second.setMinimumSize(new Dimension(userSecondMin));
+        // 折叠态钳零（最高优先级——折叠沿最小尺寸塌缩到 0，展开时恢复）
+        if (firstCollapsed) first.setMinimumSize(new Dimension(0, 0));
+        if (secondCollapsed) second.setMinimumSize(new Dimension(0, 0));
+    }
+
+    // ==================== 折叠族（W15-T3） ====================
+
+    /**
+     * 设置首显比例（W15-T3）：首次获得真实尺寸时按此比例一次性落位（{@code 0.0=first
+     * 全让给 second，1.0=second 全让给 first}），默认 {@link #DEFAULT_RESIZE_WEIGHT}
+     * （0.3，零变化）。窗口缩放时的增量分配仍由 {@link #setResizeWeight} 负责。
+     * 尚未定尺寸时设置仅在首显生效；已定尺寸（首显已应用）时立即按当前方向重放。
+     *
+     * @param ratio 首显比例，须在 [0.0, 1.0] 内
+     * @throws IllegalArgumentException 如果 ratio 越界
+     */
+    public void setInitialRatio(double ratio) {
+        if (ratio < 0.0 || ratio > 1.0)
+            throw new IllegalArgumentException("initialRatio must be in [0.0, 1.0]: " + ratio);
+        initialRatio = ratio;
+        applyRatio();   // 未定尺寸时 avail<=0 直返（首显生效）；已定尺寸立即重放
+    }
+
+    /** @return 首显比例（默认 {@link #DEFAULT_RESIZE_WEIGHT}，W15-T3） */
+    public double getInitialRatio() { return initialRatio; }
+
+    /**
+     * 折叠/展开 first（左/上）组件（W15-T3）：折叠即分隔线推到 0（first 宽/高归零），
+     * 折叠前的分隔线位置被记录、展开时恢复；折叠态下 first 最小尺寸钳零（展开恢复
+     * 用户钳制或默认 {@link #MIN_FIRST_SIZE} 语义）。同值调用无操作。
+     *
+     * @param collapsed true 折叠，false 展开
+     */
+    public void setFirstCollapsed(boolean collapsed) {
+        setCollapsedSide(true, collapsed);
+    }
+
+    /**
+     * 折叠/展开 second（右/下）组件（W15-T3）：折叠即分隔线推到最大位置（second 宽/高
+     * 归零），折叠前的分隔线位置被记录、展开时恢复；折叠态下 second 最小尺寸钳零。
+     * 同值调用无操作。
+     *
+     * @param collapsed true 折叠，false 展开
+     */
+    public void setSecondCollapsed(boolean collapsed) {
+        setCollapsedSide(false, collapsed);
+    }
+
+    /**
+     * 是否有任一侧处于折叠态（W15-T3）。
+     *
+     * @return first 或 second 折叠时返回 true
+     */
+    public boolean isCollapsed() { return firstCollapsed || secondCollapsed; }
+
+    /**
+     * 设置 first 最小尺寸（W15-T3）：覆盖水平默认 {@link #MIN_FIRST_SIZE} 钳制（垂直
+     * 交还自然值的既有语义同样被覆盖）；{@code null} 恢复默认语义（水平钳制/垂直自然）。
+     * 折叠态钳零优先级最高——展开后本设置重新生效。
+     *
+     * @param min 最小尺寸（防御性拷贝）；null = 恢复默认语义
+     */
+    public void setFirstMinimumSize(Dimension min) {
+        userFirstMin = min == null ? null : new Dimension(min);
+        applyMinimums();
+        split.revalidate();
+        split.repaint();
+    }
+
+    /**
+     * 设置 second 最小尺寸（W15-T3）：second 默认无钳制（自然最小值），本设置显式覆盖；
+     * {@code null} 交还自然值。折叠态钳零优先级最高。
+     *
+     * @param min 最小尺寸（防御性拷贝）；null = 交还自然值
+     */
+    public void setSecondMinimumSize(Dimension min) {
+        userSecondMin = min == null ? null : new Dimension(min);
+        applyMinimums();
+        split.revalidate();
+        split.repaint();
+    }
+
+    /** 折叠/展开单侧（内部）：记录/恢复折叠前分隔线位置 + 最小尺寸钳制切换。 */
+    private void setCollapsedSide(boolean firstSide, boolean collapsed) {
+        if (firstSide ? firstCollapsed == collapsed : secondCollapsed == collapsed) return;
+        if (firstSide) firstCollapsed = collapsed;
+        else secondCollapsed = collapsed;
+        applyMinimums();
+        if (collapsed) {
+            lastUserDivider = split.getDividerLocation();
+            collapseNow();
+        } else {
+            restoreDivider();
+        }
+        split.revalidate();
+        split.repaint();
+    }
+
+    /** 立即落位折叠态：first → 0；second → 最大分隔位置（未定尺寸时交给 applyRatio 兜底）。 */
+    private void collapseNow() {
+        int avail = (split.getOrientation() == JSplitPane.HORIZONTAL_SPLIT) ? getWidth() : getHeight();
+        if (avail <= 0) return;
+        if (firstCollapsed) {
+            split.setDividerLocation(0);
+        } else if (secondCollapsed) {
+            int max = split.getMaximumDividerLocation();
+            split.setDividerLocation(Math.max(0, max));
+        }
+    }
+
+    /** 展开恢复：回到折叠前位置（无记录时按首显比例）；两侧仍折叠时不干预。 */
+    private void restoreDivider() {
+        if (firstCollapsed || secondCollapsed) return;   // 另一侧仍折叠——保持现状
+        int avail = (split.getOrientation() == JSplitPane.HORIZONTAL_SPLIT) ? getWidth() : getHeight();
+        if (avail <= 0) return;
+        int target = lastUserDivider >= 0
+                ? lastUserDivider
+                : (int) Math.round(avail * initialRatio);
+        split.setDividerLocation(target);
     }
 
     /** 分隔线主题化：底色 = borderBase（divider 由 L&F 自行着色，需显式跟随）。 */
@@ -130,12 +276,19 @@ public class AstSplit extends AstContainerComponent {
         }
     }
 
-    /** 按当前方向把剩余空间按 resizeWeight 比例落到 divider 位置（仅在首次定尺寸时调用）。 */
+    /**
+     * 按当前方向把剩余空间按首显比例落到 divider 位置（首次定尺寸或换向重放/显式
+     * setInitialRatio 时调用；W15-T3 起比例源 = {@link #initialRatio}，默认
+     * {@link #DEFAULT_RESIZE_WEIGHT} 与旧 resizeWeight 落位逐位一致；折叠态钳位）。
+     */
     private void applyRatio() {
         int avail = (split.getOrientation() == JSplitPane.HORIZONTAL_SPLIT) ? getWidth() : getHeight();
         if (avail <= 0) return;
         ratioApplied = true;
-        split.setDividerLocation((int) Math.round(avail * split.getResizeWeight()));
+        int loc = (int) Math.round(avail * initialRatio);
+        if (firstCollapsed) loc = 0;
+        else if (secondCollapsed) loc = Math.max(0, split.getMaximumDividerLocation());
+        split.setDividerLocation(loc);
     }
 
     @Override public void doLayout() {
@@ -256,6 +409,79 @@ public class AstSplit extends AstContainerComponent {
                         : "同值 setOrientation 不得重播比例清掉用户拖动位, got "
                           + s.split.getDividerLocation() + " expected " + dragged;
             } finally { f.dispose(); }
+
+            // —— W15-T3 折叠族：setInitialRatio / setFirst·SecondCollapsed / isCollapsed /
+            //    setFirst·SecondMinimumSize ——（同岛续跑：EDT 纪律一致）
+            AstSplit sp15 = new AstSplit(fixedPanel(300, 150), fixedPanel(300, 150));
+            // setResizeWeight 同步首显比例（W15-T3 耦合随修回归钉——AstTraceabilityView
+            // 0.6 等既有调用方依赖首显按权重落位，首跑门禁红已实证此耦合承重）
+            AstSplit spRw = new AstSplit(fixedPanel(300, 150), fixedPanel(300, 150));
+            spRw.setResizeWeight(0.6);
+            assert Math.abs(spRw.getInitialRatio() - 0.6) < 1e-9
+                    : "setResizeWeight 应同步首显比例（既有调用方零行为变化）, got "
+                      + spRw.getInitialRatio();
+            sp15.setInitialRatio(0.6);
+            assert Math.abs(sp15.getInitialRatio() - 0.6) < 1e-9 : "getInitialRatio 读回";
+            boolean threw15 = false;
+            try { sp15.setInitialRatio(1.5); } catch (IllegalArgumentException e) { threw15 = true; }
+            assert threw15 : "setInitialRatio(1.5) 应 IAE"; threw15 = false;
+            try { sp15.setInitialRatio(-0.1); } catch (IllegalArgumentException e) { threw15 = true; }
+            assert threw15 : "setInitialRatio(-0.1) 应 IAE";
+            JFrame f15 = new JFrame();
+            try {
+                f15.setContentPane(sp15);
+                f15.setSize(900, 600);
+                f15.setVisible(true);
+                f15.validate();
+                int w15 = sp15.getWidth();
+                // 首显比例 0.6（未 applyRatio 前设置——首次定尺寸按 initialRatio 落位）
+                assert Math.abs(sp15.split.getDividerLocation() - Math.round(w15 * 0.6)) <= 2
+                        : "setInitialRatio(0.6) 首显比例应落位 ≈0.6W(" + Math.round(w15 * 0.6)
+                          + "), got " + sp15.split.getDividerLocation();
+                // setFirstCollapsed(true)：first 宽 0 + isCollapsed 读回
+                sp15.setFirstCollapsed(true);
+                f15.validate();
+                assert sp15.isCollapsed() : "isCollapsed 读回（first 折叠）";
+                assert sp15.split.getLeftComponent().getWidth() == 0
+                        : "first 折叠后宽应为 0, got " + sp15.split.getLeftComponent().getWidth();
+                // setFirstCollapsed(false)：展开回折叠前位置（≈0.6W）
+                sp15.setFirstCollapsed(false);
+                f15.validate();
+                assert Math.abs(sp15.split.getLeftComponent().getWidth() - Math.round(w15 * 0.6)) <= 2
+                        : "展开应回到折叠前位置 ≈0.6W, got " + sp15.split.getLeftComponent().getWidth();
+                assert !sp15.isCollapsed() : "展开后 isCollapsed 应 false";
+                // setSecondCollapsed(true)：second 宽 0
+                sp15.setSecondCollapsed(true);
+                f15.validate();
+                assert sp15.isCollapsed() : "isCollapsed 读回（second 折叠）";
+                assert sp15.split.getRightComponent().getWidth() == 0
+                        : "second 折叠后宽应为 0, got " + sp15.split.getRightComponent().getWidth();
+                sp15.setSecondCollapsed(false);
+                f15.validate();
+                assert sp15.split.getRightComponent().getWidth() == w15
+                        - Math.round(w15 * 0.6) - DIVIDER_SIZE
+                        : "second 展开应占剩余宽度, got " + sp15.split.getRightComponent().getWidth()
+                          + " expect " + (w15 - Math.round(w15 * 0.6) - DIVIDER_SIZE);
+                // setFirstMinimumSize：用户覆盖钳制 / null 恢复默认 MIN_FIRST_SIZE
+                sp15.setFirstMinimumSize(new Dimension(200, 50));
+                assert sp15.split.getLeftComponent().getMinimumSize().equals(new Dimension(200, 50))
+                        : "setFirstMinimumSize 应覆盖默认钳制, got "
+                          + sp15.split.getLeftComponent().getMinimumSize();
+                sp15.setFirstMinimumSize(null);
+                assert sp15.split.getLeftComponent().getMinimumSize().width == MIN_FIRST_SIZE
+                        : "setFirstMinimumSize(null) 应回落默认钳制 " + MIN_FIRST_SIZE + ", got "
+                          + sp15.split.getLeftComponent().getMinimumSize().width;
+                // setSecondMinimumSize：默认自然值 → 用户覆盖 → null 交还自然值
+                Dimension secondNatural = fixedPanel(300, 150).getMinimumSize();
+                sp15.setSecondMinimumSize(new Dimension(90, 40));
+                assert sp15.split.getRightComponent().getMinimumSize().equals(new Dimension(90, 40))
+                        : "setSecondMinimumSize 应生效, got "
+                          + sp15.split.getRightComponent().getMinimumSize();
+                sp15.setSecondMinimumSize(null);
+                assert sp15.split.getRightComponent().getMinimumSize().equals(secondNatural)
+                        : "setSecondMinimumSize(null) 应回自然值 " + secondNatural + ", got "
+                          + sp15.split.getRightComponent().getMinimumSize();
+            } finally { f15.dispose(); }
         }}); } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
         System.out.println("AstSplit self-check OK");
