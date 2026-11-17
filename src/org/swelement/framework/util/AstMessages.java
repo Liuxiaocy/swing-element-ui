@@ -877,6 +877,7 @@ public final class AstMessages {
         DEFAULTS.put("model.status.streaming", "生成中");
         DEFAULTS.put("model.status.done", "完成");
         DEFAULTS.put("model.status.error", "出错，请重试");
+        DEFAULTS.put("model.status.cancelled", "已取消");
         DEFAULTS.put("model.status.thought", "思考 {0}s");
         DEFAULTS.put("model.status.stats", "{0} tok · {1} tok/s · {2}");
         // AI 组件族 B5 Showcase 演示页（2026-11-02；三包 + DEFAULTS 四源同步）

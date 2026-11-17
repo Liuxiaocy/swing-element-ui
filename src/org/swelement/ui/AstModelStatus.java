@@ -32,7 +32,7 @@ import java.util.Locale;
  *   status.setState(AstModelStatus.State.DONE);        // 定格终值 + 「思考 X.Xs」摘要
  * }</pre></p>
  *
- * <p>五状态视觉契约（左状态区 + 右 i18n 文案）：
+ * <p>六状态视觉契约（左状态区 + 右 i18n 文案）：
  * <ul>
  *   <li>IDLE——textPlaceholder 灰点（装饰性非文本元素）+「空闲」。</li>
  *   <li>THINKING——三点竖直弹跳（相位 0/1/3、2/3 周期错开，正弦偏移），primary 色，
@@ -40,7 +40,10 @@ import java.util.Locale;
  *   <li>STREAMING——primary 实心点 + 统计行 {@code N tok · X.X tok/s · MM:SS}
  *       （计时自进入 STREAMING 起，System.nanoTime 差，500ms 周期重绘）。</li>
  *   <li>DONE——success ✓ + 定格统计终值并前缀「思考 X.Xs」摘要（THINKING 时长记录）。</li>
- *   <li>ERROR——danger ✗ + 重试提示文案。</li>
+ *   <li>ERROR——danger ✗ + 重试提示文案；可经 {@link #setState(State, String)} /
+ *       {@link #setErrorMessage(String)} 设自定义错误文案（W15-T4，仅 ERROR 态渲染）。</li>
+ *   <li>CANCELLED——textPlaceholder 中性短横 +「已取消」（W15-T4：用户中止，
+ *       通道随迁移收口，计数/统计保持冻结现场）。</li>
  * </ul></p>
  *
  * <p>设计：
@@ -64,8 +67,8 @@ import java.util.Locale;
  */
 public class AstModelStatus extends AstDisplayComponent {
 
-    /** 推理状态。 */
-    public enum State { IDLE, THINKING, STREAMING, DONE, ERROR }
+    /** 推理状态（W15-T4：新增 {@code CANCELLED}——用户中止，中性灰语义）。 */
+    public enum State { IDLE, THINKING, STREAMING, DONE, ERROR, CANCELLED }
 
     // ==================== 布局常量（brief 视觉契约口径，非主题 token） ====================
 
@@ -101,6 +104,13 @@ public class AstModelStatus extends AstDisplayComponent {
     private volatile State state = State.IDLE;
     /** token 计数（EDT 写；volatile 供任意线程 getTokenCount 读）。 */
     private volatile int tokens;
+    /**
+     * 自定义错误文案（W15-T4；volatile 供任意线程读）。仅 {@link State#ERROR} 态渲染
+     * （替代 i18n 默认「出错，请重试」）；null = 未设置走 i18n 默认。存续规则（javadoc
+     * 落定）：非 IDLE 迁移不清除（跨轮重试复用），IDLE 全复位清除；显式清除走
+     * {@link #setErrorMessage(String)} 传 null 或 {@link #setState(State, String)}。
+     */
+    private volatile String errorMessage;
     /** THINKING 进入时刻（nanoTime；0 = 本轮未思考）。 */
     private long thinkStartNanos;
     /** THINKING 累计毫秒（离开 THINKING 时定格）。 */
@@ -168,6 +178,58 @@ public class AstModelStatus extends AstDisplayComponent {
     }
 
     /**
+     * 切换推理状态并设置自定义错误文案（W15-T4 两参重载，任意线程可调）。语义 =
+     * {@code setState(s)} + {@code setErrorMessage(errorMessage)} 两步按序落 EDT
+     * （同态 no-op 时文案仍更新——窄口幂等只对状态本身）。{@code errorMessage} 仅
+     * {@link State#ERROR} 态渲染（替代 i18n 默认）；传 null = 清除回 i18n 默认；
+     * 非 ERROR 态传入的文案只存储不渲染（存续规则见 {@link #setErrorMessage(String)}）。
+     *
+     * @param s            新状态
+     * @param errorMessage 自定义错误文案（null = 清除）
+     */
+    public void setState(final State s, final String errorMessage) {
+        setState(s);
+        setErrorMessage(errorMessage);
+    }
+
+    /**
+     * 设置自定义错误文案（W15-T4，任意线程可调；非 EDT 内部 invokeLater 落 EDT）。
+     * 仅 {@link State#ERROR} 态渲染；null = 清除回 i18n 默认文案。
+     * <p>存续规则（javadoc 落定）：进入 {@link State#IDLE} 全复位时清除；迁移到其他
+     * 非错误态只存储不渲染（如 STREAMING → ERROR 的重试轮复用同一文案）。</p>
+     *
+     * @param msg 自定义错误文案（null = 清除）
+     */
+    public void setErrorMessage(final String msg) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            applyErrorMessage(msg);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { applyErrorMessage(msg); }
+            });
+        }
+    }
+
+    /**
+     * EDT 上的错误文案落值：写 volatile 字段；ERROR 态下重绘（其他态只存储）。
+     *
+     * @param msg 自定义错误文案（可为 null）
+     */
+    private void applyErrorMessage(String msg) {
+        errorMessage = msg;
+        if (state == State.ERROR) repaint();
+    }
+
+    /**
+     * 自定义错误文案读回（线程安全；null = 未设置走 i18n 默认）。
+     *
+     * @return 自定义错误文案或 null
+     */
+    public String getErrorMessage() {
+        return errorMessage;
+    }
+
+    /**
      * EDT 上的状态迁移实现：THINKING 时长定格、STREAMING 计时起算、DONE 统计定格、
      * IDLE 全复位，随后按新状态收口/起用动画与计时通道。
      *
@@ -188,6 +250,7 @@ public class AstModelStatus extends AstDisplayComponent {
                 thinkElapsedMs = 0L;
                 streamStartNanos = 0L;
                 frozenStats = "";
+                errorMessage = null; // W15-T4：全复位含自定义错误文案（存续规则唯一清除点）
                 break;
             case THINKING:
                 thinkStartNanos = now;
@@ -211,6 +274,11 @@ public class AstModelStatus extends AstDisplayComponent {
                         ? formatStats(elapsedMs(now), tokens) : "";
                 break;
             case ERROR:
+                // 数据不 mutate（自定义错误文案经 setErrorMessage/setState(State,String) 落值）
+                break;
+            case CANCELLED:
+                // W15-T4：用户中止——通道由 syncChannels 统一收口（非 THINKING/STREAMING
+                // 即停表），计数/统计保持冻结现场（重挂/回 IDLE 才复位）
                 break;
             default:
                 break;
@@ -379,8 +447,9 @@ public class AstModelStatus extends AstDisplayComponent {
 
     /**
      * 当前整行文案（paint 与自检共用；EDT 取值）。
-     * IDLE/THINKING/ERROR = 状态标签；STREAMING = 标签 + 统计段（过预热后）；
-     * DONE = 「思考 X.Xs」摘要前缀 + 定格统计终值（无统计时回落完成标签）。
+     * IDLE/THINKING/CANCELLED = 状态标签；STREAMING = 标签 + 统计段（过预热后）；
+     * DONE = 「思考 X.Xs」摘要前缀 + 定格统计终值（无统计时回落完成标签）；
+     * ERROR = 自定义错误文案（{@link #setErrorMessage} 设置时，W15-T4）否则 i18n 默认。
      *
      * @return 当前行文案
      */
@@ -402,7 +471,10 @@ public class AstModelStatus extends AstDisplayComponent {
                 return thought.isEmpty() ? AstMessages.get("model.status.done")
                         : thought + SEG_SEP + AstMessages.get("model.status.done");
             }
-            case ERROR: return AstMessages.get("model.status.error");
+            case ERROR:
+                // W15-T4：自定义错误文案优先（仅 ERROR 态渲染），null 回落 i18n 默认
+                return errorMessage != null ? errorMessage : AstMessages.get("model.status.error");
+            case CANCELLED: return AstMessages.get("model.status.cancelled");
             default: return "";
         }
     }
@@ -440,7 +512,7 @@ public class AstModelStatus extends AstDisplayComponent {
     }
 
     /**
-     * 各状态文案色（DONE=深化 success / ERROR=dangerText / 其余=textRegular）。
+     * 各状态文案色（DONE=深化 success / ERROR=dangerText / 其余含 CANCELLED=textRegular）。
      *
      * @param s 状态
      * @return 文案色
@@ -509,6 +581,14 @@ public class AstModelStatus extends AstDisplayComponent {
                 break;
             case ERROR:
                 drawGlyph(g2, cx, midY, false, theme().getDangerText());
+                break;
+            case CANCELLED:
+                // W15-T4：取消短横（中性「中止」语义，同 IDLE 灰点的 textPlaceholder）
+                // ——装饰性非文本元素，状态语义由右侧 AA 文字承载
+                g2.setColor(theme().getTextPlaceholder());
+                g2.setStroke(new BasicStroke(GLYPH_STROKE, BasicStroke.CAP_ROUND,
+                        BasicStroke.JOIN_ROUND));
+                g2.drawLine(cx - 3, midY, cx + 3, midY);
                 break;
             default:
                 break;
@@ -598,6 +678,20 @@ public class AstModelStatus extends AstDisplayComponent {
             gg.dispose();
         }
         return img;
+    }
+
+    /**
+     * 整幅不透明墨迹像素计数（W15-T4 ⑭ 组共用，⑬ 组内联口径提升）。
+     *
+     * @param img 快照
+     * @return alpha &gt; 120 的像素数
+     */
+    private static int inkCount(BufferedImage img) {
+        int ink = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++)
+                if (((img.getRGB(x, y) >>> 24) & 0xFF) > 120) ink++;
+        return ink;
     }
 
     /**
@@ -834,6 +928,7 @@ public class AstModelStatus extends AstDisplayComponent {
                                         "model.status.idle", "model.status.thinking", "model.status.streaming",
                                         "model.status.done", "model.status.error",
                                         "model.status.thought", "model.status.stats",
+                                        "model.status.cancelled",
                                 };
                                 for (String k : keys) {
                                     String v = AstMessages.get(k);
@@ -954,6 +1049,54 @@ public class AstModelStatus extends AstDisplayComponent {
                                         : "⑬ dark 回归后主题现场应恢复";
                             }
                         });
+                        // ⑭ W15-T4：CANCELLED 态 + setState(State,String) 错误文案重载 +
+                        // setErrorMessage(String)（仅 ERROR 态渲染；IDLE 全复位清除——写死规则）
+                        runGroup(failures, "⑭ W15-T4 CANCELLED+错误文案", new Runnable() {
+                            public void run() {
+                                AstModelStatus m14 = new AstModelStatus();
+                                m14.setState(State.ERROR, "网络超时");
+                                assert m14.getState() == State.ERROR : "⑭ 两参重载应落 ERROR 态";
+                                assert "网络超时".equals(m14.getErrorMessage())
+                                        : "⑭ 错误文案应读回, got " + m14.getErrorMessage();
+                                assert "网络超时".equals(m14.lineText())
+                                        : "⑭ 自定义错误文案应渲染, got " + m14.lineText();
+                                m14.setErrorMessage(null);
+                                assert m14.getErrorMessage() == null : "⑭ setErrorMessage(null) 应清除";
+                                assert AstMessages.get("model.status.error").equals(m14.lineText())
+                                        : "⑭ 清除后应回落 i18n 默认错误文案, got " + m14.lineText();
+                                // 同态重设（setState 窄口幂等 no-op）下两参重载仍应更新文案
+                                m14.setState(State.ERROR, "再错");
+                                assert "再错".equals(m14.lineText())
+                                        : "⑭ 同态两参重载应更新文案, got " + m14.lineText();
+                                m14.setState(State.ERROR, null);
+                                assert m14.getErrorMessage() == null
+                                        && AstMessages.get("model.status.error").equals(m14.lineText())
+                                        : "⑭ setState(State,null) 应清除文案";
+                                // CANCELLED：读回 + 停通道 + i18n 文案
+                                m14.setState(State.CANCELLED);
+                                assert m14.getState() == State.CANCELLED : "⑭ CANCELLED 应可读回";
+                                assert !m14.clockTimer.isRunning() : "⑭ CANCELLED 应停 STREAMING 计时器";
+                                assert !m14.bounceLoop.isRunning() : "⑭ CANCELLED 应停弹跳通道";
+                                assert AstMessages.get("model.status.cancelled").equals(m14.lineText())
+                                        : "⑭ CANCELLED 文案应取 i18n, got " + m14.lineText();
+                                // 文案存续规则（javadoc 写死）：非 IDLE 迁移不清除；IDLE 全复位清除
+                                m14.setState(State.ERROR, "custom");
+                                m14.setState(State.DONE);
+                                assert "custom".equals(m14.getErrorMessage())
+                                        : "⑭ 非 IDLE 迁移不应清除错误文案（写死规则）";
+                                m14.setState(State.IDLE);
+                                assert m14.getErrorMessage() == null : "⑭ IDLE 全复位应清除错误文案";
+                                // 离屏渲染：自定义错误文案与 CANCELLED 不炸且有墨
+                                m14.setState(State.ERROR, "自定义错误消息");
+                                BufferedImage em = renderOffscreen(m14, 400, m14.getPreferredSize().height);
+                                assert inkCount(em) > 20 : "⑭ 自定义错误文案应有墨迹, ink=" + inkCount(em);
+                                m14.setState(State.CANCELLED);
+                                BufferedImage cm = renderOffscreen(m14, 400, m14.getPreferredSize().height);
+                                assert inkCount(cm) > 20 : "⑭ CANCELLED 渲染应有墨迹, ink=" + inkCount(cm);
+                                m14.setState(State.IDLE);   // 收口
+                            }
+                        });
+
                     } catch (Throwable t) {
                         err[0] = t;
                     }

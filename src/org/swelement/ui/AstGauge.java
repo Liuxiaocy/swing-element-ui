@@ -18,6 +18,9 @@ import java.util.Locale;
  * 默认三段语义色（success/warning/danger，阈值可配），setColor 切单色。
  * 独立轻量组件（extends AstDisplayComponent）：单值指标无系列/图例/tooltip。
  * 动画："count" 通道 400ms easeOut 滚动（同 AstStatistic 模式）；全局禁用直接落终值。
+ * W15-T4：中心值格式化三件（{@link #setValueFormatter} 全责 / {@link #setUnit} /
+ * {@link #setDecimals}）与尺寸口 {@link #setGaugeSize}（=写 preferredSize 客户属性；
+ * getPreferredSize 尊重客户属性——坑②行为修正，未设置回退 200×180）。
  */
 public class AstGauge extends AstDisplayComponent {
 
@@ -48,6 +51,18 @@ public class AstGauge extends AstDisplayComponent {
     private double warn, danger;
     private Color singleColor;
     private String label;
+    /**
+     * 中心值文案格式化覆盖（W15-T4；null = 内建格式）。设置后<b>全责</b>——
+     * {@link #setDecimals}/{@link #setUnit} 不参与（javadoc 落定）。
+     */
+    private java.util.function.DoubleFunction<String> valueFormatter;
+    /** 中心值单位后缀（W15-T4；null = 无）。追加在内建格式文案之后。 */
+    private String unit;
+    /**
+     * 中心值小数位数（W15-T4；-1 = auto 内建口径零变化，0..6 显式指定位数）。
+     * 显式位数覆盖 auto 的「整数取整/一位小数」分支。
+     */
+    private int decimals = -1;
     /**
      * 刻度格式化串缓存（性能，2026-09-29）：刻度集是 (min,max) 的纯函数——首帧格式化
      * 一次，此后滚动动画逐帧复用（原每帧每刻度一遍 BigDecimal 链）。
@@ -166,6 +181,120 @@ public class AstGauge extends AstDisplayComponent {
      */
     public String getLabel() { return label; }
 
+    // ==================== W15-T4：尺寸口与格式化三件 ====================
+
+    /**
+     * 设置中心值文案格式化函数（W15-T4）。入参为当前显示值（滚动插值中），返回的
+     * 文案原样绘制在表盘中心；{@code null} = 清除覆盖，回落内建格式（auto 小数位 +
+     * 可选单位）。<b>设置后 formatter 全责</b>——{@link #setDecimals(int)}/
+     * {@link #setUnit(String)} 不参与（javadoc 落定）。
+     *
+     * @param f 格式化函数（null = 清除，回落内建格式）
+     */
+    public void setValueFormatter(java.util.function.DoubleFunction<String> f) {
+        valueFormatter = f;
+        repaint();
+    }
+
+    /**
+     * 中心值文案格式化函数（null = 内建格式）。
+     *
+     * @return 格式化函数或 null
+     */
+    public java.util.function.DoubleFunction<String> getValueFormatter() { return valueFormatter; }
+
+    /**
+     * 设置中心值单位后缀（W15-T4；null = 清除）。追加在内建格式文案之后
+     * （如 {@code "30 km"}）；formatter 显式在场时不参与。
+     *
+     * @param u 单位后缀（null = 清除）
+     */
+    public void setUnit(String u) {
+        unit = u;
+        repaint();
+    }
+
+    /**
+     * 中心值单位后缀（null = 无）。
+     *
+     * @return 单位后缀或 null
+     */
+    public String getUnit() { return unit; }
+
+    /**
+     * 设置中心值小数位数（W15-T4）。显式位数（0~6）覆盖内建 auto 的
+     * 「整数取整/一位小数」分支；{@code -1} = 显式回落 auto（内建口径，零变化）。
+     * formatter 显式在场时不参与。
+     *
+     * @param d 小数位数（-1..6，越界抛 {@link IllegalArgumentException}）
+     * @throws IllegalArgumentException d &lt; -1 或 d &gt; 6
+     */
+    public void setDecimals(int d) {
+        if (d < -1 || d > 6)
+            throw new IllegalArgumentException("decimals must be in [-1(auto), 6]: " + d);
+        decimals = d;
+        repaint();
+    }
+
+    /**
+     * 中心值小数位数（-1 = auto 内建口径）。
+     *
+     * @return 小数位数
+     */
+    public int getDecimals() { return decimals; }
+
+    /**
+     * 表盘尺寸便捷口（W15-T4）：<b>等效 {@code setPreferredSize(new Dimension(w, h))}</b>——
+     * 直写 preferredSize 客户属性（javadoc 落定）。坑②修正后 {@link #getPreferredSize()}
+     * 尊重客户属性，本口即按给定尺寸生效；{@code setPreferredSize(null)} 可清除回落
+     * 200×180 默认。w/h 必须均为正。
+     *
+     * @param w 首选宽（须 &gt; 0）
+     * @param h 首选高（须 &gt; 0）
+     * @throws IllegalArgumentException w ≤ 0 或 h ≤ 0
+     */
+    public void setGaugeSize(int w, int h) {
+        if (w <= 0 || h <= 0)
+            throw new IllegalArgumentException("gauge size must be positive: " + w + "x" + h);
+        setPreferredSize(new Dimension(w, h));
+    }
+
+    /**
+     * 首选尺寸（W15-T4 坑②行为修正）：显式 {@code setPreferredSize}/
+     * {@link #setGaugeSize} 客户属性优先——原实现写死 200×180 使客户 setPreferredSize
+     * 静默失效（W14 Carousel 同款行为修正）；未设置回退 200×180（容纳刻度线与外移
+     * 刻度数字的既有默认，零变化）。
+     */
+    @Override
+    public Dimension getPreferredSize() {
+        if (isPreferredSizeSet()) return super.getPreferredSize();
+        return new Dimension(200, 180); // 放大（用户需求）：容纳刻度线+外移数字
+    }
+
+    /**
+     * 中心值文案单源（paint 与 selfCheck 共用）：formatter 全责优先；内建路径 =
+     * 显式小数位（或 auto 内建口径）+ 可选单位后缀。
+     *
+     * @param v 当前显示值
+     * @return 中心文案
+     */
+    private String centerText(double v) {
+        if (valueFormatter != null) return valueFormatter.apply(v);
+        String s = decimals >= 0
+                ? String.format(Locale.CHINA, "%." + decimals + "f", v)
+                : formatValue(v);
+        if (unit != null) s += unit;
+        return s;
+    }
+
+    /**
+     * 自检探针（W15-T4）：中心值文案（paint 同源 {@link #centerText(double)}，
+     * 以当前显示值取文）。包私有供 selfCheck 断言。
+     *
+     * @return 中心文案
+     */
+    String centerTextForTest() { return centerText(displayed); }
+
     /** 值 → 图表角（度）：min→240°，max→240°+240°=480°≡120°（值增大顺时针经顶部）。
      * ≥360° 保留原值不取模——PolarCoord.toCartesian 与 Arc2D 对角度均周期安全，
      * 取模反而引入浮点噪声。 */
@@ -173,12 +302,6 @@ public class AstGauge extends AstDisplayComponent {
         double frac = (v - min) / (max - min);
         return START_ANGLE + frac * SWEEP_ANGLE;
     }
-
-    /**
-     * 固定首选尺寸 200×180（容纳刻度线与外移刻度数字）。
-     */
-    @Override
-    public Dimension getPreferredSize() { return new Dimension(200, 180); } // 放大（用户需求）：容纳刻度线+外移数字
 
     /**
      * 刻度/标签文字色：spec 指定 textSecondary，但 WCAG AA（≥4.5:1）为最高优先级——
@@ -276,7 +399,9 @@ public class AstGauge extends AstDisplayComponent {
             g2.drawOval(cx - 6, cy - 6, 12, 12);
             // 中心当前值 + 标签（评审批 D：基线偏移按 FontMetrics 派生 = 行高一半，
             // 原硬编码 cy+12 按实测度量写死、字号变化即错位）
-            String text = formatValue(displayed);
+            // W15-T4：文案单源 centerText——formatter 全责优先；内建 = 显式小数位（或
+            // auto）+ 可选单位后缀
+            String text = centerText(displayed);
             g2.setColor(theme().getTextPrimary());
             g2.setFont(theme().getFontTitle());
             FontMetrics big = g2.getFontMetrics();
@@ -513,6 +638,85 @@ public class AstGauge extends AstDisplayComponent {
             assert rangeThrew : "setRange(min>max) 应抛异常";
             assert gr.getMin() == 100d && gr.getMax() == 200d : "被拒 setRange 不得改动量程";
             render(gr); // 新量程渲染不抛
+        }
+        // ---- W15-T4：坑② getPreferredSize 尊重客户属性（W14 Carousel 同款行为修正）+
+        //      setGaugeSize 便捷口（=写 preferredSize 客户属性，javadoc 落定）+ 格式化三件
+        //      （valueFormatter 全责 > decimals/unit 参与的默认格式）----
+        {
+            boolean prevG4 = org.swelement.core.Animator.isAnimationsEnabled();
+            try {
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                AstGauge gs = new AstGauge(30, 0, 100);
+                // 坑②回归钉（未设置零变化）：构造不置客户属性 → 回退 200×180
+                assert !gs.isPreferredSizeSet() : "前置：构造不应置显式 preferredSize";
+                assert gs.getPreferredSize().width == 200 && gs.getPreferredSize().height == 180
+                        : "W15-T4 坑②：未设置应回退 200×180, got " + gs.getPreferredSize();
+                // setPreferredSize 优先生效（行为修正——曾写死 200×180 静默失效）
+                gs.setPreferredSize(new Dimension(100, 100));
+                assert gs.isPreferredSizeSet() : "setPreferredSize 应置客户属性";
+                assert gs.getPreferredSize().width == 100 && gs.getPreferredSize().height == 100
+                        : "坑②：setPreferredSize 应优先生效, got " + gs.getPreferredSize();
+                gs.setPreferredSize(null);
+                assert gs.getPreferredSize().width == 200 && gs.getPreferredSize().height == 180
+                        : "坑②：清除后应回落 200×180, got " + gs.getPreferredSize();
+                // setGaugeSize：便捷口写 preferredSize 客户属性（读落定）
+                gs.setGaugeSize(300, 260);
+                assert gs.getPreferredSize().width == 300 && gs.getPreferredSize().height == 260
+                        : "setGaugeSize(300,260) 应生效, got " + gs.getPreferredSize();
+                assert gs.isPreferredSizeSet() : "setGaugeSize 应写 preferredSize 客户属性";
+                boolean szThrew = false;
+                try { gs.setGaugeSize(0, 10); } catch (IllegalArgumentException e) { szThrew = true; }
+                assert szThrew : "setGaugeSize(0,·) 应 IAE";
+                szThrew = false;
+                try { gs.setGaugeSize(10, -3); } catch (IllegalArgumentException e) { szThrew = true; }
+                assert szThrew : "setGaugeSize(·,-3) 应 IAE";
+                gs.setGaugeSize(160, 130); // 沿用既有渲染尺寸供后续像素钉
+
+                // 格式化三件：探针 = paint 同源 centerTextForTest；formatter 全责（decimals/
+                // unit 不参与）；setDecimals(-1) 回落 auto；越界 IAE
+                AstGauge gf = new AstGauge(30, 0, 100);
+                gf.setSize(160, 130);
+                gf.setValue(30);
+                assert gf.centerTextForTest().equals("30")
+                        : "默认 auto 整数零变化, got " + gf.centerTextForTest();
+                gf.setValue(30.5d);
+                assert gf.centerTextForTest().equals("30.5")
+                        : "默认 auto 一位小数, got " + gf.centerTextForTest();
+                gf.setValue(30);
+                gf.setDecimals(2);
+                assert gf.centerTextForTest().equals("30.00")
+                        : "setDecimals(2) 应覆盖 auto, got " + gf.centerTextForTest();
+                gf.setUnit(" km");
+                assert gf.centerTextForTest().equals("30.00 km")
+                        : "setUnit 应追加单位, got " + gf.centerTextForTest();
+                gf.setDecimals(-1);
+                assert gf.centerTextForTest().equals("30 km")
+                        : "setDecimals(-1) 应回落 auto 且 unit 保留, got " + gf.centerTextForTest();
+                // 像素：formatter 改文案 → 中心区像素变化；formatter(null) 复原（对照 =
+                // formatter 前的内建文案基线整幅一致）
+                BufferedImage g0 = render(gf); // formatter 前基线："30 km"
+                gf.setValueFormatter(new java.util.function.DoubleFunction<String>() {
+                    public String apply(double v) { return "Q" + (int) v; }
+                });
+                assert gf.centerTextForTest().equals("Q30")
+                        : "formatter 应全责（decimals/unit 不参与）, got " + gf.centerTextForTest();
+                boolean fmtThrew = false;
+                try { gf.setDecimals(7); } catch (IllegalArgumentException e) { fmtThrew = true; }
+                assert fmtThrew : "setDecimals(7) 应 IAE";
+                fmtThrew = false;
+                try { gf.setDecimals(-2); } catch (IllegalArgumentException e) { fmtThrew = true; }
+                assert fmtThrew : "setDecimals(-2) 应 IAE";
+                BufferedImage gA = render(gf); // "Q30"
+                assert AstTabs.anyDiff(gA, g0, 20, 70, 139, 110)
+                        : "formatter 应改变中心文案像素";
+                gf.setValueFormatter(null);
+                assert gf.centerTextForTest().equals("30 km")
+                        : "formatter(null) 应回落内建文案, got " + gf.centerTextForTest();
+                assert AstTabs.samePixelsInRect(g0, render(gf), 0, 0, 159, 129)
+                        : "formatter(null) 应回落默认文案（整幅复原）";
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(prevG4);
+            }
         }
         System.out.println("AstGauge self-check OK");
     }

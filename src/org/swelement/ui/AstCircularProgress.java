@@ -26,8 +26,11 @@ import java.awt.image.BufferedImage;
  * 或系统属性 {@code swelement.animation=false}）循环只落静态首帧（相位 0）、不进入共享时钟，
  * 同样不会自停，仍须经组件 API 收口。</p>
  * <p>
- * 颜色全部取主题 token：弧段 {@code theme().getPrimary()}，轨道
- * {@code theme().getBorderLight()}；环无圆角概念。
+ * 颜色全部取主题 token：弧段默认 {@code theme().getPrimary()} 派生（W15-T4 语义状态
+ * {@link #setStatus(Status)} 时改按 success/danger token 同公式派生），轨道
+ * {@code theme().getTrackBg()}；环无圆角概念。
+ * W15-T4 起可选在环心显示进度文字（{@link #setShowText(boolean)}，默认 false 零变化；
+ * 格式可配 {@link #setFormat(IntFunction)}）——文字走 textRegular AA token。
  * 非文字图形（环弧），不做 WCAG 4.5:1 文字对比度断言（规范豁免，同 AstLoading 指示器）。
  * <p>
  * 绘制与布局解耦（同 AstCloseButton）：渲染以实际组件尺寸为准，
@@ -50,6 +53,25 @@ public class AstCircularProgress extends AstDisplayComponent {
     private int diameter = 40;
     /** 描边宽度（px） */
     private int stroke = 4;
+    /**
+     * 是否在环心显示进度文字（W15-T4；默认 false = 零变化）。文字取
+     * {@link #textFor()}（格式可配），色 textRegular（对卡片面 AA 达标 token）。
+     */
+    private boolean showText;
+    /** 环心文字格式化覆盖（W15-T4；null = 默认 {@code v + "%"}）。 */
+    private java.util.function.IntFunction<String> format;
+    /**
+     * 语义状态覆盖（W15-T4；null = 默认主色派生，零变化）。SUCCESS → success token
+     * 派生、EXCEPTION → danger token 派生（均对轨道 ≥3:1，1.4.11）——语义随当前主题
+     * 现取（无实例缓存），主题切换自然跟随。
+     */
+    private Status status;
+
+    /**
+     * 环形进度语义状态（W15-T4）：弧段 ink 按语义 token 派生（AstModelStatus 的
+     * DONE/ERROR 语义同族）。{@code setStatus(null)} 回落主色派生。
+     */
+    public enum Status { SUCCESS, EXCEPTION }
 
     /**
      * 初始化：注册弧段插值（fill）与不确定态旋转（spin，循环）动画通道。
@@ -160,6 +182,74 @@ public class AstCircularProgress extends AstDisplayComponent {
      */
     public int getStroke() { return stroke; }
 
+    // ==================== W15-T4：环心文字与语义状态 ====================
+
+    /**
+     * 设置是否在环心显示进度文字（W15-T4）。默认 false（既有零变化——本组件原无
+     * 文字概念）；文字取 {@link #textFor()}，色 textRegular，在环心水平垂直居中。
+     * 不确定态下同样显示（文案为最近目标值）。
+     *
+     * @param b true 显示环心文字
+     */
+    public void setShowText(boolean b) {
+        showText = b;
+        repaint();
+    }
+
+    /**
+     * 是否显示环心文字。
+     *
+     * @return true 显示
+     */
+    public boolean isShowText() { return showText; }
+
+    /**
+     * 设置环心文字格式化函数（W15-T4）。入参为当前进度值（0~100）；
+     * {@code null} = 清除覆盖，回落默认 {@code v + "%"}。
+     *
+     * @param f 格式化函数（null = 清除）
+     */
+    public void setFormat(java.util.function.IntFunction<String> f) {
+        format = f;
+        repaint();
+    }
+
+    /**
+     * 当前环心文字格式化函数（null = 默认 {@code v + "%"}）。
+     *
+     * @return 格式化函数或 null
+     */
+    public java.util.function.IntFunction<String> getFormat() { return format; }
+
+    /**
+     * 设置语义状态（W15-T4）：弧段 ink 改按语义 token 派生——SUCCESS →
+     * {@code getSuccess()}、EXCEPTION → {@code getDanger()}（均经 ensureContrastMemo
+     * 对轨道 ≥3:1，与主色派生同公式）；{@code null} = 清除，回落主色派生（默认）。
+     * 语义色随当前主题现取，主题切换自然跟随。
+     *
+     * @param s 语义状态（null = 回落主色派生）
+     */
+    public void setStatus(Status s) {
+        status = s;
+        repaint();
+    }
+
+    /**
+     * 当前语义状态（null = 主色派生）。
+     *
+     * @return 语义状态或 null
+     */
+    public Status getStatus() { return status; }
+
+    /**
+     * 环心文案单源（paint 与 selfCheck 共用）：显式格式化函数优先，默认 {@code v + "%"}。
+     *
+     * @return 文案
+     */
+    private String textFor() {
+        return format != null ? format.apply(value) : value + "%";
+    }
+
     // ==================== 绘制 ====================
 
     /** 轨道底色（Wave3 ⑥ N6，1.4.11 ≥3:1）：轨道族 token {@code getTrackBg()}——
@@ -199,49 +289,78 @@ public class AstCircularProgress extends AstDisplayComponent {
     private transient Color arcInkCache;
 
     /**
+     * 弧段 ink 派生缓存的语义状态键（W15-T4，<b>值</b>比较）：与主题身份键并列为双键——
+     * setStatus 切换 SUCCESS/EXCEPTION/null 时键位失配即重派生（onThemeUpdated 置空
+     * 覆盖主题侧失效，状态侧由本键覆盖）。
+     */
+    private transient Status arcInkStatus;
+
+    /**
      * 弧段 ink（Wave3 ⑥ N6 重派生）：primary 派生到对轨道 ≥3.0:1（WCAG 1.4.11）。
-     * <p>弧段角度是进度值的唯一载体（本组件无文字）→ 图形必需元素。派生公式见
+     * <p>W15-T4 语义状态分支：{@code status != null} 时改以语义 token（SUCCESS →
+     * getSuccess / EXCEPTION → getDanger）为基底走<b>同一派生公式</b>
+     * （{@link #deriveArcInkFrom(Theme, Color)}——light 向黑深化 + ensureContrast 兜底、
+     * dark ensureContrastMemo，与主色路径逐位同族）。语义切换/主题切换经
+     * {@link #arcInkStatus} 键位（身份比较）失效重派生；{@code status == null} 时
+     * 走既有主色派生路径（默认零变化）。</p>
+     * <p>弧段角度是进度值的唯一载体 → 图形必需元素。派生公式见
      * {@link #deriveArcInk(Theme)}。</p>
      * <p>Wave4 B2 memo 化：paint 每帧取用（不确定态旋转时逐帧重绘），原实现逐帧重跑
-     * ×0.9 循环（每轮一次 composite、一次 new Color、一组对比度幂运算）；现按主题实例
-     * 缓存，命中路径 = 取当前主题 + 引用比较，零派生零分配（失效口径见
-     * {@link #arcInkTheme}）。</p>
+     * ×0.9 循环（每轮一次 composite、一次 new Color、一组对比度幂运算）；现按「主题实例
+     * 身份 + 语义状态值」双键缓存，命中路径 = 取当前主题 + 引用比较，零派生零分配
+     * （失效口径见 {@link #arcInkTheme}）。</p>
      *
-     * @return 派生后的弧段 ink（同主题下恒为同一实例）
+     * @return 派生后的弧段 ink（同主题同状态恒为同一实例）
      */
     private Color arcInk() {
         Theme t = theme();
         Color c = arcInkCache;
-        if (c == null || arcInkTheme != t) {
-            c = deriveArcInk(t);
+        if (c == null || arcInkTheme != t || arcInkStatus != status) {
+            c = status != null
+                    ? deriveArcInkFrom(t, status == Status.SUCCESS ? t.getSuccess() : t.getDanger())
+                    : deriveArcInk(t);
             arcInkCache = c;
             arcInkTheme = t;
+            arcInkStatus = status;
         }
         return c;
     }
 
     /**
-     * 弧段 ink 派生公式（纯函数，只读入参主题的 token）。
-     * <p>N6 后轨道为中灰派生墨：light 下 ensureContrast 会推向白侧（近白弧段观感错误），
+     * 弧段 ink 派生公式（纯函数，只读入参主题的 token）：主色基底便捷口
+     * （W15-T4 起为 {@link #deriveArcInkFrom(Theme, Color)} 的语义状态共用形态——
+     * SUCCESS/EXCEPTION 换基底走同一公式）。
+     *
+     * @param t 求值主题
+     * @return 主色派生弧段 ink（对内置两主题轨道 ≥3.0:1）
+     */
+    private static Color deriveArcInk(Theme t) {
+        return deriveArcInkFrom(t, t.getPrimary());
+    }
+
+    /**
+     * 弧段 ink 派生公式·基底参数化（W15-T4；纯函数，只读入参主题的 token）。
+     * <p>N6 后轨道为中灰派生墨：light 下 ensureContrast 会推向白侧（近白弧段观感错误
+     * ——实测白对 light 轨道 3.00018:1 先于深化达标，任何基底都会被推成纯白），
      * 唯一正确方向是向黑深化（×0.9 循环，checkedFill 先例，与 AstProgress.barInk
-     * 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白分支（亮蓝弧段）。</p>
-     * <p>兜底（Wave4 B2，AstProgress.deriveBarInk 同款）：向黑深化只对「轨道比主色亮」
+     * 同族观感）；dark 下轨道偏暗，ensureContrast 自动向白分支（亮色弧段）。</p>
+     * <p>兜底（Wave4 B2，AstProgress.deriveBarInk 同款）：向黑深化只对「轨道比基底亮」
      * 的主题有解——自定义主题未覆写 {@code isDark()}（接口默认 false）却配深色轨道时，
-     * 16 步后仍不达标，改由 {@code ensureContrast} 从 primary 原色按轨道明暗自选方向
+     * 16 步后仍不达标，改由 {@code ensureContrast} 从基底原色按轨道明暗自选方向
      * 强制派生（light 分支兜底后对任意主题恒 ≥3:1）。两内置主题不触发兜底，派生值与
      * Wave3 逐位一致。</p>
      *
-     * @param t 求值主题
+     * @param t    求值主题
+     * @param base 基底色（主色路径 = getPrimary()；语义路径 = getSuccess()/getDanger()）
      * @return 弧段 ink——对内置两主题轨道 ≥3.0:1（light 分支兜底后对任意主题恒达标）；
      *         极端自定义主题（dark 分支）见循环兜底——ensureContrast 40 步上限内取最接近者
      */
-    private static Color deriveArcInk(Theme t) {
-        Color primary = t.getPrimary();
+    private static Color deriveArcInkFrom(Theme t, Color base) {
         Color ref = trackRef(t);
         if (t.isDark()) {
-            return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 3.0f);
+            return org.swelement.core.ElementTheme.ensureContrastMemo(base, ref, 3.0f);
         }
-        Color c = primary;
+        Color c = base;
         int guard = 0;
         while (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f && guard++ < 16) {
             c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
@@ -249,7 +368,7 @@ public class AstCircularProgress extends AstDisplayComponent {
                     Math.max(0, Math.round(c.getBlue() * 0.9f)));
         }
         if (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f) {
-            c = org.swelement.core.ElementTheme.ensureContrast(primary, ref, 3.0f);   // 兜底：向黑深化不可达
+            c = org.swelement.core.ElementTheme.ensureContrast(base, ref, 3.0f);   // 兜底：向黑深化不可达
         }
         return c;
     }
@@ -297,7 +416,7 @@ public class AstCircularProgress extends AstDisplayComponent {
         g2.draw(new Arc2D.Float(bounds.x, bounds.y, bounds.width, bounds.height, 0, 360,
                 Arc2D.OPEN));
 
-        // 主色弧段（arcInk 派生色：对轨道 ≥3.0:1）
+        // 主色弧段（arcInk 派生色：对轨道 ≥3.0:1；W15-T4 语义状态时按语义 token 派生）
         g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g2.setColor(arcInk());
         if (indeterminate) {
@@ -311,6 +430,15 @@ public class AstCircularProgress extends AstDisplayComponent {
                 g2.draw(new Arc2D.Float(bounds.x, bounds.y, bounds.width, bounds.height,
                         90f, -sweep, Arc2D.OPEN));
             }
+        }
+        // W15-T4：环心文字（默认不显 = 零变化），textRegular，环心水平垂直居中
+        if (showText) {
+            g2.setColor(theme().getTextRegular());
+            g2.setFont(theme().getFontSmall());
+            FontMetrics fm = g2.getFontMetrics();
+            String s = textFor();
+            g2.drawString(s, cx - fm.stringWidth(s) / 2f,
+                    cy - fm.getHeight() / 2f + fm.getAscent());
         }
         g2.dispose();
     }
@@ -477,7 +605,144 @@ public class AstCircularProgress extends AstDisplayComponent {
                     "circular 弧段兜底（极端自定义主题）on 轨道", 3.0f);
         }
 
+        // ---- W15-T4：setShowText/setFormat/setStatus（SUCCESS/EXCEPTION 语义 token 派生，
+        //      setStatus(null) 回落主色派生；showText 默认 false = 零变化）----
+        {
+            assert !cp.isShowText() : "W15-T4 默认不显文字（零变化）";
+            String savedC4Theme = theme().getName();
+            boolean prevC4 = org.swelement.core.Animator.isAnimationsEnabled();
+            try {
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                AstCircularProgress tp = new AstCircularProgress();
+                tp.setValue(50);
+                tp.setSize(tp.getPreferredSize());
+                BufferedImage t0 = render(tp);
+                assert countTextInk(tp, t0) == 0 : "默认（showText=false）环心不应有文字墨水";
+                tp.setShowText(true);
+                BufferedImage t1 = render(tp);
+                assert countTextInk(tp, t1) > 0 : "setShowText(true) 环心应有文字墨水";
+                assert tp.textFor().equals("50%") : "默认格式应为 50%";
+                tp.setFormat(new java.util.function.IntFunction<String>() {
+                    public String apply(int v) { return "P" + v; }
+                });
+                assert tp.textFor().equals("P50") : "setFormat 应生效";
+                BufferedImage t2 = render(tp);
+                assert AstTabs.anyDiff(t1, t2, 0, 0, t1.getWidth() - 1, t1.getHeight() - 1)
+                        : "自定义格式应改变环心文字像素（环不变）";
+                tp.setFormat(null);
+                assert AstTabs.samePixelsInRect(t1, render(tp), 0, 0,
+                        t1.getWidth() - 1, t1.getHeight() - 1) : "setFormat(null) 应复原默认文案";
+                tp.setShowText(false);
+
+                // setStatus：语义 token 派生（light）——SUCCESS=success 派生、EXCEPTION=danger
+                // 派生，均对轨道 ≥3:1（1.4.11）；与主色派生互异（判别力）；像素级弧段取色；
+                // setStatus(null) 回落主色派生；dark 矩阵同口径；语义随主题现取（无实例缓存）
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                tp.setValue(100);
+                Color defInk = tp.arcInk();
+                tp.setStatus(Status.SUCCESS);
+                Color sucInk = tp.arcInk();
+                assertContrast(sucInk, tp.trackRef(), "circular SUCCESS 弧段 on 轨道", 3.0f);
+                assert sucInk.getRGB() != defInk.getRGB()
+                        : "SUCCESS 派生应区别于主色派生（判别力）";
+                BufferedImage r1 = render(tp);
+                assert inkNear(tp, r1, sucInk, 60, cx(tp) + ringR(tp) - 4, cy(tp) - 3,
+                        cx(tp) + ringR(tp) + 2, cy(tp) + 3) : "SUCCESS 态弧段应取 success 派生墨";
+                tp.setStatus(Status.EXCEPTION);
+                Color excInk = tp.arcInk();
+                assertContrast(excInk, tp.trackRef(), "circular EXCEPTION 弧段 on 轨道", 3.0f);
+                assert excInk.getRGB() != sucInk.getRGB() : "EXCEPTION/SUCCESS 派生应互异";
+                BufferedImage r2 = render(tp);
+                assert inkNear(tp, r2, excInk, 60, cx(tp) + ringR(tp) - 4, cy(tp) - 3,
+                        cx(tp) + ringR(tp) + 2, cy(tp) + 3) : "EXCEPTION 态弧段应取 danger 派生墨";
+                tp.setStatus(null);
+                assert tp.arcInk().getRGB() == defInk.getRGB()
+                        : "setStatus(null) 应回落主色派生";
+                org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                Color darkDef = tp.arcInk();
+                tp.setStatus(Status.SUCCESS);
+                assertContrast(tp.arcInk(), tp.trackRef(), "circular SUCCESS 弧段 on 轨道 (dark)", 3.0f);
+                tp.setStatus(Status.EXCEPTION);
+                assertContrast(tp.arcInk(), tp.trackRef(), "circular EXCEPTION 弧段 on 轨道 (dark)", 3.0f);
+                tp.setStatus(null);
+                assert tp.arcInk().getRGB() == darkDef.getRGB()
+                        : "dark setStatus(null) 应回落主色派生";
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                // 环心文字 AA（showText=true 时文字对卡片面 ≥4.5:1，textRegular token 口径）
+                assertContrast(org.swelement.core.ElementTheme.composite(
+                                theme().getTextRegular(), theme().getFillBlank()),
+                        theme().getFillBlank(), "circular 环心文字");
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedC4Theme);
+                org.swelement.core.Animator.setAnimationsEnabled(prevC4);
+            }
+            assert savedC4Theme.equals(theme().getName()) : "W15-T4 钉后主题现场应恢复";
+        }
+
         System.out.println("AstCircularProgress self-check OK");
+    }
+
+    /** 环心 x（快照宽一半，W15-T4 钉探针用）。 */
+    private static int cx(AstCircularProgress cp) { return cp.getWidth() / 2; }
+
+    /** 环心 y（快照高一半）。 */
+    private static int cy(AstCircularProgress cp) { return cp.getHeight() / 2; }
+
+    /** 环弧半径（与 paintComponent 同式：eff/2 − strokeW/2 − 1）。 */
+    private static int ringR(AstCircularProgress cp) {
+        int eff = Math.min(cp.getWidth(), cp.getHeight());
+        float strokeW = Math.min(cp.getStroke(), Math.max(1, eff / 4));
+        return Math.round(eff / 2f - strokeW / 2f - 1f);
+    }
+
+    /**
+     * 区域内近似指定墨色且不透明的像素存在性探针（W15-T4 语义色弧段钉共用）。
+     *
+     * @param cp  目标组件（当前主题取墨对照用——此处直接传墨色，组件参数仅保留口径一致）
+     * @param img 快照
+     * @param ink 期望墨色
+     * @param tol RGB 各通道容差
+     * @param x0  区域左（含）
+     * @param y0  区域上（含）
+     * @param x1  区域右（含）
+     * @param y1  区域下（含）
+     * @return 区域内存在匹配像素
+     */
+    private static boolean inkNear(AstCircularProgress cp, BufferedImage img, Color ink, int tol,
+                                   int x0, int y0, int x1, int y1) {
+        for (int y = Math.max(0, y0); y <= Math.min(img.getHeight() - 1, y1); y++)
+            for (int x = Math.max(0, x0); x <= Math.min(img.getWidth() - 1, x1); x++) {
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - ink.getRed()) <= tol && Math.abs(g - ink.getGreen()) <= tol
+                        && Math.abs(b - ink.getBlue()) <= tol) return true;
+            }
+        return false;
+    }
+
+    /**
+     * 环心区域内近似文字色且不透明的像素数（W15-T4 showText 钉探针；内圆 r ≤ 12）。
+     *
+     * @param cp  目标组件
+     * @param img 快照
+     * @return 匹配像素数
+     */
+    private static int countTextInk(AstCircularProgress cp, BufferedImage img) {
+        Color ink = cp.theme().getTextRegular();
+        int cx = img.getWidth() / 2, cy = img.getHeight() / 2;
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            for (int x = 0; x < img.getWidth(); x++) {
+                int dx = x - cx, dy = y - cy;
+                if (dx * dx + dy * dy > 12 * 12) continue;
+                int px = img.getRGB(x, y);
+                if (((px >>> 24) & 0xFF) < 200) continue;
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                if (Math.abs(r - ink.getRed()) <= 40 && Math.abs(g - ink.getGreen()) <= 40
+                        && Math.abs(b - ink.getBlue()) <= 40) n++;
+            }
+        return n;
     }
 
     /** 当前弧段角度（度）：fill 插值 × 360。 */

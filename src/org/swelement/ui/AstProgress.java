@@ -31,6 +31,9 @@ import javax.swing.event.EventListenerList;
  *   <li>填充动画 300ms easeOut，视觉平滑</li>
  *   <li>默认尺寸 320×20，可通过 preferredSize 自定义</li>
  *   <li>所有状态满足 WCAG 2.1 AA 对比度要求</li>
+ *   <li>W15-T4：文字格式（{@link #setFormat}）/描边厚度（{@link #setStrokeWidth}）/
+ *       填充色显式覆盖（{@link #setColor}/{@link #setColorStops}，渐变）——显式覆盖优先，
+ *       默认走主题派生零变化；覆盖跨主题切换持续优先直至对应 null 清除口</li>
  * </ul>
  */
 public class AstProgress extends AstDisplayComponent {
@@ -40,6 +43,29 @@ public class AstProgress extends AstDisplayComponent {
     private int value;
     /** 是否在进度条右侧显示百分比文字。 */
     private boolean showText = true;
+    /**
+     * 描边厚度（px，默认 6 = 既有写死值，零变化）。绘制（paintComponent）与脏区
+     * （fillDirtyBounds）共用本单源；绘制时按组件高度钳制（超出部分裁掉）。
+     */
+    private int strokeWidth = 6;
+    /**
+     * 显式填充色覆盖（W15-T4；null = 未设置 → 走主题派生 {@link #barInk()}，零变化）。
+     * <p><b>主题切换交互（javadoc 落定）</b>：显式覆盖跨主题切换<b>持续优先</b>——
+     * 调用方显式给色后主题变化不接管、不回落，直至 {@link #setColor(null)} 清除。
+     * 用户自选色的可读性（WCAG AA）由调用方负责（AstEllipsis.setUserFg 同口径）。</p>
+     */
+    private Color barColor;
+    /**
+     * 显式渐变色标覆盖（W15-T4；null = 未设置）。键 = 0~1 偏移（按 {@code TreeMap}
+     * 有序保存，setColorStops 已校验）；优先级 {@code colorStops > barColor > 主题派生}。
+     * 主题切换交互同 {@link #barColor}：持续优先直至 {@link #setColorStops(null)} 清除。
+     */
+    private java.util.SortedMap<Float, Color> colorStops;
+    /**
+     * 文案格式化覆盖（W15-T4；null = 默认 {@code v + "%"}）。文字带仍按 48px 预留
+     * （既有口径）——超长自定义文案可能被裁，需要更宽时请配合 preferredSize。
+     */
+    private java.util.function.IntFunction<String> format;
 
     /**
      * 初始化组件：注册填充动画通道（M3#16：填充条带脏区）。
@@ -53,7 +79,8 @@ public class AstProgress extends AstDisplayComponent {
     /**
      * 填充条脏区（M3#16，fill 通道）：填充沿轨道伸缩，视觉变化 = 填充前缘推移——
      * 当前填充矩形（增/缩的旧前缘由管理器 per-channel 并集记忆覆盖；setValue 时的
-     * 文字更新走整绘）。y/宽与 paintComponent 同式（y=(h-6)/2，fillW=round(trackW×p)）。
+     * 文字更新走整绘）。y/宽/高与 paintComponent 同式（sw=clamp({@link #strokeWidth},
+     * h)，y=(h-sw)/2，fillW=round(trackW×p)）。
      *
      * @return 填充矩形；未布局/零填充返回 null（整绘兜底）
      */
@@ -61,10 +88,11 @@ public class AstProgress extends AstDisplayComponent {
         if (getWidth() <= 0 || getHeight() <= 0) return null;
         int textW = showText ? 48 : 0;
         int trackW = getWidth() - textW;
-        int y = (getHeight() - 6) / 2;
+        int sw = Math.min(strokeWidth, getHeight());
+        int y = (getHeight() - sw) / 2;
         int fillW = Math.round(trackW * anim.getProgress("fill"));
         if (fillW <= 0) return null;
-        return new Rectangle(0, y, fillW, 6);
+        return new Rectangle(0, y, fillW, sw);
     }
 
     /**
@@ -116,6 +144,166 @@ public class AstProgress extends AstDisplayComponent {
      * @return 是否显示百分比文字
      */
     public boolean isShowText() { return showText; }
+
+    // ==================== W15-T4：格式化/描边/色彩显式覆盖 ====================
+
+    /**
+     * 设置百分比文字格式化函数（W15-T4）。传入的函数以当前进度值（0~100）为入参
+     * 返回文案；{@code null} = 清除覆盖，回落默认 {@code v + "%"}。
+     * <p>文字带仍按 48px 预留（既有口径），超长自定义文案可能被裁——需要更宽请配合
+     * preferredSize。</p>
+     *
+     * @param f 格式化函数（null = 清除，回落默认格式）
+     */
+    public void setFormat(java.util.function.IntFunction<String> f) {
+        format = f;
+        repaint();
+    }
+
+    /**
+     * 当前文字格式化函数（null = 默认 {@code v + "%"}）。
+     *
+     * @return 格式化函数或 null
+     */
+    public java.util.function.IntFunction<String> getFormat() { return format; }
+
+    /**
+     * 设置描边厚度（px，W15-T4；默认 6 = 既有写死值）。绘制时按组件高度钳制——
+     * 厚度超出组件高时按组件高绘制（不抛异常；首选尺寸不随厚度联动）。
+     *
+     * @param w 厚度（须 ≥ 1，否则抛 {@link IllegalArgumentException}）
+     * @throws IllegalArgumentException w &lt; 1
+     */
+    public void setStrokeWidth(int w) {
+        if (w < 1) throw new IllegalArgumentException("strokeWidth must be >= 1: " + w);
+        strokeWidth = w;
+        repaint();
+    }
+
+    /**
+     * 描边厚度（px；setStrokeWidth 未调用时为默认 6）。
+     *
+     * @return 描边厚度
+     */
+    public int getStrokeWidth() { return strokeWidth; }
+
+    /**
+     * 设置显式填充色覆盖（W15-T4）。{@code null} = 清除覆盖，回落主题派生
+     * {@code barInk()}（默认不调用即主题派生，零变化）。
+     * <p><b>主题切换交互（落定）</b>：显式覆盖跨主题切换持续优先——主题变化不接管、
+     * 不回落，直至 {@code setColor(null)} 清除；清除后按当前主题重新派生。优先级
+     * {@code setColorStops > setColor > 主题派生}。用户自选色可读性（WCAG AA）
+     * 由调用方负责。</p>
+     *
+     * @param c 显式填充色（null = 清除，回落主题派生）
+     */
+    public void setColor(Color c) {
+        barColor = c;
+        repaint();
+    }
+
+    /**
+     * 显式填充色覆盖（null = 未设置，走主题派生）。
+     *
+     * @return 显式填充色或 null
+     */
+    public Color getColor() { return barColor; }
+
+    /**
+     * 设置渐变色标覆盖（W15-T4）：键 = 0~1 偏移、值 = 该偏移处颜色，沿填充条从左到
+     * 右线性插值（端外按最近端色延展）。至少两个色标、偏移在 [0,1] 且互不相同、
+     * 颜色非 null，否则抛 {@link IllegalArgumentException}。
+     * <p>{@code null} = 清除覆盖。优先级 {@code colorStops > barColor > 主题派生}；
+     * 主题切换交互同 {@link #setColor(Color)}（持续优先直至清除）。传入的 map 被
+     * 拷贝，调用后修改原 map 不影响本组件。</p>
+     *
+     * @param stops 色标表（null = 清除）
+     * @throws IllegalArgumentException 色标数 &lt; 2 / 偏移越界 / 偏移重复 / 偏移或颜色 null
+     */
+    public void setColorStops(java.util.Map<Float, Color> stops) {
+        if (stops == null) {
+            colorStops = null;
+            repaint();
+            return;
+        }
+        if (stops.size() < 2)
+            throw new IllegalArgumentException("at least two stops required: " + stops.size());
+        java.util.SortedMap<Float, Color> sorted = new java.util.TreeMap<Float, Color>();
+        for (java.util.Map.Entry<Float, Color> e : stops.entrySet()) {
+            Float k = e.getKey();
+            if (k == null) throw new IllegalArgumentException("stop offset must not be null");
+            if (k.floatValue() < 0f || k.floatValue() > 1f)
+                throw new IllegalArgumentException("stop offset must be in [0,1]: " + k);
+            if (e.getValue() == null)
+                throw new IllegalArgumentException("stop color must not be null (offset " + k + ")");
+            Color prev = sorted.put(k, e.getValue());
+            if (prev != null)
+                throw new IllegalArgumentException("duplicate stop offset: " + k);
+        }
+        colorStops = sorted;
+        repaint();
+    }
+
+    /**
+     * 渐变色标覆盖（null = 未设置）。
+     *
+     * @return 色标表（只读视图）或 null
+     */
+    public java.util.SortedMap<Float, Color> getColorStops() {
+        return colorStops == null ? null : java.util.Collections.unmodifiableSortedMap(colorStops);
+    }
+
+    /**
+     * 值文案单源（paint 与 selfCheck 共用）：显式格式化函数优先，默认 {@code v + "%"}。
+     *
+     * @param v 进度值
+     * @return 文案
+     */
+    private String textFor(int v) {
+        return format != null ? format.apply(v) : v + "%";
+    }
+
+    /**
+     * 填充条有效 Paint（W15-T4 显式覆盖优先分支，paint 单源）：
+     * {@code colorStops > barColor > 主题派生 barInk()}。默认（两个覆盖字段均 null）
+     * 走既有派生路径逐位不变（零变化）。
+     *
+     * @param fillW 当前填充宽（渐变沿填充条水平铺展）
+     * @return 有效 Paint
+     */
+    private Paint barInkResolved(int fillW) {
+        if (colorStops != null && colorStops.size() >= 2) return buildGradientPaint(fillW);
+        if (barColor != null) return barColor;
+        return barInk();
+    }
+
+    /**
+     * 构建水平渐变（colorStops 已校验：≥2 个、偏移 [0,1] 互异有序；端外延展按
+     * 最近端色补 0/1 锚点）。仅显式覆盖路径调用（每帧小对象构建，用户显式选择的
+     * 渐变绘制自担；默认派生路径不经过此分支）。
+     *
+     * @param fillW 填充宽（渐变终点 x）
+     * @return 水平 LinearGradientPaint
+     */
+    private Paint buildGradientPaint(float fillW) {
+        java.util.List<java.util.Map.Entry<Float, Color>> es =
+                new java.util.ArrayList<java.util.Map.Entry<Float, Color>>(colorStops.entrySet());
+        java.util.Collections.sort(es, new java.util.Comparator<java.util.Map.Entry<Float, Color>>() {
+            public int compare(java.util.Map.Entry<Float, Color> a, java.util.Map.Entry<Float, Color> b) {
+                return Float.compare(a.getKey(), b.getKey());
+            }
+        });
+        java.util.List<Float> pos = new java.util.ArrayList<Float>();
+        java.util.List<Color> cols = new java.util.ArrayList<Color>();
+        java.util.Map.Entry<Float, Color> first = es.get(0);
+        if (first.getKey().floatValue() > 0f) { pos.add(0f); cols.add(first.getValue()); }
+        for (java.util.Map.Entry<Float, Color> e : es) { pos.add(e.getKey()); cols.add(e.getValue()); }
+        java.util.Map.Entry<Float, Color> last = es.get(es.size() - 1);
+        if (last.getKey().floatValue() < 1f) { pos.add(1f); cols.add(last.getValue()); }
+        float[] fracs = new float[pos.size()];
+        for (int i = 0; i < fracs.length; i++) fracs[i] = pos.get(i);
+        return new LinearGradientPaint(0f, 0f, fillW, 0f, fracs, cols.toArray(new Color[0]));
+    }
 
     /**
      * 添加进度变化监听器。
@@ -276,7 +464,8 @@ public class AstProgress extends AstDisplayComponent {
     }
 
     /**
-     * 绘制进度条：背景轨道 + 填充条 + 可选百分比文字。
+     * 绘制进度条：背景轨道 + 填充条（W15-T4：厚度可配、显式覆盖优先——
+     * {@code colorStops > barColor > 主题派生 barInk}）+ 可选百分比文字（格式可配）。
      *
      * @param g 图形上下文
      */
@@ -288,18 +477,22 @@ public class AstProgress extends AstDisplayComponent {
         int gap = theme().getSpaceSm();
         int textW = showText ? 48 : 0;
         int trackW = getWidth() - textW;
-        int y = (getHeight() - 6) / 2;
+        // W15-T4：厚度可配（默认 6 零变化），按组件高钳制；圆角随厚度（pill 观感不变）
+        int sw = Math.min(strokeWidth, getHeight());
+        int y = (getHeight() - sw) / 2;
         g2.setColor(trackColor());
-        g2.fillRoundRect(0, y, trackW, 6, 6, 6);
+        g2.fillRoundRect(0, y, trackW, sw, sw, sw);
         int fillW = Math.round(trackW * shown);
-        g2.setColor(barInk());
-        g2.fillRoundRect(0, y, fillW, 6, 6, 6);
+        if (fillW > 0) {
+            g2.setPaint(barInkResolved(fillW));
+            g2.fillRoundRect(0, y, fillW, sw, sw, sw);
+        }
         if (showText) {
             g2.setColor(textInk());
             Font f = theme().getFontSmall();
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
-            g2.drawString(value + "%", trackW + gap, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
+            g2.drawString(textFor(value), trackW + gap, (getHeight() - fm.getHeight()) / 2f + fm.getAscent());
         }
         g2.dispose();
     }
@@ -444,7 +637,156 @@ public class AstProgress extends AstDisplayComponent {
             fp.anim.stopAll();
         }
 
+        // ---- W15-T4：setFormat/setStrokeWidth/setColor/setColorStops——显式覆盖优先，
+        //      默认主题派生零变化。优先级落定（javadoc 同口径）：colorStops > barColor >
+        //      主题派生 barInk；显式覆盖跨主题切换持续优先，直至对应 null 清除口 ----
+        {
+            boolean prevT4 = org.swelement.core.Animator.isAnimationsEnabled();
+            try {
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                AstProgress tp = new AstProgress(50);
+                tp.setSize(320, 20);
+                java.awt.image.BufferedImage d0 = snap(tp);
+                // 默认零变化回归钉：不调用任何覆盖时填充内点像素 == 主题派生 barInk（逐位）
+                assert d0.getRGB(30, 10) == barInk().getRGB()
+                        : "W15-T4 默认零变化：未覆盖时填充像素应为主题派生 barInk, got "
+                          + Integer.toHexString(d0.getRGB(30, 10)) + " vs "
+                          + Integer.toHexString(barInk().getRGB());
+                // 默认描边厚度 6：填充列内不透明行数 == 6
+                assert countOpaqueRows(d0, 30) == 6
+                        : "默认描边厚度应为 6, got " + countOpaqueRows(d0, 30);
+
+                // setStrokeWidth(12)：厚度生效（列内行数 12）；<1 IAE
+                tp.setStrokeWidth(12);
+                java.awt.image.BufferedImage d12 = snap(tp);
+                assert countOpaqueRows(d12, 30) == 12
+                        : "setStrokeWidth(12) 应生效, got " + countOpaqueRows(d12, 30);
+                boolean swThrew = false;
+                try { tp.setStrokeWidth(0); } catch (IllegalArgumentException e) { swThrew = true; }
+                assert swThrew : "setStrokeWidth(0) 应 IAE";
+                tp.setStrokeWidth(6);
+
+                // setFormat：探针 + 文字带像素差（差分限于文字带，轨道带零差）；null 清除复原
+                assert tp.textFor(tp.getValue()).equals("50%") : "默认格式应为 50%";
+                java.awt.image.BufferedImage f0 = snap(tp);
+                tp.setFormat(new java.util.function.IntFunction<String>() {
+                    public String apply(int v) { return "DEV-" + v; }
+                });
+                assert tp.textFor(50).equals("DEV-50") : "setFormat 应生效";
+                java.awt.image.BufferedImage f1 = snap(tp);
+                assert AstTabs.anyDiff(f0, f1, 272, 0, 319, 19) : "自定义格式应在文字带产生像素差";
+                assert !AstTabs.anyDiff(f0, f1, 0, 0, 271, 19) : "轨道带不应随格式变化";
+                tp.setFormat(null);
+                assert AstTabs.samePixelsInRect(f0, snap(tp), 0, 0, 319, 19)
+                        : "setFormat(null) 应复原默认文案";
+
+                // setColor：显式覆盖 → 填充内点 == 用户色；主题切换后覆盖仍优先（javadoc
+                // 落定：显式覆盖跨主题切换持续优先，直至 setColor(null) 清除）；null 回落派生
+                Color magenta = new Color(0xCC, 0x00, 0xAA);
+                tp.setColor(magenta);
+                java.awt.image.BufferedImage c1 = snap(tp);
+                assert c1.getRGB(30, 10) == magenta.getRGB()
+                        : "setColor 应显式生效, got " + Integer.toHexString(c1.getRGB(30, 10));
+                org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                java.awt.image.BufferedImage c2 = snap(tp);
+                assert c2.getRGB(30, 10) == magenta.getRGB()
+                        : "主题切换后显式覆盖应仍优先（持续优先直至清除）";
+                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                tp.setColor(null);
+                assert snap(tp).getRGB(30, 10) == barInk().getRGB()
+                        : "setColor(null) 应回落主题派生";
+
+                // setColorStops：渐变两端近似端色、中点红蓝混合；优先级 stops > color > 派生；
+                // null 清除逐级回落；非法入参 IAE（单色标/越界偏移/null 色）
+                java.util.Map<Float, Color> stops = new java.util.LinkedHashMap<Float, Color>();
+                stops.put(0f, Color.RED);
+                stops.put(1f, Color.BLUE);
+                tp.setValue(100);
+                tp.setColorStops(stops);
+                java.awt.image.BufferedImage s1 = snap(tp);
+                assert colorNearP(s1, 20, 10, Color.RED, 40)
+                        : "渐变左端应近似 RED, got " + Integer.toHexString(s1.getRGB(20, 10));
+                assert colorNearP(s1, 250, 10, Color.BLUE, 40)
+                        : "渐变右端应近似 BLUE, got " + Integer.toHexString(s1.getRGB(250, 10));
+                int mid = s1.getRGB(136, 10);
+                int mr = (mid >> 16) & 0xFF, mb = mid & 0xFF;
+                assert Math.abs(mr - mb) <= 30 : "渐变中点应红蓝混合, got " + Integer.toHexString(mid);
+                tp.setColor(magenta);
+                java.awt.image.BufferedImage s2 = snap(tp);
+                assert !colorNearP(s2, 20, 10, magenta, 40) : "stops 应优先于 setColor";
+                tp.setColorStops(null);
+                assert snap(tp).getRGB(30, 10) == magenta.getRGB() : "stops 清除后应回落显式色";
+                tp.setColor(null);
+                assert snap(tp).getRGB(30, 10) == barInk().getRGB() : "全清后应回落主题派生";
+                boolean stThrew = false;
+                try { tp.setColorStops(java.util.Collections.singletonMap(0.5f, Color.RED)); }
+                catch (IllegalArgumentException e) { stThrew = true; }
+                assert stThrew : "单色标应 IAE";
+                stThrew = false;
+                try { tp.setColorStops(java.util.Collections.singletonMap(1.5f, Color.RED)); }
+                catch (IllegalArgumentException e) { stThrew = true; }
+                assert stThrew : "越界色标偏移应 IAE";
+                stThrew = false;
+                java.util.Map<Float, Color> bad = new java.util.LinkedHashMap<Float, Color>();
+                bad.put(0f, Color.RED);
+                bad.put(1f, null);
+                try { tp.setColorStops(bad); } catch (IllegalArgumentException e) { stThrew = true; }
+                assert stThrew : "null 色标应 IAE";
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(prevT4);
+            }
+        }
+
         System.out.println("AstProgress self-check OK");
+    }
+
+    /**
+     * 离屏快照（W15-T4 钉共用）：组件当前尺寸整幅渲染。
+     *
+     * @param p 目标进度条
+     * @return ARGB 快照
+     */
+    private static java.awt.image.BufferedImage snap(AstProgress p) {
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
+                Math.max(1, p.getWidth()), Math.max(1, p.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try { p.paint(g); } finally { g.dispose(); }
+        return bi;
+    }
+
+    /**
+     * 列内不透明像素行数（W15-T4 描边厚度钉探针）。
+     *
+     * @param img 快照
+     * @param x   列 x
+     * @return alpha ≥ 200 的行数
+     */
+    private static int countOpaqueRows(java.awt.image.BufferedImage img, int x) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++)
+            if (((img.getRGB(x, y) >>> 24) & 0xFF) >= 200) n++;
+        return n;
+    }
+
+    /**
+     * 单点近似色探针（W15-T4 渐变钉共用，AstGauge.colorNear 同款容差口径）。
+     *
+     * @param img 快照
+     * @param x   采样 x
+     * @param y   采样 y
+     * @param c   期望色
+     * @param tol RGB 各通道容差
+     * @return 采样点不透明且三通道均 within tol
+     */
+    private static boolean colorNearP(java.awt.image.BufferedImage img, int x, int y,
+                                      Color c, int tol) {
+        if (x < 0 || y < 0 || x >= img.getWidth() || y >= img.getHeight()) return false;
+        int px = img.getRGB(x, y);
+        if (((px >>> 24) & 0xFF) < 200) return false;
+        int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        return Math.abs(r - c.getRed()) <= tol && Math.abs(g - c.getGreen()) <= tol
+                && Math.abs(b - c.getBlue()) <= tol;
     }
 
     /**
