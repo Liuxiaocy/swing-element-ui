@@ -34,6 +34,8 @@ public class AstSparkline extends AstDisplayComponent {
     private double[] tweenFrom;
     private SparklineType type = SparklineType.LINE;
     private Color color; // null = 主题 primary
+    /** 固定值域（W16-T4；[min,max] 二元数组，null = 按 [数据 min, 数据 max] 自适应）。 */
+    private double[] valueRange;
 
     /** 滚动窗口上限（appendValue 超窗滑出；默认 200）。 */
     private int maxPoints = 200;
@@ -111,6 +113,45 @@ public class AstSparkline extends AstDisplayComponent {
     /** 当前滚动窗口上限（默认 200）。 */
     public int getMaxPoints() { return maxPoints; }
 
+    // ==================== 固定值域（W16-T4） ====================
+
+    /**
+     * 固定值域（W16-T4）：锁定绘制归一域为 {@code [min, max]}——LINE/BAR 两形态的值→画布
+     * 映射均以此为准（多序列/多实例同刻度对齐场景）。
+     * <ul>
+     *   <li><b>越界值钳画布</b>：域外值（&lt;min / &gt;max）映射点钳至画布上下缘（不裁剪、
+     *       不缩放域）。</li>
+     *   <li><b>BAR 零基线钳画布</b>：固定域不含 0 时零基线（{@code max/(max-min)} 反算）
+     *       越出画布即钳至画布缘——柱体自画布缘起算（如域 [2,10] 柱自底缘起）。</li>
+     *   <li><b>全等值守不劫持固定域</b>：自适应域的全等值守卫（±1 改写）仅作用于数据派生
+     *       域，固定域原样使用（域宽即 [min,max]，不被改写）。</li>
+     * </ul>
+     *
+     * @param min 域下界（有限）
+     * @param max 域上界（有限，须 &gt; min）
+     * @throws IllegalArgumentException NaN/±∞ 或 max ≤ min（消息含 must be finite / max must be &gt; min）
+     */
+    public void setValueRange(double min, double max) {
+        if (Double.isNaN(min) || Double.isInfinite(min)
+                || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException("range must be finite: " + min + ", " + max);
+        }
+        if (!(max > min)) {
+            throw new IllegalArgumentException("max must be > min: " + min + ", " + max);
+        }
+        valueRange = new double[]{min, max};
+        repaint();
+    }
+
+    /** 清除固定值域，恢复按 [数据 min, 数据 max] 自适应（W16-T4）。 */
+    public void clearValueRange() {
+        valueRange = null;
+        repaint();
+    }
+
+    /** 固定值域是否生效（true = setValueRange 已设且未清除）。 */
+    public boolean isValueRangeFixed() { return valueRange != null; }
+
     /**
      * 设置绘制形态（折线/柱状）并重绘。
      *
@@ -165,8 +206,10 @@ public class AstSparkline extends AstDisplayComponent {
     public Dimension getPreferredSize() { return new Dimension(80, 24); }
 
     /**
-     * 自绘迷你图：值序列按 [min,max] 归一（全等值设防 ±1），LINE 形态画折线、
-     * BAR 形态画自零基线起算的迷你柱，tween 过渡期间插值显示。
+     * 自绘迷你图：值序列按值域归一——固定域（{@link #setValueRange}）优先，否则按
+     * [min,max] 自适应（全等值设防 ±1，守卫仅作用于自适应域）；域外值钳画布缘。
+     * LINE 形态画折线、BAR 形态画自零基线（域不含 0 时钳至画布缘）起算的迷你柱，
+     * tween 过渡期间插值显示。
      */
     @Override
     protected void paintComponent(Graphics g) {
@@ -177,18 +220,27 @@ public class AstSparkline extends AstDisplayComponent {
         try {
             double[] vals = displayed();
             if (vals.length == 0) return;
-            double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
-            for (double v : vals) { min = Math.min(min, v); max = Math.max(max, v); }
-            if (max - min < 1e-12) { min -= 1d; max += 1d; }
+            double min, max;
+            if (valueRange != null) {
+                min = valueRange[0];              // W16-T4 固定域原样使用（全等值守不劫持）
+                max = valueRange[1];
+            } else {
+                min = Double.MAX_VALUE;
+                max = -Double.MAX_VALUE;
+                for (double v : vals) { min = Math.min(min, v); max = Math.max(max, v); }
+                if (max - min < 1e-12) { min -= 1d; max += 1d; }   // 全等值守（仅自适应域）
+            }
             Color c = effectiveColor();
             if (type == SparklineType.BAR) {
                 int n = vals.length;
                 double slot = (double) (w - INSET * 2) / n;
                 int barW = Math.max(1, (int) (slot * 0.7));
                 int zeroY = (int) (INSET + (h - INSET * 2) * (max / (max - min)));
+                zeroY = Math.max(INSET, Math.min(h - INSET, zeroY));   // 零基线钳画布（固定域不含 0 时在内）
                 for (int i = 0; i < n; i++) {
                     int x = INSET + (int) (i * slot + (slot - barW) / 2);
                     int yv = INSET + (int) ((h - INSET * 2) * (1 - (vals[i] - min) / (max - min)));
+                    yv = Math.max(INSET, Math.min(h - INSET, yv));     // 越界值钳画布
                     int top = Math.min(zeroY, yv);
                     int bh = Math.max(1, Math.abs(yv - zeroY));
                     g2.setColor(c);
@@ -201,6 +253,7 @@ public class AstSparkline extends AstDisplayComponent {
                 for (int i = 0; i < vals.length; i++) {
                     double x = INSET + (vals.length == 1 ? spanX / 2 : spanX * i / (vals.length - 1d));
                     double y = INSET + spanY * (1 - (vals[i] - min) / (max - min));
+                    y = Math.max(INSET, Math.min(INSET + spanY, y));   // 越界值钳画布（LINE 端点）
                     if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
                 }
                 // 淡面积
@@ -336,6 +389,68 @@ public class AstSparkline extends AstDisplayComponent {
             org.swelement.core.Animator.setAnimationsEnabled(prevW7);
         }
 
+        // ⑥ W16-T4 固定值域：BAR 零基线钳画布（固定域不含 0 时 zeroY 钳内）+ 越界值钳 +
+        //     全等值守不劫持固定域（自适应域守卫不变）+ IAE 家族 + clearValueRange
+        {
+            boolean prev6 = org.swelement.core.Animator.isAnimationsEnabled();
+            try {
+                org.swelement.core.Animator.setAnimationsEnabled(false);
+                AstSparkline fr6 = new AstSparkline(2, 6, 10);
+                fr6.setType(SparklineType.BAR);
+                fr6.setSize(80, 60);
+                Color fc6 = fr6.effectiveColor();   // 主题 primary（本块各实例同源）
+                fr6.setValueRange(2, 10);          // 固定域不含 0
+                assert fr6.isValueRangeFixed() : "setValueRange 后固定域应生效";
+                BufferedImage im6 = render(fr6);
+                // n=3、slot≈25.3：柱 0（值 2=域底）中心 x≈14、柱 2（值 10=域顶）中心 x≈66；
+                // 域 [2,10] 不含 0 → zeroY=2+56×(10/8)=72 越界 → 钳至底缘 58：域顶柱贯满、
+                // 域底柱为底缘 1px（越界值钳画布）
+                assert colorNear(im6, 66, 5, fc6) : "域顶值 10 柱应近顶（y=5 有墨）";
+                assert colorNear(im6, 66, 57, fc6) : "零基线应钳至底缘（域不含 0，y=57 有墨）";
+                assert !colorNear(im6, 14, 30, fc6) : "域底值 2 柱应为底缘 1px（y=30 无墨）";
+                assert colorNear(im6, 14, 58, fc6) : "域底值 2 柱底缘应有墨（钳后零基线 y=58）";
+                // LINE 越界钳：域 [3,9]、序列 (2,6,10)——首点（x=INSET）值 2 越域底钳至底缘
+                // (2,58)、末点（x=w−INSET）值 10 越域顶钳至顶缘 (78,2)（2px 圆帽描边半径 1，
+                // 探针取钳点像素及其正邻）
+                fr6.setValues(2, 6, 10);
+                fr6.setType(SparklineType.LINE);
+                fr6.setValueRange(3, 9);
+                im6 = render(fr6);
+                assert colorNear(im6, 2, 58, fc6) || colorNear(im6, 2, 57, fc6) || colorNear(im6, 3, 58, fc6)
+                        : "值 2 越域底应钳至底缘（首点 (2,58) 邻域有墨）";
+                assert colorNear(im6, 78, 2, fc6) || colorNear(im6, 78, 3, fc6) || colorNear(im6, 77, 2, fc6)
+                        : "值 10 越域顶应钳至顶缘（末点 (78,2) 邻域有墨）";
+                // 全等值守不劫持固定域：全等值 2、固定域 [0,10] → 柱画在 20% 高（y≈47..58）；
+                // 若自适应 ±1 守卫改写固定域为 [1,3] 则柱画在半高（y=40 必有墨 → 反向侦测）
+                AstSparkline eq6 = new AstSparkline(2, 2, 2);
+                eq6.setType(SparklineType.BAR);
+                eq6.setSize(80, 60);
+                eq6.setValueRange(0, 10);
+                im6 = render(eq6);
+                assert !colorNear(im6, 40, 40, fc6) : "全等值守不得劫持固定域（y=40 无墨=域 [0,10] 生效）";
+                assert colorNear(im6, 40, 55, fc6) : "全等值 2 在固定域应画于低区（y=55 有墨）";
+                // clearValueRange 恢复自适应
+                eq6.clearValueRange();
+                assert !eq6.isValueRangeFixed() : "clearValueRange 后应回自适应";
+                // IAE 家族（失败不改状态）
+                boolean threw6 = false;
+                try { eq6.setValueRange(0, Double.NaN); } catch (IllegalArgumentException e) { threw6 = true; }
+                assert threw6 : "NaN 应抛 IAE";
+                threw6 = false;
+                try { eq6.setValueRange(Double.POSITIVE_INFINITY, 10); } catch (IllegalArgumentException e) { threw6 = true; }
+                assert threw6 : "∞ 应抛 IAE";
+                threw6 = false;
+                try { eq6.setValueRange(5, 5); } catch (IllegalArgumentException e) { threw6 = true; }
+                assert threw6 : "min==max 应抛 IAE";
+                threw6 = false;
+                try { eq6.setValueRange(5, 2); } catch (IllegalArgumentException e) { threw6 = true; }
+                assert threw6 : "min>max 应抛 IAE";
+                assert !eq6.isValueRangeFixed() : "失败 setValueRange 不得改状态";
+                render(eq6);   // 回自适应渲染不抛
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(prev6);
+            }
+        }
         System.out.println("AstSparkline self-check OK");
     }
 

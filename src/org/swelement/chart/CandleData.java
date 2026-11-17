@@ -58,6 +58,35 @@ public final class CandleData {
         for (Candle c : candles) add(c);
     }
 
+    /**
+     * 追加一根 K 线并同步追加一个自动类目名（滚动窗口口，W16-T4）。
+     * <p><b>两列表长度耦合契约</b>：本方法使 candles 与 categories <b>同步各 +1</b>（每根
+     * K 线恰对应本方法新增的类目，{@code candles ≤ categories} 不变式与逐根对应关系保持）；
+     * {@link #removeOldest()} 为其逆操作（头部同步各 −1）。自动类目名 = {@code "K" + (追加前
+     * 类目数 + 1)}（1 起序）。成功后恰通知一次（同 {@link #add(Candle)}）。
+     *
+     * @param c 新 K 线（null 抛 IllegalArgumentException，同 add）
+     * @throws IllegalArgumentException c 为 null
+     */
+    public void append(Candle c) {
+        if (c == null) throw new IllegalArgumentException("candle cannot be null");
+        candles.add(c);
+        categories.add("K" + (categories.size() + 1));   // 追加前类目数 + 1 = 1 起序号
+        fireChanged();
+    }
+
+    /**
+     * 移除最旧一根 K 线并同步移除首个类目名（滚动窗口口，W16-T4；{@link #append(Candle)}
+     * 的逆操作）。<b>两列表长度耦合契约</b>：candles 与 categories 头部<b>同步各 −1</b>
+     * （首根 K 线与其类目一并滑出，尾部保留）。无 K 线时 no-op（类目不动、不通知）。
+     */
+    public void removeOldest() {
+        if (candles.isEmpty()) return;
+        candles.remove(0);
+        categories.remove(0);
+        fireChanged();
+    }
+
     /** 注册数据变更监听（add/addAll 成功后回调；同一监听可重复注册，回调多次）。 */
     public void addListener(CandleDataListener l) { listeners.add(l); }
 
@@ -132,6 +161,39 @@ public final class CandleData {
         assert fired[0] == 103 : "removeListener 生效, got " + fired[0];
         CandleData empty = new CandleData(java.util.Arrays.asList("甲"));
         assert empty.getMinLow() == 0d && empty.getMaxHigh() == 0d : "空数据值域 0/0";
+        // W16-T4：append/removeOldest 类目同步契约（两列表长度耦合 javadoc 写死——
+        // append 同步各 +1 / removeOldest 头部同步各 −1；初始构造类目数是基数）
+        final int[] firedRoll = {0};
+        CandleData roll = new CandleData(new ArrayList<String>(java.util.Arrays.asList("周一", "周二")));
+        roll.addListener(new CandleData.CandleDataListener() { public void dataChanged() { firedRoll[0]++; } });
+        roll.append(new Candle(1, 2, 0, 2));
+        assert roll.size() == 1 && roll.getCategories().size() == 3
+                : "append 后 candles +1/categories 同步 +1（2 基数 → 3）, got " + roll.size()
+                + "/" + roll.getCategories().size();
+        assert "K3".equals(roll.getCategories().get(2))
+                : "append 自动类目名应为 1 起序 K3 且落在尾部, got " + roll.getCategories();
+        assert firedRoll[0] == 1 : "append 应恰通知一次, got " + firedRoll[0];
+        roll.append(new Candle(2, 3, 1, 3));
+        assert roll.size() == 2 && roll.getCategories().size() == 4
+                && "K4".equals(roll.getCategories().get(3)) : "append 长度耦合持续成立（2/4）";
+        assert firedRoll[0] == 2 : "append 通知 ×2, got " + firedRoll[0];
+        roll.removeOldest();
+        assert roll.size() == 1 && roll.getCategories().size() == 3
+                : "removeOldest 后 candles/categories 头部同步各 −1（2/4 → 1/3）";
+        assert roll.get(0).getOpen() == 2d && "周二".equals(roll.getCategories().get(0))
+                && "K4".equals(roll.getCategories().get(2))
+                : "removeOldest 应移除首 K 线（周一）与首类目（尾部 K4 保留）, got " + roll.getCategories();
+        assert firedRoll[0] == 3 : "removeOldest 应通知, got " + firedRoll[0];
+        // 无 K 线 removeOldest no-op（类目不动、不通知）
+        CandleData emptyRoll = new CandleData(java.util.Arrays.asList("甲"));
+        emptyRoll.removeOldest();
+        assert emptyRoll.size() == 0 && emptyRoll.getCategories().size() == 1
+                : "无 K 线 removeOldest 应 no-op（类目不动）";
+        // append(null) IAE（失败不落库不通知）
+        threw = false;
+        try { roll.append(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "append(null) 应抛 IAE";
+        assert firedRoll[0] == 3 : "失败 append 不应通知";
         System.out.println("CandleData self-check OK");
     }
 

@@ -860,6 +860,48 @@ public class AstQrCode extends AstDisplayComponent {
     }
 
     /**
+     * 内容所需最小版本查询（W16-T4）：按 {@link #encode} 同款「版本容量搜索循环」
+     * （v1..40 逐档容量拟合）返回容纳 {@code content} 的最小版本（1..40），版本容量依赖
+     * <b>入参纠错档 + 模式</b>（纯数字/字母数字/字节三模式择优判据与 encode 一致）。
+     * <p><b>与 {@link #canEncode} 的口径差（javadoc 写死）</b>：canEncode 恒以容量最宽的
+     * L 档判定「是否存在可编码档位」，本方法以<b>入参 EC 档</b>精确判定——同内容两口径可
+     * 不同（如 280 字节：{@code requiredVersion(·, 0)}=11 而
+     * {@code requiredVersion(·, 1)}=−1、canEncode=true）。
+     * <p>超容量（v40 该档不容）返回 <b>−1 不抛</b>（查询语义，与 canEncode false 不抛
+     * 同族）；content null/空 或 ecLevel 非 0..3 抛 IllegalArgumentException。
+     *
+     * @param content 待检内容（null/空抛 IllegalArgumentException）
+     * @param ecLevel 纠错档（{@link EcLevel} ordinal：0=L、1=M、2=Q、3=H；越界抛
+     *                IllegalArgumentException）
+     * @return 容纳内容的最小版本（1..40）；超容量 −1
+     * @throws IllegalArgumentException content null/空或 ecLevel 越界
+     */
+    public static int requiredVersion(String content, int ecLevel) {
+        if (content == null || content.isEmpty()) {
+            throw new IllegalArgumentException("content must not be null or empty");
+        }
+        if (ecLevel < 0 || ecLevel >= EcLevel.values().length) {
+            throw new IllegalArgumentException("ecLevel must be 0..3 (EcLevel ordinal), got " + ecLevel);
+        }
+        EcLevel level = EcLevel.values()[ecLevel];
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        boolean numeric = isNumeric(content);
+        boolean alnum = isAlphanumeric(content);
+        for (int v = MIN_VERSION; v <= MAX_VERSION; v++) {
+            long dcBits = 8L * dataCodewords(v, level);
+            long byteBits = 4L + countBits(v) + 8L * bytes.length;
+            long numBits = numeric ? 4L + countBits(v, MODE_NUMERIC) + numericPayloadBits(content)
+                    : Long.MAX_VALUE;
+            long alnBits = alnum ? 4L + countBits(v, MODE_ALNUM) + alnumPayloadBits(content)
+                    : Long.MAX_VALUE;
+            if (byteBits <= dcBits || numBits <= dcBits || alnBits <= dcBits) {
+                return v;   // 与 encode 版本自选循环同判据：任一适用模式容量拟合即最小版本
+            }
+        }
+        return -1;   // v40 该档仍不容（超容量）——查询口返回 -1 不抛
+    }
+
+    /**
      * 打印口径离屏渲染共用段（W11 导出族抽取）：exportPng 与 toImage 同源——
      * scale=1 时绘制操作与抽取前 exportPng 逐字节一致（重构零行为变化）。
      */
@@ -1335,6 +1377,58 @@ public class AstQrCode extends AstDisplayComponent {
             assert pixEq : "toImage 与 exportPng 逐像素一致";
         } catch (java.io.IOException e) {
             throw new RuntimeException(e);
+        }
+        // ---- ⑬ W16-T4 requiredVersion：EC 入签名（版本容量依赖 EC+mode）+ 与 encode 同版 ----
+        {
+            String[] corpus13 = {"HELLO", "LOT-2609-118", "abcdefghij1234!", big.toString(),
+                    huge.toString(), "0123456789", digits.toString(), "批次-2609"};
+            for (String c : corpus13) {
+                for (int lv = 0; lv < 4; lv++) {
+                    int rv = AstQrCode.requiredVersion(c, lv);
+                    int encVer = -1;
+                    boolean encodable = true;
+                    try { encVer = encode(c, EcLevel.values()[lv]).version; }
+                    catch (IllegalArgumentException ex) { encodable = false; }
+                    if (encodable) {
+                        assert rv == encVer : "requiredVersion 应与 encode 同版本, got " + rv
+                                + " exp " + encVer + " (len=" + c.length() + " lv=" + lv + ")";
+                    } else {
+                        assert rv == -1 : "超容量应 -1 不抛, got " + rv
+                                + " (len=" + c.length() + " lv=" + lv + ")";
+                    }
+                }
+            }
+            // EC 口径差钉：v40-L 满载 2953B —— L 档恰容（v40）/ M 档超 v40-M(2331) → -1 /
+            // canEncode 恒以最宽 L 档判定 → true（同内容两口径可不同——javadoc 写死）
+            assert AstQrCode.requiredVersion(huge.toString(), 0) == 40
+                    : "L 档 2953B → v40 满载";
+            assert AstQrCode.requiredVersion(huge.toString(), 1) == -1
+                    : "M 档 2953B 超 v40-M(2331) → -1";
+            assert AstQrCode.canEncode(huge.toString())
+                    : "canEncode 恒 L 口径（2953B 可编码）——与 requiredVersion(·,1)=-1 口径差写死";
+            // EC 入签名单调性：280B L 档 = v11（v10-L 容 271 恰不容）；M 档容量更紧 → 版本不早于 L 档
+            StringBuilder b280 = new StringBuilder();
+            for (int i = 0; i < 280; i++) b280.append('x');
+            assert AstQrCode.requiredVersion(b280.toString(), 0) == 11
+                    : "L 档 280B → v11（v10-L 容 271 恰不容）";
+            assert AstQrCode.requiredVersion(b280.toString(), 1) >= 11
+                    : "M 档容量紧于 L 档 → 所需版本不早于 L 档, got "
+                    + AstQrCode.requiredVersion(b280.toString(), 1);
+            assert AstQrCode.canEncode(b280.toString()) : "280B 恒可编码（canEncode L 口径）";
+            assert AstQrCode.requiredVersion("0123456789", 3) == 1 : "纯数字 10 位 H 档 → v1-H（v1-H 数字容 17）";
+            // IAE：null/空 content、ecLevel 越界（ordinal 0..3 之外）
+            threw = false;
+            try { AstQrCode.requiredVersion(null, 0); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "null content 应 IAE";
+            threw = false;
+            try { AstQrCode.requiredVersion("", 0); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "空 content 应 IAE";
+            threw = false;
+            try { AstQrCode.requiredVersion("x", 4); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "ecLevel 越上界应 IAE";
+            threw = false;
+            try { AstQrCode.requiredVersion("x", -1); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "ecLevel 负数应 IAE";
         }
         assert "SMOKE-01".equals(new AstQrCode("SMOKE-01")
                 .getAccessibleContext().getAccessibleName()) : "AccessibleName = 码文本";

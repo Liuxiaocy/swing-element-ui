@@ -19,6 +19,8 @@ import java.util.List;
  * 居中对称梯形序列（宽度 ∝ 归一值，末项底宽 0.6 顶宽），内部标签常显，hover 提亮。
  * 负值/NaN 项跳过（与饼图 clamp-0 同策略）。数据序即绘制序（建议降序传入）。
  * 动画："enter" 通道 theme().getAnimSlow() 慢档（主题 token）逐层错峰落下。
+ * 色板：主题解析表为默认，{@link #setPalette(Color...)} 组件级覆写（W16-T4 自建口，
+ * 换主题保留覆写、null 槽随新主题回落）。
  */
 public class AstFunnel extends AstDisplayComponent {
 
@@ -31,6 +33,8 @@ public class AstFunnel extends AstDisplayComponent {
 
     private ChartData data;
     private ChartPalette palette;
+    /** 组件级色板覆写（W16-T4，非 AstChart 无基类口自建；null = 跟随主题解析表）。 */
+    private Color[] paletteOverride;
     private int hoverIndex = -1;
     /** 点击起点（拖拽判据，W6 批次 B）：BUTTON1 按下点，release 距离 &lt; 4px 才算点击。 */
     private Point stageClickPress;
@@ -101,6 +105,43 @@ public class AstFunnel extends AstDisplayComponent {
      * 当前数据集（{@code setData} 原样返回，可能为 null）。
      */
     public ChartData getChartData() { return data; }
+
+    // ==================== 组件级色板覆写（W16-T4，非 AstChart 无基类口自建） ====================
+
+    /**
+     * 组件级色板覆写（可视化 V6 spec §5 同族，W16-T4 自建口——本组件不继承 AstChart、
+     * 无基类 setPalette 可用）：null/空参清除；元素 null 表示该槽回落主题默认表。
+     * <p><b>优先级叙事对齐 AstChart 基类口径：数据级 > 组件级（本方法）> 主题默认表</b>
+     * （本组件当前无数据级色口，本方法即组件级唯一覆写入口）。槽位语义 = 绘制段序；
+     * 超槽位循环取模同默认表；<b>主题切换后覆写仍生效</b>（{@link #onThemeUpdated} 只重解析
+     * 主题默认表 {@code palette} 字段，覆写字段不动，null 槽随新主题回落新默认表）。
+     *
+     * @param colors 覆写槽位色（null/空 = 清除覆写）
+     */
+    public void setPalette(Color... colors) {
+        paletteOverride = (colors == null || colors.length == 0) ? null
+                : java.util.Arrays.copyOf(colors, colors.length);
+        repaint();
+    }
+
+    /** 清除组件级色板覆写，恢复主题默认表。 */
+    public void clearPalette() { setPalette(); }
+
+    /** 是否存在组件级色板覆写。 */
+    public boolean isPaletteOverridden() { return paletteOverride != null; }
+
+    /**
+     * 生效色板唯一入口（绘制段着色与本自检共用）：无覆写时为主题解析表 {@code palette}，
+     * 覆写存在时为主题解析表叠加覆写的合成结果（{@link ChartPalette#overlay}，每调用
+     * 返回新包装实例——调用方不得缓存其身份）。
+     */
+    private ChartPalette effectivePalette() {
+        if (paletteOverride == null) return palette;
+        return ChartPalette.overlay(palette, paletteOverride);
+    }
+
+    /** 自检辅助：生效色板（覆写合成后）。 */
+    ChartPalette paletteForTest() { return effectivePalette(); }
 
     private void onMoved(MouseEvent e) {
         int hit = stageAt(e.getPoint());
@@ -184,7 +225,7 @@ public class AstFunnel extends AstDisplayComponent {
                 int x0 = cx - topW / 2, x1 = cx + topW / 2;
                 int x2 = cx - botW / 2, x3 = cx + botW / 2;
                 int y1 = y + drawH;
-                Color base = palette.seriesColor(i);
+                Color base = effectivePalette().seriesColor(i);
                 Color fill = hoverIndex == i ? org.swelement.core.ElementTheme.lighten(base, 0.2f) : base;
                 g2.setColor(fill);
                 Path2D trapezoid = new Path2D.Float();
@@ -367,6 +408,58 @@ public class AstFunnel extends AstDisplayComponent {
             dDup.fireChanged();
             assert repaintCount[0] == 0 : "setData(null) 后应解挂监听";
             render(dup); // data=null 绘制安全（空白）
+
+            // ⑪ W16-T4 组件级色板覆写（非 AstChart 自建口，优先级叙事对齐基类：数据级>
+            //     组件级>主题）：覆写槽位生效 + null 槽回落 + 换主题保留 + AA 逐槽位 + clearPalette
+            {
+                AstFunnel fp = new AstFunnel(sample());
+                fp.setSize(280, 240);
+                Color custom11 = new Color(0x123456);
+                Color def111 = fp.palette.seriesColor(1);   // 默认表槽 1（覆写前采样）
+                fp.setPalette(custom11, null);
+                assert fp.isPaletteOverridden() : "setPalette 后覆写应生效";
+                BufferedImage im11 = render(fp);
+                Rectangle top11 = fp.lastLayers.get(0);
+                Rectangle sec11 = fp.lastLayers.get(1);
+                assert colorNear(im11, top11.x + top11.width / 4, top11.y + top11.height / 2,
+                        custom11, 40) : "覆写后顶层应为自定义槽色（1/4 探针避标签墨）";
+                assert colorNear(im11, sec11.x + sec11.width / 4, sec11.y + sec11.height / 2,
+                        def111, 40) : "null 槽应回落主题默认表槽色";
+                // AA 逐槽位：paint 内部标签经 pickTextColorForBg 取色，覆写任意槽位色同函数保证
+                for (int i = 0; i < org.swelement.chart.ChartPalette.SIZE; i++) {
+                    Color slot11 = fp.paletteForTest().seriesColor(i);
+                    assertContrast(org.swelement.core.ElementTheme.pickTextColorForBg(slot11),
+                            slot11, "funnel 覆写槽 " + i, 4.5f);
+                }
+                // 换主题保留覆写（updateTheme 重解析默认表、覆写字段不动——AstBarChart ⑩ 同形态）
+                String saved11 = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+                try {
+                    org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                    Color dark111 = org.swelement.chart.ChartPalette.resolve(
+                            org.swelement.core.theme.ThemeManager.getCurrent()).seriesColor(1);
+                    im11 = render(fp);
+                    top11 = fp.lastLayers.get(0);
+                    sec11 = fp.lastLayers.get(1);
+                    assert colorNear(im11, top11.x + top11.width / 4, top11.y + top11.height / 2,
+                            custom11, 40) : "换主题后组件级覆写应保留";
+                    assert colorNear(im11, sec11.x + sec11.width / 4, sec11.y + sec11.height / 2,
+                            dark111, 40) : "null 槽应随新主题回落新默认表";
+                } finally {
+                    org.swelement.core.theme.ThemeManager.setCurrent(saved11);
+                }
+                im11 = render(fp);
+                top11 = fp.lastLayers.get(0);
+                assert colorNear(im11, top11.x + top11.width / 4, top11.y + top11.height / 2,
+                        custom11, 40) : "还原主题后覆写仍生效";
+                // clearPalette 回默认表
+                fp.clearPalette();
+                assert !fp.isPaletteOverridden() : "clearPalette 后覆写应清除";
+                im11 = render(fp);
+                top11 = fp.lastLayers.get(0);
+                assert colorNear(im11, top11.x + top11.width / 4, top11.y + top11.height / 2,
+                        org.swelement.chart.ChartPalette.resolve(theme()).seriesColor(0), 40)
+                        : "clearPalette 后应回主题默认表";
+            }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

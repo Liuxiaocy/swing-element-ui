@@ -43,6 +43,13 @@ import java.util.Map;
  * <p>交互：hover 节点 → tooltip「名称 + 吞吐」；hover 连线 → 「src → dst + 值」；命中测试
  * 节点优先，连线取鼠标 x 处缎带 y 带（源/目标端中心与半宽线性插值，x=midX 时恰为贝塞尔
  * 中点带）；列内 Σh 可超组件高（T6 已知）按布局输出直接绘制。
+ * <p><b>数据变更自动重排（W16-T4）</b>：本组件订阅 {@link SankeyData#addListener}——
+ * {@code dataChanged} 每变异一发，消费侧<b>惰性失效</b>（置脏标志不立即重排）+ EDT
+ * <b>合并去抖</b>（javax.swing.Timer 单发 restart——连续多变异合并为一次重排 + 恰一次
+ * repaint）；{@link #refresh()} 为手动立即重排口。重排后 W6 点击/hover 命中态随新布局
+ * <b>同步重建</b>（缓存清除后单次 repaint 的 paint 期重登 lastLayout/lastRibbons/
+ * lastNodeNames，缓存未重建的陈旧窗口由 hitNode/hitRibbon 既有陈旧布局守卫兜底，
+ * 不得在 Swing 监听器内派发失配节点/链接）。
  * <p>动画："fade" 通道（{@code theme().getAnimSlow()} 慢档，AstTreemap/AstFunnel 同源，
  * Easing::easeOut）alpha 渐入；文字不参与 alpha（非文字豁免先例，AstTreemap 同款）。
  * 无 zoom/brush 语义。
@@ -62,9 +69,31 @@ public class AstSankey extends AstDisplayComponent {
     private static final int HIT_TOL = 2;
     /** tooltip 值格式化步长（最多 3 位小数，去尾零）。 */
     private static final double TICK_STEP = 0.001d;
+    /** 数据变更重排合并去抖窗口（ms，W16-T4）：单发 javax.swing.Timer restart 合并连发变异。 */
+    private static final int RELAYOUT_DEBOUNCE_MS = 30;
 
     /** 当前数据（构造后非 null）。 */
     private SankeyData data;
+    /** 布局缓存脏标志（W16-T4 惰性失效）：dataChanged 置位，重排（去抖到期/refresh/paint 重建）清除。 */
+    private boolean layoutDirty;
+    /**
+     * 数据变更监听（W16-T4 自动订阅）：惰性失效（置脏标志——fireDataChanged 每变异一发，
+     * 不立即重排）+ EDT 合并去抖（javax.swing.Timer 单发 restart()，连续多变异合并为一次
+     * 重排 + 恰一次 repaint）。
+     */
+    private final SankeyData.SankeyDataListener dataListener = new SankeyData.SankeyDataListener() {
+        public void dataChanged() {
+            layoutDirty = true;
+            relayoutTimer.restart();   // 单发 Timer restart = 连发变异合并为一次触发
+        }
+    };
+    /** 重排合并去抖定时器（W16-T4；EDT 触发，removeNotify 停表防孤儿）。 */
+    private final javax.swing.Timer relayoutTimer = new javax.swing.Timer(RELAYOUT_DEBOUNCE_MS,
+            new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    if (layoutDirty) relayoutNow();
+                }
+            });
     /** 最近一次 paint 的布局（未 paint / 尺寸不足为 null）。 */
     private SankeyLayout.Result lastLayout;
     /** 布局缓存（批二十二性能清偿）：键 = data 引用 × 区域宽高——hover/淡入每帧重跑
@@ -91,24 +120,62 @@ public class AstSankey extends AstDisplayComponent {
     /** 反向验证注入：绘制时缎带宽恒取 1px（破坏连线宽计算，仅自检使用）。 */
     private static boolean breakRibbonWidthForTest = false;
 
-    /** data null → IAE。 */
+    /** data null → IAE。构造即订阅 {@link SankeyData#addListener}（W16-T4 自动重排）。 */
     public AstSankey(SankeyData data) {
         if (data == null) throw new IllegalArgumentException("data cannot be null");
+        relayoutTimer.setRepeats(false);   // 单发（W16-T4 合并去抖——restart 合并连发变异）
         anim.register(A_FADE, Math.max(1, theme().getAnimSlow()), Easing::easeOut);
         this.data = data;
+        data.addListener(dataListener);
         anim.go(A_FADE, 0f, 1f); // 首帧即全 alpha（禁动画时 go 同步完成）
         initInteractions();
     }
 
-    /** 换数据：清空 hover/tooltip，fade 渐入。null → IAE。 */
+    /**
+     * 换数据：旧数据解挂监听、新数据订阅（W16-T4 自动重排随换数据迁移），并取消挂起的
+     * 去抖定时器/脏标志；清空 hover/tooltip，fade 渐入。null → IAE。
+     */
     public final void setSankeyData(SankeyData data) {
         if (data == null) throw new IllegalArgumentException("data cannot be null");
+        if (this.data != null) this.data.removeListener(dataListener);
         this.data = data;
+        layoutDirty = false;
+        relayoutTimer.stop();
+        data.addListener(dataListener);
         resetTransient();
+    }
+
+    /**
+     * 手动立即重排（W16-T4）：清布局/缎带缓存与 W6 点击/hover 命中态并重绘——与去抖到期
+     * 共用 {@code relayoutNow}，不经去抖窗口（调用后恰一次 repaint）。重排后命中态随新布局
+     * 同步重建（类注释「数据变更自动重排」节，javadoc 写死）。
+     */
+    public void refresh() {
+        relayoutNow();
+    }
+
+    /**
+     * 重排共用段（refresh() 手动口与去抖到期）：清布局/缎带缓存 + 清 hover/tooltip 命中态
+     * （W6 lastLayout 命中态随新布局同步重建——单次 repaint 后 paint 期重登
+     * lastLayout/lastRibbons/lastNodeNames），repaint 恰一次（内部）。
+     */
+    private void relayoutNow() {
+        layoutDirty = false;
+        layoutCache = null;
+        ribbonCache = null;
+        hoverNode = -1;
+        hoverLink = -1;
+        tipTitle = null;
+        tipValue = null;
+        hideTip();
+        repaint();
     }
 
     /** 自检用：最近一次 paint 的布局（未 paint 过为 null）。 */
     SankeyLayout.Result lastLayoutForTest() { return lastLayout; }
+
+    /** 自检用：布局缓存脏标志（W16-T4 惰性失效探针）。 */
+    boolean layoutDirtyForTest() { return layoutDirty; }
 
     // ==================== 消费侧缎带（T6 注意项：目标侧 attach 按对端 y 重排） ====================
 
@@ -412,10 +479,12 @@ public class AstSankey extends AstDisplayComponent {
             float alpha = Math.max(0.15f, anim.getProgress(A_FADE));
             ChartPalette palette = ChartPalette.resolve(theme());
             lastPad = pad;
-            if (layoutCache == null || cacheData != data || cacheW != areaW || cacheH != areaH) {
+            if (layoutDirty || layoutCache == null || cacheData != data
+                    || cacheW != areaW || cacheH != areaH) {
                 layoutCache = SankeyLayout.layout(data, areaW, areaH, NODE_W, LINK_GAP);
                 ribbonCache = buildRibbons(layoutCache, data);
                 cacheData = data; cacheW = areaW; cacheH = areaH;
+                layoutDirty = false;   // paint 期重建即清除脏标志（W16-T4 惰性失效闭环）
             }
             lastLayout = layoutCache;
             lastRibbons = ribbonCache;
@@ -521,10 +590,11 @@ public class AstSankey extends AstDisplayComponent {
     }
 
     /**
-     * 组件移除显示层级时关闭 tooltip（防孤儿浮层）。
+     * 组件移除显示层级时停掉重排去抖定时器并关闭 tooltip（防孤儿浮层/定时器）。
      */
     @Override
     public void removeNotify() {
+        relayoutTimer.stop();
         hideTip();
         super.removeNotify();
     }
@@ -924,6 +994,76 @@ public class AstSankey extends AstDisplayComponent {
                         pinFrame10.dispose();
                     }
                 }
+            }
+        }
+        // ⑪ W16-T4 自动订阅 + 惰性失效 + 单次 repaint 合并去抖 + refresh 手动口 + 点击命中随新布局
+        //     （全程禁动画：fade 通道动画帧 repaint 会污染 repaint 计数；单发 Timer 到期经
+        //     EDT 派发，pumpEdt 驱动）
+        {
+            boolean animPrev11 = org.swelement.core.Animator.isAnimationsEnabled();
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            try {
+                SankeyData dAuto = demoData();
+                final int[] repaints11 = {0};
+                AstSankey auto11 = new AstSankey(dAuto) {
+                    @Override public void repaint() { repaints11[0]++; }
+                };
+                auto11.setSize(480, 320);
+                render(auto11);   // 首绘：布局缓存就绪（禁动画 fade 同步落终值）
+                assert auto11.lastLayoutForTest() != null : "⑪ 首绘应有布局";
+                repaints11[0] = 0;
+                dAuto.addNode("戊");
+                dAuto.addLink("甲", "戊", 5);
+                dAuto.addLink("乙", "戊", 5);   // 连续三变异（addNode + 两 addLink 各发一次 dataChanged）
+                // 惰性失效：变异后置脏标志（去抖窗口内不立即重排）
+                assert auto11.layoutDirtyForTest() : "⑪ 变异后布局缓存应置脏（惰性失效）";
+                assert repaints11[0] == 0 : "⑪ 惰性失效窗口内不得立即 repaint";
+                // EDT 合并去抖到期：恰一次 repaint（重排+repaint 合并为单次）
+                long deadline11 = System.currentTimeMillis() + 2000;
+                while (repaints11[0] == 0 && System.currentTimeMillis() < deadline11) {
+                    AstChart.pumpEdt();
+                    AstChart.nap(20);
+                }
+                assert repaints11[0] == 1 : "⑪ 连续多变异应合并为单次 repaint, got " + repaints11[0];
+                assert !auto11.layoutDirtyForTest() : "⑪ 去抖到期后脏标志应清除";
+                // 点击命中随新布局：render 后 lastLayout 同步重建（含 戊），dispatchEvent 直派
+                // 点击「戊」新布局位置 → 恰派发一次节点名（W6 点击命中态随新布局 javadoc 写死）
+                render(auto11);
+                SankeyLayout.Result lay11 = auto11.lastLayoutForTest();
+                assert lay11.linkSegments().size() == 7
+                        : "⑪ 去抖重排应含新链接（5+2=7 段）, got " + lay11.linkSegments().size();
+                Point2D.Double pw11 = lay11.nodePosition("戊");
+                int wx11 = auto11.lastPad + (int) Math.round(pw11.x) + NODE_W / 2;
+                int wy11 = auto11.lastPad + (int) Math.round(pw11.y)
+                        + Math.max(1, (int) Math.round(lay11.nodeHeight("戊"))) / 2;
+                final java.util.List<String> nodeHits11 =
+                        java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+                final java.util.function.Consumer<String> held11 = new java.util.function.Consumer<String>() {
+                    public void accept(String n) { nodeHits11.add(n); }
+                };
+                auto11.addNodeClickListener(held11);
+                auto11.dispatchEvent(new MouseEvent(auto11, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                        wx11, wy11, 1, false, MouseEvent.BUTTON1));
+                auto11.dispatchEvent(new MouseEvent(auto11, MouseEvent.MOUSE_RELEASED,
+                        System.currentTimeMillis(), 0, wx11, wy11, 1, false, MouseEvent.BUTTON1));
+                assert nodeHits11.size() == 1 && "戊".equals(nodeHits11.get(0))
+                        : "⑪ 重排后点击命中态应随新布局（戊 新位置命中）, got " + nodeHits11;
+                auto11.removeNodeClickListener(held11);
+                // refresh() 手动口 = 立即重排（恰一次 repaint，不等去抖）
+                repaints11[0] = 0;
+                auto11.refresh();
+                assert repaints11[0] == 1 : "⑪ refresh 手动口应立即恰一次 repaint, got " + repaints11[0];
+                // 二次变异又合并去抖（refresh 不破坏订阅）
+                dAuto.addNode("己");
+                deadline11 = System.currentTimeMillis() + 2000;
+                while (repaints11[0] == 1 && System.currentTimeMillis() < deadline11) {
+                    AstChart.pumpEdt();
+                    AstChart.nap(20);
+                }
+                assert repaints11[0] == 2 : "⑪ refresh 后自动订阅应仍生效（又合并一次）, got " + repaints11[0];
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(animPrev11);
             }
         }
         System.out.println("AstSankey self-check OK");

@@ -17,7 +17,9 @@ import java.util.List;
  * 雷达图（V2 spec §5）：N 维等角（N≥3），数据=ChartData（类目=维度名、系列=对象）。
  * 同心多边形网格 + 轴线 + 维度标签 + 系列多边形（alpha 0.15 填充 + 2px 描边）；
  * 入场半径生长（enter）、数据过渡（tween）、图例显隐、hover 维度 tooltip 全走基类通道。
- * 每维值域默认取可见系列该维最大值向上 nice，setMax 可全局锁定。
+ * 每维值域默认取可见系列该维最大值向上 nice，setMax 可全局锁定，
+ * setMax(int,double) 可分维显式覆盖（W16-T4：分维显式 &gt; 全局 &gt; 自适应，
+ * clearMax(int) 恢复该维回落）。
  * <p><b>负值语义（V6 定案）</b>：负值维度按 0 绘制（钳圆心）且 tooltip 显示 0——与饼图/漏斗
  * 的 clamp-0 策略同族；负值不参与值域计算。该语义自 V1 起即为本组件行为，V6 正式定案。
  */
@@ -43,6 +45,8 @@ public class AstRadarChart extends AstChart {
             STROKE_W, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
     private Double maxOverride;
+    /** 分维显式值域上界（W16-T4；下标 = 维度，未设槽位 NaN = 未设走全局/自适应；惰性扩容）。 */
+    private double[] dimMaxOverride;
 
     /**
      * 创建空数据雷达图（{@code setChartData} 后开始渲染；preferredSize 走基类自治）。
@@ -73,6 +77,62 @@ public class AstRadarChart extends AstChart {
      */
     public void clearMax() {
         maxOverride = null;
+        repaint();
+    }
+
+    /**
+     * 分维显式值域上界（W16-T4）：仅锁定第 {@code dim} 维，其余维度不受影响。
+     * <p><b>覆盖语义（显式优先三级）</b>：分维显式（本方法）&gt; 全局锁定
+     * （{@link #setMax(double)}）&gt; 按数据自适应 nice——该维设过分维值后全局与自适应
+     * 均被覆盖；{@link #clearMax(int)} 恢复该维回落全局/自适应。值域上界单源
+     * {@code dimMaxima}（自检 {@code axisMaxForTest} 同源读口）。
+     * <p>校验对齐全局 {@link #setMax(double)}：NaN/≤0/±∞ 抛 IllegalArgumentException；
+     * dim 越界（负数，或数据在位时 ≥ 类目数）抛 IndexOutOfBoundsException——dim 与值同时
+     * 非法时先报 dim 越界。失败不改任何状态。
+     *
+     * @param dim 维度下标（0 起）
+     * @param max 该维值域上界（&gt;0 且有限）
+     * @throws IllegalArgumentException max 非 &gt;0 有限值
+     * @throws IndexOutOfBoundsException dim 越界
+     */
+    public void setMax(int dim, double max) {
+        if (dim < 0) {
+            throw new IndexOutOfBoundsException("dim must be >= 0: " + dim);
+        }
+        ChartData d = getChartData();
+        if (d != null && dim >= d.getCategoryCount()) {
+            throw new IndexOutOfBoundsException("dim out of range: " + dim
+                    + " >= categories " + d.getCategoryCount());
+        }
+        if (max <= 0 || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException("max must be > 0 and finite: " + max);
+        }
+        if (dimMaxOverride == null || dimMaxOverride.length <= dim) {
+            double[] next = new double[dim + 1];
+            java.util.Arrays.fill(next, Double.NaN);
+            if (dimMaxOverride != null) {
+                System.arraycopy(dimMaxOverride, 0, next, 0, dimMaxOverride.length);
+            }
+            dimMaxOverride = next;
+        }
+        dimMaxOverride[dim] = max;
+        repaint();
+    }
+
+    /**
+     * 清除第 {@code dim} 维的分维显式锁定（W16-T4），该维回落全局锁定/自适应
+     * （{@link #clearMax()} 无参版清全局，两通道互不牵连）。未设过的维 no-op；
+     * dim 负数抛 IndexOutOfBoundsException。
+     *
+     * @param dim 维度下标（0 起）
+     * @throws IndexOutOfBoundsException dim 负数
+     */
+    public void clearMax(int dim) {
+        if (dim < 0) {
+            throw new IndexOutOfBoundsException("dim must be >= 0: " + dim);
+        }
+        if (dimMaxOverride == null || dim >= dimMaxOverride.length) return;
+        dimMaxOverride[dim] = Double.NaN;
         repaint();
     }
 
@@ -286,10 +346,18 @@ public class AstRadarChart extends AstChart {
         g2.drawString(label, (float) (cx + ux * dist - w / 2.0), (float) (cy + uy * dist));
     }
 
-    /** 各维值域上界：maxOverride 优先，否则可见数据该维最大值向上 nice（无有效数据为 1）。 */
+    /**
+     * 各维值域上界（单源）：分维显式（{@code setMax(int,double)}）&gt; 全局
+     * {@code maxOverride} &gt; 可见数据该维最大值向上 nice（无有效数据为 1）。
+     */
     private double[] dimMaxima(List<double[]> ps, int n) {
         double[] maxima = new double[n];
         for (int i = 0; i < n; i++) {
+            if (dimMaxOverride != null && i < dimMaxOverride.length
+                    && !Double.isNaN(dimMaxOverride[i])) {
+                maxima[i] = dimMaxOverride[i];   // W16-T4 分维显式优先
+                continue;
+            }
             if (maxOverride != null) { maxima[i] = maxOverride; continue; }
             double m = 0d;
             for (double[] arr : ps) {
@@ -431,6 +499,72 @@ public class AstRadarChart extends AstChart {
             render(radar);
             assert radar.axisMaxForTest(0) == 500d : "setMax 应锁定值域上界, got " + radar.axisMaxForTest(0);
             radar.clearMax();
+
+            // ⑥-e W16-T4 分维显式值域：显式覆盖 > 全局 > 自适应（axisMaxForTest :316 单源保持）+
+            //     NaN/≤0/∞ IAE 对齐全局 :425-429 + dim 越界 IOOBE + 失败不改状态
+            {
+                ChartData dDim = new ChartData(java.util.Arrays.asList("甲", "乙", "丙", "丁"));
+                dDim.addSeries(new Series("D", 100d, 200d, 300d, 400d));
+                AstRadarChart rd = new AstRadarChart(dDim);
+                rd.setSize(480, 400);
+                BufferedImage imDim = render(rd);
+                double auto0 = rd.axisMaxForTest(0);
+                double auto1 = rd.axisMaxForTest(1);
+                double auto2 = rd.axisMaxForTest(2);
+                double auto3 = rd.axisMaxForTest(3);
+                assert auto2 != 350d : "前置区分度：自适应上界应非 350, got " + auto2;
+                rd.setMax(2, 350d);                        // 分维显式
+                assert rd.axisMaxForTest(2) == 350d : "分维显式应覆盖自适应, got " + rd.axisMaxForTest(2);
+                assert rd.axisMaxForTest(1) == auto1 : "未设维度不受影响";
+                rd.setMax(500d);                           // 全局锁定
+                assert rd.axisMaxForTest(1) == 500d : "未设维度应走全局";
+                assert rd.axisMaxForTest(3) == 500d : "其余维度走全局";
+                assert rd.axisMaxForTest(2) == 350d : "分维显式应压过全局（显式优先）";
+                rd.clearMax();                             // 清全局
+                assert rd.axisMaxForTest(1) == auto1 : "清全局后未设维度回落自适应";
+                assert rd.axisMaxForTest(3) == auto3 : "清全局后其余维度回落自适应";
+                assert rd.axisMaxForTest(2) == 350d : "清全局不影响分维显式";
+                // 分维锁定生效于绘制：维 0 锁 100 = 本维值 100 → 顶点恰在 12 点钟 R 处
+                rd.setMax(0, 100d);
+                assert rd.axisMaxForTest(0) == 100d : "分维锁定读回";
+                imDim = render(rd);
+                Rectangle pd = rd.lastPlotRect();
+                int pcxd = pd.x + pd.width / 2, pcyd = pd.y + pd.height / 2;
+                int prd = rd.radarRadiusForTest(pd, capFm);
+                assert colorNear(imDim, pcxd, pcyd - prd, colorOf(rd, 0), 40)
+                        : "分维锁定 frac=1 顶点应恰在 R";
+                rd.clearMax(0);
+                assert rd.axisMaxForTest(0) == auto0 : "clearMax(dim) 后该维回落自适应";
+                // IAE 对齐全局（NaN/≤0/∞）
+                threw = false;
+                try { rd.setMax(0, Double.NaN); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "分维 NaN 应抛 IAE";
+                threw = false;
+                try { rd.setMax(0, 0); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "分维 0 应抛 IAE";
+                threw = false;
+                try { rd.setMax(0, -5); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "分维 -5 应抛 IAE";
+                threw = false;
+                try { rd.setMax(0, Double.POSITIVE_INFINITY); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw : "分维 ∞ 应抛 IAE";
+                // dim 越界 IOOBE（负数/超类目数）
+                threw = false;
+                try { rd.setMax(4, 100d); } catch (IndexOutOfBoundsException e) { threw = true; }
+                assert threw : "dim 超类目数应抛 IOOBE";
+                threw = false;
+                try { rd.setMax(-1, 100d); } catch (IndexOutOfBoundsException e) { threw = true; }
+                assert threw : "dim 负数应抛 IOOBE";
+                // dim 与值同时非法先报 dim 越界（IOOBE）
+                threw = false;
+                try { rd.setMax(99, Double.NaN); } catch (IndexOutOfBoundsException e) { threw = true; }
+                assert threw : "dim 与值同时非法应先报 dim 越界（IOOBE）";
+                // 失败不改状态
+                rd.setMax(2, 350d);
+                threw = false;
+                try { rd.setMax(2, Double.NaN); } catch (IllegalArgumentException e) { threw = true; }
+                assert threw && rd.axisMaxForTest(2) == 350d : "失败 setMax 不改分维状态";
+            }
 
             // ⑥b 非有限数据值（+∞）不得进入值域计算：dimMaxima 跳过非有限值 → 该维上界回落 nice。
             // 修复前 niceCeil(+∞)→niceTicks(0,∞) 产生 NaN 档（round(NaN)=0 → 单元素 [NaN]），

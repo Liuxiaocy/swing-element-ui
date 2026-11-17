@@ -25,6 +25,8 @@ import java.awt.image.BufferedImage;
 /**
  * 类目网格热力图（V3 spec §5）：行×列值矩阵，ColorScale 连续着色，空格不画不命中。
  * 色条图例（右侧垂直渐变 + min/max 标注）+ 可选行列标题 + hover 单元格 tooltip。
+ * 固定值域 {@link #setValueRange}（W16-T4：着色与色条标注同源、域外值钳 [0,1]）+
+ * 值格式化器 {@link #setValueFormatter}（tooltip 与色条标注同源）。
  * 动画："fade" 通道 theme().getAnimSlow() 慢档 easeOut 入场整体 alpha；主题切换重绘。
  */
 public class AstHeatmap extends AstDisplayComponent {
@@ -39,6 +41,10 @@ public class AstHeatmap extends AstDisplayComponent {
     private HeatmapData data;
     private ColorScale scale;
     private boolean showHeaders = true;
+    /** 固定值域（W16-T4；[min,max]，null = 按 [数据 min, 数据 max] 自适应）。 */
+    private double[] valueRange;
+    /** 值格式化器（W16-T4；null = 默认 String.valueOf——tooltip 与色条标注同源走 formatValue）。 */
+    private java.util.function.DoubleFunction<String> valueFormatter;
     private Rectangle lastGrid;
     private Rectangle lastBar;
     private ScreenLayer tipLayer;
@@ -90,9 +96,79 @@ public class AstHeatmap extends AstDisplayComponent {
      */
     public HeatmapData getData() { return data; }
 
+    // ==================== 固定值域 + 值格式化器（W16-T4） ====================
+
+    /**
+     * 固定值域（W16-T4）：锁定着色归一域为 {@code [min, max]}——单元格着色与右侧色条
+     * min/max 标注<b>同源</b>走 {@link #getRangeMin()}/{@link #getRangeMax()}（固定域下
+     * 色条标注显示固定域两端而非数据极值）；域外值归一分钳 [0,1]（不外溢色阶端点）。
+     * 语义同族：{@code AstSparkline.setValueRange}（多实例同刻度对齐）。
+     *
+     * @param min 域下界（有限）
+     * @param max 域上界（有限，须 &gt; min）
+     * @throws IllegalArgumentException NaN/±∞ 或 max ≤ min
+     */
+    public void setValueRange(double min, double max) {
+        if (Double.isNaN(min) || Double.isInfinite(min)
+                || Double.isNaN(max) || Double.isInfinite(max)) {
+            throw new IllegalArgumentException("range must be finite: " + min + ", " + max);
+        }
+        if (!(max > min)) {
+            throw new IllegalArgumentException("max must be > min: " + min + ", " + max);
+        }
+        valueRange = new double[]{min, max};
+        repaint();
+    }
+
+    /** 清除固定值域，恢复按 [数据 min, 数据 max] 归一（W16-T4）。 */
+    public void clearValueRange() {
+        valueRange = null;
+        repaint();
+    }
+
+    /** 固定值域是否生效（true = setValueRange 已设且未清除）。 */
+    public boolean isValueRangeFixed() { return valueRange != null; }
+
+    /**
+     * 当前归一域下界（W16-T4）：固定域生效时为固定 min，否则数据 min
+     * （着色与色条标注同源读口）。
+     */
+    public double getRangeMin() { return valueRange != null ? valueRange[0] : data.getMin(); }
+
+    /**
+     * 当前归一域上界（W16-T4）：固定域生效时为固定 max，否则数据 max
+     * （着色与色条标注同源读口）。
+     */
+    public double getRangeMax() { return valueRange != null ? valueRange[1] : data.getMax(); }
+
+    /**
+     * 值格式化器（W16-T4，AstGauge {@code setValueFormatter} 同款口径）：作用于
+     * hover 单元格 tooltip 值与色条 min/max 标注两处（同一 {@code formatValue} 单源）；
+     * null = 清除回落默认 {@code String.valueOf}。
+     *
+     * @param f 格式化器（null 清除）
+     */
+    public void setValueFormatter(java.util.function.DoubleFunction<String> f) {
+        valueFormatter = f;
+        repaint();
+    }
+
+    /** 当前值格式化器（null = 默认 {@code String.valueOf} 口径）。 */
+    public java.util.function.DoubleFunction<String> getValueFormatter() { return valueFormatter; }
+
+    /** 值文案单源（W16-T4）：formatter 生效走 formatter，否则 String.valueOf（内部）。 */
+    private String formatValue(double v) {
+        return valueFormatter != null ? valueFormatter.apply(v) : String.valueOf(v);
+    }
+
+    /** 自检辅助：值文案单源探针（tooltip 与色条标注同走此路）。 */
+    String formatValueForTest(double v) { return formatValue(v); }
+
     /**
      * 单格增量设值（W7 批次 B·实时数据流）：值矩阵单格落模型（HeatmapData 不可变 →
-     * 深拷贝改格后整阵替换）并重绘——色阶按新 min/max 重归一（连续色阶语义）。
+     * 深拷贝改格后整阵替换）并重绘——色阶按新 min/max 重归一（连续色阶语义）；
+     * <b>固定值域（{@link #setValueRange}）生效时不随增量重算域</b>，仍按固定域归一
+     * （W16-T4 注释更新——「重归一」仅指自适应域）。
      * NaN = 置空格（模型空格语义：不画不命中）；±∞ 抛 IAE（模型 finite 口径）。
      * 不走 {@link #setData} 的 fade 入场重放（增量更新不重入动画——AstSparkline
      * appendValue 绕开 tween 同款裁定）。
@@ -208,13 +284,14 @@ public class AstHeatmap extends AstDisplayComponent {
             Rectangle grid = computeGrid(body);
             lastGrid = grid;
             lastBar = new Rectangle(grid.x + grid.width + BAR_GAP, grid.y, BAR_W, grid.height);
-            double vmin = data.getMin(), vmax = data.getMax();
+            double vmin = getRangeMin(), vmax = getRangeMax();   // 固定域优先（与色条标注同源，W16-T4）
             int cw = cellW(grid), ch = cellH(grid);
             for (int r = 0; r < data.getRowCount(); r++) {
                 for (int c = 0; c < data.getColCount(); c++) {
                     Double v = data.getValue(r, c);
                     if (v == null) continue;
                     double norm = vmax > vmin ? (v - vmin) / (vmax - vmin) : 0.5d;
+                    norm = Math.max(0d, Math.min(1d, norm));   // 域外值钳 [0,1]（固定域不外溢色阶端点）
                     Color cell = scale.colorFor(norm);
                     g2.setColor(withAlpha(cell, alpha));
                     int x = grid.x + c * (cw + CELL_GAP);
@@ -237,8 +314,9 @@ public class AstHeatmap extends AstDisplayComponent {
             g2.drawRect(lastBar.x, lastBar.y, lastBar.width, lastBar.height);
             g2.setColor(labelTextColor());
             g2.setFont(theme().getFontCaption());
-            String hi = String.valueOf(round2(data.getMax()));
-            String lo = String.valueOf(round2(data.getMin()));
+            // W16-T4：标注 = 当前归一域两端（固定域优先）经 formatter（与 tooltip 同源 formatValue）
+            String hi = formatValue(round2(getRangeMax()));
+            String lo = formatValue(round2(getRangeMin()));
             // 评审批 D：标注与色条间距 4→8
             g2.drawString(hi, lastBar.x + lastBar.width + 8, lastBar.y + capFm.getAscent());
             g2.drawString(lo, lastBar.x + lastBar.width + 8, lastBar.y + lastBar.height);
@@ -323,7 +401,7 @@ public class AstHeatmap extends AstDisplayComponent {
         if (changed) {
             showTip(e.getX(), e.getY(),
                     data.getRowNames().get(row) + " × " + data.getColNames().get(col),
-                    String.valueOf(v));
+                    formatValue(v));   // W16-T4：formatter 与色条标注同源
             repaint();
         }
     }
@@ -545,6 +623,95 @@ public class AstHeatmap extends AstDisplayComponent {
             assert colorNear(imgHm2, hm.lastGrid.x + (cw2 + CELL_GAP) + cw2 / 2,
                     hm.lastGrid.y + (ch2 + CELL_GAP) + ch2 / 2, new Color(0xF56C6C), 40)
                     : "(1,1)=5.0 新全局 max 应为红端色";
+
+            // ⑦ W16-T4 固定值域 + formatter：着色与色条 min/max 标注同源（getRangeMin/Max）
+            //     + formatter 双处（tooltip 与色条标注走同一 formatValue）+ clearValueRange + IAE
+            {
+                double[][] fvals7 = {{1, 2, 3}, {4, 5, 6}};
+                AstHeatmap fh7 = new AstHeatmap(new HeatmapData(
+                        java.util.Arrays.asList("低", "高"),
+                        java.util.Arrays.asList("一", "二", "三"), fvals7),
+                        LinearColorScale.blueGreenRed());
+                fh7.setSize(320, 200);
+                fh7.setValueRange(0, 100);   // 固定域：值 6 → norm 0.06 ≈ 蓝端（数据域则红端）
+                assert fh7.isValueRangeFixed() : "setValueRange 后固定域应生效";
+                assert fh7.getRangeMin() == 0d && fh7.getRangeMax() == 100d
+                        : "固定域读口应为 0/100（着色与色条标注同源）";
+                assert fh7.getData().getMin() == 1d && fh7.getData().getMax() == 6d
+                        : "数据极值不受固定域污染";
+                BufferedImage im7 = render(fh7);
+                Rectangle g7 = fh7.lastGrid;
+                int cw7 = fh7.cellWForTest(g7), ch7 = fh7.cellHForTest(g7);
+                int rcx7 = g7.x + 2 * (cw7 + CELL_GAP) + cw7 / 2;   // (0,2)=6 列中心
+                int rcy7 = g7.y + ch7 / 2;                          // 行 0 中心
+                assert colorNear(im7, rcx7, rcy7, new Color(0x409EFF), 60)
+                        : "固定域 [0,100] 下值 6 应近蓝端（norm 0.06）, 实探 (" + rcx7 + "," + rcy7 + ")";
+                // formatter 抹空 → 色条 top 标注消失（formatter 作用于色条标注的像素级反向钉）
+                BufferedImage tmpFm7 = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D tgFm7 = tmpFm7.createGraphics();
+                int fmH7 = tgFm7.getFontMetrics(theme().getFontCaption()).getHeight();
+                tgFm7.dispose();
+                Rectangle bar7 = fh7.lastBar;
+                int lx7 = bar7.x + bar7.width + 8 - 2;
+                boolean defInk7 = false;
+                for (int yy = bar7.y; yy <= bar7.y + fmH7 && !defInk7; yy++) {
+                    for (int xx = lx7; xx <= lx7 + 80 && !defInk7; xx++) {
+                        if (xx < 0 || yy < 0 || xx >= im7.getWidth() || yy >= im7.getHeight()) continue;
+                        if (((im7.getRGB(xx, yy) >>> 24) & 0xFF) >= 200) defInk7 = true;
+                    }
+                }
+                assert defInk7 : "前置区分度：默认标注（rangeMax 100.0）应有文字像素";
+                fh7.setValueFormatter(new java.util.function.DoubleFunction<String>() {
+                    public String apply(double v) { return ""; }
+                });
+                assert fh7.getValueFormatter() != null : "formatter 读口";
+                BufferedImage im7b = render(fh7);
+                boolean blankInk7 = false;
+                for (int yy = bar7.y; yy <= bar7.y + fmH7 && !blankInk7; yy++) {
+                    for (int xx = lx7; xx <= lx7 + 80 && !blankInk7; xx++) {
+                        if (xx < 0 || yy < 0 || xx >= im7b.getWidth() || yy >= im7b.getHeight()) continue;
+                        if (((im7b.getRGB(xx, yy) >>> 24) & 0xFF) >= 200) blankInk7 = true;
+                    }
+                }
+                assert !blankInk7 : "formatter 置空应抹去色条 top 标注（原 100.0 文字像素）";
+                // formatValue 单源单元钉：formatter 输出直通（tooltip 与标注同走此路）
+                fh7.setValueFormatter(new java.util.function.DoubleFunction<String>() {
+                    public String apply(double v) { return "v=" + ((int) v); }
+                });
+                assert "v=100".equals(fh7.formatValueForTest(fh7.getRangeMax()))
+                        && "v=0".equals(fh7.formatValueForTest(fh7.getRangeMin()))
+                        : "formatter 应作用于固定域标注值（tooltip 同源 formatValue）";
+                // null formatter 清除回落默认
+                fh7.setValueFormatter(null);
+                assert fh7.getValueFormatter() == null && "100.0".equals(fh7.formatValueForTest(100d))
+                        : "null formatter 应回落 String.valueOf";
+                // clearValueRange 恢复数据域着色（值 6 = 数据 max → 红端；6 在 (1,2)——行 1）
+                fh7.clearValueRange();
+                assert !fh7.isValueRangeFixed() : "clearValueRange 后应回数据域";
+                BufferedImage im7c = render(fh7);
+                g7 = fh7.lastGrid;
+                cw7 = fh7.cellWForTest(g7);
+                ch7 = fh7.cellHForTest(g7);
+                assert colorNear(im7c, g7.x + 2 * (cw7 + CELL_GAP) + cw7 / 2,
+                        g7.y + (ch7 + CELL_GAP) + ch7 / 2, new Color(0xF56C6C), 60)
+                        : "清除固定域后值 6（(1,2)）应回红端（数据域归一）";
+                // IAE 家族（失败不改状态）
+                fh7.setValueRange(0, 50);
+                boolean threw7 = false;
+                try { fh7.setValueRange(0, Double.NaN); } catch (IllegalArgumentException e) { threw7 = true; }
+                assert threw7 : "NaN 应抛 IAE";
+                threw7 = false;
+                try { fh7.setValueRange(Double.NEGATIVE_INFINITY, 1); } catch (IllegalArgumentException e) { threw7 = true; }
+                assert threw7 : "−∞ 应抛 IAE";
+                threw7 = false;
+                try { fh7.setValueRange(5, 5); } catch (IllegalArgumentException e) { threw7 = true; }
+                assert threw7 : "min==max 应抛 IAE";
+                threw7 = false;
+                try { fh7.setValueRange(5, 2); } catch (IllegalArgumentException e) { threw7 = true; }
+                assert threw7 : "min>max 应抛 IAE";
+                assert fh7.isValueRangeFixed() && fh7.getRangeMin() == 0d && fh7.getRangeMax() == 50d
+                        : "失败 setValueRange 不得改状态";
+            }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(true);
         }

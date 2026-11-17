@@ -33,7 +33,10 @@ import java.util.List;
  * ≥ 2×caption 行高时显示，文字色按底色黑/白择优（{@link #pickTextColorForBg}，保证 WCAG AA）。
  * <p>交互：hover 叶子 → tooltip「路径名链： 值」（ScreenLayer 模式，AstHeatmap 同款）；
  * 点击叶子矩形 → 其顶层子树节点（path[0]，非叶子时）下钻一级；{@link #drillDown(int...)} 支持
- * 任意相对当前根的路径，{@link #drillUp()} 沿栈恢复。下钻/上钻/换根走 "fade" 通道 alpha 渐入重布局。
+ * 任意相对当前根的路径，{@link #drillUp()} 沿栈恢复；下钻/上钻成功派发
+ * {@link #addDrillListener}（W16-T4，叶点击/drillDown/drillUp 三路径全覆盖，换根不派发），
+ * 配套 {@link #getCurrentNode()}/{@link #getDrillPath()}/{@link #canDrillUp()} 状态查询。
+ * 下钻/上钻/换根走 "fade" 通道 alpha 渐入重布局。
  * <p>动画时长对齐批 D 现状（AstCandlestickChart/AstFunnel/AstCalendarHeatmap 同款
  * {@code getAnimSlow()} 慢档，AstHeatmap 的 "fade" 同源），Easing::easeOut。
  * 无 zoom/brush 语义，无拖拽；mouseDragged 仅随拖更新 hover。
@@ -48,7 +51,7 @@ public class AstTreemap extends AstDisplayComponent {
 
     /** 当前显示根（初始 root；下钻后为子树）。 */
     private TreemapNode current;
-    /** 下钻栈：drillDown 前的各级根，drillUp 逆序恢复。 */
+    /** 下钻栈：逐级记录路径各级父根（W16-T4 跳级 drillDown 亦逐级入栈），drillUp 逆序逐级恢复。 */
     private final List<TreemapNode> drillStack = new ArrayList<TreemapNode>();
     /** 最近一次 paint 的叶子矩形（布局坐标，未含 pad 平移）；无布局时 null。 */
     private List<Squarify.Rect> lastRects;
@@ -77,7 +80,11 @@ public class AstTreemap extends AstDisplayComponent {
         initInteractions();
     }
 
-    /** 换根：清空下钻栈与 hover/tooltip，fade 渐入。null → IAE。 */
+    /**
+     * 换根：清空下钻栈与 hover/tooltip，fade 渐入。null → IAE。
+     * <b>换根重置不派发 drill 监听</b>（W16-T4 javadoc 写死——换根是数据面替换而非
+     * 下钻导航，{@link #addDrillListener} 三触发路径不含换根）。
+     */
     public final void setRoot(TreemapNode root) {
         if (root == null) throw new IllegalArgumentException("root cannot be null");
         this.current = root;
@@ -87,7 +94,12 @@ public class AstTreemap extends AstDisplayComponent {
 
     /**
      * 下钻：path 为相对当前根的 children 下标链（如 drillDown(0, 2)）。
-     * 空路径、负数/越界下标、中间穿过叶子节点 → IAE（状态不变）。
+     * 空路径、负数/越界下标、中间穿过叶子节点 → IAE（状态不变、<b>不派发</b>）；
+     * 成功后派发 drill 监听（W16-T4，负载 = 新当前根）。
+     * <p>跳级语义（W16-T4 随 getDrillPath 落定）：<b>逐级入栈</b>——path 每一级的父节点都
+     * 进下钻栈，跳级后 {@link #drillUp()} 每次「上钻一级」（跳级 drillDown(0,1) 后需两次
+     * drillUp 回原根），{@link #getDrillPath()} 的 children 下标链对跳级同样精确可推导
+     * （与 drillDown 入参同构往返）。
      */
     public void drillDown(int... path) {
         if (path == null || path.length == 0) throw new IllegalArgumentException("path cannot be empty");
@@ -96,19 +108,90 @@ public class AstTreemap extends AstDisplayComponent {
             if (node.isLeaf() || idx < 0 || idx >= node.getChildren().size()) {
                 throw new IllegalArgumentException("illegal drill path: " + Arrays.toString(path));
             }
+            drillStack.add(node);   // W16-T4：逐级入栈（跳级路径的中间根可 drillUp 逐级回溯）
             node = node.getChildren().get(idx);
         }
-        drillStack.add(current);
         current = node;
+        fireDrillListeners();
         resetTransient();
     }
 
-    /** 上钻一级（栈恢复）；空栈时 no-op。 */
+    /** 上钻一级（栈恢复）并派发 drill 监听（W16-T4）；空栈时 no-op（不派发）。 */
     public void drillUp() {
         if (drillStack.isEmpty()) return;
         current = drillStack.remove(drillStack.size() - 1);
+        fireDrillListeners();
         resetTransient();
     }
+
+    // ==================== drill 监听与状态查询（W16-T4，A5 四件套） ====================
+
+    /** drill 监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<
+            java.util.function.Consumer<TreemapNode>> drillListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreemapNode>>();
+
+    /**
+     * 注册 drill 状态变更监听（W16-T4，A5 弱引用多播）：<b>三条触发路径全覆盖</b>——
+     * 叶子点击（press 自动下钻，走 {@link #drillDown(int...)}）、{@link #drillDown(int...)}、
+     * {@link #drillUp()} 成功后回调 {@code accept(新当前根节点)}（与
+     * {@link #getCurrentNode()} 同引用）。非法路径 IAE 失败、空栈 drillUp no-op 均不派发；
+     * <b>{@link #setRoot(TreemapNode) setRoot} 换根重置不派发</b>（javadoc 写死——换根是
+     * 数据面替换而非下钻导航）。
+     * <p><b>弱引用注册</b>：监听器无其他强引用（匿名 lambda/匿名类字面量）会被 GC 后
+     * 静默失效——请业务侧保持引用。单监听器 RuntimeException 隔离留痕（System.err）
+     * 不阻断后续监听器（W13-T1 先例）。
+     *
+     * @param l 监听器（null 抛 IAE）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addDrillListener(java.util.function.Consumer<TreemapNode> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        drillListeners.add(l);
+    }
+
+    /** 注销 drill 监听（未注册时无操作；null 忽略）。 */
+    public void removeDrillListener(java.util.function.Consumer<TreemapNode> l) {
+        drillListeners.remove(l);
+    }
+
+    /** drill 派发（drillDown/drillUp 成功后；内部）：负载 = 新当前根，逐监听器 try/catch 留痕。 */
+    private void fireDrillListeners() {
+        for (java.util.function.Consumer<TreemapNode> l : drillListeners.snapshot()) {
+            try {
+                l.accept(current);
+            } catch (RuntimeException e) {
+                System.err.println("[AstTreemap] drill listener threw: " + e);
+            }
+        }
+    }
+
+    /**
+     * 当前显示根节点（初始 root；下钻后为子树根，上钻/换根随之变化）。
+     *
+     * @return 当前根（构造后恒非 null）
+     */
+    public TreemapNode getCurrentNode() { return current; }
+
+    /**
+     * 当前根相对初始根的 children 下标链（W16-T4）——与 {@link #drillDown(int...)} 入参
+     * <b>同构</b>：{@code drillDown(getDrillPath())}（在初始根态调用）可精确还原当前层级
+     * （自 drillStack 推导，栈空返回空数组）。
+     *
+     * @return children 下标链（如 {@code [0, 1]}；根态为空数组）
+     */
+    public int[] getDrillPath() {
+        int[] path = new int[drillStack.size()];
+        for (int i = 0; i < path.length; i++) {
+            TreemapNode parent = drillStack.get(i);
+            TreemapNode child = (i + 1 < drillStack.size()) ? drillStack.get(i + 1) : current;
+            path[i] = parent.getChildren().indexOf(child);
+        }
+        return path;
+    }
+
+    /** 是否可上钻（下钻栈非空，W16-T4）。 */
+    public boolean canDrillUp() { return !drillStack.isEmpty(); }
 
     /** 自检用：最近一次 paint 的叶子矩形（未 paint 过为 null）。 */
     List<Squarify.Rect> currentRectsForTest() { return lastRects; }
@@ -639,6 +722,106 @@ public class AstTreemap extends AstDisplayComponent {
             for (int i = 0; i < ChartPalette.SIZE; i++) {
                 Color fill = palette.seriesColor(i);
                 assertContrast(pickTextColorForBg(fill), fill, "treemap 标签 slot " + i, 4.5f);
+            }
+
+            // ⑪ W16-T4 drill 监听四件：三触发路径全覆盖（叶点击/drillDown/drillUp）+
+            //     getCurrentNode/getDrillPath（children 下标链，与 drillDown 入参同构）/canDrillUp
+            //     + 换根重置不派发 + IAE 失败不派发 + 异常隔离 + remove（A5 四件套）
+            {
+                TreemapNode rootTd = demoTree();
+                AstTreemap td = new AstTreemap(rootTd);
+                td.setSize(480, 320);
+                render(td);
+                final java.util.List<String> drillLog = new ArrayList<String>();
+                final java.util.function.Consumer<TreemapNode> heldTd =
+                        new java.util.function.Consumer<TreemapNode>() {
+                            public void accept(TreemapNode n) { drillLog.add(n.getName()); }
+                        };
+                td.addDrillListener(heldTd);
+                assert td.getCurrentNode() == rootTd : "getCurrentNode 应为当前根";
+                assert !td.canDrillUp() : "根态 canDrillUp 应 false";
+                assert td.getDrillPath().length == 0 : "根态路径应为空链";
+                // 路径 1：API drillDown 派发
+                td.drillDown(0);
+                assert td.canDrillUp() : "下钻后 canDrillUp 应 true";
+                assert "华东".equals(td.getCurrentNode().getName()) : "getCurrentNode 应为新根 华东";
+                assert java.util.Arrays.equals(td.getDrillPath(), new int[]{0})
+                        : "getDrillPath 应为 children 下标链 [0], got "
+                        + java.util.Arrays.toString(td.getDrillPath());
+                assert drillLog.size() == 1 && "华东".equals(drillLog.get(0)) : "drillDown 应派发";
+                // 路径 2：叶点击（onPressed 自动 drillDown）派发——先回根并重绘（lastRects
+                // 随渲染刷新为根布局，陈旧布局窗口由 onPressed 既有设防兜底）
+                td.drillUp();
+                render(td);
+                drillLog.clear();
+                List<Squarify.Rect> rectsTd = td.currentRectsForTest();
+                int shTd = indexOfNode(rectsTd, "上海");
+                Rectangle dShTd = td.drawnRect(rectsTd.get(shTd));
+                td.onPressedForTest(dShTd.x + dShTd.width / 2, dShTd.y + dShTd.height / 2);
+                assert "华东".equals(td.getCurrentNode().getName()) : "叶点击应下钻 华东";
+                assert drillLog.size() == 1 && "华东".equals(drillLog.get(0))
+                        : "叶点击路径应派发, got " + drillLog;
+                assert java.util.Arrays.equals(td.getDrillPath(), new int[]{0}) : "叶点击路径链 [0]";
+                // 路径 3：drillUp 派发（新根 = 还原后的上级根）
+                drillLog.clear();
+                td.drillUp();
+                assert td.getCurrentNode() == rootTd : "drillUp 应还原原根";
+                assert drillLog.size() == 1 && "中国".equals(drillLog.get(0))
+                        : "drillUp 应派发还原后的根, got " + drillLog;
+                assert !td.canDrillUp() : "回根后 canDrillUp 应 false";
+                // 两级：getDrillPath [0,1] 与 drillDown 入参同构（往返还原）
+                td.drillDown(0, 1);
+                assert java.util.Arrays.equals(td.getDrillPath(), new int[]{0, 1})
+                        : "两级路径链 [0,1], got " + java.util.Arrays.toString(td.getDrillPath());
+                int[] pathTd = td.getDrillPath();
+                td.drillUp();
+                td.drillUp();
+                td.drillDown(pathTd);
+                assert "苏州".equals(td.getCurrentNode().getName())
+                        : "getDrillPath 应与 drillDown 入参同构（按链下钻还原 苏州）";
+                td.drillUp();
+                td.drillUp();
+                // IAE 失败不派发、状态不变
+                drillLog.clear();
+                boolean threwTd = false;
+                try { td.drillDown(9); } catch (IllegalArgumentException e) { threwTd = true; }
+                assert threwTd && drillLog.isEmpty() : "非法路径 IAE 且不派发";
+                assert td.getCurrentNode() == rootTd && !td.canDrillUp() : "失败 drillDown 状态不变";
+                // 换根（setRoot）重置根+清栈——不派发（javadoc 写死）
+                td.drillDown(1);
+                drillLog.clear();
+                td.setRoot(rootTd);
+                assert drillLog.isEmpty() : "setRoot 换根重置不应派发, got " + drillLog;
+                assert !td.canDrillUp() && td.getDrillPath().length == 0 : "setRoot 应清空下钻栈";
+                // 异常隔离：bad 监听器抛 RuntimeException 留痕不阻断、后续监听器仍收到
+                final java.util.List<String> drillLog2 = new ArrayList<String>();
+                final java.util.function.Consumer<TreemapNode> badTd =
+                        new java.util.function.Consumer<TreemapNode>() {
+                            public void accept(TreemapNode n) { throw new RuntimeException("boom"); }
+                        };
+                final java.util.function.Consumer<TreemapNode> heldTd2 =
+                        new java.util.function.Consumer<TreemapNode>() {
+                            public void accept(TreemapNode n) { drillLog2.add(n.getName()); }
+                        };
+                td.addDrillListener(badTd);
+                td.addDrillListener(heldTd2);
+                td.drillDown(0);
+                assert drillLog2.size() == 1 && "华东".equals(drillLog2.get(0))
+                        : "bad 监听器异常应隔离不阻断后续监听器";
+                td.drillUp();
+                // remove 后不再派发
+                td.removeDrillListener(heldTd);
+                td.removeDrillListener(heldTd2);
+                td.removeDrillListener(badTd);
+                drillLog.clear();
+                drillLog2.clear();
+                td.drillDown(1);
+                td.drillUp();
+                assert drillLog.isEmpty() && drillLog2.isEmpty() : "remove 后不再派发";
+                // null IAE
+                threwTd = false;
+                try { td.addDrillListener(null); } catch (IllegalArgumentException e) { threwTd = true; }
+                assert threwTd : "addDrillListener(null) 应抛 IAE";
             }
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(true);
