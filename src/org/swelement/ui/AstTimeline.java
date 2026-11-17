@@ -22,7 +22,9 @@ import java.util.List;
  *   items.add(new AstTimeline.Item("2026-08-21", "P2 进行中", AstTimeline.Type.WARNING));
  *   AstTimeline tl = new AstTimeline(items);
  *   frame.add(tl);
- *   tl.setItems(refreshed);                  // 批六 B3：整组替换（守卫同构造，布局/首选尺寸重算）
+ *   tl.setItems(refreshed);                  // 批六 B3：整组替换（W15-T1 起空表容空=清空；null/含 null 元素 IAE）
+ *   tl.setItem(1, new Item("2026-09-20", "单项换", Type.INFO));  // W15-T1：单项替换
+ *   tl.clearItems();                         // W15-T1：清空（可再 setItems/addItem 重建）
  *   tl.addItem(new Item("2026-09-30", "验收", Type.DANGER));  // 尾部追加
  * }</pre>
  *
@@ -313,21 +315,55 @@ public class AstTimeline extends AstDisplayComponent {
     // ==================== 批六 B3：可变 items（setItems 整组替换 / addItem 尾部追加） ====================
 
     /**
-     * 整组替换事件项（批六 B3，spec §批六追加·B3）。
-     * 守卫口径与构造器一致：items 为 null、空或包含 null 元素均抛
-     * {@link IllegalArgumentException}（消息与构造器同串）；替换为入参的防御拷贝，
-     * 此后布局缓存作废、首选尺寸按新列表动态重算（{@link #getPreferredSize} 非
-     * 构造期定格），hover 通道随新长度对齐并复位，revalidate + repaint。
-     * 悬停中的「查看全部」气泡（若在显示）随替换收起——旧行索引语义已失效。
+     * 整组替换事件项（批六 B3，spec §批六追加·B3；W15-T1 陷阱⑥修正）。
+     * 守卫口径：newItems 为 null 或包含 null 元素抛 {@link IllegalArgumentException}
+     * （消息与构造器同串）；<b>空表容空</b>——setItems(空表) 不再抛，等效
+     * {@link #clearItems()}（清空语义：项数 0、首选高 0，组件保持可重建），
+     * 传入非空列表恢复原整组替换语义。<b>构造器守卫不变</b>（构造仍要求非空起步）。
+     * 契约变化点（W15-T1）：原「空表 IAE」经此修正放开——行为变化随 T7 CHANGELOG。
+     * 替换为入参的防御拷贝，此后布局缓存作废、首选尺寸按新列表动态重算
+     * （{@link #getPreferredSize} 非构造期定格），hover 通道随新长度对齐并复位，
+     * revalidate + repaint。悬停中的「查看全部」气泡（若在显示）随替换收起——
+     * 旧行索引语义已失效。
      *
-     * @param newItems 新事件项列表，不可为 null、空或包含 null 元素
-     * @throws IllegalArgumentException 如果 newItems 或任一 item 为 null，或 newItems 为空
+     * @param newItems 新事件项列表，不可为 null 或包含 null 元素（可为空）
+     * @throws IllegalArgumentException 如果 newItems 或任一 item 为 null
      */
     public void setItems(List<Item> newItems) {
         if (newItems == null) throw new IllegalArgumentException("items must not be null");
-        if (newItems.isEmpty()) throw new IllegalArgumentException("items must not be empty");
         for (Item it : newItems) if (it == null) throw new IllegalArgumentException("item must not be null");
         this.items = new ArrayList<Item>(newItems);   // 整组替换内部列表引用（防御拷贝）
+        syncContentChildren();
+        itemsChanged();
+    }
+
+    /**
+     * 单项替换事件项（W15-T1）：第 idx 项替换为 item，其余项不动（引用与行位保持）。
+     * 与 {@link #setItems} 同失效路径——content 子件全量同步、布局缓存作废重算、
+     * hover 进度复位、revalidate + repaint。程序性结构变更，不派发条目点击等事件
+     * （与 AstCollapse.removeItem 不发 change 同口径）。
+     *
+     * @param idx  被替换项索引
+     * @param item 新事件项，不可为 null
+     * @throws IndexOutOfBoundsException 如果 idx 越界
+     * @throws IllegalArgumentException  如果 item 为 null
+     */
+    public void setItem(int idx, Item item) {
+        if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
+        if (item == null) throw new IllegalArgumentException("item must not be null");
+        items.set(idx, item);
+        syncContentChildren();
+        itemsChanged();
+    }
+
+    /**
+     * 清空全部事件项（W15-T1）：与 {@link #setItems}(空表) 等效——项数 0、
+     * content 子件全量摘除、空表首选高 0（竖线不画、行命中恒 -1），组件保持可用、
+     * 可经 {@link #setItems}/{@link #addItem} 重建。程序性结构变更，不派发条目
+     * 点击等事件。
+     */
+    public void clearItems() {
+        items.clear();
         syncContentChildren();
         itemsChanged();
     }
@@ -459,7 +495,7 @@ public class AstTimeline extends AstDisplayComponent {
             itemTop[i] = y;
             y += itemH[i] + gapItem();
         }
-        totalHeight = y - gapItem();
+        totalHeight = n == 0 ? 0 : y - gapItem();   // W15-T1 空表容空：空表总高 0（否则为 -gapItem）
         layoutKey = key;
     }
 
@@ -517,10 +553,10 @@ public class AstTimeline extends AstDisplayComponent {
         ensureLayout(440);
         return new Dimension(440, totalHeight);
     }
-    /** 获取最小尺寸：宽度 320px，高度至少一条目。 */
+    /** 获取最小尺寸：宽度 320px，高度至少一条目（空表为 0——W15-T1 空表容空）。 */
     @Override public Dimension getMinimumSize() {
         ensureLayout(440);
-        return new Dimension(320, itemH[0]);
+        return new Dimension(320, itemH.length == 0 ? 0 : itemH[0]);
     }
     /** 禁用优化绘制以确保动画过渡正确。 */
     @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -1153,8 +1189,8 @@ public class AstTimeline extends AstDisplayComponent {
             assert b3SeedH == rowNoDesc : "种子单条目高应为 token 行高, got " + b3SeedH;
             try { b3Mt.setItems(null); } catch (IllegalArgumentException e) { threw = true; }
             assert threw : "setItems(null) 应 IAE"; threw = false;
-            try { b3Mt.setItems(new ArrayList<Item>()); } catch (IllegalArgumentException e) { threw = true; }
-            assert threw : "setItems(空列表) 应 IAE"; threw = false;
+            // W15-T1 陷阱⑥修正：setItems(空表) 容空——原「空表应 IAE」断言随修正移除，
+            // 空表容空钉移至下方 W15-T1 专块（避免污染本块「守卫失败不得污染现场」前提）
             List<Item> b3Bad = new ArrayList<Item>();
             b3Bad.add(new Item("t", "x", Type.INFO));
             b3Bad.add(null);
@@ -1220,6 +1256,103 @@ public class AstTimeline extends AstDisplayComponent {
             Graphics2D b3Gb = b3ImgBack.createGraphics();
             try { b3Mt.paint(b3Gb); } finally { b3Gb.dispose(); }
             assert AstTabs.samePixels(b3ImgDirect, b3ImgBack) : "往返 setItems 渲染应与构造等价";
+        }
+
+        // ===== W15-T1：setItem 单项替换 / clearItems / setItems 空表容空（陷阱⑥修正） =====
+        {
+            // -- setItem 单项替换：读回更新 + 高度按新项 token 重算 + 邻项不动 --
+            AstTimeline sitl = new AstTimeline(items);   // 与上文同源三条目（2 无描述 + 1 单行描述）
+            int threeNoDescH = 3 * rowNoDesc + 2 * theme().getSpaceLg();   // 全无描述三条目高
+            assert sitl.getPreferredSize().height == expectedH : "钉前提：种子为 2 无描述 + 1 描述";
+            Item w15rep = new Item("2026-11-17", "单项替换", Type.DANGER);
+            sitl.setItem(1, w15rep);
+            assert sitl.getItemCount() == 3 : "setItem 不改项数, got " + sitl.getItemCount();
+            assert sitl.getItems().get(1) == w15rep : "setItem(1) 后 getItems(1) 应更新";
+            assert sitl.getItems().get(0) == items.get(0) && sitl.getItems().get(2) == items.get(2)
+                    : "setItem 邻项不动";
+            assert sitl.getPreferredSize().height == threeNoDescH
+                    : "setItem 换入无描述项后高应按 token 重算, got " + sitl.getPreferredSize().height
+                      + " expect " + threeNoDescH;
+            // 守卫：越界 IOOBE / null IAE；失败不得污染现场
+            try { sitl.setItem(3, w15rep); } catch (IndexOutOfBoundsException e) { threw = true; }
+            assert threw : "setItem 越界应 IOOBE"; threw = false;
+            try { sitl.setItem(-1, w15rep); } catch (IndexOutOfBoundsException e) { threw = true; }
+            assert threw : "setItem 负索引应 IOOBE"; threw = false;
+            try { sitl.setItem(0, null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "setItem(null) 应 IAE"; threw = false;
+            assert sitl.getPreferredSize().height == threeNoDescH : "setItem 守卫失败不得污染现场";
+            // content 槽位：换入带 content 项 → 挂为子件；再换走 → 摘除
+            JButton w15btn = new JButton("W15");
+            Item w15withC = new Item("2026-11-17", "带内容", Type.INFO, w15btn);
+            sitl.setItem(2, w15withC);
+            assert sitl.isAncestorOf(w15btn) : "setItem 换入 content 应挂为子件";
+            sitl.setItem(2, w15rep);
+            assert !sitl.isAncestorOf(w15btn) : "setItem 换出旧 content 应摘除";
+            assert sitl.getItems().get(2) == w15rep : "content 换出后读回应为新项";
+
+            // -- 渲染等价：构造全无描述三条目 vs 种子构造 + setItem 替换 —— 逐位一致 --
+            List<Item> w15nd = new ArrayList<Item>();
+            w15nd.add(new Item("2026-08-01", "项目启动", Type.PRIMARY));
+            w15nd.add(new Item("2026-08-10", "P1 完成", Type.SUCCESS));
+            w15nd.add(new Item("2026-08-21", "P2 进行中", Type.WARNING));
+            AstTimeline w15ndDirect = new AstTimeline(w15nd);
+            w15ndDirect.setSize(440, threeNoDescH);
+            java.awt.image.BufferedImage w15ImgDirect = new java.awt.image.BufferedImage(
+                    440, threeNoDescH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D w15Gd = w15ImgDirect.createGraphics();
+            try { w15ndDirect.paint(w15Gd); } finally { w15Gd.dispose(); }
+            AstTimeline w15ndMut = new AstTimeline(items);
+            w15ndMut.setItem(1, w15nd.get(1));
+            assert w15ndMut.getPreferredSize().height == threeNoDescH : "setItem 路径高应与构造路径一致";
+            w15ndMut.setSize(440, threeNoDescH);
+            java.awt.image.BufferedImage w15ImgMut = new java.awt.image.BufferedImage(
+                    440, threeNoDescH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D w15Gm = w15ImgMut.createGraphics();
+            try { w15ndMut.paint(w15Gm); } finally { w15Gm.dispose(); }
+            assert AstTabs.samePixels(w15ImgDirect, w15ImgMut)
+                    : "构造 N 项 vs 种子构造+setItem(N) 渲染应逐位一致";
+
+            // -- clearItems：清空 + 空表几何（首选高 0）+ 空表渲染不崩 + 重建 --
+            AstTimeline citl = new AstTimeline(w15nd);
+            citl.clearItems();
+            assert citl.getItemCount() == 0 : "clearItems 后项数 0, got " + citl.getItemCount();
+            assert citl.getItems().isEmpty() : "clearItems 后快照空";
+            assert citl.getPreferredSize().height == 0
+                    : "空表首选高应为 0, got " + citl.getPreferredSize().height;
+            assert citl.getMinimumSize().height == 0
+                    : "空表最小高应为 0, got " + citl.getMinimumSize().height;
+            citl.setSize(440, 1);
+            java.awt.image.BufferedImage cimg = new java.awt.image.BufferedImage(
+                    440, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D cg = cimg.createGraphics();
+            try { citl.paint(cg); } finally { cg.dispose(); }
+            assert citl.hitItem(0) == -1 : "空表行命中应 -1";
+            citl.addItem(new Item("2026-11-17", "重建", Type.INFO));
+            assert citl.getItemCount() == 1 : "clearItems 后 addItem 可重建";
+            assert citl.getPreferredSize().height == rowNoDesc
+                    : "重建后高应回到单条目 token 行高, got " + citl.getPreferredSize().height;
+
+            // -- setItems 空表容空（陷阱⑥修正）：不抛且清空；与 clearItems 等效；非空恢复原语义 --
+            AstTimeline etl = new AstTimeline(w15nd);
+            assert etl.getPreferredSize().height == threeNoDescH : "钉前提：容空前非空";
+            etl.setItems(new ArrayList<Item>());   // W15-T1 起不抛（原 IAE 契约修正）
+            assert etl.getItemCount() == 0 : "setItems(空表) 应容空清空, got " + etl.getItemCount();
+            assert etl.getItems().isEmpty() : "setItems(空表) 后快照空";
+            assert etl.getPreferredSize().height == 0 : "setItems(空表) 后首选高 0";
+            etl.setItems(w15nd);   // 非空恢复原语义
+            assert etl.getItemCount() == 3 && etl.getPreferredSize().height == threeNoDescH
+                    : "容空后 setItems 非空应恢复原语义";
+            // clearItems 与 setItems(空) 等效：两路清空-重建后渲染逐位一致
+            citl.clearItems();
+            assert citl.getItemCount() == 0 : "clearItems 再清空";
+            citl.setItems(w15nd);
+            citl.setSize(440, threeNoDescH);
+            java.awt.image.BufferedImage cimg2 = new java.awt.image.BufferedImage(
+                    440, threeNoDescH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D cg2 = cimg2.createGraphics();
+            try { citl.paint(cg2); } finally { cg2.dispose(); }
+            assert AstTabs.samePixels(w15ImgDirect, cimg2)
+                    : "clearItems ↔ setItems 往返后渲染应与构造等价";
         }
 
         // ===== W6 批次 B（T3）：条目点击回调 Robot 钉 =====

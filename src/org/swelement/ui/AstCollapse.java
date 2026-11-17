@@ -126,6 +126,24 @@ public class AstCollapse extends AstAbstractComponent {
     }
 
     /**
+     * 重测第 idx 项内容首选高（W15-T1，懒加载场景）：内容组件就绪/变化后调用——
+     * 内容高 {@code contentH} 在 addItem 时定格，懒加载扩内容后经本口按内容组件
+     * 当前首选高重测（与构造同式钳 40px 下限），展开态首选高随之增长，收起态在
+     * 下次展开时按新高生效；revalidate + repaint。程序性变更，不发 change 事件
+     * （与 removeItem/clearItems 同口径）。
+     *
+     * @param idx 折叠项索引
+     * @throws IndexOutOfBoundsException 如果索引越界
+     */
+    public void refreshItem(int idx) {
+        if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
+        CollapseItem it = items.get(idx);
+        // 与构造同式：内容首选高钳 40 下限（构造期 contentH 赋值同式）
+        it.contentH = Math.max(it.content.getPreferredSize().height, 40);
+        revalidate(); repaint();
+    }
+
+    /**
      * 展开指定索引的折叠项。手风琴模式下会自动折叠其他项。
      *
      * @param idx 折叠项索引
@@ -831,6 +849,64 @@ public class AstCollapse extends AstAbstractComponent {
             assert cr.getItemCount() == 0 && cr.getComponentCount() == 0
                     : "clearItems 后应空, count=" + cr.getItemCount() + " comps=" + cr.getComponentCount();
             assert cr.getOpenIndices().length == 0 : "clearItems 后无展开";
+        }
+
+        // ---- W15-T1：refreshItem 内容高度重测（懒加载场景） ----
+        // 断言口径（JDK8 源级核查，2026-11-17）：容器级 preferred 走 BoxLayout 的
+        // SizeRequirements 缓存（preferredLayoutSize→checkRequests），缓存仅经
+        // invalidateLayout 清除——而 invalidateIfValid 对从未 validate 的离屏组件
+        // no-op（peerless 链断），故离屏钉在「项自身 preferred」（新鲜计算无缓存）
+        // 上断；attached 真实场景 invalidateIfValid 链成立（regression 块真窗已证
+        // expand 布局链），容器级行为随之成立，不在此重复真窗钉。
+        {
+            // contentH 构造期定格：懒加载内容就绪（首选高变化）后须显式 refreshItem 才生效
+            javax.swing.JPanel lazy = new javax.swing.JPanel();
+            lazy.setPreferredSize(new Dimension(200, 40));
+            AstCollapse cl = new AstCollapse(false);
+            cl.addItem("懒加载", lazy);
+            assert cl.getItemCount() == 1 : "钉前提：1 项";
+            CollapseItem w15item = (CollapseItem) cl.getComponent(0);   // [item, strut] 交替
+            boolean animPrevW15 = org.swelement.core.Animator.isAnimationsEnabled();
+            org.swelement.core.Animator.setAnimationsEnabled(false);   // expand/collapse 同步落终值（确定性断言）
+            try {
+                cl.expand(0);
+                int hOpenBefore = w15item.getPreferredSize().height;
+                assert hOpenBefore == CollapseItem.HEADER_H + 40
+                        : "钉前提：展开态 = 头高+40, got " + hOpenBefore;
+                // 懒加载内容就绪：内容首选高 40 → 180
+                lazy.setPreferredSize(new Dimension(200, 180));
+                int hStale = w15item.getPreferredSize().height;
+                assert hStale == hOpenBefore
+                        : "refreshItem 前应保持旧测高（contentH 构造期定格）, got " + hStale
+                          + " expect " + hOpenBefore;
+                cl.refreshItem(0);
+                int hAfter = w15item.getPreferredSize().height;
+                assert hAfter == hOpenBefore + (180 - 40)
+                        : "refreshItem 后首选高应按新内容高重测, got " + hAfter
+                          + " expect " + (hOpenBefore + 140);
+                // 收起态重测：下次展开按新内容高生效
+                cl.collapse(0);
+                lazy.setPreferredSize(new Dimension(200, 260));
+                cl.refreshItem(0);
+                cl.expand(0);
+                assert w15item.getPreferredSize().height == CollapseItem.HEADER_H + 260
+                        : "收起态重测后再展开应按 260 生效, got " + w15item.getPreferredSize().height;
+                // 40px 下限钳（与构造同式）：内容首选高 10 → 钳 40
+                lazy.setPreferredSize(new Dimension(200, 10));
+                cl.refreshItem(0);
+                assert w15item.getPreferredSize().height == CollapseItem.HEADER_H + 40
+                        : "refreshItem 应与构造同式钳 40 下限, got " + w15item.getPreferredSize().height;
+                cl.collapse(0);
+                // 越界 IOOBE
+                boolean clThrew = false;
+                try { cl.refreshItem(9); } catch (IndexOutOfBoundsException e) { clThrew = true; }
+                assert clThrew : "refreshItem 越界应 IOOBE";
+                clThrew = false;
+                try { cl.refreshItem(-1); } catch (IndexOutOfBoundsException e) { clThrew = true; }
+                assert clThrew : "refreshItem 负索引应 IOOBE";
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(animPrevW15);
+            }
         }
 
 System.out.println("AstCollapse self-check OK");

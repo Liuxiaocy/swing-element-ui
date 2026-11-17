@@ -72,6 +72,99 @@ public class AstStatistic extends AstDisplayComponent {
         displayed = tweenFromValue + (value - tweenFromValue) * p;
     }
 
+    // ==================== W15-T1：倒计时三件（startCountdown/stopCountdown/setOnFinish） ====================
+
+    /** 倒计时驱动表（javax.swing.Timer，EDT 回调；null = 未在倒计时）。 */
+    private javax.swing.Timer countdownTimer;
+    /** 倒计时剩余值（每拍递减 1；EDT 专用）。 */
+    private int countdownRemaining;
+    /**
+     * 倒计时节拍（ms；默认 1000 = 每秒递减——spec 口径）。包私有测试缝：
+     * selfCheck 降到 40ms 做真 Timer 短间隔实证（默认值不受影响）。
+     */
+    private int countdownTickMs = 1000;
+    /** 倒计时结束回调注册表（A5 弱引用——匿名 Runnable 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    private final org.swelement.core.WeakListenerList<Runnable> finishListeners =
+            new org.swelement.core.WeakListenerList<Runnable>();
+
+    /**
+     * 设置倒计时结束回调（W15-T1；单槽语义：二次设置覆盖，null 清除）。倒计时值
+     * 递减至 0 时在 EDT 上触发该轮一次（{@link #stopCountdown} 中途停不触发；
+     * 重复 {@link #startCountdown} 重置后各轮完成时各触发一次）。
+     * <p>A5 弱引用持有（匿名 lambda/Runnable 无外部引用会被 GC 回收后静默失效，
+     * 请保持引用）；派发走快照多播 + 逐监听器异常隔离留痕（AstForm fireFieldChange
+     * 先例）。</p>
+     *
+     * @param r 结束回调；null 清除
+     */
+    public void setOnFinish(Runnable r) {
+        finishListeners.clear();
+        if (r != null) finishListeners.add(r);
+    }
+
+    /**
+     * 启动倒计时（W15-T1）。<b>起步语义 = seconds</b>（javadoc 写死）：经
+     * {@link #setValue} 落起步值（复用既有 count 滚动通道与格式化显示——setValue
+     * 通道语义为「设目标值并滚动插值」，倒计时为整数递减序列，若从当前值起步
+     * （如 12345.6）既非秒语义也需上万拍，故不做「从当前值递减」）。
+     * 此后每 {@code countdownTickMs}（默认 1000ms，即每秒）递减 1，每拍均走
+     * {@link #setValue}（显示与 paint 同源），至 0 停表并触发 {@link #setOnFinish}
+     * 回调。重复 start（倒计时中再调）重置：停旧表、按新 seconds 重起步；
+     * seconds = 0 立即落 0 并同步触发回调（不启动 Timer）。须在 EDT 调用
+     * （Timer 回调天然 EDT，库内组件一致口径）。
+     *
+     * @param seconds 起步秒数（≥ 0）
+     * @throws IllegalArgumentException 如果 seconds &lt; 0
+     */
+    public void startCountdown(int seconds) {
+        if (seconds < 0) throw new IllegalArgumentException("seconds must be >= 0: " + seconds);
+        stopCountdown();   // 重复 start 重置
+        setValue(seconds); // 起步 = seconds（走 count 滚动通道）
+        if (seconds == 0) { fireCountdownFinish(); return; }
+        countdownRemaining = seconds;
+        countdownTimer = new javax.swing.Timer(countdownTickMs, new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { tickCountdown(); }
+        });
+        countdownTimer.setRepeats(true);
+        countdownTimer.start();
+    }
+
+    /**
+     * 停止倒计时（W15-T1）：停表并冻结当前值（值保持停时读数）；未在倒计时时
+     * 无操作。<b>中途停不触发</b> {@link #setOnFinish} 回调。
+     */
+    public void stopCountdown() {
+        if (countdownTimer != null) {
+            countdownTimer.stop();
+            countdownTimer = null;
+        }
+    }
+
+    /** 每拍递减（Timer 回调，EDT）：-1 经 setValue 落值；至 0 停表并触发 onFinish。 */
+    private void tickCountdown() {
+        countdownRemaining--;
+        setValue(countdownRemaining);
+        if (countdownRemaining <= 0) {
+            stopCountdown();
+            fireCountdownFinish();
+        }
+    }
+
+    /**
+     * 倒计时结束派发（快照多播 + 逐监听器异常隔离留痕——AstForm fireFieldChange
+     * 先例：单个回调异常不影响其余监听器，System.err 附监听器类名留痕）。
+     */
+    private void fireCountdownFinish() {
+        for (Runnable l : finishListeners.snapshot()) {
+            try {
+                l.run();
+            } catch (RuntimeException e) {
+                System.err.println("[AstStatistic] countdown finish listener "
+                        + l.getClass().getName() + " threw: " + e);
+            }
+        }
+    }
+
     /**
      * 设置标签文字（null/空串 = 不画标签行，布局相应回收）。
      */
@@ -290,7 +383,9 @@ public class AstStatistic extends AstDisplayComponent {
     /**
      * 断言自检（{@code java -ea}）：正/负角标派生色像素、禁动画 setValue 直落终值、
      * sparkline 挂载/卸载与首选高增量、clearDelta 后无角标、数值与标签文字对比度 ≥4.5:1、
-     * 按内容测宽与字号层级（fontLarge×1.4 BOLD）。
+     * 按内容测宽与字号层级（fontLarge×1.4 BOLD）；⑧ 倒计时三件（startCountdown 起步=
+     * seconds、真 Timer 短间隔实证每拍递减、至 0 触发 onFinish 恰一次、stopCountdown
+     * 中途停冻结不触发、重复 start 重置、零起步立即回调、负 seconds IAE）。
      */
     @Override
     protected void selfCheck() {
@@ -369,6 +464,69 @@ public class AstStatistic extends AstDisplayComponent {
             assert labelFont().equals(theme().getFontSmall()) : "label 应为 fontSmall 14";
             assert vf.getSize2D() > labelFont().getSize2D() * 1.5f : "数值/label 层级应拉开";
         }
+
+        // ===== ⑧ W15-T1 倒计时三件：startCountdown / stopCountdown / setOnFinish =====
+        // 取法（报告注明）：真 Timer 短间隔实证——javax.swing.Timer 节拍经包私有缝
+        // countdownTickMs（默认 1000ms）钉内降到 40ms，真实 EDT 拍驱动 setValue 递减，
+        // 覆盖真实时钟路径（非抽内部驱动口 mock）。起步语义 = seconds（javadoc 写死）。
+        {
+            boolean prevAnim8 = org.swelement.core.Animator.isAnimationsEnabled();
+            org.swelement.core.Animator.setAnimationsEnabled(false);   // setValue 同步落值（确定性）
+            try {
+                // -- 正钉：startCountdown(3) → 起步 3 → 每拍递减 → 至 0 触发 onFinish 恰一次 --
+                final int[] fin8 = {0};
+                AstStatistic cd = new AstStatistic("倒计时", 99);
+                cd.setOnFinish(new Runnable() { public void run() { fin8[0]++; }});
+                cd.countdownTickMs = 40;   // 短间隔实证缝（默认 1000）
+                cd.startCountdown(3);
+                assert cd.getValue() == 3d : "起步语义：startCountdown(3) 应 setValue(3), got " + cd.getValue();
+                assert cd.getDisplayed() == 3d : "起步显示值应同步落 3（禁动画）, got " + cd.getDisplayed();
+                assert cd.countdownTimer != null : "start 后倒计时 Timer 应运行中";
+                long dl8 = System.currentTimeMillis() + 2000;
+                while (fin8[0] == 0 && System.currentTimeMillis() < dl8) sleepMs(5);
+                assert fin8[0] == 1 : "至 0 应触发 onFinish 恰一次, got " + fin8[0];
+                assert cd.getValue() == 0d : "finish 时值应为 0, got " + cd.getValue();
+                assert cd.countdownTimer == null : "finish 后 Timer 应已停";
+
+                // -- 中途停：递减至少一拍后 stopCountdown → 冻结 + 不触发 onFinish --
+                final int[] fin8b = {0};
+                AstStatistic cd2 = new AstStatistic("中途停", 99);
+                cd2.setOnFinish(new Runnable() { public void run() { fin8b[0]++; }});
+                cd2.countdownTickMs = 40;
+                cd2.startCountdown(5);
+                long dl8b = System.currentTimeMillis() + 2000;
+                while (cd2.getValue() == 5d && System.currentTimeMillis() < dl8b) sleepMs(5);
+                cd2.stopCountdown();
+                int vAtStop = (int) cd2.getValue();
+                assert vAtStop < 5 : "中途停前应已递减至少一拍, got " + vAtStop;
+                assert vAtStop > 0 : "中途停前置：应未走完, got " + vAtStop;
+                sleepMs(400);   // 40ms 节拍下若未停早已走完 5 拍触发
+                assert fin8b[0] == 0 : "stopCountdown 后不应触发 onFinish";
+                assert cd2.getValue() == vAtStop : "停后值应冻结, got " + cd2.getValue() + " 停时 " + vAtStop;
+                assert cd2.countdownTimer == null : "stop 后 Timer 应清空";
+
+                // -- 重复 start 重置：倒计时中再 start → 停旧表按新 seconds 重起步 --
+                cd2.countdownTickMs = 40;
+                cd2.startCountdown(4);
+                assert cd2.getValue() == 4d : "重复 start 应重置为 seconds, got " + cd2.getValue();
+                assert cd2.countdownTimer != null : "重复 start 后新 Timer 应运行";
+                cd2.stopCountdown();   // 收口防挂
+
+                // -- setOnFinish(null) 清除：startCountdown(0) 立即至 0 → 无监听不炸 --
+                AstStatistic cd3 = new AstStatistic("零起步", 7);
+                cd3.setOnFinish(null);
+                cd3.startCountdown(0);
+                assert cd3.getValue() == 0d : "startCountdown(0) 应立即落 0";
+                assert cd3.countdownTimer == null : "零起步不启动 Timer";
+
+                // -- 守卫：负 seconds IAE --
+                boolean cdThrew = false;
+                try { cd3.startCountdown(-1); } catch (IllegalArgumentException e) { cdThrew = true; }
+                assert cdThrew : "startCountdown(-1) 应 IAE";
+            } finally {
+                org.swelement.core.Animator.setAnimationsEnabled(prevAnim8);
+            }
+        }
         System.out.println("AstStatistic self-check OK");
     }
 
@@ -391,6 +549,15 @@ public class AstStatistic extends AstDisplayComponent {
                         && Math.abs(b - c.getBlue()) <= 30) n++;
             }
         return n;
+    }
+
+    /** 有界轮询/等待窗用休眠（AstAlarmPanel.sleep 同式：中断置位不外抛）。 */
+    private static void sleepMs(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

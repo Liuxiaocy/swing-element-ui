@@ -115,6 +115,37 @@ public class AstAlarmPanel extends AstContainerComponent {
         void onRemove(long alarmId, AlarmLevel level);
     }
 
+    /**
+     * 报警条目只读快照（W15-T1 读回三件：{@link #getAlarms()}/{@link #getAlarm(long)}
+     * 返回）。字段公开 final 不可变——acknowledged 为快照时刻值，不随面板后续状态
+     * 变化（需最新态请重新取快照或查 {@link #isAcknowledged(long)}）。
+     */
+    public static final class AlarmInfo {
+        /** 报警 id（addAlarm 返回值）。 */
+        public final long id;
+        /** 报警等级。 */
+        public final AlarmLevel level;
+        /** 报警内容（完整原文，非截断显示文案）。 */
+        public final String message;
+        /** 报警发生时间戳（毫秒，addAlarm 入参原值）。 */
+        public final long timestampMs;
+        /** 快照时刻是否已确认。 */
+        public final boolean acknowledged;
+
+        AlarmInfo(long id, AlarmLevel level, String message, long timestampMs, boolean acknowledged) {
+            this.id = id;
+            this.level = level;
+            this.message = message;
+            this.timestampMs = timestampMs;
+            this.acknowledged = acknowledged;
+        }
+
+        @Override public String toString() {
+            return "AlarmInfo{id=" + id + ", level=" + level + ", message=" + message
+                    + ", timestampMs=" + timestampMs + ", acknowledged=" + acknowledged + "}";
+        }
+    }
+
     // ==================== 常量 ====================
 
     /** 条目行高（px）：对齐 AstSelect ROW_H = 32 口径。 */
@@ -281,6 +312,49 @@ public class AstAlarmPanel extends AstContainerComponent {
 
     /** 全部条目数（含已确认）。 */
     public int getAlarmCount() { return entries.size(); }
+
+    // ==================== 读回三件（W15-T1 纯读回） ====================
+
+    /**
+     * 全部条目只读快照（W15-T1）：序为排序视图行序（未确认在前、等级降序、同级
+     * 时间倒序——与界面行序一致）；元素为 {@link AlarmInfo} 不可变快照。防御性副本——
+     * 修改返回列表不影响面板。纯读回零副作用（不重排、不触发回调、不动呼吸）。
+     *
+     * @return 快照列表（非 null；无条目为空表）
+     */
+    public List<AlarmInfo> getAlarms() {
+        List<AlarmInfo> out = new ArrayList<AlarmInfo>(viewOrder.size());
+        for (Entry e : viewOrder) out.add(toInfo(e));
+        return out;
+    }
+
+    /**
+     * 按 id 定位单条只读快照（W15-T1）。
+     *
+     * @param alarmId 报警 id（addAlarm 返回值）
+     * @return 快照；不存在 id 返回 null
+     */
+    public AlarmInfo getAlarm(long alarmId) {
+        Entry e = findById(alarmId);
+        return e == null ? null : toInfo(e);
+    }
+
+    /**
+     * 查询条目是否已确认（W15-T1）。
+     *
+     * @param alarmId 报警 id
+     * @return 已确认 true；未确认或不存在 id 返回 false（与 acknowledge 不存在 id
+     *         无操作同口径）
+     */
+    public boolean isAcknowledged(long alarmId) {
+        Entry e = findById(alarmId);
+        return e != null && e.acknowledged;
+    }
+
+    /** Entry → 只读快照（内部）。 */
+    private static AlarmInfo toInfo(Entry e) {
+        return new AlarmInfo(e.id, e.level, e.message, e.timestampMs, e.acknowledged);
+    }
 
     /**
      * 设置生命周期回调（EDT 上触发）。传 null 仅清除回调，组件仍可用。
@@ -796,6 +870,8 @@ public class AstAlarmPanel extends AstContainerComponent {
      * 周期）；acknowledgeAll → 清零；不存在 id/重复确认 → 无操作；
      * ⑶ remove → onRemove + 条目消失，null listener 不触发；⑷ 呼吸启停 +
      * 动画禁用（Animator 全局开关）→ 不进呼吸、静态全 alpha 渲染不崩；
+     * ⑦.5 W15-T1 读回三件（getAlarms 快照行序/防御性、getAlarm(id) 定位全字段、
+     * isAcknowledged 确认态与不存在 id false、remove 后读回消失）；
      * ⑸ 视觉像素（浅色主题定锚 + 动画关 → 静态确定）：三等级竖条墨迹、已确认
      * 无竖条、徽标可见/0 隐藏、确认按钮墨迹、空态墨迹、滚动上限口径、tooltip；
      * ⑹ 对比度双主题：三等级派生墨 vs fillBase/fillBlank ≥3:1、消息 textPrimary
@@ -1061,6 +1137,49 @@ public class AstAlarmPanel extends AstContainerComponent {
             assert a5order.equals(java.util.Arrays.asList(
                     "旧:ack:3:INFO", "二:ack:3:INFO", "旧:ack:4:INFO", "二:ack:4:INFO"))
                     : "⑤ acknowledgeAll 逐条转移 legacy 先/多播后: " + a5order;
+
+            // ---- ⑦.5 W15-T1 读回三件：getAlarms() 快照 / getAlarm(id) / isAcknowledged(id) ----
+            // 纯读回（零副作用：不重排、不触发回调、不改呼吸）；getAlarms 序 = 排序视图行序。
+            {
+                final AstAlarmPanel rb = new AstAlarmPanel();
+                created.add(rb);
+                final long[] rid = new long[3];
+                edt(new Runnable() { public void run() {
+                    rid[0] = rb.addAlarm(AlarmLevel.WARNING, "读回甲", 2_000L);
+                    rid[1] = rb.addAlarm(AlarmLevel.CRITICAL, "读回乙", 1_000L);
+                    rid[2] = rb.addAlarm(AlarmLevel.INFO, "读回丙", 3_000L);
+                }});
+                // getAlarm(id) 定位：全字段读回
+                assert rb.getAlarm(rid[1]) != null : "getAlarm 应定位存在条目";
+                assert rb.getAlarm(rid[1]).id == rid[1] : "getAlarm id 读回";
+                assert rb.getAlarm(rid[1]).level == AlarmLevel.CRITICAL : "getAlarm level 读回";
+                assert "读回乙".equals(rb.getAlarm(rid[1]).message) : "getAlarm message 读回";
+                assert rb.getAlarm(rid[1]).timestampMs == 1_000L : "getAlarm timestampMs 读回";
+                assert !rb.getAlarm(rid[1]).acknowledged : "getAlarm acknowledged 初始 false";
+                assert rb.getAlarm(999L) == null : "不存在 id 定位应 null";
+                // isAcknowledged：确认前 false / 确认后 true / 不存在 id false（无操作口径）
+                assert !rb.isAcknowledged(rid[0]) : "确认前 isAcknowledged 应 false";
+                edt(new Runnable() { public void run() { rb.acknowledge(rid[0]); }});
+                assert rb.isAcknowledged(rid[0]) : "确认后 isAcknowledged 应 true";
+                assert !rb.isAcknowledged(rid[1]) : "未确认条目不受牵连";
+                assert !rb.isAcknowledged(999L) : "不存在 id isAcknowledged 应 false";
+                // getAlarms() 快照：条数 / 排序视图行序（未确认 CRITICAL→INFO→已确认）/ 防御性副本
+                java.util.List<AstAlarmPanel.AlarmInfo> snap = rb.getAlarms();
+                assert snap.size() == 3 : "getAlarms 条数应 3, got " + snap.size();
+                assert snap.get(0).id == rid[1] : "行序 0 应未确认 CRITICAL";
+                assert snap.get(1).id == rid[2] : "行序 1 应未确认 INFO";
+                assert snap.get(2).id == rid[0] && snap.get(2).acknowledged : "行序 2 应已确认 WARNING 靠后";
+                snap.clear();
+                assert rb.getAlarms().size() == 3 : "getAlarms 应防御性快照（清外部副本不伤内部）";
+                // 纯读回副作用面：确认转移后重排不误伤（计数与读回同源一致）
+                assert rb.getAlarmCount() == 3 && rb.getUnacknowledgedCount() == 2 : "读回块前提计数";
+                // removeAlarm 后读回消失
+                final long rmId = rid[2];
+                edt(new Runnable() { public void run() { rb.removeAlarm(rmId); }});
+                assert rb.getAlarm(rmId) == null : "remove 后 getAlarm 应 null";
+                assert !rb.isAcknowledged(rmId) : "remove 后 isAcknowledged 应 false";
+                assert rb.getAlarms().size() == 2 : "remove 后 getAlarms 条数应 2, got " + rb.getAlarms().size();
+            }
 
             // ---- ⑧ W6 批次 B 行点击钉（T4）：addRowClickListener——正钉（行体 Robot 左键
             //      单击 → 恰派发一次、行序与排序视图一致）；确认区反钉（行 0 右缘「确认」
