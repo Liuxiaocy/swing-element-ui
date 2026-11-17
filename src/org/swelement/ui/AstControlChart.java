@@ -439,7 +439,8 @@ public class AstControlChart extends AstChart {
     /**
      * 注册违例快照监听（W16-T3，A5 弱引用多播）：{@link #appendSample}/
      * {@link #setSamples} 判异后派发当前违例索引快照（升序，与 {@link #getViolations()}
-     * 同内容；防御拷贝——监听器可安全持有/变异，不反噬组件判异状态；空快照亦派发）。
+     * 同内容；每监听器独立防御拷贝——监听器可安全持有/变异，监听间互不交叉篡改、
+     * 不反噬组件判异状态；空快照亦派发）。
      * 其余判异重算入口（setViolationRules/setShowMr/add·removeCustomRule/
      * setSubgroupSize/set·clearControlLimitsFixed/setMaxSamples）不派发——派发时机钉在
      * 两个数据入口；子组模式短样本静默积累（未判异）不派发，满组 rebuild 判异后派发。
@@ -462,14 +463,16 @@ public class AstControlChart extends AstChart {
 
     /**
      * 违例快照派发（appendSample/setSamples 判异后调用；内部）：快照 = 判异点索引
-     * 防御拷贝（与 {@link #getViolations()} 同内容，注册方为空时零拷贝早退）；
-     * 逐监听器 try/catch 留痕不阻断（W13-T1 先例）。
+     * 防御拷贝，且逐监听器独立新建（与 {@link #getViolations()} 同内容；同一实例
+     * 派发即监听间交叉篡改——A5 可变负载不变式，AstCollapse 多播循环内独立取值
+     * 同款先例）；注册方为空时零拷贝早退；逐监听器 try/catch 留痕不阻断
+     * （W13-T1 先例）。
      */
     private void fireViolationListeners() {
         List<java.util.function.Consumer<List<Integer>>> ls = violationListeners.snapshot();
         if (ls.isEmpty()) return;
-        List<Integer> snap = new ArrayList<Integer>(violations);
         for (java.util.function.Consumer<List<Integer>> l : ls) {
+            List<Integer> snap = new ArrayList<Integer>(violations); // A5：每监听器独立快照
             try {
                 l.accept(snap);
             } catch (RuntimeException e) {
@@ -2715,6 +2718,30 @@ public class AstControlChart extends AstChart {
                     : "bad 监听器异常应被隔离（l2 仍收到快照）, got " + gotIso;
             chartL.removeViolationListener(badL);
             chartL.removeViolationListener(l2);
+            // 监听器间隔离钉（A5 可变负载不变式）：快照逐监听器独立新建——先派发的 A
+            // 变异其收到的快照，后派发的 B 收到的快照不受影响（同一实例派发即交叉篡改）
+            final java.util.List<Integer> isoA = new ArrayList<Integer>();
+            final java.util.List<Integer> isoB = new ArrayList<Integer>();
+            final java.util.function.Consumer<java.util.List<Integer>> mutA =
+                    new java.util.function.Consumer<java.util.List<Integer>>() {
+                        public void accept(java.util.List<Integer> snap) {
+                            isoA.addAll(snap);
+                            snap.clear(); // A 变异其快照（同实例派发时 B 将看到空）
+                        }
+                    };
+            final java.util.function.Consumer<java.util.List<Integer>> mutB =
+                    new java.util.function.Consumer<java.util.List<Integer>>() {
+                        public void accept(java.util.List<Integer> snap) {
+                            isoB.addAll(snap);
+                        }
+                    };
+            chartL.addViolationListener(mutA);
+            chartL.addViolationListener(mutB);
+            chartL.setSamples(RULE_MIX); // 判异 {0..9}
+            assert isoA.size() == 10 && isoB.size() == 10
+                    : "A 变异快照不得影响 B 收到的快照, a=" + isoA.size() + " b=" + isoB.size();
+            chartL.removeViolationListener(mutA);
+            chartL.removeViolationListener(mutB);
             chartL.setSamples(FIXED_BASE); // 收尾复位（无监听器残留）
             // 子组模式：静默积累（未判异）不派发；满组 rebuild 判异后派发
             AstControlChart chartLs = new AstControlChart();
