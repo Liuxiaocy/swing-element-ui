@@ -147,6 +147,9 @@ public class AstScatterChart extends AstChart {
      * {@code tickAlignedScale} 域对齐行为的契约差异）。Y 仅主轴：副轴
      * （{@code secondaryDomain}）独立派生域不涉；zoom 只收缩 x 域，y 域保持钉死全值
      * （既有口径）。
+     * <p>「如何解除钉死」：Bar 同族以 {@link AstBarChart#setAutoRange()} 解除恢复派生；
+     * 本类本波未设解除门面（钉死随实例生命周期持续，恢复 auto 派生请新建实例）——
+     * 解除门面已登记长尾候选。
      *
      * @param min 域下端（须有限且 &lt; max）
      * @param max 域上端（须有限）

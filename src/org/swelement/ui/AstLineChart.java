@@ -122,7 +122,9 @@ public class AstLineChart extends AstChart {
      *       恢复显示时窗口仍在钉死域内；</li>
      *   <li>类目带位仍为全量绝对位置（窗口子集落在全量带位上，与 dataZoom 既有语义
      *       一致）；窗外类目不绘线、不绘标签、不参与 hover/刷选（窗口过滤同源）；</li>
-     *   <li>min/max 超出类目范围时使用处钳制到 [0, 类目数]。</li>
+     *   <li>min/max 超出类目范围时使用处钳制到 [0, 类目数]（部分越界如 [4,99)@12 →
+     *       [4,12)；<b>完全越界</b> min ≥ 类目数 → 空窗 [12,12)，窗外过滤同源、渲染
+     *       与 hover/刷选安全不抛）。</li>
      * </ul>
      *
      * @param min 钉死域起点（类目指数，须有限且 &lt; max）
@@ -141,6 +143,9 @@ public class AstLineChart extends AstChart {
      * <b>不复对 nice 首末刻度</b>（与 plotCtx/locateHover 既有的 {@code tickAlignedScale}
      * 域对齐行为的契约差异——钉死 [0,47] 时值 47 数据点贴绘图区顶）。Y 仅主轴：副轴
      * （{@code secondaryDomain}）独立派生域不涉。
+     * <p>「如何解除钉死」：Bar 同族以 {@link AstBarChart#setAutoRange()} 解除恢复派生；
+     * 本类本波未设解除门面（钉死随实例生命周期持续，恢复 auto 派生请新建实例）——
+     * 解除门面已登记长尾候选。
      *
      * @param min 域下端（须有限且 &lt; max）
      * @param max 域上端（须有限）
@@ -190,7 +195,11 @@ public class AstLineChart extends AstChart {
 
     /**
      * 钉死域 × dataZoom 分数对接（终点，排他）：{@code max(起点+1, 钉死域终点)} 钳制
-     * 与基类「恒 &gt; 起点」同口径；未钉死委托基类。
+     * 与基类「恒 &gt; 起点」同口径，且终点<b>恒钳 totalCount</b>（W16-T1 评审修复）——
+     * 完全越界钉死域（min ≥ 类目数 → a=b=totalCount）不得因「恒 &gt; 起点」守卫越出
+     * [0, totalCount]（修复前禁用分支 max(a+1,b)=totalCount+1 → subList(from,to)
+     * 绘制线程 IOOBE）；空窗 [totalCount, totalCount) 对 subList/类目循环均安全。
+     * 未钉死委托基类。
      */
     @Override
     protected int zoomEndIndex(int totalCount) {
@@ -198,10 +207,10 @@ public class AstLineChart extends AstChart {
         int a = zoomStartIndex(totalCount);
         int b = pinnedXEnd(totalCount);
         if (!isZoomEnabled() || getZoom().isDefault() || totalCount <= 0) {
-            return Math.max(a + 1, b);
+            return Math.min(Math.max(a + 1, b), totalCount);
         }
         int w = b - a;
-        if (w <= 0) return Math.min(a + 1, Math.max(totalCount, a + 1));
+        if (w <= 0) return Math.min(a + 1, totalCount); // 完全越界（a=b=totalCount）同钳为空窗
         return Math.max(a + 1, Math.min(b, a + (int) Math.ceil(getZoom().getEnd() * w)));
     }
 
@@ -1613,6 +1622,22 @@ public class AstLineChart extends AstChart {
             assert lx14.zoomStartIndex(12) == 4 && lx14.zoomEndIndex(12) == 12
                     : "钉死域上限应钳到类目数 [4,12), got ["
                       + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
+            // 完全越界（W16-T1 评审修复钉）：min ≥ 类目数 → 空窗 [12,12)，渲染不抛。
+            // 修复前 zoomEndIndex 禁用分支 max(a+1,b)=13 > totalCount → paintXLabels
+            // subList(12,13) 绘制线程 IndexOutOfBoundsException、组件停摆（Bar/Scatter
+            // 同输入优雅不抛——家族一致性缺口）
+            lx14.setXRange(15, 99);
+            render(lx14); // 修复前此处绘制线程 IOOBE
+            assert lx14.zoomStartIndex(12) == 12 && lx14.zoomEndIndex(12) == 12
+                    : "完全越界钉死域应钳为空窗 [12,12), got ["
+                      + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
+            // zoom 激活退化路径（w≤0 分支）同钳：非默认窗 × 完全越界 → 空窗渲染不抛
+            lx14.getZoom().setRange(0.25, 0.75);
+            render(lx14);
+            assert lx14.zoomStartIndex(12) == 12 && lx14.zoomEndIndex(12) == 12
+                    : "完全越界 × zoom 激活退化应钳为空窗 [12,12), got ["
+                      + lx14.zoomStartIndex(12) + "," + lx14.zoomEndIndex(12) + ")";
+            lx14.setZoomEnabled(false);
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
