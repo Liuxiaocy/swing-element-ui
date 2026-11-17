@@ -132,3 +132,45 @@ final java.util.function.BiConsumer<Integer, Integer> onTask =
 };
 gantt.addTaskClickListener(onTask);   // onTask 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 选择 / 定位 / 时间窗（W15-T5）
+
+选择三件：`setSelectedBar(int)` / `getSelectedBar()` / `clearSelection()`——索引为**行优先
+展平**（行 0 的条按行内序在前，随后行 1……空行贡献 0）；-1 = 清除（默认 -1 零变化），
+其余越界/负值抛 IndexOutOfBoundsException；选中态 = 条可视矩形外扩 3px 绘 2px focusRing
+圆角环（对 fillBlank/fillBase ≥3:1 双主题断言）。定位两件：`getBarBounds(int)` 返回**组件
+坐标**可视矩形（越界条=裁剪后部分，完全越界=空矩形）；`scrollToBar(int)` 经
+`scrollRectToVisible` 父链寻最近视口（无视口 no-op）。`setTimeRange(long, long)` 显式时间窗
+——覆盖派生域且**原样使用（不加 ±5% 边距）**，越界条渲染裁剪 + bounds 钳制；跨
+setGanttData 持续；start ≥ end 抛 IAE；无清除口（重置 = 新实例或重设窗口）。
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| setSelectedBar / getSelectedBar | 选择（行优先展平索引；-1 清除） | int | void / int |
+| clearSelection | 清除选择（读回 -1） | — | void |
+| getBarBounds | 组件坐标可视矩形（越界 IOOBE） | int | Rectangle |
+| scrollToBar | 滚至条可见（无视口 no-op；完全越界不滚） | int | void |
+| setTimeRange | 显式时间窗（原样使用无边距；start ≥ end IAE） | long, long | void |
+
+```java
+import org.swelement.chart.GanttBar;
+import org.swelement.chart.GanttData;
+import org.swelement.ui.AstGantt;
+import java.awt.Rectangle;
+import java.util.Arrays;
+import java.util.List;
+
+long t0 = 0L, H = 3600_000L;
+List<List<GanttBar>> rows = Arrays.asList(
+        Arrays.asList(new GanttBar(t0 + 1 * H, t0 + 3 * H, "毛坯", 3)),
+        Arrays.asList(new GanttBar(t0 + 3 * H, t0 + 5 * H, "车削", 1),
+                      new GanttBar(t0 + 3 * H, t0 + 4 * H, "车削并行", 1)));
+AstGantt gantt = new AstGantt();
+gantt.setGanttData(new GanttData(Arrays.asList("OP10", "OP20"), rows));   // 行×行内条
+
+gantt.setSelectedBar(2);              // 行优先展平索引（0=行0条0，1=行1条0，2=行1条1）
+int sel = gantt.getSelectedBar();     // -> 2
+Rectangle rb = gantt.getBarBounds(2); // 组件坐标可视矩形
+gantt.scrollToBar(2);                 // 滚到该条可见（无视口 no-op）
+gantt.clearSelection();               // 环消失、读回 -1
+gantt.setTimeRange(t0, t0 + 4 * H);   // 显式窗口（start >= end 抛 IAE）：越界条裁剪 + 钳制

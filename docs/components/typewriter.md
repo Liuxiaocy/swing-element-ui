@@ -76,3 +76,18 @@ tw.complete();
 - 颜色/间距全走主题 token：正文与光标 `textPrimary`、底 `fillBlank`、内边距 `spaceSm`，明暗主题自适应。
 - 首选宽 440（同 Timeline 惯例）；放入容器后按实际宽度折行。
 - `removeNotify()` 自动停闪烁通道，出显示层级零 CPU。
+
+## stop / finishNow（W15-T2）
+
+`stop()` 中途停——**已打文字保留**、完成回调不触发（文本/流式态原样）；`finishNow()`
+中途调用立即全文上屏 + 完成回调**恰一次**（无打印 no-op）；`complete()` 既有语义不变
+（只切流式态收尾，**不停**逐字表——坑①行为核验钉在案）。
+
+```java
+import org.swelement.ui.AstTypewriter;
+
+AstTypewriter tw = new AstTypewriter();
+tw.typeAll("一段较长的回复文本，逐字上屏。", 40);
+tw.stop();        // 中途停：已打文字保留、不触发完成回调
+tw.finishNow();   // 立即全文上屏并恰一次完成回调（无打印时 no-op）
+String text = tw.getText();   // -> 全文

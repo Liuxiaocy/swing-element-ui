@@ -333,6 +333,10 @@ public class AstCard extends AstDisplayComponent {
      * 设置正文内边距（W15-T3，档位口）：内容区四周统一按 {@link Space} 档位内缩。
      * {@code null} 清除恢复主题默认（{@code getSpaceGroup()}——token 回落对称口径，
      * javadoc 写死）。
+     * <p>调用注意（W15-T7 补）：本口与 {@link #setBodyPadding(Insets)} 双 overload 并存，
+     * 裸 {@code setBodyPadding(null)} 编译期无法消解目标（「引用不明确」）——清除请
+     * <b>显式转型</b>：{@code setBodyPadding((Space) null)} 或
+     * {@code setBodyPadding((Insets) null)}（两转型等效，均走清除回落）。</p>
      *
      * @param s 间距档位；null = 清除恢复主题默认
      */
@@ -348,6 +352,8 @@ public class AstCard extends AstDisplayComponent {
     /**
      * 设置正文内边距（W15-T3，逐边口）：内容区按 {@link Insets} 逐边内缩（支持非对称）。
      * {@code null} 清除恢复主题默认（{@code getSpaceGroup()}）。
+     * <p>双 overload 下裸 {@code setBodyPadding(null)} 编译期歧义——清除请显式转型
+     * {@code (Insets) null}（或 {@code (Space) null}，等效；详见档位口 javadoc）。</p>
      *
      * @param insets 内边距（防御性拷贝）；null = 清除恢复主题默认
      */

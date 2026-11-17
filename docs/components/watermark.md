@@ -47,3 +47,23 @@ wm.setText("工号 10086");    // 换水印文字（重绘）
 - 拖影 / 动效水印不做。
 
 自检：`java -ea -cp out org.swelement.ui.AstWatermark`
+
+## 可见性与多行（W15-T3）
+
+`setWatermarkVisible(boolean)` / `isWatermarkVisible()` 水印显隐（false 时整件不绘水印、
+内容照常交互——离屏逐像素等于纯内容）；`setText(String...)` 可变参**多行**（多参以 \n
+连接逐行绘制；单参退化兼容；空参/null/含 null 行/全空白抛 IAE——既有口径写死）；覆写
+`isPaintingOrigin()` 返回 true——水印以 `paint()` 在整 bounds 之上叠加，子区脏区重绘提升
+为整件重绘（RepaintManager 重绘原点语义），滚动容器内水印不漂移/残缺。
+
+```java
+import org.swelement.ui.AstWatermark;
+import javax.swing.JPanel;
+
+JPanel contentCard = new JPanel();     // 被包裹的业务内容（照常交互）
+AstWatermark wm = new AstWatermark(contentCard, "内部资料");
+wm.setWatermarkVisible(false);         // 整件不绘水印（内容照常）
+wm.setWatermarkVisible(true);          // 恢复
+wm.setText("内部资料 · 张三", "2026-11-17 复核");   // 多行（\n 连接逐行绘制）
+String joined = wm.getText();          // -> "内部资料 · 张三\n2026-11-17 复核"
+boolean origin = wm.isPaintingOrigin();// -> true（子区脏区提升为整件重绘）

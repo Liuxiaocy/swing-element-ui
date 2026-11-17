@@ -78,3 +78,26 @@ container.setFooterHeight(56);   // 默认 48，下限 MIN_FOOTER_H=32
 | setAsideWidth | 调整侧边栏宽度（低于下限抛 IAE） | int w | void |
 | setFooterHeight | 调整页脚高度（低于下限抛 IAE） | int h | void |
 | getDirection | 查询布局方向 | — | int（HORIZONTAL 或 VERTICAL） |
+
+## 侧栏折叠（W15-T3）
+
+`setAsideCollapsed(boolean)` / `isAsideCollapsed()`：折叠时侧栏槽隐藏、主区吸收其宽
+（ASIDE_W）；恢复复位侧栏宽。先折叠后挂 aside（状态先于组件落位）同样保持隐藏。
+
+```java
+import org.swelement.ui.AstContainer;
+import javax.swing.JLabel;
+
+AstContainer container = new AstContainer(AstContainer.Direction.HORIZONTAL);
+JLabel headerLabel = new JLabel("页头");
+JLabel asideLabel = new JLabel("侧栏");
+JLabel mainLabel = new JLabel("主区");
+JLabel footerLabel = new JLabel("页脚");
+container.setHeader(headerLabel);
+container.setAside(asideLabel);
+container.setMain(mainLabel);
+container.setFooter(footerLabel);
+
+container.setAsideCollapsed(true);          // 折叠：侧栏槽隐藏、主区吸收其宽
+boolean folded = container.isAsideCollapsed();   // -> true
+container.setAsideCollapsed(false);         // 展开：侧栏宽复位

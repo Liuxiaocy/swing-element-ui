@@ -114,3 +114,34 @@ final java.util.function.Consumer<Integer> onItem = new java.util.function.Consu
 };
 timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 单项更新与清空（W15-T1）
+
+`setItem(int, Item)` 单项替换——只换槽位不整表重建（项高按 token 重算、重绘）；`clearItems()`
+全清；`setItems(List)` 契约变化（随 W15 CHANGELOG 声明）：**原「空表 IAE」放开为等效
+`clearItems()`（空表容空）**，null / 含 null 元素仍抛 IAE，**构造器仍要求非空起步**。
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| setItem | 单项替换（越界抛 IndexOutOfBoundsException，item 为 null 抛 IAE） | int idx, Item item | void |
+| clearItems | 清空全部条目（首选高 0，addItem/setItems 可重建） | — | void |
+| setItems | 整表替换（**空表容空——契约变化，随 W15 CHANGELOG 声明**；null/含 null 抛 IAE） | List&lt;Item&gt; | void |
+
+```java
+import org.swelement.ui.AstTimeline;
+import java.util.ArrayList;
+import java.util.List;
+
+List<AstTimeline.Item> seed = new ArrayList<AstTimeline.Item>();
+seed.add(new AstTimeline.Item("09:00", "站会", AstTimeline.Type.PRIMARY));
+seed.add(new AstTimeline.Item("10:30", "评审", AstTimeline.Type.SUCCESS));
+seed.add(new AstTimeline.Item("11:45", "发布", AstTimeline.Type.INFO));
+AstTimeline tl = new AstTimeline(seed);
+
+tl.setItem(1, new AstTimeline.Item("10:32", "评审通过", AstTimeline.Type.WARNING)); // 单项替换
+int n = tl.getItemCount();                       // -> 3（邻项不动）
+tl.setItems(new ArrayList<AstTimeline.Item>());  // 空表容空（契约变化）：等效清空，不抛
+int empty = tl.getItemCount();                   // -> 0
+tl.setItems(seed);                               // 非空恢复原语义
+tl.clearItems();                                 // 全清
+int cleared = tl.getItemCount();                 // -> 0

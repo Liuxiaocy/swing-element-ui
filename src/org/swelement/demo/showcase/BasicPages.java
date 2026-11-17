@@ -237,6 +237,32 @@ public final class BasicPages {
                 row(null, fixed(longText, 160, 32), fixed(hot, 200, 32),
                         lbl(AstMessages.get("demo.ellipsis.hint")))
         ));
+
+        // ---- 字体/前景基准（W15-T3）：setFont/setForeground 作度量与绘制基准（覆写口只写
+        //      用户字段——主题切换保留用户基准）；null 清除回落主题 token
+        //      （fontBase/textPrimary 对称口径）----
+        final AstEllipsis w15El = new AstEllipsis(AstMessages.get("demo.ellipsis.w15-text"));
+        final JLabel w15ElEcho = lbl(AstMessages.getFmt("demo.ellipsis.w15-echo",
+                Integer.valueOf(w15El.getPreferredSize().height)));
+        AstButton w15ElFont = new AstButton(AstMessages.get("demo.ellipsis.w15-font"), AstButton.Type.PRIMARY, false);
+        w15ElFont.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15El.setFont(w15El.getFont().deriveFont(20f));   // 大字号作基准——首选高随之增长
+                w15ElEcho.setText(AstMessages.getFmt("demo.ellipsis.w15-echo",
+                        Integer.valueOf(w15El.getPreferredSize().height)));
+            }
+        });
+        final boolean[] w15ElFg = {false};
+        AstButton w15ElFgBtn = new AstButton(AstMessages.get("demo.ellipsis.w15-fg"));
+        w15ElFgBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15ElFg[0] = !w15ElFg[0];
+                w15El.setForeground(w15ElFg[0] ? new Color(0x9B59B6) : null);   // null 清除回落主题
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.ellipsis.w15-tip"),
+                row(null, w15El, w15ElFont, w15ElFgBtn, w15ElEcho)
+        ));
         return p;
     }
 
@@ -400,6 +426,39 @@ public final class BasicPages {
         p.add(ShowcaseSections.themeCompare("AstIcon", new Supplier<JComponent>() {
             public JComponent get() { return iconCompareUnit(); }
         }));
+
+        // ---- 跟随主题（W15-T3）：setColor(null) 推翻原 IAE——null = 跟随主题（状态图标取
+        //      语义 token、其余取 textRegular，主题切换后下次绘制自动换色）；setThemeColor()
+        //      具名口与 setColor(null) 等效；一参便捷构造器是「构造时刻主题色快照」不跟随
+        //      ——要跟随须构造后显式 setThemeColor()/setColor(null)（构造器 null IAE 契约
+        //      不变）。行为变化随 W15 CHANGELOG 声明 ----
+        final AstIcon w15Icon = new AstIcon(AstIcon.Type.SETTING, ThemeManager.getCurrent().getPrimary(), 28);
+        final JLabel w15IconEcho = lbl(AstMessages.get("demo.icon.w15-fixed"));
+        AstButton w15Follow = new AstButton(AstMessages.get("demo.icon.w15-follow"), AstButton.Type.PRIMARY, false);
+        w15Follow.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Icon.setColor(null);   // null 跟随主题（原 IAE 推翻）
+                w15IconEcho.setText(AstMessages.get("demo.icon.w15-follow-echo"));
+            }
+        });
+        AstButton w15Theme = new AstButton(AstMessages.get("demo.icon.w15-theme"));
+        w15Theme.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Icon.setThemeColor();   // 具名口：与 setColor(null) 等效
+                w15IconEcho.setText(AstMessages.get("demo.icon.w15-follow-echo"));
+            }
+        });
+        AstButton w15Pin = new AstButton(AstMessages.get("demo.icon.w15-pin"));
+        w15Pin.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Icon.setColor(ThemeManager.getCurrent().getDanger());   // 显式色恒定
+                w15IconEcho.setText(AstMessages.get("demo.icon.w15-fixed"));
+            }
+        });
+        p.add(section(AstMessages.get("demo.icon.w15-section"),
+                row(null, w15Icon, w15Follow, w15Theme, w15Pin, w15IconEcho,
+                        lbl(AstMessages.get("demo.icon.w15-hint")))
+        ));
         return p;
     }
     /** 明暗对照单元（AstIcon 页）：语义色 + 常规色一行图标（构建时取当前主题色）。 */
@@ -452,6 +511,31 @@ public final class BasicPages {
         p.add(ShowcaseSections.themeCompare("AstStyledLabel", new Supplier<JComponent>() {
             public JComponent get() { return styledLabelCompareUnit(); }
         }));
+
+        // ---- 字体/前景基准（W15-T3）：setFont/setForeground 作基准（原 onThemeUpdated
+        //      强制重置解除——主题切换后用户基准保留）；null 清除回落主题 token ----
+        final AstStyledLabel w15Sl = new AstStyledLabel(AstMessages.get("demo.styled-label.w15-text"));
+        final JLabel w15SlEcho = lbl(AstMessages.getFmt("demo.styled-label.w15-echo",
+                Integer.valueOf(w15Sl.getPreferredSize().height)));
+        AstButton w15SlFont = new AstButton(AstMessages.get("demo.styled-label.w15-font"), AstButton.Type.PRIMARY, false);
+        w15SlFont.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Sl.setFont(w15Sl.getFont().deriveFont(20f));   // 用户字体基准——首选高随之增长
+                w15SlEcho.setText(AstMessages.getFmt("demo.styled-label.w15-echo",
+                        Integer.valueOf(w15Sl.getPreferredSize().height)));
+            }
+        });
+        final boolean[] w15SlFg = {false};
+        AstButton w15SlFgBtn = new AstButton(AstMessages.get("demo.styled-label.w15-fg"));
+        w15SlFgBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15SlFg[0] = !w15SlFg[0];
+                w15Sl.setForeground(w15SlFg[0] ? new Color(0x409EFF) : null);   // null 清除回落
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.styled-label.w15-tip"),
+                row(null, w15Sl, w15SlFont, w15SlFgBtn, w15SlEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstStyledLabel 页）：主色加粗 + 警告色区间两枚富文本标签。 */
@@ -659,6 +743,51 @@ public final class BasicPages {
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.card.w10-tip"),
                 row(null, fixed(w10Card, 300, 130), w10CardToggle, w10CardEcho)
         ));
+
+        // ---- 自定义头部与内边距（W15-T3）：setHeader 占满 48px 标题栏区（内置标题不绘、
+        //      addHeaderAction 操作区让位隐藏），null 摘除恢复默认标题栏；setBodyPadding
+        //      档位/逐边双口、null 清除回落 getSpaceGroup()——双 overload 下裸传 null
+        //      编译歧义，须显式转型 (Insets) null ----
+        final AstCard w15HeaderCard = new AstCard(AstMessages.get("demo.card.w15-title"));
+        JPanel w15HeaderBody = new JPanel(new GridLayout(2, 1, 0, 4));
+        w15HeaderBody.setOpaque(false);
+        w15HeaderBody.add(lbl(AstMessages.get("demo.card.orders")));
+        w15HeaderBody.add(lbl(AstMessages.get("demo.card.growth")));
+        w15HeaderCard.setContent(w15HeaderBody);
+        final boolean[] w15HeadOn = {false};
+        final JLabel w15CardEcho = lbl(AstMessages.get("demo.card.w15-header-off"));
+        AstButton w15HeaderBtn = new AstButton(AstMessages.get("demo.card.w15-header"), AstButton.Type.PRIMARY, false);
+        w15HeaderBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15HeadOn[0] = !w15HeadOn[0];
+                if (w15HeadOn[0]) {
+                    JPanel h = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+                    h.setOpaque(false);
+                    h.add(new AstIcon(AstIcon.Type.CPU, ThemeManager.getCurrent().getPrimary(), 18));
+                    h.add(lbl(AstMessages.get("demo.card.w15-header-text")));
+                    w15HeaderCard.setHeader(h);   // 自定义头部占标题栏区
+                } else {
+                    w15HeaderCard.setHeader(null);   // 摘除恢复默认标题栏
+                }
+                w15CardEcho.setText(AstMessages.get(w15HeadOn[0]
+                        ? "demo.card.w15-header-on" : "demo.card.w15-header-off"));
+            }
+        });
+        final boolean[] w15Pad = {false};
+        AstButton w15PadBtn = new AstButton(AstMessages.get("demo.card.w15-pad"), AstButton.Type.DEFAULT, false);
+        w15PadBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Pad[0] = !w15Pad[0];
+                if (w15Pad[0]) {
+                    w15HeaderCard.setBodyPadding(new Insets(20, 24, 20, 24));   // 逐边口（首选高随之变化）
+                } else {
+                    w15HeaderCard.setBodyPadding((java.awt.Insets) null);   // 显式转型清除（裸 null 歧义）
+                }
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.card.w15-tip"),
+                row(null, w15HeaderCard, w15HeaderBtn, w15PadBtn, w15CardEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstCard 页）：带内容的基础卡片。 */
@@ -820,7 +949,7 @@ public final class BasicPages {
     }
     private static JComponent demoContainer() {
         JPanel p = vstack();
-        AstContainer c = new AstContainer(AstContainer.Direction.HORIZONTAL);
+        final AstContainer c = new AstContainer(AstContainer.Direction.HORIZONTAL);
         JLabel head = lbl(AstMessages.get("demo.container.header"));
         head.setHorizontalAlignment(SwingConstants.CENTER);
         c.setHeader(head);
@@ -842,6 +971,23 @@ public final class BasicPages {
         p.add(ShowcaseSections.themeCompare("AstContainer", new Supplier<JComponent>() {
             public JComponent get() { return containerCompareUnit(); }
         }));
+
+        // ---- aside 折叠（W15-T3）：setAsideCollapsed(true) 隐藏侧栏槽、主区吸收其宽
+        //      （ASIDE_W 220）；恢复复位侧栏宽；isAsideCollapsed 读回 ----
+        final JLabel w15AsideEcho = lbl(AstMessages.getFmt("demo.container.w15-echo", Boolean.FALSE));
+        final boolean[] w15Aside = {false};
+        AstButton w15AsideBtn = new AstButton(AstMessages.get("demo.container.w15-collapse"), AstButton.Type.PRIMARY, false);
+        w15AsideBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Aside[0] = !w15Aside[0];
+                c.setAsideCollapsed(w15Aside[0]);   // 折叠：侧栏槽隐藏、主区扩展恰 ASIDE_W
+                w15AsideEcho.setText(AstMessages.getFmt("demo.container.w15-echo",
+                        Boolean.valueOf(c.isAsideCollapsed())));
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.container.w15-tip"),
+                row(null, w15AsideBtn, w15AsideEcho)
+        ));
         return p;
     }
     /** 明暗对照单元（AstContainer 页）：四区域小型布局容器。 */

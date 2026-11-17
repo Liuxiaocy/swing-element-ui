@@ -69,3 +69,32 @@ AstScrollBarUI.install(scrollPane);   // 可选：主题化滚动条
 - USER 气泡底色（对比度裁定）：取 `primaryFillTint`（primary 淡底）——light `#ECF5FF` 对 textPrimary 实测 11.83:1；dark 半透明 α18 叠 fillBlank 不透明化后实测 13.93:1，双主题均超 WCAG AA 4.5:1（备选 fillLight 亦达标，但 primary 淡底保「user=主色系」语义）。ASSISTANT 气泡 `fillBase` 底 + `borderBase` 1px 描边。
 - 流式换装：`endStreaming` 先 `complete()` 内嵌打字机（停光标通道、触发其完成回调）再换装；换装后组件树中不再残留 Typewriter。
 - 生命周期：`removeNotify` 失效布局缓存；`dispose` 对仍在流式的内嵌打字机逐个 `complete()`（共享时钟收口，B1 侧终态门保证不复活）。
+
+## 滚动 / 删除 / 思考 / 链接回调（W15-T2）
+
+- `scrollToBottom()` 显式贴底（无视 sticky/autoScroll；空列表 no-op）；
+- `setAutoScroll(boolean)` 贴底跟随开关（**默认 true 零变化**；距底 40px 阈值带内新增跟随
+  ——阈值常量化语义钉死，显式 scrollToBottom 不受限）；
+- `removeMessage(int)` / `removeLastMessage()` 删除（计数/组件树/首选高同步；越界 IAE；
+  removeLastMessage 空表 no-op；被删流式气泡先 complete 收口内嵌 Typewriter）；
+- `setThinking(boolean)` 独立思考指示行（**不占 getMessageCount()**——状态非消息口径）；
+- `addLinkListener(Consumer<String>)` 助手气泡内 Markdown 链接点击经 relay 转发（收链接
+  文本）。A5 持有纪律：匿名 lambda 需保持外部引用。
+
+```java
+import org.swelement.ui.AstChatList;
+import java.util.function.Consumer;
+
+AstChatList chat = new AstChatList();
+chat.addMessage(AstChatList.Role.USER, "你好");
+chat.addMessage(AstChatList.Role.ASSISTANT, "见 [手册](https://example.com/manual)");
+
+chat.setAutoScroll(true);          // 默认 true；false 时贴底带内（距底 40px）新增不跟随
+chat.scrollToBottom();             // 显式贴底
+int n = chat.getMessageCount();    // -> 2（思考行不占计数）
+chat.removeLastMessage();          // 删末条（空表 no-op）
+chat.setThinking(true);            // 独立思考行
+final Consumer<String> onChatLink = new Consumer<String>() {
+    public void accept(String linkText) { /* -> "手册"（链接文本） */ }
+};
+chat.addLinkListener(onChatLink);  // onChatLink 须保持外部引用（A5 弱引用纪律）

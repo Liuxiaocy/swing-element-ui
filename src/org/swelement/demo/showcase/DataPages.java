@@ -290,7 +290,78 @@ public final class DataPages {
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.image.w10-tip"),
                 row(null, w10Img, w10ImgBtn, w10ImgEcho)
         ));
+
+        // ---- 异步加载状态机（W15-T2）：setSource(URL) 后台 worker 只跑 ImageIO.read、
+        //      回填全经 invokeLater 路由（三态回调恒在 EDT）；失败落 errorPlaceholder +
+        //      FAILED 回调；慢源返回时代次不匹配即 EDT 丢弃。素材用本地临时文件 URL
+        //      （file 协议不触网——坏字节文件演示失败通路）。A5 弱引用纪律：loadListener
+        //      经 client property 强持 ----
+        final BufferedImage w15Pic = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g3 = w15Pic.createGraphics();
+        g3.setPaint(new GradientPaint(0, 0, new Color(0x67C23A), 120, 80, new Color(0x409EFF)));
+        g3.fillRect(0, 0, 120, 80);
+        g3.dispose();
+        final java.net.URL w15Good = toTempPngUrl(w15Pic);
+        final java.net.URL w15Bad = toTempBrokenUrl();
+        final AstImage w15Img = new AstImage(w15Pic, 160, 100);
+        BufferedImage w15Err = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D ge = w15Err.createGraphics();
+        ge.setColor(new Color(0xF56C6C));
+        ge.fillRect(0, 0, 120, 80);
+        ge.dispose();
+        w15Img.setErrorPlaceholder(new javax.swing.ImageIcon(w15Err));   // 失败占位
+        final JLabel w15State = lbl(AstMessages.getFmt("demo.image.w15-state", w15Img.getLoadState()));
+        final java.util.function.Consumer<AstImage.LoadState> onLoad =
+                new java.util.function.Consumer<AstImage.LoadState>() {
+            public void accept(AstImage.LoadState s) {
+                w15State.setText(AstMessages.getFmt("demo.image.w15-state", s));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w15Img.putClientProperty("demo.a5.imageLoad", onLoad);
+        w15Img.addLoadListener(onLoad);
+        AstButton w15LoadGood = new AstButton(AstMessages.get("demo.image.w15-good"), AstButton.Type.PRIMARY, false);
+        w15LoadGood.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w15Img.setSource(w15Good); }
+        });
+        AstButton w15LoadBad = new AstButton(AstMessages.get("demo.image.w15-bad"));
+        w15LoadBad.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w15Img.setSource(w15Bad); }
+        });
+        final javax.swing.JToggleButton w15Preview = new javax.swing.JToggleButton(
+                AstMessages.get("demo.image.w15-preview"), Boolean.valueOf(w15Img.isPreviewEnabled()));
+        w15Preview.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Img.setPreviewEnabled(w15Preview.isSelected());   // false 时点击不开预览窗
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.image.w15-tip"),
+                row(null, w15Img, w15LoadGood, w15LoadBad, w15Preview, w15State)
+        ));
         return p;
+    }
+    /** W15-T2 演示素材：BufferedImage → 本地临时 PNG（deleteOnExit）→ file 协议 URL（不触网）。 */
+    private static java.net.URL toTempPngUrl(BufferedImage img) {
+        try {
+            File f = File.createTempFile("w15-demo-img", ".png");
+            f.deleteOnExit();
+            javax.imageio.ImageIO.write(img, "png", f);
+            return f.toURI().toURL();
+        } catch (IOException ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+    /** W15-T2 演示素材：非图片字节临时文件 URL（ImageIO.read 必失败——加载失败通路演示）。 */
+    private static java.net.URL toTempBrokenUrl() {
+        try {
+            File f = File.createTempFile("w15-demo-bad", ".bin");
+            f.deleteOnExit();
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try { out.write("not an image".getBytes("UTF-8")); } finally { out.close(); }
+            return f.toURI().toURL();
+        } catch (IOException ex) {
+            throw new RuntimeException(ex);
+        }
     }
 
     private static JComponent demoTable() {
@@ -1178,6 +1249,26 @@ public final class DataPages {
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.collapse.w10-tip"),
                 row(null, w10Col, w10ColRemove, w10ColClear, w10ColEcho)
         ));
+
+        // ---- 懒加载单项重测（W15-T1）：refreshItem(位) 按内容现测项高（项高构造期定格，
+        //      异步装回内容的场景装完后调用一次即可；与构造同式钳 40 下限；越界 IOOBE）----
+        final AstCollapse w15Col = collapseDemo(false, 300);
+        final JPanel w15Lazy = new JPanel(new GridLayout(0, 1, 0, 2));
+        w15Lazy.setOpaque(false);
+        w15Lazy.add(lbl(AstMessages.get("demo.collapse.w15-placeholder")));
+        w15Col.addItem(AstMessages.get("demo.collapse.w15-title"), w15Lazy);
+        w15Col.expand(0);
+        AstButton w15Load = new AstButton(AstMessages.get("demo.collapse.w15-load"), AstButton.Type.PRIMARY, false);
+        w15Load.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Lazy.add(lbl(AstMessages.get("demo.collapse.w15-line-a")));
+                w15Lazy.add(lbl(AstMessages.get("demo.collapse.w15-line-b")));
+                w15Col.refreshItem(0);   // 内容装回后重测——项高按新内容增长
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.collapse.w15-tip"),
+                row(null, w15Col, w15Load)
+        ));
         return p;
     }
     /**
@@ -1436,6 +1527,50 @@ public final class DataPages {
         p.add(section(AstMessages.get("demo.timeline.card-section"),
                 row(null, fixed(mesTl, 420, 260))
         ));
+
+        // ---- 单项更新与清空（W15-T1）：setItem(位, 新项) 只换槽位不整表重建（高按 token
+        //      重算）；clearItems() 全清；setItems(空表) 契约变化——原「空表 IAE」放开为
+        //      等效 clearItems（行为变化，随 W15 CHANGELOG 声明）；构造器仍要求非空起步 ----
+        final List<AstTimeline.Item> w15Seed = new ArrayList<AstTimeline.Item>();
+        w15Seed.add(new AstTimeline.Item("09:00", AstMessages.get("demo.timeline.w15-a"), AstTimeline.Type.PRIMARY));
+        w15Seed.add(new AstTimeline.Item("10:30", AstMessages.get("demo.timeline.w15-b"), AstTimeline.Type.SUCCESS));
+        w15Seed.add(new AstTimeline.Item("11:45", AstMessages.get("demo.timeline.w15-c"), AstTimeline.Type.INFO));
+        final AstTimeline w15Tl = new AstTimeline(w15Seed);
+        final JLabel w15TlEcho = lbl(AstMessages.getFmt("demo.timeline.w15-echo", Integer.valueOf(3)));
+        AstButton w15Update = new AstButton(AstMessages.get("demo.timeline.w15-update"), AstButton.Type.PRIMARY, false);
+        w15Update.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w15Tl.getItemCount() == 0) return;
+                w15Tl.setItem(1, new AstTimeline.Item("10:32",
+                        AstMessages.get("demo.timeline.w15-updated"), AstTimeline.Type.WARNING));   // 单项替换
+                w15TlEcho.setText(AstMessages.getFmt("demo.timeline.w15-echo", Integer.valueOf(w15Tl.getItemCount())));
+            }
+        });
+        AstButton w15Clear = new AstButton(AstMessages.get("demo.timeline.w15-clear"));
+        w15Clear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Tl.clearItems();   // 全清：首选高 0，addItem/setItems 可重建
+                w15TlEcho.setText(AstMessages.getFmt("demo.timeline.w15-echo", Integer.valueOf(w15Tl.getItemCount())));
+            }
+        });
+        AstButton w15Empty = new AstButton(AstMessages.get("demo.timeline.w15-empty"));
+        w15Empty.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Tl.setItems(new ArrayList<AstTimeline.Item>());   // 空表容空（契约变化）——不抛，等效清空
+                w15TlEcho.setText(AstMessages.getFmt("demo.timeline.w15-echo", Integer.valueOf(w15Tl.getItemCount())));
+            }
+        });
+        AstButton w15Restore = new AstButton(AstMessages.get("demo.timeline.w15-restore"));
+        w15Restore.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Tl.setItems(new ArrayList<AstTimeline.Item>(w15Seed));   // 非空恢复原语义
+                w15TlEcho.setText(AstMessages.getFmt("demo.timeline.w15-echo", Integer.valueOf(w15Tl.getItemCount())));
+            }
+        });
+        p.add(section(AstMessages.get("demo.timeline.w15-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.timeline.w15-tip"),
+                        row(null, fixed(w15Tl, 300, 220), w15Update, w15Clear, w15Empty, w15Restore, w15TlEcho))
+        ));
         return p;
     }
     /** 明暗对照单元（AstTimeline 页）：类型色节点时间线。 */
@@ -1647,6 +1782,54 @@ public final class DataPages {
                 ShowcaseSections.interactionArea(AstMessages.get("demo.progress.dyn-tip"),
                     row(null, fixed(dyn, 300, 20), startDyn, dynEcho))
         ));
+
+        // ---- 显式覆盖四件（W15-T4）：setColor/setColorStops 显式覆盖优先于主题派生（跨主题
+        //      切换持续优先、null 清除回落）；优先级 stops > color > 派生（渐变最具体）；
+        //      setStrokeWidth 描边宽（默认 6 == 既有写死值零变化）；setFormat 文案槽
+        //      （IntFunction 全责，null 回落内建「66%」）----
+        final AstProgress w15Bar = new AstProgress(66);
+        w15Bar.setShowText(true);
+        final int[] w15Style = {0};
+        AstButton w15StyleBtn = new AstButton(AstMessages.get("demo.progress.w15-style"), AstButton.Type.PRIMARY, false);
+        w15StyleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Style[0] = (w15Style[0] + 1) % 3;   // 默认派生 → 显式色 → 渐变循环
+                if (w15Style[0] == 1) {
+                    w15Bar.setColorStops(null);
+                    w15Bar.setColor(new Color(0x9B59B6));             // 显式色优先于派生
+                } else if (w15Style[0] == 2) {
+                    java.util.Map<Float, Color> stops = new LinkedHashMap<Float, Color>();
+                    stops.put(Float.valueOf(0f), new Color(0xF56C6C));
+                    stops.put(Float.valueOf(1f), new Color(0x409EFF));
+                    w15Bar.setColorStops(stops);                      // 渐变优先级最高
+                } else {
+                    w15Bar.setColor(null);                            // 逐级 null 回落主题派生
+                }
+            }
+        });
+        final boolean[] w15Thick = {false};
+        AstButton w15StrokeBtn = new AstButton(AstMessages.get("demo.progress.w15-stroke"));
+        w15StrokeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Thick[0] = !w15Thick[0];
+                w15Bar.setStrokeWidth(w15Thick[0] ? 12 : 6);
+            }
+        });
+        final boolean[] w15Fmt = {false};
+        AstButton w15FmtBtn = new AstButton(AstMessages.get("demo.progress.w15-format"));
+        w15FmtBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Fmt[0] = !w15Fmt[0];
+                w15Bar.setFormat(w15Fmt[0]
+                        ? new java.util.function.IntFunction<String>() {
+                            public String apply(int v) { return "DEV-" + v; }   // 文案全责
+                        }
+                        : null);                                      // null 回落内建
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.progress.w15-tip"),
+                row(null, fixed(w15Bar, 280, 22), w15StyleBtn, w15StrokeBtn, w15FmtBtn)
+        ));
         return p;
     }
     /** 明暗对照单元（AstProgress 页）：70% 带文本 / 30% 禁用。 */
@@ -1679,6 +1862,42 @@ public final class DataPages {
         p.add(ShowcaseSections.themeCompare("AstCircularProgress", new Supplier<JComponent>() {
             public JComponent get() { return circularProgressCompareUnit(); }
         }));
+
+        // ---- 文本开关与状态语义色（W15-T4）：setShowText 环心文字开关（默认 false 零变化）；
+        //      setStatus(SUCCESS/EXCEPTION) 语义 token 派生弧色（对比度派生与主色同公式、
+        //      双主题 ≥3:1）；setStatus(null) 回落主色派生；setFormat 文案槽 ----
+        final AstCircularProgress w15Circ = new AstCircularProgress();
+        w15Circ.setValue(62);
+        w15Circ.setDiameter(72);
+        final boolean[] w15Show = {false};
+        AstButton w15ShowBtn = new AstButton(AstMessages.get("demo.circular.w15-show"), AstButton.Type.PRIMARY, false);
+        w15ShowBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Show[0] = !w15Show[0];
+                w15Circ.setShowText(w15Show[0]);   // 环心文字（内建「62%」）
+            }
+        });
+        AstButton w15Ok = new AstButton(AstMessages.get("demo.circular.w15-success"));
+        w15Ok.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Circ.setStatus(AstCircularProgress.Status.SUCCESS);
+            }
+        });
+        AstButton w15Bad = new AstButton(AstMessages.get("demo.circular.w15-exception"));
+        w15Bad.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Circ.setStatus(AstCircularProgress.Status.EXCEPTION);
+            }
+        });
+        AstButton w15Revert = new AstButton(AstMessages.get("demo.circular.w15-revert"));
+        w15Revert.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Circ.setStatus(null);   // 回落主色派生
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.circular.w15-tip"),
+                row(null, w15Circ, w15ShowBtn, w15Ok, w15Bad, w15Revert)
+        ));
         return p;
     }
     /** 明暗对照单元（AstCircularProgress 页）：75% / 不确定态两枚进度环。 */
@@ -1719,6 +1938,38 @@ public final class DataPages {
         yield.attachSparkline(new AstSparkline(1420, 1560, 1495, 1680, 1735, 1790, 1826));
         p.add(section(AstMessages.get("demo.statistic.spark-section"),
                 row(null, fixed(yield, 280, 120))
+        ));
+
+        // ---- 倒计时三件（W15-T1）：startCountdown(秒)——整数秒起步递减（javax.swing.Timer
+        //      每秒一拍经 setValue 通道滚动入格）；stopCountdown 中途停冻结值不触发回调；
+        //      setOnFinish 单槽回调至 0 恰一次（重复 start 停旧表按新秒重起步）。
+        //      A5 弱引用纪律：finish 回调经 client property 强持 ----
+        final AstStatistic w15Countdown = new AstStatistic(AstMessages.get("demo.statistic.w15-label"), 5);
+        final JLabel w15CdEcho = lbl(AstMessages.get("demo.statistic.w15-idle"));
+        final Runnable w15OnFinish = new Runnable() {
+            public void run() { w15CdEcho.setText(AstMessages.get("demo.statistic.w15-finish")); }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w15Countdown.putClientProperty("demo.a5.statisticFinish", w15OnFinish);
+        w15Countdown.setOnFinish(w15OnFinish);
+        AstButton w15CdStart = new AstButton(AstMessages.get("demo.statistic.w15-start"), AstButton.Type.PRIMARY, false);
+        w15CdStart.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15CdEcho.setText(AstMessages.get("demo.statistic.w15-running"));
+                w15Countdown.startCountdown(5);   // 秒起步=5，每秒递减
+            }
+        });
+        AstButton w15CdStop = new AstButton(AstMessages.get("demo.statistic.w15-stop"));
+        w15CdStop.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Countdown.stopCountdown();   // 中途停：冻结当前值
+                w15CdEcho.setText(AstMessages.getFmt("demo.statistic.w15-stopped",
+                        Integer.valueOf((int) w15Countdown.getValue())));
+            }
+        });
+        p.add(section(AstMessages.get("demo.statistic.w15-section"),
+                ShowcaseSections.interactionArea(AstMessages.get("demo.statistic.w15-tip"),
+                        row(null, w15Countdown, w15CdStart, w15CdStop, w15CdEcho))
         ));
         return p;
     }
@@ -1780,6 +2031,34 @@ public final class DataPages {
                 row(null, fixed(md, 560, 420), swap, echo)
         ));
         p.add(row(null, lbl(AstMessages.get("demo.markdown.hint"))));
+
+        // ---- 流式追加与链接回调（W15-T2）：appendMarkdown(分片) 增量合入（文档对象身份
+        //      恒定不重建——已渲染样式/链接属性保留）；addLinkListener 收**链接文本**
+        //      （URL 不入模型）；空分片/null no-op。A5 弱引用纪律：link 回调强持 ----
+        final AstMarkdown w15Md = new AstMarkdown();
+        w15Md.setMarkdown(AstMessages.get("demo.markdown.w15-seed"));
+        final JLabel w15MdEcho = lbl(AstMessages.get("demo.markdown.w15-link-echo"));
+        final java.util.function.Consumer<String> w15OnLink =
+                new java.util.function.Consumer<String>() {
+            public void accept(String linkText) {
+                w15MdEcho.setText(AstMessages.getFmt("demo.markdown.w15-link-hit", linkText));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w15Md.putClientProperty("demo.a5.markdownLink", w15OnLink);
+        w15Md.addLinkListener(w15OnLink);
+        final String[] w15Chunks = AstMessages.get("demo.markdown.w15-chunks").split("\\|");
+        final int[] w15Ci = {0};
+        AstButton w15Append = new AstButton(AstMessages.get("demo.markdown.w15-append"), AstButton.Type.PRIMARY, false);
+        w15Append.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (w15Ci[0] >= w15Chunks.length) { w15Ci[0] = 0; }   // 分片追完循环重放
+                w15Md.appendMarkdown(w15Chunks[w15Ci[0]++]);          // 增量合入不重建文档
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.markdown.w15-tip"),
+                row(null, fixed(w15Md, 420, 180), w15Append, w15MdEcho)
+        ));
         return p;
     }
 }

@@ -60,3 +60,20 @@ status.setState(AstModelStatus.State.ERROR);  // 出错：danger ✗ + 重试提
 - 对比度：IDLE/THINKING/STREAMING 文案 textRegular@fillBlank；DONE 文案用 AA 深化 success（纯 success 对白底仅 2.16:1，经 ensureContrastMemo 推进到 ≥4.5:1，派生口径同 Theme.getDangerText()）；ERROR 文案用 dangerText。左区点/勾/叉为伴随文字的装饰性图形（状态语义由 AA 达标文字承载）。
 - 生命周期：removeNotify 停弹跳通道与计时器；addNotify 按当前状态恢复（计时基于绝对时刻，恢复即续走）；dispose 终态门——dispose 后重挂/复调不得复活通道（B1 教训）。
 - i18n：`model.status.idle/thinking/streaming/done/error/thought/stats` 七键（基础包 zh + en + zh_CN + AstMessages.DEFAULTS 四源同步），语言切换经基类默认钩自动重绘。
+
+## CANCELLED 与自定义错误文案（W15-T4）
+
+`State.CANCELLED` 枚举值（用户中止——textPlaceholder 中性短横 + i18n「已取消」文案，非
+THINKING/STREAMING 即停弹跳/计时通道）；`setState(State, String)` 两参重载（语义 =
+`setState(s)` + `setErrorMessage(msg)` 按序——同态窄口 no-op 时文案仍更新）；`setErrorMessage(String)`
+自定义错误文案（仅 ERROR 态渲染；null 清除回落 i18n 默认；存续规则：非 IDLE 迁移只存储
+不渲染——重试轮复用，IDLE 全复位为唯一清除点）。字段 volatile 任意线程可调。
+
+```java
+import org.swelement.ui.AstModelStatus;
+
+AstModelStatus status = new AstModelStatus();
+status.setState(AstModelStatus.State.ERROR, "网络超时：请检查代理后重试");   // 自定义文案
+String msg = status.getErrorMessage();      // -> 自定义文案
+status.setErrorMessage(null);               // 清除：ERROR 态回落 i18n 默认文案
+status.setState(AstModelStatus.State.CANCELLED);   // 用户中止态（中性短横）

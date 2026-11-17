@@ -27,3 +27,22 @@ Ast 自绘组件内部的滚动（AstTable、AstSelect 下拉等）不经过 JSc
 ## 主题联动
 
 不需要手工刷新——绘制时实时读取 `ThemeManager.getCurrent()`，`ThemeManager.setCurrent()` 热切后下一次重绘即生效。
+
+## 全局安装（W15-T5）
+
+`installGlobally()` 置 UIManager `ScrollBarUI` 键全局替换——**只对之后新建的
+JScrollBar/JScrollPane 生效（既有实例不追溯）**；`restore()` 现场回退（首装记录原值，
+幂等重入不覆盖首次现场；未安装态 no-op；原值为缺省走 remove 而非 put null）；
+`createUI(JComponent)` 公开工厂（UIManager 反射入口，每次调用新实例）；单实例
+`install(JScrollPane)` 原样保留。
+
+```java
+import org.swelement.ui.AstScrollBarUI;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+
+AstScrollBarUI.installGlobally();            // 全局替换（仅新建实例生效）
+JPanel content = new JPanel();
+JScrollPane pane = new JScrollPane(content); // 本体的滚动条 UI = AstScrollBarUI（细条圆角）
+javax.swing.plaf.ComponentUI ui = AstScrollBarUI.createUI(pane);   // 公开工厂：每次新实例
+AstScrollBarUI.restore();                    // 现场回退（未安装态 no-op）

@@ -112,3 +112,35 @@ String t = card.getTitle();            // → "工单 WO-2609-018"
 | setShadowElevation | 阴影层级（预留接口，当前无操作） | int level | void |
 
 标题栏高度固定 48px；内容区四周内边距与首选尺寸均由主题间距 token 派生，最小尺寸 240×120。
+
+## 自定义头部与正文内边距（W15-T3）
+
+`setHeader(JComponent)` 把标题栏区整体替换为自定义头部（占满 48px 标题栏区；内置标题文字
+不再绘制、`addHeaderAction` 操作区让位隐藏；头部样式由调用方自理）；`getHeader()` 读回；
+`null` 摘除恢复默认标题栏。`setBodyPadding(Space)` / `setBodyPadding(Insets)` 正文内边距
+双口（档位/逐边），`null` 清除回落主题档（getSpaceGroup()）——**双 overload 下裸传 null
+编译歧义，须显式转型**：`setBodyPadding((Insets) null)` 或 `setBodyPadding((Space) null)`
+（等效）。
+
+```java
+import org.swelement.core.theme.Space;
+import org.swelement.ui.AstCard;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import java.awt.FlowLayout;
+import java.awt.Insets;
+
+AstCard card = new AstCard("标题");
+JPanel bodyPanel = new JPanel();
+card.setContent(bodyPanel);
+
+JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT));
+header.add(new JLabel("自定义头部"));
+card.setHeader(header);              // 自定义头部占满标题栏区
+JComponent h = card.getHeader();     // -> header
+card.setHeader(null);                // 摘除恢复默认标题栏
+
+card.setBodyPadding(Space.LG);                       // 档位口
+card.setBodyPadding(new Insets(20, 24, 20, 24));     // 逐边口（首选尺寸同源）
+card.setBodyPadding((java.awt.Insets) null);         // 显式转型清除（裸 null 编译歧义）

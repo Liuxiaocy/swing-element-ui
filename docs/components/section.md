@@ -39,3 +39,19 @@ simple.add(new JTable(1, 1));
 本组件是基础层的纯排版骨架。
 
 自检：`java -ea -cp out org.swelement.ui.AstSection`
+
+## 标题与说明写口（W15-T3）
+
+`setTitle(String)` 标题实写重排（null 落空串——AstCard 同口径）；`setDescription(String)`
+说明行写口：非 null 显示说明行（首选高追加说明行高），`null` 隐藏说明行且首选高回落、
+`getDescription()` 读回 null；构造期无说明的 Section 可后补说明（desc 惰性显示通道）。
+
+```java
+import org.swelement.ui.AstSection;
+
+AstSection section = new AstSection("部署检查单", "构建期说明行");
+section.setTitle("部署检查单（已改写）");     // 标题标签实写+重排
+section.setDescription("说明行已改写");       // 说明行可见
+String t = section.getTitle();               // -> "部署检查单（已改写）"
+section.setDescription(null);                // 隐藏说明行，首选高回落
+String d = section.getDescription();         // -> null

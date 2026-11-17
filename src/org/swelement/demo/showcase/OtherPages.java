@@ -130,6 +130,7 @@ import org.swelement.ui.AstRichTooltipManager;
 import org.swelement.ui.AstRow;
 import org.swelement.ui.AstSankey;
 import org.swelement.ui.AstScanField;
+import org.swelement.ui.AstScrollBarUI;
 import org.swelement.ui.AstScatterChart;
 import org.swelement.ui.AstSearchInput;
 import org.swelement.ui.AstSegmented;
@@ -591,6 +592,43 @@ public final class OtherPages {
         wm2.setRotation(-35);
         p.add(row(null, fixed(wm2, 360, 140)));
         p.add(row(null, lbl(AstMessages.get("demo.watermark.hint"))));
+
+        // ---- 可见性与多行（W15-T3）：setWatermarkVisible(false) 整件不绘水印（内容照常
+        //      交互，逐像素等于纯内容）；setText(String...) 多行（多参 \n 连接、单参退化
+        //      兼容）；isPaintingOrigin()=true 使子区脏区提升为整件重绘（滚动容器内水印
+        //      不漂移——坑④，行为钉已入 selfCheck）----
+        final AstCard w15WmHost = new AstCard(AstMessages.get("demo.watermark.w15-host"));
+        JPanel w15WmBody = new JPanel(new GridLayout(2, 1, 0, 4));
+        w15WmBody.setOpaque(false);
+        w15WmBody.add(lbl(AstMessages.get("demo.watermark.w15-line-1")));
+        w15WmBody.add(lbl(AstMessages.get("demo.watermark.w15-line-2")));
+        w15WmHost.setContent(w15WmBody);
+        final AstWatermark wm15 = new AstWatermark(w15WmHost, AstMessages.get("demo.watermark.w15-text"));
+        final boolean[] wm15On = {true};
+        AstButton wm15Vis = new AstButton(AstMessages.get("demo.watermark.w15-toggle"), AstButton.Type.PRIMARY, false);
+        wm15Vis.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                wm15On[0] = !wm15On[0];
+                wm15.setWatermarkVisible(wm15On[0]);   // false：水印不绘（内容照常）
+            }
+        });
+        final boolean[] wm15Two = {false};
+        AstButton wm15Lines = new AstButton(AstMessages.get("demo.watermark.w15-lines"));
+        wm15Lines.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                wm15Two[0] = !wm15Two[0];
+                if (wm15Two[0]) {
+                    wm15.setText(AstMessages.get("demo.watermark.w15-text"),
+                            AstMessages.get("demo.watermark.w15-line-b"));   // 多参：\n 连接两行
+                } else {
+                    wm15.setText(AstMessages.get("demo.watermark.w15-text"));   // 单参退化兼容
+                }
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(
+                AstMessages.getFmt("demo.watermark.w15-tip", String.valueOf(wm15.isPaintingOrigin())),
+                row(null, fixed(wm15, 380, 160), wm15Vis, wm15Lines)
+        ));
         return p;
     }
     /**
@@ -777,7 +815,47 @@ public final class OtherPages {
         delayRow.add(echo);
         p.add(section(AstMessages.get("demo.advint.delay-title"),
                 lbl(AstMessages.get("demo.advint.delay-hint")), delayRow));
+
+        // ---- ⑦ 全局滚动条主题（W15-T5）：installGlobally 置 UIManager「ScrollBarUI」键——
+        //      只对之后新建的 JScrollBar/JScrollPane 生效（既有实例不追溯）；restore 现场
+        //      回退（未安装态幂等 no-op；原值为缺省走 remove 而非 put null）----
+        final JPanel sbHolder = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        sbHolder.setOpaque(false);
+        sbHolder.add(lbl(AstMessages.get("demo.advint.sb-holder-init")));
+        AstButton sbInstall = new AstButton(AstMessages.get("demo.advint.sb-install"), AstButton.Type.PRIMARY, false);
+        sbInstall.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstScrollBarUI.installGlobally();
+                sbHolder.removeAll();
+                sbHolder.add(newScrollBarProbe());   // 安装后新建：滚动条 UI = AstScrollBarUI 细条
+                sbHolder.revalidate();
+                sbHolder.repaint();
+            }
+        });
+        AstButton sbRestore = new AstButton(AstMessages.get("demo.advint.sb-restore"));
+        sbRestore.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstScrollBarUI.restore();
+                sbHolder.removeAll();
+                sbHolder.add(newScrollBarProbe());   // 回退后新建：回到原 UI（如 Metal）
+                sbHolder.revalidate();
+                sbHolder.repaint();
+            }
+        });
+        p.add(section(AstMessages.get("demo.advint.sb-title"),
+                lbl(AstMessages.get("demo.advint.sb-tip")),
+                row(null, sbInstall, sbRestore),
+                sbHolder));
         return p;
+    }
+    /** W15-T5 滚动条探针：多行文本滚动容器（每次调用新建——全局安装只对新建生效）。 */
+    private static JComponent newScrollBarProbe() {
+        javax.swing.JTextArea area = new javax.swing.JTextArea(AstMessages.get("demo.advint.sb-text"));
+        area.setEditable(false);
+        area.setLineWrap(true);
+        javax.swing.JScrollPane pane = new javax.swing.JScrollPane(area);
+        pane.setPreferredSize(new Dimension(320, 120));
+        return pane;
     }
     private static JComponent demoEmpty() {
         JPanel p = vstack();
@@ -924,6 +1002,45 @@ public final class OtherPages {
                 row(null, input, send)
         ));
         p.add(row(null, lbl(AstMessages.get("demo.chatlist.hint"))));
+
+        // ---- 五件（W15-T2）：scrollToBottom 显式贴底（无视 sticky/autoScroll）；setAutoScroll
+        //      贴底跟随开关（默认 true 零变化，距底 40px 阈值带内跟随）；removeLastMessage
+        //      删末条（空表 no-op）；setThinking 独立思考行（不占消息计数）；addLinkListener
+        //      经助手气泡 relay 收**链接文本**。A5 弱引用纪律：link 回调 client property 强持 ----
+        chat.addMessage(AstChatList.Role.ASSISTANT, AstMessages.get("demo.chatlist.w15-link-msg"));
+        final JLabel chatLinkEcho = lbl(AstMessages.get("demo.chatlist.w15-link-echo"));
+        final java.util.function.Consumer<String> onChatLink = new java.util.function.Consumer<String>() {
+            public void accept(String linkText) {
+                chatLinkEcho.setText(AstMessages.getFmt("demo.chatlist.w15-link-hit", linkText));
+            }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        chat.putClientProperty("demo.a5.chatLink", onChatLink);
+        chat.addLinkListener(onChatLink);
+        AstButton chatScroll = new AstButton(AstMessages.get("demo.chatlist.w15-scroll"));
+        chatScroll.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { chat.scrollToBottom(); }
+        });
+        AstButton chatRemove = new AstButton(AstMessages.get("demo.chatlist.w15-remove"));
+        chatRemove.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { chat.removeLastMessage(); }
+        });
+        AstButton chatThink = new AstButton(AstMessages.get("demo.chatlist.w15-thinking"));
+        chatThink.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                chat.setThinking(!chat.isThinking());   // 思考行独立于消息计数
+            }
+        });
+        final javax.swing.JToggleButton chatAuto = new javax.swing.JToggleButton(
+                AstMessages.get("demo.chatlist.w15-auto"), Boolean.valueOf(chat.isAutoScroll()));
+        chatAuto.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                chat.setAutoScroll(chatAuto.isSelected());   // false：贴底带内追加不跟随
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.chatlist.w15-tip"),
+                row(null, chatScroll, chatAuto, chatRemove, chatThink, chatLinkEcho)
+        ));
         return p;
     }
 }

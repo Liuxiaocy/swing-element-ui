@@ -228,6 +228,7 @@ public final class LayoutPages {
         p.add(layoutGridFormSection());
         p.add(layoutListPageSection());
         p.add(layoutSplitContainerSection());
+        p.add(layoutSectionWriteSection());
         return p;
     }
     /** 第①节：原语混排——AstRow(FILL) / AstColumn(FILL_WIDTH) / AstSpace 弹簧 / AstPanel 双模式。 */
@@ -473,9 +474,28 @@ public final class LayoutPages {
         detailCol.add(lbl(AstMessages.get("demo.layout.org-summary")));
         detailCol.add(lbl(AstMessages.get("demo.layout.org-owner")));
         detail.add(detailCol, BorderLayout.NORTH);
-        AstSplit split = new AstSplit(master, detail);
+        final AstSplit split = new AstSplit(master, detail);
         fixed(split, 860, 200);
         s.add(split);
+
+        // ---- 折叠族（W15-T3）：setFirstCollapsed(true) 左栏槽宽归零（再展开回折叠前位置）；
+        //      isCollapsed 读回；setInitialRatio 仅首显生效——本 split 构建期显式设 0.6
+        //      （首显分隔线即 0.6W），既有 setResizeWeight 同步首显比例的耦合不受影响 ----
+        split.setInitialRatio(0.6);   // 构建期设置 = 首显生效（仅改首显、不动 resizeWeight）
+        final JLabel w15SplitEcho = lbl(AstMessages.getFmt("demo.layout.w15-split-echo",
+                Boolean.FALSE, Double.valueOf(split.getInitialRatio())));
+        final boolean[] w15Fold = {false};
+        AstButton w15FoldFirst = new AstButton(AstMessages.get("demo.layout.w15-fold-first"), AstButton.Type.PRIMARY, false);
+        w15FoldFirst.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Fold[0] = !w15Fold[0];
+                split.setFirstCollapsed(w15Fold[0]);   // 折叠左栏（槽宽归零）/ 展开（回折叠前位置）
+                w15SplitEcho.setText(AstMessages.getFmt("demo.layout.w15-split-echo",
+                        Boolean.valueOf(split.isCollapsed()), Double.valueOf(split.getInitialRatio())));
+            }
+        });
+        s.getContentColumn().add(row(null, w15FoldFirst, w15SplitEcho));
+
 
         // AstSplit 竖向分栏 + 权重（批次④）：setOrientation(VERTICAL_SPLIT) 上下布局；
         // setResizeWeight(0.7)——容器尺寸增减时增量空间 70% 分给上栏（默认 0.5 对半，
@@ -492,7 +512,7 @@ public final class LayoutPages {
         s.add(vsplit);
 
         // AstContainer：三 setter 把默认 64/220/48 调成 48/180/40（均高于下限 40/160/32）
-        AstContainer c = new AstContainer(AstContainer.Direction.HORIZONTAL);
+        final AstContainer c = new AstContainer(AstContainer.Direction.HORIZONTAL);
         c.setHeaderHeight(48);
         c.setAsideWidth(180);
         c.setFooterHeight(40);
@@ -510,6 +530,55 @@ public final class LayoutPages {
         c.setFooter(foot);
         fixed(c, 860, 220);
         s.add(c);
+
+        // ---- aside 折叠（W15-T3）：setAsideCollapsed(true) 侧栏槽隐藏、主区吸收其宽；
+        //      恢复复位侧栏宽（180）；isAsideCollapsed 读回 ----
+        final JLabel w15AsideEcho = lbl(AstMessages.getFmt("demo.layout.w15-aside-echo", Boolean.FALSE));
+        final boolean[] w15Aside = {false};
+        AstButton w15AsideBtn = new AstButton(AstMessages.get("demo.layout.w15-aside-collapse"), AstButton.Type.PRIMARY, false);
+        w15AsideBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Aside[0] = !w15Aside[0];
+                c.setAsideCollapsed(w15Aside[0]);
+                w15AsideEcho.setText(AstMessages.getFmt("demo.layout.w15-aside-echo",
+                        Boolean.valueOf(c.isAsideCollapsed())));
+            }
+        });
+        s.getContentColumn().add(row(null, w15AsideBtn, w15AsideEcho));
+        return s;
+    }
+    /**
+     * 第⑤节（W15-T3）：AstSection 写口实景——setTitle/setDescription 运行时改
+     * （标题标签实写重排；说明行 null 隐藏且首选高回落；读回对称）。
+     */
+    private static JComponent layoutSectionWriteSection() {
+        AstSection s = new AstSection(AstMessages.get("demo.layout.s5-title"),
+                AstMessages.get("demo.layout.s5-desc"));
+
+        final AstSection target = new AstSection(AstMessages.get("demo.layout.w15-target-title"),
+                AstMessages.get("demo.layout.w15-target-desc"));
+        target.getContentColumn().add(lbl(AstMessages.get("demo.layout.w15-target-body")));
+        s.getContentColumn().add(target, AstColumn.FILL_WIDTH);
+
+        AstButton w15TitleBtn = new AstButton(AstMessages.get("demo.layout.w15-set-title"), AstButton.Type.PRIMARY, false);
+        w15TitleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                target.setTitle(AstMessages.get("demo.layout.w15-title-new"));   // 标题标签实写+重排
+            }
+        });
+        AstButton w15DescBtn = new AstButton(AstMessages.get("demo.layout.w15-set-desc"));
+        w15DescBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                target.setDescription(AstMessages.get("demo.layout.w15-desc-new"));   // 说明行可见
+            }
+        });
+        AstButton w15DescClear = new AstButton(AstMessages.get("demo.layout.w15-clear-desc"));
+        w15DescClear.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                target.setDescription(null);   // 读回 null + 说明行隐藏 + 首选高回落
+            }
+        });
+        s.getContentColumn().add(row(null, w15TitleBtn, w15DescBtn, w15DescClear));
         return s;
     }
     /** FILL 演示格：浅底居中文本（fillLight 底 / textRegular 字；主题切换随整页重建取新色）。 */

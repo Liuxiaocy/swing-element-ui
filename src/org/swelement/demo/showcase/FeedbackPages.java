@@ -247,7 +247,7 @@ public final class FeedbackPages {
         final AstAlarmPanel panel = new AstAlarmPanel();
         long now = System.currentTimeMillis();
         // 种子报警：未确认 CRITICAL 在前并呼吸；同级时间倒序（新在前）
-        panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, AstMessages.get("demo.alarm.furnace"), now - 3600_000L);
+        final long w15SeedId = panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, AstMessages.get("demo.alarm.furnace"), now - 3600_000L);
         panel.addAlarm(AstAlarmPanel.AlarmLevel.CRITICAL, AstMessages.get("demo.alarm.air"), now - 1200_000L);
         panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, AstMessages.get("demo.alarm.tool-life"), now - 1800_000L);
         panel.addAlarm(AstAlarmPanel.AlarmLevel.INFO, AstMessages.get("demo.alarm.stocked"), now - 600_000L);
@@ -304,6 +304,35 @@ public final class FeedbackPages {
         p.add(row(AstMessages.get("demo.common.ops"), addBtn, removeBtn, ackAllBtn, echo,
                 lbl(AstMessages.get("demo.alarm.row-hint"))));
         p.add(row(null, rowClickEcho));
+        // ---- 读回三件（W15-T1）：getAlarms() 排序视图快照（防御性副本——清外部不伤内部）/
+        //      getAlarm(id) 全字段只读快照（不存在返回 null）/ isAcknowledged(id)
+        //      （不存在返回 false，与 acknowledge/removeAlarm「不存在无操作」同口径）----
+        final JLabel w15AlarmEcho = lbl(AstMessages.get("demo.alarm.w15-idle"));
+        AstButton w15ReadOne = new AstButton(AstMessages.get("demo.alarm.w15-read-one"));
+        w15ReadOne.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                AstAlarmPanel.AlarmInfo info = panel.getAlarm(w15SeedId);
+                w15AlarmEcho.setText(info == null
+                        ? AstMessages.get("demo.alarm.w15-missing")
+                        : AstMessages.getFmt("demo.alarm.w15-one",
+                                Long.valueOf(info.id), info.level, Boolean.valueOf(info.acknowledged)));
+            }
+        });
+        AstButton w15ReadAll = new AstButton(AstMessages.get("demo.alarm.w15-read-all"));
+        w15ReadAll.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                w15AlarmEcho.setText(AstMessages.getFmt("demo.alarm.w15-all",
+                        Integer.valueOf(panel.getAlarms().size())));
+            }
+        });
+        AstButton w15ReadAck = new AstButton(AstMessages.get("demo.alarm.w15-read-ack"));
+        w15ReadAck.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                w15AlarmEcho.setText(AstMessages.getFmt("demo.alarm.w15-ack",
+                        Boolean.valueOf(panel.isAcknowledged(w15SeedId))));
+            }
+        });
+        p.add(row(AstMessages.get("demo.alarm.w15-tip"), w15ReadOne, w15ReadAll, w15ReadAck, w15AlarmEcho));
         return p;
     }
     private static JComponent demoResult() {
@@ -1375,6 +1404,49 @@ public final class FeedbackPages {
                         new Runnable() { public void run() { typeStart[0].run(); } }), echo2)
         ));
         p.add(tp2);
+
+        // ---- stop/finishNow（W15-T2）：stop 中途停——已打文字保留、不触发完成回调；
+        //      finishNow 中途调用立即全文上屏 + 完成回调恰一次（无打印 no-op）；
+        //      complete() 既有语义不变（只切流式态、不停逐字表——坑①行为核验钉同口径）----
+        final AstTypewriter w15Tw = new AstTypewriter();
+        final JLabel w15TwEcho = lbl(AstMessages.get("demo.typewriter.w15-idle"));
+        final Runnable w15TwDone = new Runnable() {
+            public void run() { w15TwEcho.setText(AstMessages.get("demo.typewriter.w15-done")); }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        w15Tw.putClientProperty("demo.a5.typewriter", w15TwDone);
+        w15Tw.addCompletionListener(w15TwDone);
+        final Runnable[] w15TypeStart = new Runnable[1];
+        w15TypeStart[0] = new Runnable() {
+            public void run() {
+                w15TwEcho.setText(AstMessages.get("demo.typewriter.w15-idle"));
+                w15Tw.typeAll(AstMessages.get("demo.typewriter.w15-text"), 80);   // 慢拍留出 stop 窗口
+            }
+        };
+        AstButton w15TwReplay = new AstButton(AstMessages.get("demo.typewriter.w15-replay"), AstButton.Type.PRIMARY, false);
+        w15TwReplay.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { w15TypeStart[0].run(); }
+        });
+        AstButton w15TwStop = new AstButton(AstMessages.get("demo.typewriter.w15-stop"));
+        w15TwStop.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Tw.stop();   // 停表保留已打文字；完成回调不触发
+                w15TwEcho.setText(AstMessages.get("demo.typewriter.w15-stopped"));
+            }
+        });
+        AstButton w15TwFinish = new AstButton(AstMessages.get("demo.typewriter.w15-finish"));
+        w15TwFinish.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Tw.finishNow();   // 立即全文 + 完成回调恰一次
+            }
+        });
+        w15TypeStart[0].run();   // 进页自动跑一次
+        JPanel tp3 = vstack();
+        tp3.add(section(AstMessages.get("demo.typewriter.w15-section"),
+                row(null, fixed(w15Tw, 540, 120)),
+                row(null, w15TwReplay, w15TwStop, w15TwFinish, w15TwEcho)
+        ));
+        p.add(tp3);
         p.add(row(null, lbl(AstMessages.get("demo.typewriter.hint"))));
         return p;
     }
@@ -1456,6 +1528,28 @@ public final class FeedbackPages {
                 stateRow,
                 row(null, simulate, fail, echo)
         ));
+        // ---- 自定义错误文案与 CANCELLED（W15-T4）：两参 setState(ERROR, 文案) 语义 =
+        //      setState + setErrorMessage 按序（同态重设文案仍更新）；setErrorMessage(null)
+        //      显式清除回落 i18n 默认；CANCELLED 态按钮已随上方 State.values() 派生自动出现
+        //      （枚举值 + model.status.cancelled 键即直切——demo 零改动实景，T4 申报口径）----
+        AstButton w15Custom = new AstButton(AstMessages.get("demo.model-status.w15-custom"), AstButton.Type.DANGER, false);
+        w15Custom.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                stopModelStatusWorker();
+                status.setState(AstModelStatus.State.ERROR,
+                        AstMessages.get("demo.model-status.w15-msg"));   // 自定义文案替代默认
+                refresh.run();
+            }
+        });
+        AstButton w15ClearMsg = new AstButton(AstMessages.get("demo.model-status.w15-clear"));
+        w15ClearMsg.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                status.setErrorMessage(null);   // ERROR 态清除：回落 i18n 默认文案
+                refresh.run();
+            }
+        });
+        p.add(row(null, w15Custom, w15ClearMsg,
+                lbl(AstMessages.get("demo.model-status.w15-hint"))));
         p.add(row(null, lbl(AstMessages.get("demo.model-status.hint"))));
         return p;
     }

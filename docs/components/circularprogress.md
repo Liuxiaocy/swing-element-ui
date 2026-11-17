@@ -56,3 +56,20 @@ big.setValue(50);
 颜色取主题 token：弧段 arcInk 派生墨（primary 派生到对轨道 ≥ 3.0:1，WCAG 1.4.11 非文字图形），轨道 `getTrackBg()`（borderLighter 派生墨，对页面底 ≥ 3.0:1）；环弧为非文字图形，豁免 4.5:1 文字对比度断言。
 
 自检：`java -ea -cp out org.swelement.ui.AstCircularProgress`
+
+## 环心文字与状态语义色（W15-T4）
+
+`setShowText(boolean)` / `isShowText()` 环心文字开关（**默认 false 零变化**）；`setStatus(Status)`
+状态语义色（`Status.SUCCESS` / `Status.EXCEPTION` 枚举，语义 token 派生弧色——双主题对
+轨道 ≥3:1，`setStatus(null)` 回落主色派生）；`setFormat(IntFunction<String>)` 文案槽
+（全责，null 回落内建口径）。
+
+```java
+import org.swelement.ui.AstCircularProgress;
+
+AstCircularProgress ring = new AstCircularProgress();
+ring.setValue(62);
+ring.setShowText(true);                              // 环心文字（默认 false 零变化）
+ring.setStatus(AstCircularProgress.Status.SUCCESS);  // 语义绿弧（双主题对轨道 >=3:1）
+ring.setStatus(AstCircularProgress.Status.EXCEPTION);// 语义红弧
+ring.setStatus(null);                                // 回落主色派生

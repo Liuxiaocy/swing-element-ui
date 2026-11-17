@@ -48,3 +48,28 @@ double max = gauge.getMax();          // → 250.0
 | `setLabel(String)` / `getLabel()` | 标签文字 |
 
 自检：`java -ea -cp out org.swelement.ui.AstGauge`
+
+## 表盘尺寸与中心文案（W15-T4）
+
+`setGaugeSize(int, int)` 表盘尺寸便捷口——**等效 `setPreferredSize(new Dimension(w, h))`**
+直写客户属性；坑②行为修正（随 W15 CHANGELOG 声明）：`getPreferredSize()` 现在**尊重
+`isPreferredSizeSet()` 客户属性**——原实现写死 200×180 使客户 setPreferredSize 静默失效；
+未设置仍回退 200×180（零变化），`setPreferredSize(null)` 即天然复位口；w/h 须正否则 IAE。
+文案三件：`setDecimals(int)` 小数位（-1 = auto 内建口径，7/-2 抛 IAE）、`setUnit(String)`
+单位后缀、`setValueFormatter(DoubleFunction<String>)` 自定义格式化（**全责**——设置后
+decimals/unit 不参与，null 回落内建）。
+
+```java
+import org.swelement.ui.AstGauge;
+import java.awt.Dimension;
+
+AstGauge gauge = new AstGauge(30.5, 0, 100);
+gauge.setGaugeSize(300, 260);                       // 等效 setPreferredSize(300×260)
+Dimension d = gauge.getPreferredSize();             // -> 300×260（坑②修正后尊重客户属性）
+gauge.setPreferredSize(null);                       // 复位回落 200×180
+gauge.setDecimals(2);                               // 中心文案 30.50（-1 = auto）
+gauge.setUnit(" km");                               // 30.50 km
+gauge.setValueFormatter(new java.util.function.DoubleFunction<String>() {
+    public String apply(double v) { return "Q" + (int) v; }   // formatter 全责
+});
+gauge.setValueFormatter(null);                      // 回落内建

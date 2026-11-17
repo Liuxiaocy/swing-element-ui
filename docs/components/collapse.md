@@ -102,3 +102,20 @@ c.clearItems();                      // 全清：项面板与间距 strut 一并
 | getOpenIndices | 当前展开的面板索引数组 | — | int[] |
 | addChangeListener / removeChangeListener | 注册 / 注销展开折叠变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；每监听器独立取值索引数组） | Consumer\<int[]\> l | void |
 | setChangeListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener | Consumer\<int[]\> l | void |
+
+## 懒加载单项重测（W15-T1）
+
+`refreshItem(int)` 按**当前内容**现测项高——项高在构造期定格，内容异步装回（如详情懒加载）
+后调用一次即可让项高按新内容增长；与构造同式钳 40px 下限；越界抛 IndexOutOfBoundsException。
+
+```java
+import org.swelement.ui.AstCollapse;
+import javax.swing.JLabel;
+
+AstCollapse collapse = new AstCollapse(false);
+JLabel lazy = new JLabel("占位：内容尚未加载");
+collapse.addItem("懒加载详情", lazy);
+collapse.expand(0);
+
+lazy.setText("装回的真实内容（行甲）");   // 异步取回后改内容
+collapse.refreshItem(0);                  // 重测项高——按新内容增长

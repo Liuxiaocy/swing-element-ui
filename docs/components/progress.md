@@ -47,3 +47,36 @@ progressWithText.setShowText(true);
 | setValue | 设置当前进度 | int v | void |
 | setShowText | 设置是否显示文字 | boolean b | void |
 | addChangeListener | 添加进度变化监听器 | ChangeListener l | void |
+
+## 显式覆盖：色彩 / 描边 / 文案（W15-T4）
+
+四口显式覆盖（默认不调用时主题派生**零变化**）：`setColor(Color)` 单色覆盖、
+`setColorStops(Map<Float,Color>)` 渐变色标（优先级 **stops > color > 主题派生**——渐变最
+具体故最优先）、`setStrokeWidth(int)` 描边宽（默认 6 == 既有写死值）、`setFormat(IntFunction<String>)`
+文案槽（全责，null 回落内建「66%」口径）。显式覆盖**跨主题切换持续优先**（不接管不回落），
+逐级 null 清除回落；单色标/越界偏移/null 色抛 IAE；用户自选色可读性由调用方负责。
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| setColor / getColor | 单色覆盖（null 回落派生；跨主题持续优先） | Color | void / Color |
+| setColorStops / getColorStops | 渐变色标（0.0-1.0 偏移；优先级最高） | Map&lt;Float,Color&gt; | void / 只读视图 |
+| setStrokeWidth / getStrokeWidth | 描边宽（默认 6；0 抛 IAE） | int | void / int |
+| setFormat / getFormat | 文案槽（全责；null 回落内建） | IntFunction&lt;String&gt; | void / IntFunction |
+
+```java
+import org.swelement.ui.AstProgress;
+import java.awt.Color;
+import java.util.TreeMap;
+
+AstProgress bar = new AstProgress(66);
+bar.setShowText(true);
+bar.setStrokeWidth(12);                       // 描边加粗（默认 6）
+bar.setFormat(v -> "DEV-" + v);               // 文案全责（null 回落内建）
+bar.setColor(new Color(0x9B59B6));            // 单色覆盖（跨主题持续优先）
+TreeMap<Float, Color> stops = new TreeMap<Float, Color>();
+stops.put(0.0f, new Color(0xF56C6C));
+stops.put(1.0f, new Color(0x409EFF));
+bar.setColorStops(stops);                     // 渐变优先级最高（stops > color > 派生）
+bar.setColorStops(null);                      // 逐级 null 清除回落
+bar.setColor(null);
+bar.setFormat(null);

@@ -70,3 +70,19 @@ final java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange> onRange 
 };
 label.addRangeClickListener(onRange);   // onRange 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 字体与前景基准（W15-T3）
+
+`setFont(Font)` / `setForeground(Color)` 作基准——原「主题切换强制重置」解除：用户基准
+跨主题切换保留（onThemeUpdated 仅在未设基准时对齐 swing 字体）；`null` 清除回落主题
+token。样式区间（addStyleRange）不受影响，仍按区间覆盖绘制。用户自选色可读性由调用方负责。
+
+```java
+import org.swelement.ui.AstStyledLabel;
+import java.awt.Color;
+import java.awt.Font;
+
+AstStyledLabel label = new AstStyledLabel("富文本标签：字体与前景可作基准");
+label.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 20));      // 基准（首选高随之增长）
+label.setForeground(new Color(0x409EFF));
+label.setForeground(null);                                     // null 清除回落主题

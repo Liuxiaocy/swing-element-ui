@@ -669,6 +669,46 @@ public final class ChartPages {
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.gauge.w10-tip"),
                 row(null, fixed(w10Gauge, 240, 200), w10RangeBtn, w10GaugeEcho)
         ));
+
+        // ---- 尺寸口与格式化（W15-T4）：setGaugeSize 便捷口直写 preferredSize 客户属性
+        //      （坑②行为修正后 getPreferredSize 尊重客户属性——原写死 200×180 使客户
+        //      setPreferredSize 静默失效，修正随 W15 CHANGELOG 声明）；setPreferredSize(null)
+        //      天然复位回落 200×180；setDecimals/setUnit 文案（formatter 全责优先，未设走
+        //      内建）----
+        final AstGauge w15Gauge = new AstGauge(30, 0, 100);
+        final JLabel w15GaugeEcho = lbl(AstMessages.getFmt("demo.gauge.w15-echo",
+                Integer.valueOf(w15Gauge.getPreferredSize().width),
+                Integer.valueOf(w15Gauge.getPreferredSize().height)));
+        AstButton w15SizeBtn = new AstButton(AstMessages.get("demo.gauge.w15-size"), AstButton.Type.PRIMARY, false);
+        w15SizeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Gauge.setGaugeSize(300, 260);   // 等效 setPreferredSize(new Dimension(300,260))
+                w15GaugeEcho.setText(AstMessages.getFmt("demo.gauge.w15-echo",
+                        Integer.valueOf(w15Gauge.getPreferredSize().width),
+                        Integer.valueOf(w15Gauge.getPreferredSize().height)));
+            }
+        });
+        AstButton w15ResetBtn = new AstButton(AstMessages.get("demo.gauge.w15-reset"));
+        w15ResetBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Gauge.setPreferredSize(null);   // 清除客户属性回落 200×180
+                w15GaugeEcho.setText(AstMessages.getFmt("demo.gauge.w15-echo",
+                        Integer.valueOf(w15Gauge.getPreferredSize().width),
+                        Integer.valueOf(w15Gauge.getPreferredSize().height)));
+            }
+        });
+        final boolean[] w15Unit = {false};
+        AstButton w15UnitBtn = new AstButton(AstMessages.get("demo.gauge.w15-unit"));
+        w15UnitBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Unit[0] = !w15Unit[0];
+                w15Gauge.setDecimals(w15Unit[0] ? 2 : -1);   // -1 = auto 内建口径
+                w15Gauge.setUnit(w15Unit[0] ? " km" : null);   // 中心文案 30.00 km / 30
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.gauge.w15-tip"),
+                row(null, w15Gauge, w15SizeBtn, w15ResetBtn, w15UnitBtn, w15GaugeEcho)
+        ));
         p.add(chartCompare("AstGauge", new Supplier<JComponent>() {
             public JComponent get() { return newGauge(); }
         }, 240, 200));
@@ -1109,6 +1149,58 @@ public final class ChartPages {
         p.add(row(null, fixed(gantt, CHART_W, 300)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstGantt", gantt),
                 lbl(AstMessages.get("demo.chart.gantt.hint")), taskEcho));
+
+        // ---- 选择三件+滚动定位+时间范围（W15-T5）：索引 = 行优先展平（-1 清除、越界 IOOBE）；
+        //      选中环 = 条可视矩形外扩 3px focusRing；getBarBounds 组件坐标可视矩形；
+        //      scrollToBar 经 scrollRectToVisible 父链寻视口（本景置于 JScrollPane 内——
+        //      无视口时 no-op）；setTimeRange 显式窗口原样使用（不加派生域 ±5% 边距），
+        //      越界条渲染裁剪 + bounds 钳制；无清除口——重置 = 新实例或重设窗口 ----
+        final AstGantt w15Gantt = newGantt();
+        javax.swing.JScrollPane w15Sp = new javax.swing.JScrollPane(w15Gantt);
+        w15Sp.setPreferredSize(new Dimension(520, 140));
+        final JLabel ganttSelEcho = lbl(AstMessages.get("demo.chart.gantt.w15-none"));
+        AstButton ganttSelect = new AstButton(AstMessages.get("demo.chart.gantt.w15-select"), AstButton.Type.PRIMARY, false);
+        ganttSelect.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Gantt.setSelectedBar(2);   // 行 1 条 0（行优先展平）
+                Rectangle rb = w15Gantt.getBarBounds(2);   // 组件坐标可视矩形
+                ganttSelEcho.setText(AstMessages.getFmt("demo.chart.gantt.w15-sel",
+                        Integer.valueOf(w15Gantt.getSelectedBar()),
+                        Integer.valueOf(rb.x), Integer.valueOf(rb.y),
+                        Integer.valueOf(rb.width), Integer.valueOf(rb.height)));
+            }
+        });
+        AstButton ganttClearSel = new AstButton(AstMessages.get("demo.chart.gantt.w15-clear"));
+        ganttClearSel.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Gantt.clearSelection();   // 环消失、读回 -1
+                ganttSelEcho.setText(AstMessages.get("demo.chart.gantt.w15-none"));
+            }
+        });
+        AstButton ganttScroll = new AstButton(AstMessages.get("demo.chart.gantt.w15-scroll"));
+        ganttScroll.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                w15Gantt.scrollToBar(6);   // 末条（行 5 终检）滚入视口
+            }
+        });
+        final boolean[] ganttNarrow = {false};
+        AstButton ganttRange = new AstButton(AstMessages.get("demo.chart.gantt.w15-range"));
+        ganttRange.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                long t0 = LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault())
+                        .toInstant().toEpochMilli();
+                long H = 3600_000L;
+                ganttNarrow[0] = !ganttNarrow[0];
+                if (ganttNarrow[0]) {
+                    w15Gantt.setTimeRange(t0 + 10 * H, t0 + 18 * H);   // 收窄窗口：越窗部分裁剪
+                } else {
+                    w15Gantt.setTimeRange(t0 + 8 * H, t0 + 34 * H);    // 回全窗（显式重设）
+                }
+            }
+        });
+        p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.chart.gantt.w15-tip"),
+                row(null, w15Sp, ganttSelect, ganttClearSel, ganttScroll, ganttRange, ganttSelEcho)
+        ));
         p.add(chartCompare("AstGantt", new Supplier<JComponent>() {
             public JComponent get() { return newGantt(); }
         }, 440, 240));

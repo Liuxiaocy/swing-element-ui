@@ -124,3 +124,28 @@ final java.util.function.Consumer<Integer> onRow = new java.util.function.Consum
 };
 panel.addRowClickListener(onRow);   // onRow 须保持外部引用（A5 弱引用纪律）
 ```
+
+## 报警读回（W15-T1）
+
+纯读回三件：`getAlarms()` 返回**排序视图行序**的只读快照（未确认在前/等级降序/同级时间
+倒序——与界面行序一致即「读回所见」；防御性副本，清外部不伤内部）；`getAlarm(long)`
+按 id 全字段读回（返回公共只读快照类型 `AlarmInfo`，不存在返回 null）；`isAcknowledged(long)`
+确认态读回（不存在返回 false，与 acknowledge/removeAlarm「不存在 id 无操作」同口径）。
+
+| 方法名 | 说明 | 参数 | 返回值 |
+|--------|------|------|--------|
+| getAlarms | 排序视图快照（防御性副本） | — | List&lt;AlarmInfo&gt; |
+| getAlarm | 按 id 读回（不存在返回 null） | long alarmId | AlarmInfo |
+| isAcknowledged | 确认态读回（不存在返回 false） | long alarmId | boolean |
+
+```java
+import org.swelement.ui.AstAlarmPanel;
+import java.util.List;
+
+AstAlarmPanel panel = new AstAlarmPanel();
+long id = panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, "气压低", System.currentTimeMillis());
+
+AstAlarmPanel.AlarmInfo info = panel.getAlarm(id);      // 全字段只读快照
+boolean acked = panel.isAcknowledged(id);               // 确认前 false
+int total = panel.getAlarms().size();                   // -> 1（排序视图快照）
+AstAlarmPanel.AlarmInfo missing = panel.getAlarm(999);  // -> null（不存在 id）

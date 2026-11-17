@@ -108,3 +108,24 @@ AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f)
 | getIconWidth / getIconHeight | Icon 接口尺寸（= 边长） | — | int |
 | paintIcon | 实例绘制（Icon 接口） | Component c, Graphics g, int x, int y | void |
 | paintIcon | 静态零实例绘制（状态图标传 null 色回落主题语义色） | Graphics2D g, Type t, Color c, int size, float spin | void |
+
+## 跟随主题色（W15-T3）
+
+`setColor(null)` **推翻原 IAE 陷阱**（行为变化，随 W15 CHANGELOG 声明）：null 表示**跟随
+主题**——每次绘制现取主题色（状态图标取语义 token：INFO→getInfo、SUCCESS→getSuccess、
+WARNING→getWarning、ERROR→getDanger；其余取 textRegular），主题切换后下次绘制自动换色；
+`getColor()` 以 null 为「跟随」哨兵。`setThemeColor()` 具名口与 `setColor(null)` **等效**。
+注意两点：①**构造器契约不变**——`new AstIcon(type, null, size)` 仍抛 IAE；②**一参便捷
+构造器是构造时刻主题色快照、不跟随主题**（等价 `new AstIcon(type, 当前主题色, 16)`）——要
+跟随须构造后显式 `setThemeColor()` / `setColor(null)`。
+
+```java
+import org.swelement.ui.AstIcon;
+import java.awt.Color;
+
+AstIcon pinned = new AstIcon(AstIcon.Type.SETTING, Color.RED, 20);
+pinned.setColor(null);        // null 跟随主题（原 IAE 推翻）；getColor() -> null 哨兵
+pinned.setThemeColor();       // 具名口：与 setColor(null) 等效
+
+AstIcon snap = new AstIcon(AstIcon.Type.SETTING);   // 一参便捷构造器：快照主题色、不跟随
+boolean explicitColor = snap.getColor() != null;    // -> true（快照非 null，主题切换不换色）

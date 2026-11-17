@@ -77,3 +77,26 @@ md.setMarkdown(null);                        // 清空：getBlockCount()==0
 - primary 作前景（行内码/链接）经 `ensureContrastMemo` 对所在底派生到 WCAG AA；dark 主题原生达标、逐位不变。
 - 主题热切自动全量重渲（原文重放）；`removeNotify()` 摘除主题监听（出层零开销），重挂即恢复；`dispose()` 终态后重挂不复活。
 - v1 语法子集裁定：不做表格/图片/嵌套列表/HTML/链接点击回调（spec 2026-11-02 AI 组件族）。
+
+## 流式追加与链接回调（W15-T2）
+
+`appendMarkdown(String chunk)` 流式追加（任意线程可调，内部落 EDT）：原文累计整体重解析、
+与已渲染块序列求最长稳定前缀，仅从首个差异块起截断重写——**文档对象不换装**
+（`getStyledDocument()` 引用恒定），已渲染样式/链接属性保留；null/空分片 no-op；
+`getMarkdown()` 返回累计原文。`addLinkListener(Consumer<String>)` 链接点击回调（收**链接
+文本**，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。A5 持有纪律：匿名 lambda 需保持
+外部引用。
+
+```java
+import org.swelement.ui.AstMarkdown;
+import java.util.function.Consumer;
+
+AstMarkdown md = new AstMarkdown();
+md.setMarkdown("# 标题");
+md.appendMarkdown("\n\n- 列表项");            // 增量合入：文档对象身份恒定不重建
+String text = md.getMarkdown();                 // -> "# 标题\n\n- 列表项"（累计原文）
+
+final Consumer<String> onLink = new Consumer<String>() {
+    public void accept(String linkText) { /* 收链接文本（URL 不入模型） */ }
+};
+md.addLinkListener(onLink);                     // onLink 须保持外部引用（A5 弱引用纪律）

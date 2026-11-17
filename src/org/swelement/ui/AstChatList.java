@@ -1629,8 +1629,9 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
 
     /**
      * 自检入口（W15-T2 起含 4 处真窗渲染烟雾 f10-f13——升级为重量级自检，显式退出
-     * 口径同 AstBarcode/AstAffix：探针实证全窗 dispose 后 EDT 在 D3D 管线场景仍不
-     * 自熄，按库内既定口径收口）。
+     * 口径同 AstBarcode/AstQrCode/AstAffix/AstAvatarGroup/AstAnchor 五处先例：探针实证
+     * 全窗 dispose 后 EDT 在 D3D 管线场景仍不自熄，按库内既定口径收口；
+     * W15-T7 修正：原句只列 AstBarcode/AstAffix 两处，实有先例共五处）。
      *
      * @param args 命令行参数（未使用）
      */
