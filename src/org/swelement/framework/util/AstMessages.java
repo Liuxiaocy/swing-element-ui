@@ -3152,7 +3152,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.chart.heatmap.w16-fmt-val", "值 {0}");
         DEFAULTS.put("demo.chart.heatmap.w16-hint", "固定域驱动着色+色条标注同源；formatter 作用 hover tooltip+色条两处");
         DEFAULTS.put("demo.chart.treemap.w16-echo", "当前={0} · 路径={1} · 可上钻={2}");
-        DEFAULTS.put("demo.qrcode.w16-echo", "requiredVersion：url 39B·M=v{0} · SN·H=v{1} · 280B·M={2}（−1=超容量；canEncode 恒按 L 档判定为 true）");
+        DEFAULTS.put("demo.qrcode.w16-echo", "requiredVersion：url 39B·M=v{0} · SN·H=v{1} · 2953B·M={2}（−1=超容量；canEncode 恒按 L 档判定为 true——2953B·L 恰容 v40）");
         DEFAULTS.put("demo.chart.box.w16-from", "fromSamples 换样本组（Tukey+1.5·IQR）");
         DEFAULTS.put("demo.chart.box.w16-echo", "9 样本 → 自动异常点 {0} 个（须尖取栅栏内极值）");
         DEFAULTS.put("demo.chart.box.w16-group", "样本组 W16");

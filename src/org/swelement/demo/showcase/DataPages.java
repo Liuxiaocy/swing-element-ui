@@ -1113,15 +1113,17 @@ public final class DataPages {
         p.add(row(null, cards));
         // ---- 版本容量查询（W16-T4）：requiredVersion(content, ecLevel) EC 入签名——版本
         //      容量依赖纠错档+模式；与 canEncode（恒按最宽 L 档判定）的口径差实景：
-        //      同 280 字节内容 L 档 v11 容得下、M 档超容量 −1 而 canEncode 仍 true。
+        //      同 2953 字节内容（v40-L 满载，自检同款样本）L 档恰容 v40、M 档超容量 −1
+        //      而 canEncode 仍 true——三态对照（W16-T5 评审勘误：原 280B·M 实容 v12
+        //      非 −1，教学意图落空）。
         //      回显值构建期真跑查询（非写死文案） ----
         final String urlContent = "https://mes.example.com/lot/LOT-2609-118";
-        final StringBuilder longContent = new StringBuilder();
-        for (int i = 0; i < 280; i++) longContent.append('a');   // 280 字节纯小写（字节模式）
+        final StringBuilder fullLoad = new StringBuilder();
+        for (int i = 0; i < 2953; i++) fullLoad.append('x');   // 2953 字节纯小写（字节模式·v40-L 满载）
         JLabel verEcho = lbl(AstMessages.getFmt("demo.qrcode.w16-echo",
                 Integer.valueOf(AstQrCode.requiredVersion(urlContent, 1)),          // M
                 Integer.valueOf(AstQrCode.requiredVersion("SN-20261007-001", 3)),   // H
-                Integer.valueOf(AstQrCode.requiredVersion(longContent.toString(), 1)))); // M：280B 超容量 −1
+                Integer.valueOf(AstQrCode.requiredVersion(fullLoad.toString(), 1)))); // M：2953B 超 v40-M → −1
         p.add(row(null, verEcho, lbl(AstMessages.get("demo.qrcode.hint"))));
         return p;
     }

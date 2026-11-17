@@ -627,8 +627,9 @@ public final class ChartPages {
             }
         });
         // 「追加点」（W16-T2 实时流门面）：appendPoint(0, x, y) 走 XYSeries 写入通道并触发
-        // XYChartData 变更通知（tween 入场 + 重绘免手动 fireChanged）；固定种子确定 X 递增
-        final JLabel appendEcho = lbl(AstMessages.getFmt("demo.chart.scatter.w16-append-echo", 0));
+        // XYChartData 变更通知（tween 入场 + 重绘免手动 fireChanged）；固定种子确定 X 递增；
+        // 初值 3 = 系列 A 既有三点（W16-T5 评审勘误：原 0 与实况不符）
+        final JLabel appendEcho = lbl(AstMessages.getFmt("demo.chart.scatter.w16-append-echo", 3));
         final int[] appendSeq = {0};
         final AstButton appendBtn = new AstButton(AstMessages.get("demo.chart.scatter.w16-append"), AstButton.Type.PRIMARY, false);
         appendBtn.addActionListener(new java.awt.event.ActionListener() {
