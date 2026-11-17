@@ -67,6 +67,20 @@ import java.util.Set;
  * 与 I-MR 互斥：子组模式下 setShowMr(true) 抛 IAE（I-MR 与 X̄-R 是两种体系）；
  * setSubgroupSize(0)（默认）回单值 I 模式，渲染与既有逐位一致。σ̂=0（R̄=0）平线：
  * 双图限值塌缩、判异跳过（既有降级口径延伸）。
+ * <p>固定控制限（W16-T3，{@link #setControlLimitsFixed}）：三参精确值（CL/UCL/LCL
+ * 原样生效——非 nice 对齐、非窗口派生）——生效后 I 图控制限不随 appendSample/
+ * setSamples 的滚动窗口 rebuild 重算（「限固定、数据滚动」），{@link #getControlLimits()}
+ * 回传固定值；Nelson/自定义规则/hover 归因的判异 σ 口径改吃反推值 σ=(UCL−CL)/3
+ * （Nelson 依赖 σ̂——fixed 下用反推值保判异管线可用）。仅 I 模式：X̄-R 子组模式调用
+ * IAE（X̄̄/D4·R̄ 另算，不支持 fixed）；fixed 在手时切子组亦 IAE（先
+ * {@link #clearControlLimitsFixed()} 回派生）。反推 σ 非零除非三参相等——σ̂=0 零变异
+ * 降级（判异空）在 fixed 下不适用，三参相等（σ=0）回落既有降级语义；能力摘要 σ̂ 恒
+ * 数据派生（MR̄/d2——固定限是判异口径，不改变过程散布估计）。MR 副图散布口径仍按
+ * 窗口派生（D4·MR̄）——fixed 只固定 I 图三线。{@link #clearControlLimitsFixed()}
+ * 恢复派生通道（rebuild 按窗口重算，零变异降级随之恢复）。
+ * <p>违例快照监听（W16-T3，{@link #addViolationListener}）：appendSample/setSamples
+ * 判异后派发违例索引快照（防御拷贝，与 {@code getViolations()} 同内容；弱引用注册
+ * ——请保持监听器强引用，匿名 lambda 会被 GC 静默失效）。
  * <p>不做（V2+）：Westgard 等其他规则族内建
  * （可经 {@link CustomRule} 自行组合）、每图多规则集、规格线自动绘制。
  */
@@ -126,8 +140,21 @@ public class AstControlChart extends AstChart {
     private int maxSamples = 500;
     /** I-MR 控制限 {CL, UCL, LCL}（样本 ≥2 时非 null）。 */
     private double[] limits;
-    /** σ̂（样本 ≥2 时有效；悬停判异归因用）。 */
+    /**
+     * 判异 σ（样本 ≥2 时有效；Nelson/自定义规则/hover 归因共用口径）：派生通道
+     * I 模式 = MR̄/D2、子组模式 = σ_x̄；fixed 通道 = (UCL−CL)/3 反推（W16-T3）。
+     * 能力摘要 σ̂ 恒数据派生（{@link #getCapabilitySummary}，与本字段解耦——fixed 限
+     * 是判异口径，不改过程散布估计）。
+     */
     private double sigma = Double.NaN;
+    /**
+     * 固定控制限 {CL, UCL, LCL}（W16-T3 {@link #setControlLimitsFixed} 三参精确值；
+     * null = 派生通道——rebuild 按窗口重算 imrLimits）。非 null 时 I 模式 rebuild 以
+     * 本值为限（appendSample/setSamples 滚动窗口不重算限——「限固定、数据滚动」），
+     * 判异 σ = (UCL−CL)/3 反推；子组模式不支持（{@link #setControlLimitsFixed}/
+     * {@link #setSubgroupSize} 双向 IAE）。能力摘要与 MR 副图口径不受影响（恒数据派生）。
+     */
+    private double[] fixedLimits;
     /** 判异点索引（升序；= 启用 Nelson 规则 ∪ 自定义规则违规并集）。 */
     private List<Integer> violations = new ArrayList<Integer>();
     /** 判异规则集（SPC V2 spec §2.2，默认全四；EnumSet 快照语义——setViolationRules 复制入）。 */
@@ -140,6 +167,14 @@ public class AstControlChart extends AstChart {
      * Ruling-1 单源同款纪律）。
      */
     private List<boolean[]> customMarks = new ArrayList<boolean[]>();
+    /**
+     * 违例快照监听注册表（W16-T3 A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后
+     * 静默失效，业务侧须保持强引用）。负载 = 判异点索引快照（升序、防御拷贝——监听器
+     * 可安全持有/变异，不反噬组件判异状态）。派发时机钉在两个数据入口
+     * （{@link #appendSample}/{@link #setSamples} 判异后；空快照亦派发）。
+     */
+    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Integer>>> violationListeners =
+            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Integer>>>();
     /** 规格限 {USL, LSL}（null = 未设，仅作 Cp/Cpk 角标依据，不绘制）。 */
     private double[] specLimits;
     /** 单一系列（折线色经 effectiveColor）。 */
@@ -217,7 +252,8 @@ public class AstControlChart extends AstChart {
      * 子组模式（{@link #setSubgroupSize} ≥2）下样本不足以成一个满组（&lt;n）→
      * IAE 附值（构造期防御，缓存不变）。样本 &lt; 2 时控制限/判异为空（图不画序列）；
      * 零变异平线（σ̂=0 / R̄=0，全等值）为合法输入：判异降级为空、控制限塌缩、
-     * 图退化为 CL 处平线。
+     * 图退化为 CL 处平线。判异后向 {@link #addViolationListener} 注册方派发违例索引
+     * 快照（空快照亦派发；W16-T3）。
      */
     public void setSamples(double[] values) {
         if (values == null) throw new IllegalArgumentException("values cannot be null");
@@ -231,6 +267,7 @@ public class AstControlChart extends AstChart {
                 + ": got " + values.length);
         samples = values.clone();
         rebuild();
+        fireViolationListeners(); // 判异后派发违例快照（W16-T3；注册方为空时零开销）
         repaint();
     }
 
@@ -245,7 +282,10 @@ public class AstControlChart extends AstChart {
      * O(窗口) 可接受）。子组模式（{@link #setSubgroupSize} ≥2）且样本不足以成一个满组
      * （&lt;n）时<b>静默积累不 rebuild</b>——SpcStatistics.xbarChart 对 N&lt;n 抛 IAE 是
      * setSamples 的整批构造期防御语义，append 是运行时逐步累积语义（样本累积、控制限
-     * 保持空、图不画），满组后 rebuild 生效。
+     * 保持空、图不画），满组后 rebuild 生效。控制限已设固定限（
+     * {@link #setControlLimitsFixed}）时超窗滑出只影响数据与判异——限不按新窗口重算
+     * （「限固定、数据滚动」）。判异后向 {@link #addViolationListener} 注册方派发违例
+     * 索引快照（静默积累未判异不派发；空快照亦派发；W16-T3）。
      *
      * @param v 新样本（有限值）
      * @throws IllegalArgumentException v 非有限值（消息附值）
@@ -263,6 +303,7 @@ public class AstControlChart extends AstChart {
         for (int i = 0; i < next.size(); i++) samples[i] = next.get(i);
         if (!isSubgroup() || samples.length >= subgroupSize) {
             rebuild();   // 子组短样本静默积累，满组才 rebuild（见方法注释）
+            fireViolationListeners(); // 判异后派发违例快照（W16-T3；静默积累不派发）
         }
         repaint();
     }
@@ -327,9 +368,62 @@ public class AstControlChart extends AstChart {
     /**
      * 控制限 {CL, UCL, LCL}（样本 &lt; 2 时 null；副本）。I 模式 = I-MR 限；
      * X̄-R 子组模式 = X̄ 图限 {X̄̄, X̄̄+A2·R̄, X̄̄−A2·R̄}（与主图绘制同一来源）。
+     * 固定限（{@link #setControlLimitsFixed}）生效后回传固定值（三参精确、副本）。
      */
     public double[] getControlLimits() {
         return limits == null ? null : limits.clone();
+    }
+
+    /**
+     * 固定控制限（W16-T3）：三参精确值（CL/UCL/LCL 原样生效——非 nice 对齐、非窗口
+     * 派生）。生效后 I 图控制限不随 {@link #appendSample}/{@link #setSamples} 的滚动
+     * 窗口 rebuild 重算（「限固定、数据滚动」——超窗滑出只影响数据与判异，不重算限），
+     * {@link #getControlLimits()} 回传固定值；判异 σ 口径 = (UCL−CL)/3 反推（Nelson、
+     * 自定义规则与 hover 归因同吃——Nelson 依赖 σ̂，fixed 下用反推值保判异管线可用）。
+     * <p>仅 I 模式：X̄-R 子组模式（{@link #setSubgroupSize} ≥2）下调用抛 IAE
+     * （X̄̄/D4·R̄ 另算，不支持 fixed）；对称地，fixed 在手时切子组亦 IAE——先
+     * {@link #clearControlLimitsFixed()}。登记序无关（先限后数据亦合法，样本 ≥2 后
+     * 生效；样本 &lt; 2 时 {@link #getControlLimits()} 仍为 null——图不画序列）。
+     * <p>σ̂=0 零变异降级（判异空）在 fixed 下不适用（反推 σ 非零除非三参相等）：
+     * 平线数据在非退化 fixed 限下判异管线照跑（含自定义规则回调）；三参相等
+     * （σ 反推 = 0）为合法输入，回落既有零变异降级语义（判异空、回调跳过）。
+     * 能力摘要（Cp/Cpk）的 σ̂ 恒数据派生（MR̄/d2）——固定限是判异口径，不改变过程
+     * 散布估计。MR 副图（{@link #setShowMr}）散布口径仍按窗口派生（D4·MR̄）——fixed
+     * 只固定 I 图三线。失败（IAE）不改既有限状态。
+     *
+     * @param cl  中心线（lcl ≤ cl ≤ ucl）
+     * @param ucl 上控制限
+     * @param lcl 下控制限
+     * @throws IllegalArgumentException 子组模式下调用（消息含 I-mode only）；三参含
+     *         非有限值（消息含 must be finite）；不满足 lcl ≤ cl ≤ ucl（消息附值）
+     */
+    public void setControlLimitsFixed(double cl, double ucl, double lcl) {
+        if (isSubgroup())
+            throw new IllegalArgumentException(
+                "setControlLimitsFixed is I-mode only (X-bar/R limits are derived);"
+                + " call setSubgroupSize(0) first: subgroupSize=" + subgroupSize);
+        if (!Double.isFinite(cl) || !Double.isFinite(ucl) || !Double.isFinite(lcl))
+            throw new IllegalArgumentException(
+                "control limits must be finite: cl=" + cl + ", ucl=" + ucl + ", lcl=" + lcl);
+        if (!(lcl <= cl && cl <= ucl))
+            throw new IllegalArgumentException(
+                "control limits must satisfy lcl <= cl <= ucl: cl=" + cl
+                + ", ucl=" + ucl + ", lcl=" + lcl);
+        fixedLimits = new double[]{cl, ucl, lcl};
+        if (samples != null) rebuild(); // 样本就绪即以固定限重算限/判异（滚动语义见 javadoc）
+        repaint();
+    }
+
+    /**
+     * 清除固定控制限（W16-T3）：恢复派生通道——此后 rebuild（含 appendSample/
+     * setSamples 滚动窗口）按窗口重算 {@link #getControlLimits()}（imrLimits / X̄ 限），
+     * 判异 σ 回数据派生口径；零变异 σ̂=0 降级语义随之恢复。未设固定限时静默无操作
+     * （幂等——rebuild 语义不变）。
+     */
+    public void clearControlLimitsFixed() {
+        fixedLimits = null;
+        if (samples != null) rebuild(); // 派生通道恢复：按当前窗口重算限/判异
+        repaint();
     }
 
     /**
@@ -340,6 +434,48 @@ public class AstControlChart extends AstChart {
      */
     public List<Integer> getViolations() {
         return Collections.unmodifiableList(violations);
+    }
+
+    /**
+     * 注册违例快照监听（W16-T3，A5 弱引用多播）：{@link #appendSample}/
+     * {@link #setSamples} 判异后派发当前违例索引快照（升序，与 {@link #getViolations()}
+     * 同内容；防御拷贝——监听器可安全持有/变异，不反噬组件判异状态；空快照亦派发）。
+     * 其余判异重算入口（setViolationRules/setShowMr/add·removeCustomRule/
+     * setSubgroupSize/set·clearControlLimitsFixed/setMaxSamples）不派发——派发时机钉在
+     * 两个数据入口；子组模式短样本静默积累（未判异）不派发，满组 rebuild 判异后派发。
+     * <p><b>弱引用注册</b>：监听器无其他强引用（匿名 lambda/匿名类字面量）会被 GC 后
+     * 静默失效——请业务侧保持引用。单监听器 RuntimeException 隔离留痕（System.err）
+     * 不阻断后续监听器（W13-T1 AstAlert 先例）。
+     *
+     * @param l 监听器（null 抛 IAE——addCloseListener 同款先例）
+     * @throws IllegalArgumentException l 为 null
+     */
+    public void addViolationListener(java.util.function.Consumer<List<Integer>> l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        violationListeners.add(l);
+    }
+
+    /** 注销违例快照监听（未注册时无操作；null 忽略）。 */
+    public void removeViolationListener(java.util.function.Consumer<List<Integer>> l) {
+        violationListeners.remove(l);
+    }
+
+    /**
+     * 违例快照派发（appendSample/setSamples 判异后调用；内部）：快照 = 判异点索引
+     * 防御拷贝（与 {@link #getViolations()} 同内容，注册方为空时零拷贝早退）；
+     * 逐监听器 try/catch 留痕不阻断（W13-T1 先例）。
+     */
+    private void fireViolationListeners() {
+        List<java.util.function.Consumer<List<Integer>>> ls = violationListeners.snapshot();
+        if (ls.isEmpty()) return;
+        List<Integer> snap = new ArrayList<Integer>(violations);
+        for (java.util.function.Consumer<List<Integer>> l : ls) {
+            try {
+                l.accept(snap);
+            } catch (RuntimeException e) {
+                System.err.println("[AstControlChart] violation listener threw: " + e);
+            }
+        }
     }
 
     /**
@@ -399,7 +535,8 @@ public class AstControlChart extends AstChart {
     /**
      * 能力摘要（角标文本）：{@code "σ̂=0.0126 Cp=1.42 Cpk=1.31"} 式
      * （σ̂ 4 位小数、Cp/Cpk 2 位小数）；未设规格限、样本 &lt; 2 或零变异
-     * （σ̂=0，能力指数无定义）返回空串。σ̂ 口径随模式：I 模式 = MR̄/D2
+     * （σ̂=0，能力指数无定义）返回空串。σ̂ 口径随模式且恒数据派生（W16-T3 起与
+     * 判异 σ 显式解耦——固定控制限是判异口径，不改变过程散布估计）：I 模式 = MR̄/D2
      * （SpcStatistics.cp/cpk 同源）；X̄-R 子组模式 = R̄/d2(n)（组内极差法——
      * 子组化数据的标准个体 σ̂ 估计，μ 取 X̄̄；公式同源内联，σ&gt;0 卫兵同款）。
      */
@@ -413,10 +550,11 @@ public class AstControlChart extends AstChart {
             double cpk = Math.min(specLimits[0] - mu, mu - specLimits[1]) / (3 * sd);
             return "σ̂=" + fmt(sd, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
         }
-        if (!(sigma > 0)) return ""; // 零变异：能力指数无定义（sigma 为 rebuild 缓存值）
+        double sd = SpcStatistics.sigmaFromMR(samples); // 能力 σ̂ 恒数据派生（fixed 通道解耦）
+        if (!(sd > 0)) return ""; // 零变异：能力指数无定义
         double cp = SpcStatistics.cp(samples, specLimits[0], specLimits[1]);
         double cpk = SpcStatistics.cpk(samples, specLimits[0], specLimits[1]);
-        return "σ̂=" + fmt(sigma, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
+        return "σ̂=" + fmt(sd, 4) + " Cp=" + fmt(cp, 2) + " Cpk=" + fmt(cpk, 2);
     }
 
     /**
@@ -466,8 +604,10 @@ public class AstControlChart extends AstChart {
      * 以成组（&lt;n）→ IAE 附值（构造期防御）；已设样本且 n 有效时无 IAE。
      * <p>互斥：子组模式下 {@link #setShowMr}(true) 抛 IAE（I-MR 与 X̄-R 是两种
      * 统计体系——MR 是相邻单值差的散布估计、R 是组内极差，同图并存会双口径打架）；
-     * 对称地，showMr=true 时本方法 n≥2 亦抛 IAE。setSubgroupSize(0) 回 I 模式
-     * （重建类目/序列与切换前逐位一致）。
+     * 对称地，showMr=true 时本方法 n≥2 亦抛 IAE。固定控制限（
+     * {@link #setControlLimitsFixed}——仅 I 模式支持）在手时本方法 n≥2 亦抛 IAE
+     * （W16-T3 双向互斥同款口径），先 {@link #clearControlLimitsFixed()} 回派生。
+     * setSubgroupSize(0) 回 I 模式（重建类目/序列与切换前逐位一致）。
      *
      * @param n 子组大小（0 = I 模式；2..10；其余值 → IllegalArgumentException 消息附值）
      */
@@ -478,6 +618,10 @@ public class AstControlChart extends AstChart {
             throw new IllegalArgumentException(
                 "I-MR (setShowMr) and X-bar-R (setSubgroupSize) are exclusive chart families;"
                 + " call setShowMr(false) first: showMr=" + showMr);
+        if (n >= 2 && fixedLimits != null)
+            throw new IllegalArgumentException(
+                "fixed control limits (setControlLimitsFixed) are I-mode only"
+                + " (X-bar/R limits are derived); call clearControlLimitsFixed() first");
         if (n >= 2 && samples != null && samples.length < n)
             throw new IllegalArgumentException("at least " + n
                 + " samples required for subgroup size " + n
@@ -555,10 +699,21 @@ public class AstControlChart extends AstChart {
             count = vals.length;
             seriesName = "X̄";
         } else if (n >= 2) {
-            sigma = SpcStatistics.sigmaFromMR(samples);
-            limits = SpcStatistics.imrLimits(samples);
             mrRanges = SpcStatistics.movingRanges(samples); // MR 副图数据（showMr 时绘制）
-            mrLim = SpcStatistics.mrLimits(samples);
+            mrLim = SpcStatistics.mrLimits(samples); // MR 散布口径恒窗口派生（fixed 不触及）
+            if (fixedLimits != null) {
+                // 固定限通道（W16-T3）：三参精确值原样生效（非 nice 对齐、非派生）——
+                // appendSample/setSamples 滚动窗口不重算限（「限固定、数据滚动」）；
+                // 判异 σ = (UCL−CL)/3 反推（Nelson :607 / 自定义规则 :202 / hover 归因
+                // 同吃——反推 σ 非零除非三参相等，故 σ̂=0 零变异降级在 fixed 下不适用，
+                // 三参相等时 σ=0 回落既有降级语义）。能力 σ̂/MR 口径恒数据派生（解耦）。
+                limits = fixedLimits.clone();
+                sigma = (fixedLimits[1] - fixedLimits[0]) / 3d;
+            } else {
+                // 派生通道（既有口径）：限与判异 σ 均按窗口重算
+                sigma = SpcStatistics.sigmaFromMR(samples);
+                limits = SpcStatistics.imrLimits(samples);
+            }
             vals = samples;
             count = n;
             seriesName = "I";
@@ -2322,6 +2477,264 @@ public class AstControlChart extends AstChart {
                     && Math.abs(lim15[2] - xs15.xbarLCL) < 1e-12
                     : "满组后控制限应就绪（X̄ 口径）, got " + java.util.Arrays.toString(lim15);
             assert chart15.getChartData().getCategories().size() == 1 : "满组后类目应为 1 个子组";
+
+            // ⑮ 固定控制限（W16-T3）：三参精确值通道——限不随 appendSample/setSamples
+            //     rebuild 重算（「限固定、数据滚动」）；σ 判异口径 = (UCL−CL)/3 反推
+            //     （Nelson/自定义/hover 同吃）；仅 I 模式（子组 IAE、fixed 在手切子组亦
+            //     IAE）；clear 恢复派生（rebuild 按窗口重算）；三参相等 σ=0 合法回落降级。
+            //     基线 FIXED_BASE（10 点近 10 稳态）：派生通道 CL=10.04、σ̂≈0.1773
+            //     （3σ̂≈0.532）——与 fixed(10,16,4) 反推 σ=2（3σ=6）判异可区分。
+            AstControlChart chartF = new AstControlChart();
+            chartF.setSize(480, 320);
+            chartF.setSamples(FIXED_BASE);
+            double[] dlimF = SpcStatistics.imrLimits(FIXED_BASE);
+            assert dlimF[1] != 16d : "基线派生限应异于 fixed（否则 fixed 断言失去区分度）";
+            chartF.setControlLimitsFixed(10, 16, 4);
+            double[] gotF = chartF.getControlLimits();
+            assert gotF != null && gotF[0] == 10d && gotF[1] == 16d && gotF[2] == 4d
+                    : "fixed 限应三参精确回传, got " + java.util.Arrays.toString(gotF);
+            assert chartF.getViolations().isEmpty() : "基线在 fixed(10±6) 下应无违例";
+            // appendSample 后限不重算（限固定、数据滚动）——反推 σ 钉前置限值钉：
+            //     13.5 在派生 σ̂（3σ̂≈0.53）下必违例、在反推 σ=2（3σ=6）下不违例
+            chartF.appendSample(13.5);
+            double[] gotF1b = chartF.getControlLimits();
+            assert gotF1b[0] == 10d && gotF1b[1] == 16d && gotF1b[2] == 4d
+                    : "appendSample 后限不得重算（限固定、数据滚动）, got "
+                      + java.util.Arrays.toString(gotF1b);
+            assert chartF.getViolations().isEmpty()
+                    : "fixed 反推 σ=2 下 13.5 不应违例（派生 σ̂≈0.18 会误标——反推口径钉）, got "
+                      + chartF.getViolations();
+            chartF.appendSample(30); // |30−10|=20 > 6 → fixed 下 Nelson R1 检出（出界点钉）
+            assert chartF.getViolations().contains(Integer.valueOf(11))
+                    : "fixed σ=2 下出界点 30（idx11）应被检出, got " + chartF.getViolations();
+            double[] gotF2 = chartF.getControlLimits();
+            assert gotF2[0] == 10d && gotF2[1] == 16d && gotF2[2] == 4d
+                    : "appendSample 后限不得重算（二次复核）, got " + java.util.Arrays.toString(gotF2);
+            double[] dwinF = SpcStatistics.imrLimits(chartF.getSamples());
+            assert Math.abs(dwinF[1] - 16d) > 1e-9 : "滚动窗口派生限应异于 fixed（区分度自检）";
+            // fixed 下 hover 归因同吃反推 σ：13.5（idx10）→ 正常；30（idx11）→ Nelson R1
+            render(chartF);
+            Rectangle plotF = chartF.lastPlotRect();
+            double[] dmF = chartF.domainForTest();
+            LinearScale vsF = tickAlignedScale(dmF[0], dmF[1]);
+            CategoryScale csF = new CategoryScale(12);
+            HoverInfo hF10 = chartF.locateHover(
+                    (int) Math.round(plotF.x + csF.bandCenter(10) * plotF.width),
+                    chartF.plotYForTest(vsF, plotF, 13.5));
+            assert hF10 != null && hF10.category == 10 : "fixed 下 13.5 点应命中 hover";
+            assert tipText(hF10).contains(AstMessages.get("controlchart.normal"))
+                    : "fixed 反推 σ=2 下 13.5 归因应为 正常, got " + tipText(hF10);
+            HoverInfo hF11 = chartF.locateHover(
+                    (int) Math.round(plotF.x + csF.bandCenter(11) * plotF.width),
+                    chartF.plotYForTest(vsF, plotF, 30));
+            assert tipText(hF11).contains("Nelson R1")
+                    : "fixed 下 30 归因应含 Nelson R1, got " + tipText(hF11);
+            // 能力摘要 σ̂ 恒数据派生（fixed 限不改变过程散布口径——判异/能力解耦）
+            chartF.setSpecLimits(12, 8);
+            double[] winF = chartF.getSamples();
+            String expCapF = "σ̂=" + fmt(SpcStatistics.sigmaFromMR(winF), 4)
+                    + " Cp=" + fmt(SpcStatistics.cp(winF, 12, 8), 2)
+                    + " Cpk=" + fmt(SpcStatistics.cpk(winF, 12, 8), 2);
+            assert expCapF.equals(chartF.getCapabilitySummary())
+                    : "能力摘要应按数据派生 σ̂（fixed 解耦）, got " + chartF.getCapabilitySummary();
+            chartF.clearSpecLimits();
+            // clear 恢复派生：限回窗口重算、30（idx11）派生 σ̂ 下仍检出
+            chartF.clearControlLimitsFixed();
+            double[] gotF3 = chartF.getControlLimits();
+            double[] dwinF3 = SpcStatistics.imrLimits(chartF.getSamples());
+            for (int i = 0; i < 3; i++) {
+                assert Math.abs(gotF3[i] - dwinF3[i]) < 1e-12
+                        : "clear 后控制限应恢复派生（按窗口重算）, line " + i;
+            }
+            assert Math.abs(dwinF3[1] - 16d) > 1e-9 : "clear 后派生 UCL 应异于 fixed";
+            assert chartF.getViolations().contains(Integer.valueOf(11))
+                    : "clear 后派生通道应检出 30（idx11）, got " + chartF.getViolations();
+            // IAE 全套（乱序/非有限，消息附值；失败不改限状态——上一步 clear 已回派生）
+            double[] keepF = chartF.getControlLimits();
+            boolean threwF = false;
+            try { chartF.setControlLimitsFixed(10, 4, 16); } // ucl<lcl 乱序
+            catch (IllegalArgumentException e) {
+                threwF = e.getMessage() != null && e.getMessage().contains("lcl <= cl <= ucl");
+            }
+            assert threwF : "ucl<lcl 应抛 IAE 且消息含 lcl <= cl <= ucl";
+            threwF = false;
+            try { chartF.setControlLimitsFixed(16, 10, 4); } // cl>ucl 乱序
+            catch (IllegalArgumentException e) {
+                threwF = e.getMessage() != null && e.getMessage().contains("lcl <= cl <= ucl");
+            }
+            assert threwF : "cl>ucl 应抛 IAE";
+            threwF = false;
+            try { chartF.setControlLimitsFixed(5, 10, 8); } // cl<lcl 乱序
+            catch (IllegalArgumentException e) {
+                threwF = e.getMessage() != null && e.getMessage().contains("lcl <= cl <= ucl");
+            }
+            assert threwF : "cl<lcl 应抛 IAE";
+            threwF = false;
+            try { chartF.setControlLimitsFixed(Double.NaN, 16, 4); }
+            catch (IllegalArgumentException e) {
+                threwF = e.getMessage() != null && e.getMessage().contains("must be finite");
+            }
+            assert threwF : "非有限值应抛 IAE 且消息含 must be finite";
+            assert java.util.Arrays.equals(chartF.getControlLimits(), keepF)
+                    : "IAE 失败不得改限状态";
+            // 三参相等（cl==ucl==lcl）：σ 反推=0 → 判异空（合法语义）——σ=0 降级回落
+            AstControlChart chartEq = new AstControlChart();
+            chartEq.setSize(480, 320);
+            chartEq.setSamples(FIXED_BASE);
+            chartEq.setControlLimitsFixed(10, 10, 10);
+            double[] gotEq = chartEq.getControlLimits();
+            assert gotEq[0] == 10d && gotEq[1] == 10d && gotEq[2] == 10d : "三参相等应原样生效";
+            assert chartEq.getViolations().isEmpty() : "三参相等（σ=0）判异应空（合法降级）";
+            final boolean[] eqCalled = {false};
+            chartEq.addCustomRule(fixedRule("eq-probe", eqCalled, 0));
+            assert !eqCalled[0] : "三参相等（σ=0）自定义回调应被降级跳过";
+            // 零变异平线 + 非退化 fixed：σ̂=0 降级不适用（反推 σ=2>0）——判异管线照跑
+            AstControlChart chartFlat = new AstControlChart();
+            chartFlat.setSize(480, 320);
+            chartFlat.setSamples(new double[]{5, 5, 5, 5, 5});
+            chartFlat.setControlLimitsFixed(5, 11, -1); // σ=(11−5)/3=2
+            final boolean[] flatFxCalled = {false};
+            chartFlat.addCustomRule(fixedRule("flat-probe", flatFxCalled, 1));
+            assert flatFxCalled[0] : "fixed 下平线不应降级（反推 σ=2，自定义回调应被调用）";
+            assert chartFlat.getViolations().equals(java.util.Arrays.asList(1))
+                    : "fixed 平线判异应恰自定义 {1}（Nelson 无贡献——点全等 CL 在限内，"
+                      + "降级未发生）, got " + chartFlat.getViolations();
+            chartFlat.appendSample(20); // |20−5|=15 > 6 → Nelson R1
+            assert chartFlat.getViolations().equals(java.util.Arrays.asList(1, 5))
+                    : "fixed 下平线+出界点应检出 custom {1} ∪ Nelson {5}, got "
+                      + chartFlat.getViolations();
+            // clear 后零变异恢复降级：派生 σ̂=0 → 判异空、回调不再被调用
+            chartFlat.clearControlLimitsFixed();
+            chartFlat.setSamples(new double[]{5, 5, 5, 5, 5});
+            assert chartFlat.getViolations().isEmpty() : "clear 后平线应恢复派生降级（判异空）";
+            flatFxCalled[0] = false;
+            chartFlat.appendSample(5); // 判异跑但 σ̂=0 降级跳过
+            assert !flatFxCalled[0] : "clear 后平线派生降级应恢复（自定义回调跳过）";
+            assert chartFlat.getViolations().isEmpty() : "clear 后平线 append 仍降级空判异";
+            double[] flimF = chartFlat.getControlLimits();
+            assert flimF != null && flimF[0] == 5d && flimF[1] == 5d && flimF[2] == 5d
+                    : "clear 后限应回派生塌缩 {5,5,5}, got " + java.util.Arrays.toString(flimF);
+            // 仅 I 模式：子组模式 setControlLimitsFixed IAE（X̄̄/D4·R̄ 另算不支持 fixed）
+            AstControlChart chartSgF = new AstControlChart();
+            chartSgF.setSize(480, 320);
+            chartSgF.setSamples(SUBGROUPS_5X4);
+            chartSgF.setSubgroupSize(4);
+            double[] limSgF = chartSgF.getControlLimits();
+            threwF = false;
+            try { chartSgF.setControlLimitsFixed(10, 16, 4); }
+            catch (IllegalArgumentException e) {
+                threwF = e.getMessage() != null && e.getMessage().contains("I-mode only");
+            }
+            assert threwF : "子组模式 setControlLimitsFixed 应抛 IAE 且消息含 I-mode only";
+            assert java.util.Arrays.equals(chartSgF.getControlLimits(), limSgF)
+                    : "子组 IAE 后派生限不得变化";
+            // 对称互斥：fixed 在手切子组亦 IAE（指引 clearControlLimitsFixed）
+            AstControlChart chartFxSg = new AstControlChart();
+            chartFxSg.setSize(480, 320);
+            chartFxSg.setSamples(SUBGROUPS_5X4);
+            chartFxSg.setControlLimitsFixed(10, 16, 4);
+            threwF = false;
+            try { chartFxSg.setSubgroupSize(4); }
+            catch (IllegalArgumentException e) {
+                threwF = e.getMessage() != null && e.getMessage().contains("clearControlLimitsFixed");
+            }
+            assert threwF : "fixed 在手 setSubgroupSize(4) 应抛 IAE（指引 clear）";
+            assert chartFxSg.getSubgroupSize() == 0 : "IAE 后模式不得切换";
+            chartFxSg.clearControlLimitsFixed();
+            chartFxSg.setSubgroupSize(4);
+            assert chartFxSg.getSubgroupSize() == 4 : "clear 后切子组应合法";
+            // 登记序无关：fixed 先于数据亦合法（数据到达后生效）；getControlLimits 副本防御
+            AstControlChart chartPre = new AstControlChart();
+            chartPre.setSize(480, 320);
+            chartPre.setControlLimitsFixed(10, 16, 4);
+            assert chartPre.getControlLimits() == null : "无样本时控制限仍为 null（fixed 待数据）";
+            chartPre.setSamples(FIXED_BASE);
+            double[] gotPre = chartPre.getControlLimits();
+            assert gotPre[0] == 10d && gotPre[1] == 16d && gotPre[2] == 4d
+                    : "fixed 先登记、数据后到达应生效, got " + java.util.Arrays.toString(gotPre);
+            gotPre[1] = 999d;
+            assert chartPre.getControlLimits()[1] == 16d : "getControlLimits 应为副本（fixed 通道）";
+
+            // ⑯ 违例快照监听（W16-T3 A5 四件套）：appendSample/setSamples 判异后派发
+            //     违例索引快照（防御拷贝——变异快照不反噬）；null IAE；注册本身不派发；
+            //     remove 后不再派发；单监听器 RuntimeException 隔离留痕不阻断（W13-T1
+            //     先例）；子组静默积累（未判异）不派发、满组 rebuild 判异后派发。
+            AstControlChart chartL = new AstControlChart();
+            chartL.setSize(480, 320);
+            final java.util.List<java.util.List<Integer>> gotSnap =
+                    new ArrayList<java.util.List<Integer>>();
+            final java.util.function.Consumer<java.util.List<Integer>> l1 =
+                    new java.util.function.Consumer<java.util.List<Integer>>() {
+                        public void accept(java.util.List<Integer> snap) {
+                            gotSnap.add(new ArrayList<Integer>(snap));
+                        }
+                    };
+            chartL.addViolationListener(l1);
+            boolean threwL = false;
+            try { chartL.addViolationListener(null); }
+            catch (IllegalArgumentException e) {
+                threwL = e.getMessage() != null
+                        && e.getMessage().contains("listener must not be null");
+            }
+            assert threwL : "addViolationListener(null) 应抛 IAE";
+            assert gotSnap.isEmpty() : "注册本身不应派发";
+            chartL.setSamples(FIXED_BASE); // 判异空——空快照亦派发
+            assert gotSnap.size() == 1 && gotSnap.get(0).isEmpty()
+                    : "setSamples 判异后应派发一次（空快照亦派发）, got " + gotSnap.size();
+            chartL.setSamples(RULE_MIX); // 判异 {0..9}
+            assert gotSnap.size() == 2 : "setSamples 再判异应再派发, got " + gotSnap.size();
+            assert gotSnap.get(1).equals(chartL.getViolations())
+                    : "快照应与 getViolations 同内容, got " + gotSnap.get(1);
+            gotSnap.get(1).clear(); // 防御拷贝钉：变异快照不反噬组件状态
+            assert chartL.getViolations().size() == 10 : "变异派发快照不得影响组件判异状态";
+            chartL.appendSample(40); // 尖峰：派生 σ̂ 下 R1（idx12）
+            assert gotSnap.size() == 3 : "appendSample 判异后应派发, got " + gotSnap.size();
+            assert gotSnap.get(2).contains(Integer.valueOf(12))
+                    : "append 尖峰应入快照, got " + gotSnap.get(2);
+            chartL.removeViolationListener(l1);
+            chartL.appendSample(41);
+            assert gotSnap.size() == 3 : "remove 后不应再派发";
+            // 异常隔离：bad 监听器抛 RuntimeException 不阻断后续监听器（留痕走 System.err）
+            final java.util.List<Integer> gotIso = new ArrayList<Integer>();
+            final java.util.function.Consumer<java.util.List<Integer>> badL =
+                    new java.util.function.Consumer<java.util.List<Integer>>() {
+                        public void accept(java.util.List<Integer> snap) {
+                            throw new RuntimeException("boom");
+                        }
+                    };
+            final java.util.function.Consumer<java.util.List<Integer>> l2 =
+                    new java.util.function.Consumer<java.util.List<Integer>>() {
+                        public void accept(java.util.List<Integer> snap) {
+                            gotIso.addAll(snap);
+                        }
+                    };
+            chartL.addViolationListener(badL);
+            chartL.addViolationListener(l2);
+            chartL.setSamples(MR_SPIKE); // 判异 {5}
+            assert gotIso.equals(java.util.Arrays.asList(5))
+                    : "bad 监听器异常应被隔离（l2 仍收到快照）, got " + gotIso;
+            chartL.removeViolationListener(badL);
+            chartL.removeViolationListener(l2);
+            chartL.setSamples(FIXED_BASE); // 收尾复位（无监听器残留）
+            // 子组模式：静默积累（未判异）不派发；满组 rebuild 判异后派发
+            AstControlChart chartLs = new AstControlChart();
+            chartLs.setSize(480, 320);
+            chartLs.setSubgroupSize(4);
+            final int[] lsFired = {0};
+            final java.util.function.Consumer<java.util.List<Integer>> l3 =
+                    new java.util.function.Consumer<java.util.List<Integer>>() {
+                        public void accept(java.util.List<Integer> snap) {
+                            lsFired[0]++;
+                        }
+                    };
+            chartLs.addViolationListener(l3);
+            chartLs.appendSample(10);
+            chartLs.appendSample(11);
+            assert lsFired[0] == 0 : "子组静默积累（未判异）不应派发";
+            chartLs.appendSample(12);
+            chartLs.appendSample(13); // 满组 → rebuild → 判异 → 派发
+            assert lsFired[0] == 1 : "满组 rebuild 判异后应派发, got " + lsFired[0];
+            chartLs.removeViolationListener(l3);
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
@@ -2389,6 +2802,13 @@ public class AstControlChart extends AstChart {
      * 无违规（纯 UI 形态用例）。
      */
     private static final double[] XBAR_N7 = {0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 10};
+
+    /**
+     * 自检样本 ⑨（W16-T3 固定限用例，10 点近 10 稳态）：派生通道 CL=10.04、MR̄=0.2、
+     * σ̂≈0.1773（3σ̂≈0.532）——与 fixed(10,16,4) 反推 σ=2（3σ=6）两通道判异可区分
+     * （13.5 点：派生 R1 违例 / fixed 不违例；30 点：两通道均 R1）。
+     */
+    private static final double[] FIXED_BASE = {10, 10.2, 9.9, 10.1, 10, 10.2, 9.8, 10.1, 10, 10};
 
     /** 自检辅助：数组拼接（末组不足丢弃用例的 +3 样本构造）。 */
     private static double[] withTail(double[] head, double... tail) {
