@@ -79,8 +79,8 @@ public class AstStatistic extends AstDisplayComponent {
     /** 倒计时剩余值（每拍递减 1；EDT 专用）。 */
     private int countdownRemaining;
     /**
-     * 倒计时节拍（ms；默认 1000 = 每秒递减——spec 口径）。包私有测试缝：
-     * selfCheck 降到 40ms 做真 Timer 短间隔实证（默认值不受影响）。
+     * 倒计时节拍（ms；默认 1000 = 每秒递减——spec 口径）。私有测试缝（仅类内
+     * selfCheck 经 40ms 缝实证倒计时节奏，默认值不受影响）。
      */
     private int countdownTickMs = 1000;
     /** 倒计时结束回调注册表（A5 弱引用——匿名 Runnable 无外部引用会被 GC 后静默失效，请保持引用）。 */

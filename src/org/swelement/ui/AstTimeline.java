@@ -371,7 +371,7 @@ public class AstTimeline extends AstDisplayComponent {
     /**
      * 当前事件项快照（W11 getters；装配序）。防御性副本——外部修改返回列表不影响内部装配。
      *
-     * @return 项列表快照（非 null；构造/setItems 后非空）
+     * @return 项列表快照（非 null；构造非空起步，setItems 可传空表，此时返回空快照）
      */
     public List<Item> getItems() { return new ArrayList<Item>(items); }
 
