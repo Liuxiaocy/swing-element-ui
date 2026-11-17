@@ -19,6 +19,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
 import java.awt.event.InputEvent;
@@ -26,6 +27,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
+import java.awt.geom.RoundRectangle2D;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -70,6 +72,15 @@ import java.util.Map;
  *       键监听，焦点无关——AnimatedPopup Esc 同路径；拖拽期挂/结束摘——宿主 dispose/移出
  *       层级经 removeNotify 收口 + 监听器 !isShowing 自愈双保险，不泄漏）。
  *       <b>默认 false = 零变化</b>（渲染与事件行为与未开启时逐位一致，自检 D1 断言）。</li>
+ *   <li><b>条选择/定位/显式窗口（W15-T5）</b>：{@link #setSelectedBar(int)}（<b>行优先
+ *       展平索引</b>——行 0 的条按行内序在前，随后行 1……空行贡献 0；选中条外扩 3px 绘
+ *       2px {@code focusRing} 圆角环——focus-visible 同视觉语言 AstCascader W3-3b 先例；
+ *       环外缘即选区可见边界，对行底 fillBlank/fillBase ≥3:1 双断言）/{
+ *       @link #clearSelection()}；{@link #scrollToBar(int)} 经 scrollRectToVisible 父链
+ *       寻最近视口滚动（AstAnchor.scrollTo 同式）+ {@link #getBarBounds(int)} 组件坐标
+ *       可视矩形（与绘制单源）；{@link #setTimeRange(long, long)} 显式时间窗口——覆盖
+ *       GanttData 派生域（ChartZoom.setRange 先例：跨数据变更持续），越界条渲染裁剪 +
+ *       bounds 值钳制。</li>
  *   <li><b>边界</b>：缩放平移/依赖箭头仍 V2+（spec §1/§3 范围裁定）。</li>
  * </ul>
  */
@@ -104,6 +115,14 @@ public class AstGantt extends AstDisplayComponent {
     private GanttData data;
     private Long nowLine;
     private final Map<Integer, Category> categories = new LinkedHashMap<Integer, Category>();
+
+    // ---- 条选择（W15-T5）：行优先展平索引；-1 = 无选择（默认，渲染零变化） ----
+    /** 当前选中条（行优先展平索引）；-1 无。 */
+    private int selectedBar = -1;
+
+    // ---- 显式时间窗口（W15-T5）：覆盖 GanttData 派生域；跨 setGanttData 持续 ----
+    private boolean timeRangeSet;
+    private long timeRangeStart, timeRangeEnd;
 
     // ---- 拖拽调度（V2 备案兑现；默认关闭 = 零变化） ----
     /** 端点热区（px）：条两端 8px 内按下 = 单端调整。 */
@@ -215,12 +234,15 @@ public class AstGantt extends AstDisplayComponent {
      *
      * @param d 行 × 条数据；null → IllegalArgumentException（消息附值裁定）。
      *          拖拽进行中换数据 → 拖拽取消还原（行/条索引对新数据失效；不提交不回调）。
+     *          选中条（{@link #setSelectedBar}）仍在新数据条总数内则保留，越出则自动
+     *          清除为 -1（W15-T5：同拖拽取消的索引失效口径）。
      */
     public void setGanttData(GanttData d) {
         if (d == null) throw new IllegalArgumentException("data cannot be null");
         this.data = d;
         cancelDrag();
         cancelHover();
+        if (selectedBar >= 0 && selectedBar >= barTotal()) selectedBar = -1;
         revalidate(); // 行数变化 → preferred 高度变化，容器须重排（AstTable 先例）
         repaint();
     }
@@ -396,6 +418,132 @@ public class AstGantt extends AstDisplayComponent {
         }
     }
 
+    // ==================== 条选择 / 滚动定位 / 显式时间窗口（W15-T5） ====================
+
+    /** 展平条总数（行优先：行 0 的条在前，随后行 1……空行贡献 0）。数据 null → 0。 */
+    private int barTotal() {
+        if (data == null) return 0;
+        int n = 0;
+        for (int r = 0; r < data.getRowCount(); r++) n += data.getBarCount(r);
+        return n;
+    }
+
+    /** 越界校验：负值（-1 语义清除，由调用方先行处理）或 ≥ 总数 → IOOBE 附 idx/total。 */
+    private void checkBarIndex(int idx) {
+        int total = barTotal();
+        if (idx < 0 || idx >= total) {
+            throw new IndexOutOfBoundsException(
+                    "bar index out of bounds: idx=" + idx + " (total=" + total + ")");
+        }
+    }
+
+    /** 展平索引 → {行, 行内条序}；调用方保证已过 {@link #checkBarIndex}。 */
+    private int[] barCell(int idx) {
+        int rest = idx;
+        for (int r = 0; r < data.getRowCount(); r++) {
+            int n = data.getBarCount(r);
+            if (rest < n) return new int[]{r, rest};
+            rest -= n;
+        }
+        throw new IndexOutOfBoundsException(
+                "bar index out of bounds: idx=" + idx + " (total=" + barTotal() + ")");
+    }
+
+    /**
+     * 设置选中条。<b>索引语义（落定）：行优先展平</b>——行 0 的条按行内序在前，随后行 1……
+     * 空行贡献 0（如两行数据「行 0 两条 + 行 1 一条」：0=行 0 条 0、1=行 0 条 1、2=行 1 条 0）。
+     * 选中渲染 = 条可视矩形外扩 3px 绘 2px {@code theme().getFocusRing()} 圆角环
+     * （focus-visible 同视觉语言，AstCascader W3-3b 先例；环外缘即选区可见边界——对行底
+     * fillBlank/fillBase ≥3:1，自检双主题双底断言；环内缘贴条墨不作为对比基准）。
+     * <p>{@code -1} = 清除（等效 {@link #clearSelection()}）；其余负值或 ≥ 条总数
+     * → IndexOutOfBoundsException（消息附 idx/total）。换数据（{@link #setGanttData}）
+     * 后索引越出新总数 → 自动清除。默认 -1 = 无选择（渲染零变化）。</p>
+     *
+     * @param idx 行优先展平条索引；-1 清除
+     * @throws IndexOutOfBoundsException idx 为其余负值或 ≥ 条总数
+     */
+    public void setSelectedBar(int idx) {
+        if (idx == -1) {
+            clearSelection();
+            return;
+        }
+        checkBarIndex(idx);
+        selectedBar = idx;
+        repaint();
+    }
+
+    /**
+     * 当前选中条（行优先展平索引，语义见 {@link #setSelectedBar}）；-1 = 无选择。
+     */
+    public int getSelectedBar() { return selectedBar; }
+
+    /**
+     * 清除选中（{@link #setSelectedBar}(-1) 等效）：复位 -1 并重绘；未选中时为无操作。
+     */
+    public void clearSelection() {
+        if (selectedBar == -1) return;
+        selectedBar = -1;
+        repaint();
+    }
+
+    /**
+     * 条的<b>可视矩形</b>（组件坐标——与绘制同一坐标系；挂于 JScrollPane 时可经
+     * {@code SwingUtilities.convertRectangle} 换视口坐标）。几何与绘制单源（barRect）：
+     * {@link #setTimeRange} 显式窗口下越界条返回<b>裁剪后可视部分</b>（值钳制到绘图区
+     * [labelW, w]）；条完全在窗外 → 空矩形（宽 0）。拖拽预览态不参与（返回数据几何）。
+     *
+     * @param idx 行优先展平条索引
+     * @return 组件坐标矩形；完全越界窗外为空矩形
+     * @throws IndexOutOfBoundsException idx 越界（消息附 idx/total）
+     */
+    public Rectangle getBarBounds(int idx) {
+        checkBarIndex(idx);
+        int[] cell = barCell(idx);
+        int w = getWidth();
+        GanttBar bar = data.getBar(cell[0], cell[1]);
+        return barRect(cell[0], w, labelColumnWidth(w), bar.getStartMs(), bar.getEndMs());
+    }
+
+    /**
+     * 滚动定位使指定条可见：经 {@link JComponent#scrollRectToVisible} 沿父链寻找最近
+     * 滚动容器视口（AstAnchor.scrollTo 同式）做<b>最少滚动量</b>；无视口祖先 → 无操作；
+     * 条完全在 {@link #setTimeRange} 窗外（可视矩形为空）→ 不滚动。越界索引 IOOBE
+     * 同 {@link #getBarBounds(int)}。
+     *
+     * @param idx 行优先展平条索引
+     * @throws IndexOutOfBoundsException idx 越界
+     */
+    public void scrollToBar(int idx) {
+        Rectangle br = getBarBounds(idx);
+        if (br.isEmpty()) return;
+        scrollRectToVisible(br);
+    }
+
+    /**
+     * 设置显式时间窗口 [start, end]（W15-T5）：<b>覆盖</b> GanttData 派生域——时间轴
+     * 刻度、值↔像素映射、拖拽钳制域全部随窗口重算；窗口<b>原样使用</b>（不加派生域的
+     * ±5% 边距）。与派生域的关系（落定）：显式窗口优先且<b>跨 {@link #setGanttData}
+     * 持续</b>（视图级窗口锁定，ChartZoom.setRange 先例——显式范围不随数据变更重置）。
+     * <p>越界条行为（落定）：<b>渲染裁剪 + 值钳制</b>——仅绘制窗口内部分（从绘图区
+     * 左/右缘起/收），条数据不动；{@link #getBarBounds(int)} 返回钳制后的可视矩形，
+     * 完全在窗外 → 空矩形、{@link #scrollToBar(int)} 不滚动。未设置时维持派生域
+     * （全部条极值 ±5% 边距）。</p>
+     *
+     * @param start 窗口起始时刻（ms）
+     * @param end   窗口结束时刻（ms），必须 &gt; start
+     * @throws IllegalArgumentException start &ge; end（消息附两值，GanttBar 构造器先例口径）
+     */
+    public void setTimeRange(long start, long end) {
+        if (start >= end) {
+            throw new IllegalArgumentException(
+                    "timeRange must be start < end: start=" + start + " end=" + end);
+        }
+        timeRangeStart = start;
+        timeRangeEnd = end;
+        timeRangeSet = true;
+        repaint();
+    }
+
     // ==================== 几何（paint/命中/自检共用） ====================
 
     /** 时间轴带高 = caption 字高 + spaceXs（AstLineChart axisInsets 同式）。 */
@@ -426,8 +574,15 @@ public class AstGantt extends AstDisplayComponent {
         return Math.min(LABEL_MAX_W, maxText) + theme().getSpaceXs();
     }
 
-    /** 时间域：全部条极值 ±5% 边距（退化域 ±10%+1 扩张，AstLineChart 同式）。 */
+    /**
+     * 时间域：{@link #setTimeRange} 显式窗口优先（<b>原样使用，不加 ±5% 边距</b>——
+     * 业务要求精确窗口，加边距即失真；W15-T5）；否则全部条极值 ±5% 边距
+     * （退化域 ±10%+1 扩张，AstLineChart 同式）。
+     */
     private double[] domain() {
+        if (timeRangeSet) {
+            return new double[]{(double) timeRangeStart, (double) timeRangeEnd};
+        }
         long tmin = data.getTimeMin(), tmax = data.getTimeMax();
         if (tmax - tmin < 1L) {
             tmin -= Math.abs(tmin) / 10L + 1L;
@@ -477,6 +632,22 @@ public class AstGantt extends AstDisplayComponent {
 
     /** 行 r 顶 y。 */
     private int rowTop(int r) { return bandTop() + r * ROW_H; }
+
+    /**
+     * 条可视矩形（绘制 / {@link #getBarBounds} 单源——裁剪与命中几何同源防漂移，W15-T5）：
+     * 起止像素映射后<b>钳制到绘图区 [labelW, w]</b>（显式窗口的「越界条渲染裁剪 + 值钳制」；
+     * 派生域下映射值天然在区内，钳制为 no-op 零变化）。条完全在窗外（钳后 x2 &lt; x1）→
+     * 空矩形（宽 0，绘制跳过 / bounds 为空）；否则宽 max(1, x2−x1)（退化极窄条与既有
+     * 绘制口径一致）。
+     */
+    private Rectangle barRect(int r, int w, int labelW, long bs, long be) {
+        int x1 = Math.max((int) Math.round(xAt(bs, w, labelW)), labelW);
+        int x2 = Math.min((int) Math.round(xAt(be, w, labelW)), w);
+        int by = rowTop(r) + BAR_V_INSET;
+        int bh = ROW_H - 2 * BAR_V_INSET;
+        if (x2 < x1) return new Rectangle(x1, by, 0, 0);
+        return new Rectangle(x1, by, Math.max(1, x2 - x1), bh);
+    }
 
     // ==================== 绘制 ====================
 
@@ -544,7 +715,8 @@ public class AstGantt extends AstDisplayComponent {
                 g2.drawString(ellipsize(baseFm, s, maxTextW), theme().getSpaceXs() / 2 + 2, baseline);
             }
 
-            // 色块条：类别派生墨；条上 label 省略号（裁剪到条内）
+            // 色块条：类别派生墨；条上 label 省略号（裁剪到条内）；选中条外扩 2px focusRing 环
+            int flat = 0;   // 行优先展平条索引（selectedBar 判定，W15-T5）
             for (int r = 0; r < data.getRowCount(); r++) {
                 for (int b = 0; b < data.getBarCount(r); b++) {
                     GanttBar bar = data.getBar(r, b);
@@ -556,29 +728,37 @@ public class AstGantt extends AstDisplayComponent {
                         bs = dragCurStart;
                         be = dragCurEnd;
                     }
-                    int x1 = (int) Math.round(xAt(bs, w, labelW));
-                    int x2 = (int) Math.round(xAt(be, w, labelW));
-                    int bw = Math.max(1, x2 - x1);
-                    int by = rowTop(r) + BAR_V_INSET;
-                    int bh = ROW_H - 2 * BAR_V_INSET;
-                    g2.setColor(ink);
-                    g2.fillRect(x1, by, bw, bh);
-                    String label = bar.getLabel();
-                    if (label != null && !label.isEmpty() && bw > 2 * BAR_TEXT_PAD + 4) {
-                        Graphics2D g3 = (Graphics2D) g2.create();
-                        try {
-                            g3.clip(new Rectangle2D.Double(x1, by, bw, bh));
-                            g3.setFont(theme().getFontSmall());
-                            FontMetrics sfm = g3.getFontMetrics();
-                            Color textInk = barLabelInk(ink);
-                            g3.setColor(textInk);
-                            String shown = ellipsize(sfm, label, bw - 2 * BAR_TEXT_PAD);
-                            int ty = by + (bh - sfm.getHeight()) / 2 + sfm.getAscent();
-                            g3.drawString(shown, x1 + BAR_TEXT_PAD, ty);
-                        } finally {
-                            g3.dispose();
+                    Rectangle br = barRect(r, w, labelW, bs, be);   // 裁剪/钳制单源（显式窗口）
+                    int x1 = br.x, bw = br.width, by = br.y, bh = br.height;
+                    if (bw > 0) {
+                        g2.setColor(ink);
+                        g2.fillRect(x1, by, bw, bh);
+                        String label = bar.getLabel();
+                        if (label != null && !label.isEmpty() && bw > 2 * BAR_TEXT_PAD + 4) {
+                            Graphics2D g3 = (Graphics2D) g2.create();
+                            try {
+                                g3.clip(new Rectangle2D.Double(x1, by, bw, bh));
+                                g3.setFont(theme().getFontSmall());
+                                FontMetrics sfm = g3.getFontMetrics();
+                                Color textInk = barLabelInk(ink);
+                                g3.setColor(textInk);
+                                String shown = ellipsize(sfm, label, bw - 2 * BAR_TEXT_PAD);
+                                int ty = by + (bh - sfm.getHeight()) / 2 + sfm.getAscent();
+                                g3.drawString(shown, x1 + BAR_TEXT_PAD, ty);
+                            } finally {
+                                g3.dispose();
+                            }
                         }
                     }
+                    // 选中环：条可视矩形外扩 3px 的 2px focusRing 圆角环（focus-visible 同
+                    // 视觉语言；环外缘即选区可见边界——对行底 ≥3:1，自检双主题双底断言）
+                    if (flat == selectedBar && bw > 0) {
+                        g2.setColor(theme().getFocusRing());
+                        g2.setStroke(new BasicStroke(2f));
+                        g2.draw(new RoundRectangle2D.Float(
+                                x1 - 3, by - 3, bw + 6, bh + 6, 6, 6));
+                    }
+                    flat++;
                 }
             }
 
@@ -1115,6 +1295,9 @@ public class AstGantt extends AstDisplayComponent {
                     assertContrast(dg.barLabelInk(ink), ink, "gantt cat" + c + " bar label (dark)", 4.5f);
                 }
                 assertContrast(dg.nowInk(), dfb, "gantt now line (dark) vs fillBlank", 3f);
+                // W15-T5 选中环墨（dark 分支）：对行底双底 ≥3:1（1.4.11，选区可见边界）
+                assertContrast(theme().getFocusRing(), dfb, "gantt selection ring (dark) vs fillBlank", 3f);
+                assertContrast(theme().getFocusRing(), dfbase, "gantt selection ring (dark) vs fillBase", 3f);
                 // 暗色条1 墨迹重抽样（左缘 +2px，行0 中心）
                 java.awt.image.BufferedImage dimg = dg.render();
                 int dlw = dg.labelColumnWidth(W);
@@ -1844,6 +2027,162 @@ public class AstGantt extends AstDisplayComponent {
             }}); } catch (Throwable ignore) { }
         }
         if (a5Err[0] != null) throw new RuntimeException(a5Err[0]);
+
+        // ---- W15-T5：条选择三件（行优先展平索引 / focusRing 选中环像素 / IOOBE）+
+        //      滚动定位两件（组件坐标 bounds / 视口滚动）+ setTimeRange 显式窗口
+        //      （覆盖派生 / 越界条渲染裁剪 + bounds 值钳制 / IAE / 跨 setGanttData 持续）----
+        final Color ringInk = theme().getFocusRing();
+        // 选中环墨 1.4.11：环外缘即选区可见边界——对行底双底（fillBlank / 斑马 fillBase）
+        // ≥3:1；环内缘贴条墨不作为对比基准（指示由外缘承担，AstCascader W3-3b 同视觉语言）
+        assertContrast(ringInk, fb, "gantt selection ring vs fillBlank", 3f);
+        assertContrast(ringInk, fbase, "gantt selection ring vs fillBase", 3f);
+        final AstGantt gs = new AstGantt();
+        gs.setGanttData(freshDragFixture(BASE));
+        gs.setSize(W, HT);
+        assert gs.getSelectedBar() == -1 : "默认无选中";
+        gs.clearSelection();
+        assert gs.getSelectedBar() == -1 : "未选中态 clearSelection 幂等";
+        boolean selThrew = false;
+        try { gs.setSelectedBar(3); }
+        catch (IndexOutOfBoundsException e) { selThrew = e.getMessage().contains("3"); }
+        assert selThrew : "选中越界（idx=total=3）应 IOOBE 附值";
+        selThrew = false;
+        try { gs.setSelectedBar(-2); } catch (IndexOutOfBoundsException e) { selThrew = true; }
+        assert selThrew : "选中负索引（非 -1）应 IOOBE";
+        selThrew = false;
+        AstGantt gEmpty = new AstGantt();   // 无数据：条总数 0 → 任意 idx 越界
+        try { gEmpty.getBarBounds(0); } catch (IndexOutOfBoundsException e) { selThrew = true; }
+        assert selThrew : "getBarBounds 越界应 IOOBE（无数据总数 0）";
+        selThrew = false;
+        try { gEmpty.scrollToBar(0); } catch (IndexOutOfBoundsException e) { selThrew = true; }
+        assert selThrew : "scrollToBar 越界应 IOOBE（无数据总数 0；无视口不掩盖索引校验）";
+        selThrew = false;
+        try { gs.getBarBounds(3); } catch (IndexOutOfBoundsException e) { selThrew = true; }
+        assert selThrew : "getBarBounds 越界应 IOOBE（idx=total=3）";
+        // setSelectedBar(1)：展平 1 = 行 0 条 1（「加工」，行优先展平语义）→ 左缘环
+        assert !pixelClose(g.render().getRGB(expE1 - 3, rowCY0), ringInk, 12)
+                : "选中前环位应为条墨非环墨";
+        gs.setSelectedBar(1);
+        assert gs.getSelectedBar() == 1 : "getSelectedBar 读回";
+        java.awt.image.BufferedImage simg1 = gs.render();
+        assert pixelClose(simg1.getRGB(expE1 - 3, rowCY0), ringInk, 12)
+                : "选中条应绘 focusRing 外扩环, px=" + Integer.toHexString(simg1.getRGB(expE1 - 3, rowCY0));
+        // setSelectedBar(2)：展平 2 = 行 1 条 0（跨行——行优先）→ 行 1 条左缘环
+        gs.setSelectedBar(2);
+        java.awt.image.BufferedImage simg2 = gs.render();
+        assert pixelClose(simg2.getRGB(expS3 - 3, rowCY1), ringInk, 12)
+                : "换选行 1 条环应随动, px=" + Integer.toHexString(simg2.getRGB(expS3 - 3, rowCY1));
+        assert !pixelClose(simg2.getRGB(expE1 - 3, rowCY0), ringInk, 12) : "旧条环应消失（单选）";
+        gs.clearSelection();
+        assert gs.getSelectedBar() == -1 : "clearSelection 清";
+        assert !pixelClose(gs.render().getRGB(expS3 - 3, rowCY1), ringInk, 12) : "清除后环应消失";
+        // 换数据索引维护：同形数据选中保留；越新数据总数自动清除（同拖拽取消索引失效口径）
+        gs.setSelectedBar(2);
+        gs.setGanttData(fix);
+        assert gs.getSelectedBar() == 2 : "同形换数据选中保留";
+        java.util.List<GanttBar> rowOnlyA = new java.util.ArrayList<GanttBar>();
+        rowOnlyA.add(new GanttBar(BASE, BASE + 2 * H, "备料", 1));
+        java.util.List<java.util.List<GanttBar>> rowsOnlyA =
+                new java.util.ArrayList<java.util.List<GanttBar>>();
+        rowsOnlyA.add(rowOnlyA);
+        gs.setGanttData(new GanttData(java.util.Arrays.asList("M1"), rowsOnlyA));
+        assert gs.getSelectedBar() == -1 : "换数据越新条总数应自动清除选中";
+        // getBarBounds（派生域）：组件坐标可视矩形（与 paint 同源 barRect）
+        java.awt.Rectangle bb0 = g.getBarBounds(0);
+        assert bb0.x == expS1 && bb0.x + bb0.width == expE1
+                : "bounds(0) 应为条 1 可视矩形（组件坐标）, got " + bb0 + " exp [" + expS1 + "," + expE1 + "]";
+        assert bb0.y == top + BAR_V_INSET && bb0.height == ROW_H - 2 * BAR_V_INSET : "bounds 行几何";
+        assert g.getBarBounds(2).y == top + ROW_H + BAR_V_INSET : "bounds(2) 行 1（展平行优先）";
+        // scrollToBar（真窗 + JScrollPane 视口）：末条在折叠下方 → 视口下移 + 整条入视口
+        final javax.swing.JFrame[] scFrame = {null};
+        final javax.swing.JScrollPane[] scPane = {null};
+        final AstGantt[] scGantt = {null};
+        final Throwable[] scErr = {null};
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    javax.swing.JFrame f = new javax.swing.JFrame("Gantt scroll SC");
+                    f.getContentPane().setLayout(null);
+                    AstGantt vg = new AstGantt();
+                    vg.setGanttData(freshDragFixture(BASE));
+                    javax.swing.JScrollPane vsp = new javax.swing.JScrollPane(vg);
+                    vsp.setBounds(0, 0, 300, 70);   // 视口 < 行 1 条底 → 末条折叠下方
+                    f.getContentPane().add(vsp);
+                    f.setSize(360, 160);
+                    f.setVisible(true);
+                    scFrame[0] = f;
+                    scPane[0] = vsp;
+                    scGantt[0] = vg;
+                } catch (Throwable t) { scErr[0] = t; }
+            }});
+            for (int i = 0; i < 50 && (scPane[0] == null
+                    || scPane[0].getViewport().getViewRect().height <= 0); i++) {
+                AstChart.pumpEdt(); AstChart.nap(20);
+            }
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    assert scPane[0] != null && scGantt[0] != null : "滚动宿主窗应已建";
+                    java.awt.Rectangle vr0 = scPane[0].getViewport().getViewRect();
+                    assert vr0.height > 0 : "视口应已布局";
+                    assert vr0.y == 0 : "前提：视口初始应在顶, got " + vr0;
+                    java.awt.Rectangle br2 = scGantt[0].getBarBounds(2);
+                    assert br2.y + br2.height > vr0.y + vr0.height
+                            : "前提：末条应在折叠下方, br=" + br2 + " viewRect=" + vr0;
+                    scGantt[0].scrollToBar(2);
+                    java.awt.Rectangle vr1 = scPane[0].getViewport().getViewRect();
+                    assert vr1.y > 0 : "scrollToBar(末条) 视口应下移, got " + vr1;
+                    java.awt.Rectangle inter = vr1.intersection(br2);
+                    assert inter.height == br2.height && inter.width > 0
+                            : "滚动后末条应纵向整条入视口, view=" + vr1 + " br=" + br2;
+                    // 无视口 no-op：裸组件 scrollToBar 不抛（scrollRectToVisible 父链终止）
+                    AstGantt bare = new AstGantt();
+                    bare.setGanttData(freshDragFixture(BASE));
+                    bare.setSize(W, HT);
+                    bare.scrollToBar(1);
+                } catch (Throwable t) { scErr[0] = t; } finally {
+                    if (scFrame[0] != null) scFrame[0].dispose();
+                }
+            }});
+        } catch (Throwable t) { scErr[0] = t; }
+        if (scErr[0] != null) throw new RuntimeException(scErr[0]);
+        // setTimeRange 显式窗口：覆盖派生域（原样无 ±5% 边距）/ 越界条渲染裁剪 +
+        // bounds 值钳制（同源 barRect）/ 完全越界空矩形 / IAE / 跨 setGanttData 持续
+        AstGantt gw = new AstGantt();
+        gw.setGanttData(freshDragFixture(BASE));
+        gw.setSize(W, HT);
+        boolean trThrew = false;
+        try { gw.setTimeRange(BASE + 3 * H, BASE + 3 * H); }
+        catch (IllegalArgumentException e) { trThrew = e.getMessage().contains(String.valueOf(BASE + 3 * H)); }
+        assert trThrew : "start == end 应 IAE 附值";
+        trThrew = false;
+        try { gw.setTimeRange(BASE + 4 * H, BASE + 3 * H); }
+        catch (IllegalArgumentException e) { trThrew = true; }
+        assert trThrew : "start > end 应 IAE";
+        final long wS = BASE + 5 * H / 2, wE = BASE + 11 * H / 2;   // 窗口 [2.5H, 5.5H]
+        gw.setTimeRange(wS, wE);
+        double[] dw = gw.domain();
+        assert Math.round(dw[0]) == wS && Math.round(dw[1]) == wE
+                : "显式窗口应覆盖派生域且原样（无 ±5% 边距）, got "
+                        + Math.round(dw[0]) + "~" + Math.round(dw[1]) + " exp " + wS + "~" + wE;
+        gw.setGanttData(freshDragFixture(BASE));   // 换数据窗口持续（ChartZoom.setRange 先例）
+        dw = gw.domain();
+        assert Math.round(dw[0]) == wS && Math.round(dw[1]) == wE : "显式窗口跨 setGanttData 持续";
+        java.awt.image.BufferedImage wimg = gw.render();
+        final int xEnd3w = (int) Math.round(gw.xAt(BASE + 5 * H, W, labelW));
+        assert xEnd3w < W : "前提：行 1 条终点应映射在窗内（右缘内收）";
+        // 渲染裁剪：行 1 条（[1H,5H]）起点越窗（2.5H）→ 从绘图区左缘起绘，不渗标签列
+        assert pixelClose(wimg.getRGB(labelW + 2, rowCY1), cat3, 10) : "窗口左裁条应从绘图区左缘起绘";
+        assert !pixelClose(wimg.getRGB(labelW - 2, rowCY1), cat3, 10)
+                : "窗口外部分不得渗入标签列, px=" + Integer.toHexString(wimg.getRGB(labelW - 2, rowCY1));
+        // 右缘：行 0 条 2（[2H,6H]）终点越窗（5.5H）→ 绘至绘图区右缘
+        assert pixelClose(wimg.getRGB(W - 2, rowCY0), cat2, 10) : "窗口右裁条应绘至绘图区右缘";
+        // getBarBounds 值钳制（与渲染同源）：左/右裁钳制到 [labelW, w]；完全越界 → 空矩形
+        assert gw.getBarBounds(0).isEmpty() : "完全越界条 bounds 应为空矩形, got " + gw.getBarBounds(0);
+        java.awt.Rectangle wb1 = gw.getBarBounds(1);
+        assert wb1.x == labelW && wb1.x + wb1.width == W : "窗跨条 bounds 应钳制到绘图区, got " + wb1;
+        java.awt.Rectangle wb2 = gw.getBarBounds(2);
+        assert wb2.x == labelW && Math.abs((wb2.x + wb2.width) - xEnd3w) <= 1
+                : "左裁条 bounds 应为可视部分（值钳制）, got " + wb2 + " exp 右缘≈" + xEnd3w;
 
         // ---- W6 批次 B（T3）：任务条点击回调 Robot 钉 ----
         // 正钉（默认 dragEnabled=false）：探针命中条中心左键单击 → 恰派发一次 (行,条)；
