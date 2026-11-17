@@ -44,6 +44,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       重挂（addNotify）或下一分片（append）即恢复——流式态不随出层复位。</li>
  *   <li>完成回调：{@link WeakListenerList} 弱引用注册（离屏组件随 GC 自动出表），
  *       逐监听器异常隔离。</li>
+ *   <li>W15-T2：{@link #stop()} 停 typeAll 逐字打印通道并保留已打文字（文本/流式态
+ *       原样，不触发完成回调）；{@link #finishNow()} 立即完成（全文一次上屏 +
+ *       complete 收口，回调恰一次）；{@code complete()} 语义零变化——只切流式态，
+ *       不停逐字表（坑①核验：stopTypingTimer 注释已随代码修正）。</li>
  * </ul></p>
  */
 public class AstTypewriter extends AstDisplayComponent {
@@ -224,6 +228,8 @@ public class AstTypewriter extends AstDisplayComponent {
 
     /** 逐字打印定时器（typeAll 通道；EDT Timer，dispose/出层停表纪律同光标通道）。 */
     private javax.swing.Timer typingTimer;
+    /** typeAll 待打全文（null = 无进行中的逐字打印；W15-T2 stop/finishNow 的语义源，EDT 写）。 */
+    private String pendingTypeAll;
 
     /**
      * 逐字打印整段文本（2026-11-07 反馈功能③）：清空后按 {@code intervalMs} 间隔
@@ -246,16 +252,18 @@ public class AstTypewriter extends AstDisplayComponent {
         }
     }
 
-    /** typeAll 的 EDT 实现（复用 setText 的重置路径 + 逐字符 Timer）。 */
+    /** typeAll 的 EDT 实现（复用 setText 的重置路径 + 逐字符 Timer；W15-T2：登记待打全文供 stop/finishNow 语义取用）。 */
     private void typeAllOnEdt(String t, int intervalMs) {
         stopTypingTimer();
+        pendingTypeAll = null;
         setTextOnEdt("");         // 复位清空（非流式）——打印从空起步，t 是目标全文
         if (t.isEmpty()) return;  // 空文本：等价 setText("")，无流式无回调
+        pendingTypeAll = t;
         final int[] idx = {0};
         typingTimer = new javax.swing.Timer(intervalMs, new java.awt.event.ActionListener() {
             /** 逐字符步进：每次追加 1 字符（appendOnEdt 进入流式态/起光标），完稿停表 + complete。 */
             public void actionPerformed(java.awt.event.ActionEvent e) {
-                if (isDisposed()) { stopTypingTimer(); return; }   // dispose 终态门
+                if (isDisposed()) { stopTypingTimer(); pendingTypeAll = null; return; }   // dispose 终态门
                 int at = idx[0];
                 if (at < t.length()) {
                     appendOnEdt(String.valueOf(t.charAt(at)));
@@ -263,6 +271,7 @@ public class AstTypewriter extends AstDisplayComponent {
                 }
                 if (idx[0] >= t.length()) {
                     stopTypingTimer();
+                    pendingTypeAll = null;   // 自然完稿：待打全文清空（stop/finishNow 转为 no-op）
                     complete();   // 流式→非流式（停光标 + 触发完成回调）
                 }
             }
@@ -270,12 +279,72 @@ public class AstTypewriter extends AstDisplayComponent {
         typingTimer.start();
     }
 
-    /** 停逐字打印定时器（幂等；typeAll 重入/complete/dispose 路径共用）。 */
+    /**
+     * 停逐字打印定时器（幂等；typeAll 重入/完稿拍/stop/finishNow/出层/dispose 路径
+     * 共用——<b>complete() 不经此</b>：complete 只切流式态，不停逐字表（W15-T2 坑①
+     * 核验：原注释误列 complete 为共用路径，实际调用点无 complete，注释已随代码修正）。
+     */
     private void stopTypingTimer() {
         if (typingTimer != null) {
             typingTimer.stop();
             typingTimer = null;
         }
+    }
+
+    // ==================== W15-T2：stop / finishNow ====================
+
+    /**
+     * 停止逐字打印（W15-T2，任意线程可调）：停 typeAll 通道，<b>保留已打文字</b>——
+     * 文本缓冲与流式态原样（不触发完成回调；如需收口请显式 {@link #complete()}）。
+     * 无进行中逐字打印时 no-op 不炸。对 {@link #append(String)} 分片流式无作用
+     * （append 无自有通道，走 {@link #complete()} 收口）。
+     */
+    public void stop() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            stopOnEdt();
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { stopOnEdt(); }
+            });
+        }
+    }
+
+    /** EDT 上的停止实现：待打全文清空 + 停逐字表（文本与流式态原样）。 */
+    private void stopOnEdt() {
+        pendingTypeAll = null;
+        stopTypingTimer();
+    }
+
+    /**
+     * 立即完成逐字打印（W15-T2，任意线程可调）：停表 + 待打全文一次性上屏 +
+     * {@link #complete()} 收口（打字中途必在流式态 → 迁移非流式 + 完成回调恰一次——
+     * 与「打印完成自动 complete」同语义，只是提前到位）。无进行中逐字打印时 no-op
+     * 不炸不重复回调。
+     */
+    public void finishNow() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            finishNowOnEdt();
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { finishNowOnEdt(); }
+            });
+        }
+    }
+
+    /** EDT 上的立即完成实现：全文直接入缓冲 + 布局失效 + complete 收口。 */
+    private void finishNowOnEdt() {
+        if (pendingTypeAll == null) return;   // 无逐字打印进行中：no-op
+        String full = pendingTypeAll;
+        pendingTypeAll = null;
+        stopTypingTimer();
+        synchronized (bufLock) {
+            buf.setLength(0);
+            buf.append(full);
+        }
+        layoutKey = null;
+        revalidate();
+        repaint();
+        completeOnEdt();   // 流式→非流式迁移 + 完成回调（幂等：非流式时静默）
     }
 
     /**
@@ -831,6 +900,81 @@ public class AstTypewriter extends AstDisplayComponent {
                                 assert t12.isStreaming() && "流式分片".equals(t12.getText())
                                         : "⑫ dispose 后文本追加语义应照常（不抛不失效）";
                                 t12.complete();   // 收尾（幂等；通道本就未运行）
+                            }
+                        });
+                        // ⑬ W15-T2 stop/finishNow：停打字保留已打文字 / 立即完成 + 坑①行为核验
+                        runGroup(failures, "⑬ stop·finishNow", new Runnable() {
+                            public void run() {
+                                final AtomicInteger done13 = new AtomicInteger();
+                                final AstTypewriter t13 = new AstTypewriter();
+                                t13.addCompletionListener(new Runnable() {
+                                    public void run() { done13.incrementAndGet(); }
+                                });
+                                final StringBuilder target13 = new StringBuilder();
+                                for (int i = 0; i < 8; i++) target13.append("0123456789");   // 80 字符
+                                final String full13 = target13.toString();
+                                t13.typeAll(full13, 15);
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() {
+                                        int len = t13.getText().length();
+                                        return len > 0 && len < full13.length();
+                                    }
+                                }, 3000, "⑬ 前提：应打字中途（部分上屏）");
+                                t13.stop();
+                                final int lenAtStop = t13.getText().length();
+                                assert lenAtStop > 0 && lenAtStop < full13.length()
+                                        : "⑬ stop 保留已打文字（部分长度）, got " + lenAtStop;
+                                assert full13.startsWith(t13.getText()) : "⑬ 已打文字应为全文前缀";
+                                final long calm13 = System.currentTimeMillis() + 300;
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() { return System.currentTimeMillis() >= calm13; }
+                                }, 2000, "⑬ stop 后静默窗口");
+                                assert t13.getText().length() == lenAtStop
+                                        : "⑬ stop 后文字不得继续增长, " + lenAtStop + " -> " + t13.getText().length();
+                                assert t13.typingTimer == null : "⑬ stop 应停逐字打印表";
+                                assert done13.get() == 0 : "⑬ stop 不得触发完成回调, got " + done13.get();
+                                // finishNow：新一轮 typeAll 立即完成（全文上屏 + 完成回调恰一次）
+                                t13.typeAll(full13, 15);
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() {
+                                        int len = t13.getText().length();
+                                        return len > 0 && len < full13.length();
+                                    }
+                                }, 3000, "⑬ 前提二：应打字中途");
+                                t13.finishNow();
+                                assert full13.equals(t13.getText())
+                                        : "⑬ finishNow 应全文立即上屏, got len=" + t13.getText().length();
+                                assert !t13.isStreaming() : "⑬ finishNow 后应非流式";
+                                assert done13.get() == 1 : "⑬ finishNow 触发完成回调恰一次, got " + done13.get();
+                                // 无打印进行中 finishNow：no-op 不炸不重复回调
+                                t13.finishNow();
+                                assert done13.get() == 1 && full13.equals(t13.getText()) : "⑬ 无打印 finishNow 应 no-op";
+                                // 坑①行为核验：complete() 不停逐字表（既有语义零变化——注释已随修）
+                                final AstTypewriter t13b = new AstTypewriter();
+                                t13b.typeAll(full13, 15);
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() {
+                                        int len = t13b.getText().length();
+                                        return len > 0 && len < full13.length();
+                                    }
+                                }, 3000, "⑬ 前提三：应打字中途");
+                                t13b.complete();
+                                assert t13b.typingTimer != null && t13b.typingTimer.isRunning()
+                                        : "⑬ 坑①核验：complete 不应停逐字表（语义零变化）";
+                                t13b.stop();   // 收口停表
+                                assert t13b.typingTimer == null : "⑬ stop 收口停表";
+                                // stop 后显式 complete 可收口（回调触发）
+                                t13.typeAll(full13, 15);
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() {
+                                        int len = t13.getText().length();
+                                        return len > 0 && len < full13.length();
+                                    }
+                                }, 3000, "⑬ 前提四：应打字中途");
+                                t13.stop();
+                                t13.complete();
+                                assert done13.get() == 2 && !t13.isStreaming()
+                                        : "⑬ stop 后 complete 应收口（回调第二枪）, got " + done13.get();
                             }
                         });
                     } catch (Throwable t) {

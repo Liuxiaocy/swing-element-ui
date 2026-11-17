@@ -1,9 +1,13 @@
 package org.swelement.ui;
 
+import org.swelement.core.Animator;
+import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
+import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
+import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
@@ -59,6 +63,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       {@link #removeNotify()} 失效布局缓存（停出层重计算）；
  *       {@link #onDispose()} 对仍在流式的内嵌 Typewriter 逐个 complete（停其
  *       光标通道，防共享时钟空转）——B1 侧 dispose 终态门保证不复活。</li>
+ *   <li><b>W15-T2 五件</b>：{@link #scrollToBottom()} 一键贴底（无视 sticky/autoScroll）；
+ *       {@link #setAutoScroll(boolean)} 自动贴底开关（默认 true 零变化；false 后变更
+ *       不跟随，由调用方显式 scrollToBottom 掌控）；{@link #removeMessage(int)} /
+ *       {@link #removeLastMessage()} 删除消息（计数/组件树/布局同步，流式气泡摘除
+ *       即收口内嵌 Typewriter）；{@link #setThinking(boolean)} 思考态指示行（复用
+ *       model.status.thinking 文案、三点弹跳通道，不占消息计数）；
+ *       {@link #addLinkListener(Consumer)} 气泡内链接点击转发列表级回调（内嵌
+ *       AstMarkdown 链接回调经本组件强持有的转发器汇入——A5 弱表四件套）。</li>
  * </ul></p>
  */
 public class AstChatList extends AstDisplayComponent implements Scrollable {
@@ -74,6 +86,16 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     private static final int PREF_RULER_W = 440;
     /** 内容宽下限（px，防御性正值；空流式气泡保底宽 = 2×spaceMd token 派生）。 */
     private static final int CONTENT_MIN_W = 20;
+    /**
+     * 思考点弹跳全周期（ms，W15-T2）。循环类动画为周期（blink/spin/bounce），不是
+     * 过渡时长，不归 animFast/Base/Slow 档（AstLoading.SPIN_CYCLE_MS /
+     * AstTypewriter.CARET_BLINK_CYCLE_MS 同款常量口径）。
+     */
+    private static final int THINKING_CYCLE_MS = 1200;
+    /** 思考点直径（px，W15-T2 视觉常量，同 AstTypewriter.CARET_W 口径）。 */
+    private static final int THINKING_DOT_D = 5;
+    /** 思考点间距（px，W15-T2 视觉常量）。 */
+    private static final int THINKING_DOT_GAP = 5;
 
     /** 消息角色：USER（右侧主色淡底）/ ASSISTANT（左侧 fillBase+描边）。 */
     public enum Role { USER, ASSISTANT }
@@ -105,6 +127,27 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     /** 流式活跃标记：begin→true；end 换装成功→false（连续 begin 只认末气泡活跃）。 */
     private boolean streamingActive;
 
+    // ===== W15-T2：自动贴底开关 / 思考态 / 链接回调 =====
+    /** 自动贴底开关（volatile：任意线程可调；默认 true 零变化）。 */
+    private volatile boolean autoScroll = true;
+    /** 思考态（volatile 任意线程读；EDT 写——切换走 setThinking 的 EDT 分路）。 */
+    private volatile boolean thinking;
+    /** 思考指示内容件（懒建；setThinking(true) 入树 / false 出树；不占消息计数）。 */
+    private ThinkingPane thinkingPane;
+    /** 思考行布局缓存（ensureLayout 计算；thinking=false 时无效值不读）。 */
+    private int thinkingY, thinkingW, thinkingH;
+    /** 思考点弹跳循环通道（共享时钟纪律同 AstTypewriter.caretLoop；removeNotify/onDispose 停表）。 */
+    private final Animator thinkingLoop;
+    /** 思考点弹跳相位 [0,1)（EDT 写，循环回调更新）。 */
+    private float thinkingPhase;
+    /** 链接回调注册表（A5 弱表四件套——W13-T1 AstCheckbox.Group 先例；匿名 lambda 无外部引用会随 GC 静默失效，请保持外部强引用）。 */
+    private final WeakListenerList<java.util.function.Consumer<String>> linkListeners =
+            new WeakListenerList<java.util.function.Consumer<String>>();
+    /** 内嵌 Markdown 链接转发器（本字段强持有 → Markdown 侧弱表不丢；挂接于每个助手气泡换装/创建时）。 */
+    private final java.util.function.Consumer<String> linkRelay = new java.util.function.Consumer<String>() {
+        public void accept(String link) { fireLink(link); }
+    };
+
     // ===== 布局缓存（键 = 宽度@主题名@epoch；epoch 随每次内容变更自增） =====
     /** 布局缓存键；null = 失效待重算。 */
     private String layoutKey;
@@ -120,6 +163,13 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
      */
     public AstChatList() {
         setLayout(null);   // 内容件由自管 doLayout 定位（AstTimeline 同款）
+        thinkingLoop = new Animator(THINKING_CYCLE_MS, Easing::linear, new Animator.Listener() {
+            /** 弹跳循环回调：记录相位并只重绘思考行脏区。 */
+            public void update(float v) {
+                thinkingPhase = v;
+                if (thinkingPane != null) thinkingPane.repaint();
+            }
+        });
     }
 
     // ==================== 公共 API ====================
@@ -185,12 +235,175 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     }
 
     /**
-     * 消息条数（含进行中的流式气泡）。
+     * 消息条数（含进行中的流式气泡；<b>不含</b>思考态指示行——思考是状态非消息，
+     * W15-T2 口径）。
      *
      * @return 条数
      */
     public int getMessageCount() {
         return entries.size();
+    }
+
+    // ==================== W15-T2 五件 ====================
+
+    /**
+     * 一键滚到内容底（W15-T2，任意线程可调）：无视 sticky 判定与
+     * {@link #setAutoScroll(boolean)} 开关的显式贴底——视口滚至内容末像素可见
+     * （滚动经 invokeLater 排在重排布局之后，读到的才是新几何）。空列表为 no-op。
+     */
+    public void scrollToBottom() {
+        onEdt(new Runnable() {
+            public void run() {
+                invalidateLayout();
+                revalidate();
+                repaint();
+                SwingUtilities.invokeLater(new Runnable() {
+                    public void run() {
+                        if (isDisposed()) return;   // 终态门：dispose 后不滚
+                        ensureLayout(Math.max(getWidth(), 1));
+                        if (totalHeight <= 0) return;
+                        scrollRectToVisible(new Rectangle(0, Math.max(0, totalHeight - 1), 1, 1));
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * 自动贴底开关（W15-T2，默认 true 零变化）：true 时贴底带内（阈值
+     * {@code STICKY_SCROLL_PX}）的追加/流式/删除变更跟随滚动；false 后一切变更
+     * 不自动滚动（阅读保护），由调用方显式 {@link #scrollToBottom()} 掌控。
+     *
+     * @param b true 开启自动贴底
+     */
+    public void setAutoScroll(boolean b) { autoScroll = b; }
+
+    /**
+     * 读回自动贴底开关（默认 true）。
+     *
+     * @return true 自动贴底
+     */
+    public boolean isAutoScroll() { return autoScroll; }
+
+    /**
+     * 删除指定位置消息（W15-T2，任意线程可调；非 EDT 内部 invokeLater 落 EDT）：
+     * 计数/组件树/布局缓存同步；被删条目为流式气泡时先 complete 收口内嵌
+     * Typewriter（dispose 纪律同款）；摘除活跃流式末气泡时流式标记复位。
+     *
+     * @param index 消息下标（[0, getMessageCount())）
+     * @throws IllegalArgumentException 越界（EDT 同步路径可捕获；非 EDT 路径异常
+     *                                  经 EDT 未捕获处理器，建议先读计数校验）
+     */
+    public void removeMessage(final int index) {
+        onEdt(new Runnable() {
+            public void run() { removeMessageOnEdt(index); }
+        });
+    }
+
+    /**
+     * 删除末位消息（W15-T2，任意线程可调）：{@code removeMessage(getMessageCount()-1)}
+     * 便捷口；空列表为 no-op 不炸。
+     */
+    public void removeLastMessage() {
+        onEdt(new Runnable() {
+            public void run() {
+                if (!entries.isEmpty()) removeMessageOnEdt(entries.size() - 1);
+            }
+        });
+    }
+
+    /**
+     * EDT 上的删除实现：贴底判定 → 摘表摘树 → 流式收口 → 失效重排 + 贴底滚。
+     *
+     * @param index 消息下标（已验非越界）
+     */
+    private void removeMessageOnEdt(int index) {
+        if (index < 0 || index >= entries.size()) {
+            throw new IllegalArgumentException("index out of range: " + index);
+        }
+        boolean sticky = isViewportNearBottom();
+        Entry e = entries.remove(index);
+        if (e.content instanceof AstTypewriter) {
+            ((AstTypewriter) e.content).complete();   // 停光标/触发完成回调（onDispose 同款收口）
+        }
+        remove(e.content);
+        if (index == entries.size() && streamingActive) streamingActive = false;   // 摘的是活跃流式末气泡
+        epoch++;
+        relayoutAndMaybeScroll(sticky);
+    }
+
+    /**
+     * 思考态开关（W15-T2，任意线程可调）：true 时列表末尾显示 ASSISTANT 风格思考
+     * 指示行（「思考中…」文案复用 model.status.thinking 键 + 三点弹跳通道）；false
+     * 摘除。幂等（同态重入 no-op）；指示行不占 {@link #getMessageCount()} 计数；
+     * 贴底带内切换跟随滚动。
+     *
+     * @param on true 显示思考指示行
+     */
+    public void setThinking(final boolean on) {
+        onEdt(new Runnable() {
+            public void run() { setThinkingOnEdt(on); }
+        });
+    }
+
+    /**
+     * 读回思考态。
+     *
+     * @return true 思考指示行显示中
+     */
+    public boolean isThinking() { return thinking; }
+
+    /** EDT 上的思考态切换实现（幂等）：入/出树 + 弹跳通道起停 + 失效重排 + 贴底滚。 */
+    private void setThinkingOnEdt(boolean on) {
+        if (thinking == on) return;   // 幂等
+        boolean sticky = isViewportNearBottom();
+        thinking = on;
+        if (on) {
+            if (thinkingPane == null) thinkingPane = new ThinkingPane();
+            add(thinkingPane);
+            startThinkingLoop();
+        } else {
+            if (thinkingPane != null) remove(thinkingPane);
+            stopThinkingLoop();
+        }
+        epoch++;
+        relayoutAndMaybeScroll(sticky);
+    }
+
+    /**
+     * 注册链接点击回调（W15-T2）：助手气泡内（AstMarkdown 渲染）链接被点击时回喂
+     * <b>链接文本</b>（{@code [text](url)} 的 text；USER 纯文本气泡与流式中
+     * Typewriter 无链接语义）。回调在 EDT 派发。
+     * <p>弱引用持有（A5 口径——匿名 lambda 无外部引用会随 GC 静默失效，请保持外部
+     * 强引用）；单监听器异常逐个隔离留痕（ThemeManager/AstCheckbox.Group 先例）；
+     * null 抛 IllegalArgumentException。</p>
+     *
+     * @param listener 回调（收链接文本）
+     * @throws IllegalArgumentException listener 为 null
+     */
+    public void addLinkListener(java.util.function.Consumer<String> listener) {
+        if (listener == null) throw new IllegalArgumentException("listener must not be null");
+        linkListeners.add(listener);
+    }
+
+    /**
+     * 摘除链接点击回调。null/未注册为无操作。
+     *
+     * @param listener 要摘除的回调
+     */
+    public void removeLinkListener(java.util.function.Consumer<String> listener) {
+        linkListeners.remove(listener);
+    }
+
+    /** 链接回调广播（快照多播 + 逐监听器异常隔离留痕——W13-T1 先例）。 */
+    private void fireLink(String link) {
+        for (java.util.function.Consumer<String> l : linkListeners.snapshot()) {
+            try {
+                l.accept(link);
+            } catch (RuntimeException e) {
+                System.err.println("[AstChatList] link listener " + l.getClass().getName() + " threw: " + e);
+            }
+        }
     }
 
     /** EDT 分路：EDT 直行，否则 invokeLater（族内统一线程纪律）。 */
@@ -218,6 +431,7 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         } else {
             AstMarkdown md = new AstMarkdown();
             md.setMarkdown(t);
+            md.addLinkListener(linkRelay);   // W15-T2：气泡链接 → 列表级回调（relay 由本组件强持有）
             content = md;
             naturalW = md.getPreferredSize().width;   // 未定宽口径一次性快照（防定宽后回粘）
         }
@@ -265,6 +479,7 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         tw.complete();   // 停光标通道 + 触发其完成回调（B1 语义；随后摘除亦触发 removeNotify）
         AstMarkdown md = new AstMarkdown();
         md.setMarkdown(text);
+        md.addLinkListener(linkRelay);   // W15-T2：换装即挂转发（流式产出的链接同样可达列表回调）
         remove(tw);
         add(md);
         last.content = md;
@@ -352,7 +567,18 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
             bubbleY[i] = y;
             y += bubbleH[i] + rowGap();
         }
-        totalHeight = n == 0 ? 0 : y - rowGap() + in.bottom;
+        // W15-T2：思考指示行（消息计数外，末尾附加一行 ASSISTANT 风格小气泡）
+        if (thinking) {
+            FontMetrics tfm = getFontMetrics(theme().getFontBase());
+            int dotsW = 3 * THINKING_DOT_D + 2 * THINKING_DOT_GAP;
+            int contentW = Math.max(CONTENT_MIN_W,
+                    tfm.stringWidth(AstMessages.get("model.status.thinking")) + theme().getSpaceSm() + dotsW);
+            thinkingW = Math.min(cap, contentW + 2 * pad);
+            thinkingH = tfm.getHeight() + 2 * pad;
+            thinkingY = y;
+            y += thinkingH + rowGap();
+        }
+        totalHeight = (n == 0 && !thinking) ? 0 : y - rowGap() + in.bottom;
         layoutKey = key;
     }
 
@@ -431,7 +657,8 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     }
 
     /**
-     * 定位内容件（ensureLayout 已算得气泡几何；内容件 = 气泡四向内缩 pad）。
+     * 定位内容件（ensureLayout 已算得气泡几何；内容件 = 气泡四向内缩 pad；
+     * W15-T2：思考态追加定位思考行内容件）。
      */
     @Override
     public void doLayout() {
@@ -442,6 +669,12 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         for (int i = 0; i < entries.size(); i++) {
             entries.get(i).content.setBounds(bubbleX[i] + pad, bubbleY[i] + pad,
                     bubbleW[i] - 2 * pad, bubbleH[i] - 2 * pad);
+        }
+        if (thinking && thinkingPane != null) {
+            Insets in = getInsets();
+            thinkingPane.setBounds(in.left + pad, thinkingY + pad,
+                    Math.max(CONTENT_MIN_W, thinkingW - 2 * pad),
+                    Math.max(CONTENT_MIN_W, thinkingH - 2 * pad));
         }
     }
 
@@ -489,6 +722,17 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
                 drawRoundRect(g2, bubbleX[i], bubbleY[i], bubbleW[i] - 1, bubbleH[i] - 1, r);
             }
         }
+        // W15-T2：思考指示气泡（ASSISTANT 同式：fillBase 底 + borderBase 描边）
+        if (thinking) {
+            assertContrast(theme().getTextPrimary(), theme().getFillBase(),
+                    "AstChatList 思考态 on fillBase 气泡底");
+            Insets tin = getInsets();
+            g2.setColor(theme().getFillBase());
+            fillRoundRect(g2, tin.left, thinkingY, thinkingW, thinkingH, r);
+            g2.setColor(theme().getBorderBase());
+            g2.setStroke(new BasicStroke(1f));
+            drawRoundRect(g2, tin.left, thinkingY, thinkingW - 1, thinkingH - 1, r);
+        }
         g2.dispose();
     }
 
@@ -521,8 +765,9 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     }
 
     /**
-     * 变更后的公共收尾：失效缓存 + 重排重绘 + 视口贴底时跟随滚到末气泡
-     * （滚动经 invokeLater 排在 revalidate 排定的布局之后，读到的才是新几何）。
+     * 变更后的公共收尾：失效缓存 + 重排重绘 + 视口贴底且自动贴底开时跟随滚到末气泡
+     * （滚动经 invokeLater 排在 revalidate 排定的布局之后，读到的才是新几何；
+     * W15-T2：autoScroll=false 时变更一律不跟随——显式 {@link #scrollToBottom()} 不受限）。
      *
      * @param sticky 变更前抓取的贴底判定
      */
@@ -530,7 +775,7 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         invalidateLayout();
         revalidate();
         repaint();
-        if (sticky) {
+        if (sticky && autoScroll) {
             SwingUtilities.invokeLater(new Runnable() {
                 public void run() {
                     if (!isDisposed()) scrollLastBubbleVisible();   // 终态门：dispose 后不滚
@@ -542,25 +787,50 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     // ==================== 生命周期 ====================
 
     /**
-     * 出显示层级：失效布局缓存（停出层重计算）。流式语义不随出层复位——
-     * 分片到达即恢复（B1 同款口径）。
+     * 加入显示层级：思考态下即时重启弹跳通道（removeNotify 停表后重挂即恢复——
+     * AstTypewriter.addNotify 重挂恢复光标同款口径）。
+     */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        startThinkingLoop();
+    }
+
+    /**
+     * 出显示层级：失效布局缓存（停出层重计算）+ 停思考弹跳通道（直持 Animator
+     * 出层停表纪律）。流式语义不随出层复位——分片到达即恢复（B1 同款口径）。
      */
     @Override
     public void removeNotify() {
         invalidateLayout();
+        stopThinkingLoop();
         super.removeNotify();
     }
 
     /**
      * 显式销毁钩：对仍在流式的内嵌 Typewriter 逐个 complete——停其光标闪烁通道
-     * （共享时钟不得空转；B1 侧 dispose 终态门保证后续分片不复活）。
+     * （共享时钟不得空转；B1 侧 dispose 终态门保证后续分片不复活）；
+     * W15-T2：一并停思考弹跳通道。
      */
     @Override
     protected void onDispose() {
         for (Entry e : entries) {
             if (e.content instanceof AstTypewriter) ((AstTypewriter) e.content).complete();
         }
+        stopThinkingLoop();
         super.onDispose();
+    }
+
+    /** 起思考弹跳通道（思考态 + 动画启用 + 未在跑；dispose 终态门——AstTypewriter.startCaretLoop 同式）。 */
+    private void startThinkingLoop() {
+        if (!isDisposed() && thinking && Animator.isAnimationsEnabled() && !thinkingLoop.isRunning()) {
+            thinkingLoop.goLoop(THINKING_CYCLE_MS);
+        }
+    }
+
+    /** 停思考弹跳通道（幂等）。 */
+    private void stopThinkingLoop() {
+        if (thinkingLoop.isRunning()) thinkingLoop.stop();
     }
 
     /**
@@ -656,6 +926,51 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         }
     }
 
+    /**
+     * 思考态指示内容件（W15-T2）：透明底（fillBase 气泡透出）+「思考中…」文案
+     * （复用 {@code model.status.thinking} 资源键——B4 AstModelStatus 同源）+ 三点
+     * 弹跳（thinkingLoop 相位驱动，动画禁用时三点常显——AstTypewriter 光标常显口径）。
+     */
+    private final class ThinkingPane extends JComponent {
+        /** 构造（透明底 + 手型不设——纯指示行无交互）。 */
+        ThinkingPane() {
+            setOpaque(false);
+        }
+
+        /**
+         * 自绘：textRegular 文案 + 三点弹跳（相位错峰 1/3 周期）；对比度按
+         * ASSISTANT 气泡底断言（paint 期 -ea 校验）。
+         *
+         * @param g 原始画布
+         */
+        @Override
+        protected void paintComponent(Graphics g) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            Graphics2D g2 = createGraphics(g);
+            Font f = theme().getFontBase();
+            g2.setFont(f);
+            FontMetrics fm = g2.getFontMetrics(f);
+            String label = AstMessages.get("model.status.thinking");
+            assertContrast(theme().getTextRegular(), theme().getFillBase(),
+                    "AstChatList 思考态文字 on fillBase 气泡底");
+            g2.setColor(theme().getTextRegular());
+            g2.drawString(label, 0, fm.getAscent());
+            // 三点弹跳：相位各错 1/3 周期，下沉幅度 = sin 半波 × 点径；动画禁用常显
+            Color ink = theme().getTextPrimary();
+            int cy = fm.getAscent() - THINKING_DOT_D / 2;
+            int dx = fm.stringWidth(label) + theme().getSpaceSm();
+            for (int i = 0; i < 3; i++) {
+                float p = Animator.isAnimationsEnabled() ? (thinkingPhase - i / 3.0f + 1.0f) % 1.0f : 0.25f;
+                int dy = Math.round((float) Math.max(0, Math.sin(2 * Math.PI * p)) * THINKING_DOT_D);
+                g2.setColor(ink);
+                g2.fillOval(dx + i * (THINKING_DOT_D + THINKING_DOT_GAP),
+                        cy + dy, THINKING_DOT_D, THINKING_DOT_D);
+            }
+            g2.dispose();
+        }
+    }
+
     // ==================== 自检 ====================
 
     /**
@@ -688,6 +1003,20 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         return Math.abs(((rgb >> 16) & 0xFF) - expect.getRed())
                 + Math.abs(((rgb >> 8) & 0xFF) - expect.getGreen())
                 + Math.abs((rgb & 0xFF) - expect.getBlue());
+    }
+
+    /**
+     * 内嵌文本面板全文（W15-T2 链接转发钉用；AstMarkdown.textOf 为其私有件，此处自带同式助手）。
+     *
+     * @param p 目标文本面板
+     * @return 文档全文
+     */
+    private static String textOfPane(JTextPane p) {
+        try {
+            return p.getStyledDocument().getText(0, p.getStyledDocument().getLength());
+        } catch (javax.swing.text.BadLocationException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     /**
@@ -1017,6 +1346,267 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
                                 }
                             }
                         });
+                        // ⑪ W15-T2 scrollToBottom（真实视口）：顶部一键到内容底 + 空表不炸
+                        runGroup(failures, "⑪ scrollToBottom", new Runnable() {
+                            public void run() {
+                                final AstChatList c11 = new AstChatList();
+                                StringBuilder longMsg = new StringBuilder();
+                                for (int i = 0; i < 60; i++) longMsg.append("滚动消息撑高列表内容");
+                                for (int i = 0; i < 6; i++) c11.addMessage(Role.USER, longMsg.toString());
+                                JFrame f11 = new JFrame("AstChatList selfCheck 11");
+                                JScrollPane sp11 = new JScrollPane(c11);
+                                f11.getContentPane().setLayout(new BorderLayout());
+                                f11.getContentPane().add(sp11, BorderLayout.CENTER);
+                                f11.setSize(320, 280);
+                                try {
+                                    f11.setVisible(true);
+                                    final JViewport vp11 = sp11.getViewport();
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() { return c11.getWidth() > 0 && vp11.getHeight() > 0; }
+                                    }, 3000, "⑪ 前提：视口应完成布局");
+                                    assert vp11.getViewPosition().y == 0 : "⑪ 前提：初始视口应在顶部, got "
+                                            + vp11.getViewPosition().y;
+                                    c11.scrollToBottom();
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() {
+                                            c11.ensureLayout(Math.max(c11.getWidth(), 1));
+                                            return vp11.getViewPosition().y + vp11.getExtentSize().height
+                                                    >= c11.totalHeight - 1;
+                                        }
+                                    }, 3000, "⑪ scrollToBottom 应滚到内容底");
+                                    // 空列表 scrollToBottom 不炸（短静默窗确认无异常路径）
+                                    final AstChatList c11b = new AstChatList();
+                                    c11b.scrollToBottom();
+                                    final long calm11 = System.currentTimeMillis() + 200;
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() { return System.currentTimeMillis() >= calm11; }
+                                    }, 1500, "⑪ 空表静默窗口");
+                                } finally {
+                                    f11.dispose();   // 可见窗必须撤（AWT 挂起 JVM 退出教训）
+                                }
+                            }
+                        });
+
+                        // ⑫ W15-T2 贴底阈值语义（坑③核验·变异钉）：距底 STICKY_SCROLL_PX-15（阈值带内）应跟随
+                        runGroup(failures, "⑫ 贴底阈值", new Runnable() {
+                            public void run() {
+                                final AstChatList c12 = new AstChatList();
+                                StringBuilder longMsg = new StringBuilder();
+                                for (int i = 0; i < 60; i++) longMsg.append("阈值带内贴底消息");
+                                for (int i = 0; i < 6; i++) c12.addMessage(Role.USER, longMsg.toString());
+                                JFrame f12 = new JFrame("AstChatList selfCheck 12");
+                                JScrollPane sp12 = new JScrollPane(c12);
+                                f12.getContentPane().setLayout(new BorderLayout());
+                                f12.getContentPane().add(sp12, BorderLayout.CENTER);
+                                f12.setSize(320, 280);
+                                try {
+                                    f12.setVisible(true);
+                                    final JViewport vp12 = sp12.getViewport();
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() { return c12.getWidth() > 0 && vp12.getHeight() > 0; }
+                                    }, 3000, "⑫ 前提：视口应完成布局");
+                                    c12.ensureLayout(Math.max(c12.getWidth(), 1));
+                                    int h12 = c12.totalHeight;
+                                    int vh12 = vp12.getExtentSize().height;
+                                    int yTarget = Math.max(0, h12 - vh12 - (STICKY_SCROLL_PX - 15));   // 距底 25px
+                                    int dist12 = h12 - (yTarget + vh12);
+                                    assert dist12 > 0 && dist12 < STICKY_SCROLL_PX
+                                            : "⑫ 前提：距底应在阈值带内, dist=" + dist12;
+                                    vp12.setViewPosition(new Point(0, yTarget));
+                                    c12.addMessage(Role.USER, "近底新增——应跟随（阈值带内）");
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() {
+                                            c12.ensureLayout(Math.max(c12.getWidth(), 1));
+                                            int last12 = c12.entries.size() - 1;
+                                            if (c12.bubbleY == null || last12 >= c12.bubbleY.length) return false;
+                                            return vp12.getViewPosition().y + vp12.getExtentSize().height
+                                                    >= c12.bubbleY[last12];
+                                        }
+                                    }, 3000, "⑫ 阈值带内新增应跟随贴底（坑③常量语义）");
+                                } finally {
+                                    f12.dispose();
+                                }
+                            }
+                        });
+
+                        // ⑬ W15-T2 setAutoScroll(false)：贴底带内追加不跟随；恢复 true 后跟随
+                        runGroup(failures, "⑬ 自动贴底开关", new Runnable() {
+                            public void run() {
+                                final AstChatList c13 = new AstChatList();
+                                StringBuilder longMsg = new StringBuilder();
+                                for (int i = 0; i < 60; i++) longMsg.append("自动贴底开关消息");
+                                for (int i = 0; i < 6; i++) c13.addMessage(Role.USER, longMsg.toString());
+                                assert new AstChatList().isAutoScroll() : "⑬ autoScroll 默认应为 true";
+                                JFrame f13 = new JFrame("AstChatList selfCheck 13");
+                                JScrollPane sp13 = new JScrollPane(c13);
+                                f13.getContentPane().setLayout(new BorderLayout());
+                                f13.getContentPane().add(sp13, BorderLayout.CENTER);
+                                f13.setSize(320, 280);
+                                try {
+                                    f13.setVisible(true);
+                                    final JViewport vp13 = sp13.getViewport();
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() { return c13.getWidth() > 0 && vp13.getHeight() > 0; }
+                                    }, 3000, "⑬ 前提：视口应完成布局");
+                                    c13.ensureLayout(Math.max(c13.getWidth(), 1));
+                                    int h13 = c13.totalHeight;
+                                    int vh13 = vp13.getExtentSize().height;
+                                    int yTarget = Math.max(0, h13 - vh13 - (STICKY_SCROLL_PX - 15));
+                                    vp13.setViewPosition(new Point(0, yTarget));
+                                    c13.setAutoScroll(false);
+                                    assert !c13.isAutoScroll() : "⑬ setAutoScroll(false) 后应读回 false";
+                                    c13.addMessage(Role.USER, "关闭自动贴底后新增——不应跟随");
+                                    final long calm13 = System.currentTimeMillis() + 400;
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() { return System.currentTimeMillis() >= calm13; }
+                                    }, 1500, "⑬ 关闭自动贴底静默窗口");
+                                    assert vp13.getViewPosition().y == yTarget
+                                            : "⑬ autoScroll=false 追加不得自动滚动, got " + vp13.getViewPosition().y;
+                                    c13.setAutoScroll(true);
+                                    assert c13.isAutoScroll() : "⑬ setAutoScroll(true) 后应读回 true";
+                                    // 关闭期间未跟随的那次追加已把距底推离阈值带——先钳回贴底再验证恢复
+                                    c13.ensureLayout(Math.max(c13.getWidth(), 1));
+                                    vp13.setViewPosition(new Point(0, Math.max(0, c13.totalHeight
+                                            - vp13.getExtentSize().height)));
+                                    c13.addMessage(Role.USER, "恢复自动贴底后新增——应跟随");
+                                    AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                        public boolean getAsBoolean() {
+                                            c13.ensureLayout(Math.max(c13.getWidth(), 1));
+                                            int last13 = c13.entries.size() - 1;
+                                            if (c13.bubbleY == null || last13 >= c13.bubbleY.length) return false;
+                                            return vp13.getViewPosition().y + vp13.getExtentSize().height
+                                                    >= c13.bubbleY[last13];
+                                        }
+                                    }, 3000, "⑬ 恢复 autoScroll 后应跟随贴底");
+                                } finally {
+                                    f13.dispose();
+                                }
+                            }
+                        });
+
+                        // ⑭ W15-T2 删除消息：计数/组件树/高度同步 + IAE + 空表 no-op + 流式气泡摘除收口
+                        runGroup(failures, "⑭ 删除消息", new Runnable() {
+                            public void run() {
+                                AstChatList c14 = new AstChatList();
+                                c14.addMessage(Role.USER, "第一条");
+                                c14.addMessage(Role.ASSISTANT, "第二条");
+                                c14.addMessage(Role.USER, "第三条");
+                                int h14full = c14.getPreferredSize().height;
+                                JComponent removed = c14.entries.get(1).content;
+                                c14.removeMessage(1);
+                                assert c14.getMessageCount() == 2 : "⑭ 删除后计数应为 2, got " + c14.getMessageCount();
+                                assert "第三条".equals(((UserTextPane) c14.entries.get(1).content).text)
+                                        : "⑭ 删除后条目应整体前移";
+                                boolean stillIn14 = false;
+                                for (Component comp : c14.getComponents()) if (comp == removed) stillIn14 = true;
+                                assert !stillIn14 : "⑭ 被删内容件应出组件树";
+                                assert c14.getPreferredSize().height < h14full : "⑭ 删除后首选高应回落";
+                                boolean threw14 = false;
+                                try { c14.removeMessage(-1); } catch (IllegalArgumentException e) { threw14 = true; }
+                                assert threw14 : "⑭ removeMessage(-1) 应 IAE";
+                                threw14 = false;
+                                try { c14.removeMessage(2); } catch (IllegalArgumentException e) { threw14 = true; }
+                                assert threw14 : "⑭ removeMessage(越界) 应 IAE";
+                                c14.removeLastMessage();
+                                c14.removeLastMessage();
+                                assert c14.getMessageCount() == 0 : "⑭ 连续 removeLast 应清空";
+                                c14.removeLastMessage();   // 空表 no-op 不炸
+                                assert c14.getMessageCount() == 0 : "⑭ 空表 removeLast 应 no-op";
+                                // 流式气泡摘除：内嵌 Typewriter 收口 + 流式标记复位
+                                c14.beginStreaming();
+                                c14.appendStreaming("流式中");
+                                final Entry e14 = c14.entries.get(0);
+                                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                                    public boolean getAsBoolean() {
+                                        return e14.content instanceof AstTypewriter
+                                                && ((AstTypewriter) e14.content).isStreaming();
+                                    }
+                                }, 3000, "⑭ 前提：内嵌打字机应流式");
+                                c14.removeLastMessage();
+                                assert c14.getMessageCount() == 0 && !c14.isStreaming()
+                                        : "⑭ 摘除流式末气泡后流式标记应复位";
+                                assert !((AstTypewriter) e14.content).isStreaming()
+                                        : "⑭ 摘除流式气泡应停内嵌打字机";
+                            }
+                        });
+
+                        // ⑮ W15-T2 setThinking：思考态渲染（不占计数/增高/入树/采样 fillBase/幂等/回落）
+                        runGroup(failures, "⑮ 思考态", new Runnable() {
+                            public void run() {
+                                AstChatList c15 = new AstChatList();
+                                c15.addMessage(Role.USER, "在吗");
+                                assert !c15.isThinking() : "⑮ 默认应非思考态";
+                                assert c15.getMessageCount() == 1 : "⑮ 前提：1 条消息";
+                                int h15a = c15.getPreferredSize().height;
+                                c15.setThinking(true);
+                                assert c15.isThinking() : "⑮ setThinking(true) 后应读回 true";
+                                assert c15.getMessageCount() == 1 : "⑮ 思考态不占消息计数";
+                                assert c15.thinkingPane != null && c15.thinkingPane.getParent() == c15
+                                        : "⑮ 思考件应入组件树";
+                                int h15b = c15.getPreferredSize().height;
+                                assert h15b > h15a : "⑮ 思考行应增高, " + h15a + " -> " + h15b;
+                                c15.setThinking(true);   // 幂等
+                                assert c15.getMessageCount() == 1 && c15.thinkingPane.getParent() == c15
+                                        : "⑮ 重复 setThinking(true) 应幂等";
+                                Dimension ps15 = c15.getPreferredSize();
+                                BufferedImage img15 = renderOffscreen(c15, 400, ps15.height);
+                                int tPx = img15.getRGB(c15.getInsets().left + c15.thinkingW / 2,
+                                        c15.thinkingY + c15.thinkingH / 2);
+                                assert ((tPx >>> 24) & 0xFF) > 120 : "⑮ 思考气泡采样应不透明";
+                                assert colorDist(tPx, theme().getFillBase()) <= 6
+                                        : "⑮ 思考气泡底应贴合 fillBase, got " + Integer.toHexString(tPx & 0xFFFFFF);
+                                c15.setThinking(false);
+                                assert !c15.isThinking() : "⑮ setThinking(false) 后应读回 false";
+                                assert c15.thinkingPane.getParent() == null : "⑮ 关思考应出组件树";
+                                assert c15.getPreferredSize().height == h15a
+                                        : "⑮ 关思考高度应回落, " + c15.getPreferredSize().height + " vs " + h15a;
+                                // 空列表思考态：高度 > 0（思考行独立成立）
+                                AstChatList c15b = new AstChatList();
+                                c15b.setThinking(true);
+                                assert c15b.getPreferredSize().height > 0 : "⑮ 空列表思考行应有高度";
+                            }
+                        });
+
+                        // ⑯ W15-T2 addLinkListener：气泡内链接点击转发到列表级回调 + 移除/IAE
+                        runGroup(failures, "⑯ 链接回调", new Runnable() {
+                            public void run() {
+                                final AstChatList c16 = new AstChatList();
+                                c16.addMessage(Role.ASSISTANT, "参考 [手册](https://example.com) 与 正文");
+                                final java.util.List<String> got16 = new java.util.ArrayList<String>();
+                                final java.util.function.Consumer<String> cb16 =
+                                        new java.util.function.Consumer<String>() {
+                                            public void accept(String s) { got16.add(s); }
+                                        };
+                                c16.addLinkListener(cb16);
+                                boolean threw16 = false;
+                                try { c16.addLinkListener(null); } catch (IllegalArgumentException e) { threw16 = true; }
+                                assert threw16 : "⑯ addLinkListener(null) 应 IAE";
+                                Entry e16 = c16.entries.get(0);
+                                assert e16.content instanceof AstMarkdown : "⑯ 前提：助手气泡应为 AstMarkdown";
+                                AstMarkdown md16 = (AstMarkdown) e16.content;
+                                md16.setSize(320, 100);
+                                md16.doLayout();
+                                JTextPane mp16 = md16.paneForSelfCheck();
+                                int off16 = textOfPane(mp16).indexOf("手册");
+                                assert off16 >= 0 : "⑯ 前提：链接文本应在文档内";
+                                java.awt.Rectangle r16;
+                                try { r16 = mp16.modelToView(off16); }
+                                catch (javax.swing.text.BadLocationException ex) { throw new RuntimeException(ex); }
+                                assert r16 != null : "⑯ 链接视图矩形应可得";
+                                mp16.dispatchEvent(new java.awt.event.MouseEvent(mp16,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, r16.x + 1, r16.y + r16.height / 2, 1, false,
+                                        java.awt.event.MouseEvent.BUTTON1));
+                                assert got16.size() == 1 && "手册".equals(got16.get(0))
+                                        : "⑯ 气泡链接点击应转发列表回调, got " + got16;
+                                c16.removeLinkListener(cb16);
+                                mp16.dispatchEvent(new java.awt.event.MouseEvent(mp16,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, r16.x + 1, r16.y + r16.height / 2, 1, false,
+                                        java.awt.event.MouseEvent.BUTTON1));
+                                assert got16.size() == 1 : "⑯ 移除后不得再转发, got " + got16;
+                            }
+                        });
                     } catch (Throwable t) {
                         err[0] = t;
                     }
@@ -1038,11 +1628,19 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     }
 
     /**
-     * 自检入口。
+     * 自检入口（W15-T2 起含 4 处真窗渲染烟雾 f10-f13——升级为重量级自检，显式退出
+     * 口径同 AstBarcode/AstAffix：探针实证全窗 dispose 后 EDT 在 D3D 管线场景仍不
+     * 自熄，按库内既定口径收口）。
      *
      * @param args 命令行参数（未使用）
      */
     public static void main(String[] args) {
-        new AstChatList().selfCheck();
+        try {
+            new AstChatList().selfCheck();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            System.exit(1);
+        }
+        System.exit(0);   // 含渲染烟雾的重量级自检显式退出——库内既定口径
     }
 }

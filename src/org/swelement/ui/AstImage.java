@@ -1,14 +1,23 @@
 package org.swelement.ui;
 
+import org.swelement.core.WeakListenerList;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
+import org.swelement.framework.util.AwaitUtil;
 
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Image 图片预览（F6 · 2026-10-26）——Element el-image 对齐。缩略图常态 + 点击弹全屏预览
@@ -18,8 +27,23 @@ import java.awt.image.BufferedImage;
  * AstImage img = new AstImage(icon, 120, 80);   // 缩略图 120×80
  * panel.add(img);                                // 点击即全屏预览
  * </pre>
+ *
+ * <p>W15-T2 扩展：{@link #setSource(URL)} 异步加载状态机（后台线程只跑
+ * {@code ImageIO.read}，回填全经 EDT 路由；慢源结果按取数代次丢弃——W12-T2
+ * AutoComplete 先例）；{@link #setErrorPlaceholder(Icon)} 失败占位；
+ * {@link #addLoadListener(Consumer)} LOADING/LOADED/FAILED 三态回调（A5 弱表）；
+ * {@link #setPreviewEnabled(boolean)} 预览开关（默认 true 零变化）；
+ * {@link #setPreviewImages(List, int)} 多图预览通道（←→ 步进换图）。</p>
  */
 public class AstImage extends AstAbstractComponent {
+
+    /**
+     * 异步加载状态（W15-T2 三态）：构造即同步给图故初始 {@link #LOADED}；
+     * {@link #setSource(URL)} 进入 {@link #LOADING}，成功回填落 {@link #LOADED}、
+     * 失败（读异常或无可用解码器）落 {@link #FAILED}。
+     */
+    public enum LoadState { LOADING, LOADED, FAILED }
+
     /** 原始图（Icon/Image）。W10-T1 去 final：运行时 {@link #setImage(Image)} 换图
      *  （审计定缺陷修复口径——此前 image 为 final，换图只能销毁重建）。 */
     private Image image;
@@ -38,6 +62,24 @@ public class AstImage extends AstAbstractComponent {
     /** 预览平移 Y。 */
     private int panY = 0;
 
+    // ===== W15-T2：异步加载状态机 + 预览开关 + 多图预览 =====
+    /** 预览开关（默认 true——点击开全屏预览；false 时点击不开，零变化口径）。EDT 写。 */
+    private boolean previewEnabled = true;
+    /** 加载失败占位图（null = 失败时保留当前图）。 */
+    private Icon errorPlaceholder;
+    /** 当前加载状态（EDT 写、volatile 供跨线程读；初始 LOADED——构造即同步给图）。 */
+    private volatile LoadState loadState = LoadState.LOADED;
+    /** 最近一次 {@link #setSource(URL)} 的加载源（volatile 读回用）。 */
+    private volatile URL source;
+    /** 加载回调注册表（A5 弱表四件套——W13-T1 先例；匿名 lambda 无外部引用会随 GC 静默失效，请保持外部强引用）。 */
+    private final WeakListenerList<Consumer<LoadState>> loadListeners = new WeakListenerList<Consumer<LoadState>>();
+    /** 取数代次（每次 setSource 递增；慢加载返回时代次不匹配即陈旧结果，EDT 上丢弃——W12-T2 providerGeneration 先例）。 */
+    private final AtomicInteger sourceGeneration = new AtomicInteger();
+    /** 多图预览列表（null = 单图模式——预览当前 image；防御性副本）。 */
+    private List<Image> previewList;
+    /** 多图预览当前索引（钳位语义）。 */
+    private int previewIndex;
+
     /**
      * 创建图片组件（缩略图 + 点击预览）。
      *
@@ -53,8 +95,13 @@ public class AstImage extends AstAbstractComponent {
         this.thumbH = thumbHeight;
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         addMouseListener(new MouseAdapter() {
-            /** 点击开预览。 */
-            @Override public void mousePressed(MouseEvent e) { if (isEnabled()) showPreview(); }
+            /** 点击开预览（W15-T2：受 {@code previewEnabled} 开关守卫，默认 true 零变化）。 */
+            @Override public void mousePressed(MouseEvent e) {
+                if (isEnabled() && previewEnabled) {
+                    previewList = null;   // 点击路径恒单图模式（多图仅经 setPreviewImages 通道）
+                    showPreview();
+                }
+            }
         });
     }
 
@@ -113,6 +160,215 @@ public class AstImage extends AstAbstractComponent {
      * @return Image
      */
     public Image getImage() { return image; }
+
+    // ==================== W15-T2：异步加载状态机 ====================
+
+    /**
+     * 异步加载远程图片（W15-T2，任意线程可调）：立即进入 {@link LoadState#LOADING}
+     * 并回调；后台守护线程只跑 {@code ImageIO.read}，结果经
+     * {@code SwingUtilities.invokeLater} 回 EDT 回填（成功换图落 LOADED / 失败按
+     * {@link #setErrorPlaceholder(Icon)} 占位落 FAILED，未设占位则保留当前图）。
+     * <ul>
+     *   <li>线程：worker 只做读图，全部 UI 写与回调均在 EDT（W12-T2 AutoComplete
+     *       后台线程纪律同款）；</li>
+     *   <li>收敛：返回前再次 {@code setSource} 会递增取数代次，慢加载的陈旧结果在
+     *       EDT 上按代次不匹配直接丢弃（不回填、不触发 LOADED/FAILED 回调）；</li>
+     *   <li>加载中缩略图保留当前图不变；</li>
+     *   <li>回填走 {@link #setImage(Image)}（缩略框是构造契约，首选尺寸不随图漂移）。</li>
+     * </ul>
+     *
+     * @param url 图片地址（本地 file 协议或网络 URL 均可），不可为 null
+     * @throws IllegalArgumentException url 为 null
+     */
+    public void setSource(final URL url) {
+        if (url == null) throw new IllegalArgumentException("url must not be null");
+        final int gen = sourceGeneration.incrementAndGet();
+        source = url;
+        fireLoadState(LoadState.LOADING);
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                Image result = null;
+                try {
+                    result = ImageIO.read(url);
+                } catch (Throwable t) {
+                    result = null;   // 读失败（IO/无解码器）统一按失败态收敛
+                }
+                final Image loaded = result;
+                SwingUtilities.invokeLater(new Runnable() {
+                    public void run() {
+                        if (gen != sourceGeneration.get()) return;   // 陈旧结果丢弃（W12-T2 口径）
+                        if (loaded != null) {
+                            setImage(loaded);
+                            settleState(LoadState.LOADED);
+                        } else {
+                            if (errorPlaceholder != null) setImage(iconToImage(errorPlaceholder));
+                            settleState(LoadState.FAILED);
+                        }
+                    }
+                });
+            }
+        }, "ast-image-loader");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /**
+     * 读回最近一次 {@link #setSource(URL)} 的加载源（未调用过返回 null）。
+     *
+     * @return 加载源；无则 null
+     */
+    public URL getSource() { return source; }
+
+    /**
+     * 当前加载状态（初始 LOADED——构造即同步给图）。
+     *
+     * @return 三态之一
+     */
+    public LoadState getLoadState() { return loadState; }
+
+    /**
+     * 设置加载失败占位图（W15-T2）：{@code setSource} 失败落 FAILED 时换装显示；
+     * null 清除（清除后失败保留当前图）。任意线程可调（引用读写 atomic 单字段）。
+     *
+     * @param icon 占位图，null 为清除
+     */
+    public void setErrorPlaceholder(Icon icon) { errorPlaceholder = icon; }
+
+    /**
+     * 读回加载失败占位图。
+     *
+     * @return 占位图；未设返回 null
+     */
+    public Icon getErrorPlaceholder() { return errorPlaceholder; }
+
+    /**
+     * 注册加载状态回调（W15-T2 三态：LOADING/LOADED/FAILED，回调全在 EDT）。
+     * <p>弱引用持有（A5 口径，同 {@link AstTypewriter} 完成回调——匿名 lambda 无外部
+     * 引用会随 GC 静默失效，请保持外部强引用）；null 抛 IllegalArgumentException。</p>
+     *
+     * @param listener 回调（收 {@link LoadState}）
+     * @throws IllegalArgumentException listener 为 null
+     */
+    public void addLoadListener(Consumer<LoadState> listener) {
+        if (listener == null) throw new IllegalArgumentException("listener must not be null");
+        loadListeners.add(listener);
+    }
+
+    /**
+     * 摘除加载状态回调。null/未注册为无操作。
+     *
+     * @param listener 要摘除的回调
+     */
+    public void removeLoadListener(Consumer<LoadState> listener) {
+        loadListeners.remove(listener);
+    }
+
+    /**
+     * 状态流转公共口（EDT 调用）：落状态 + 快照多播（逐监听器异常隔离留痕——
+     * W13-T1 AstCheckbox.Group 先例）。
+     *
+     * @param s 新状态
+     */
+    private void settleState(LoadState s) {
+        loadState = s;
+        for (Consumer<LoadState> l : loadListeners.snapshot()) {
+            try {
+                l.accept(s);
+            } catch (RuntimeException e) {
+                System.err.println("[AstImage] load listener " + l.getClass().getName() + " threw: " + e);
+            }
+        }
+    }
+
+    /**
+     * 状态广播 EDT 路由（非 EDT 调用方经 invokeLater 落 EDT——回调恒 EDT 契约）。
+     *
+     * @param s 新状态
+     */
+    private void fireLoadState(final LoadState s) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            settleState(s);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() { settleState(s); }
+            });
+        }
+    }
+
+    // ==================== W15-T2：预览开关 + 多图预览 ====================
+
+    /**
+     * 预览开关（W15-T2，默认 true 零变化）：false 时点击缩略图不再打开全屏预览
+     * （程序化 {@link #setPreviewImages(List, int)} 通道不受影响）。
+     *
+     * @param b true 允许点击预览
+     */
+    public void setPreviewEnabled(boolean b) { previewEnabled = b; }
+
+    /**
+     * 读回预览开关（默认 true）。
+     *
+     * @return true 允许点击预览
+     */
+    public boolean isPreviewEnabled() { return previewEnabled; }
+
+    /**
+     * 多图预览通道（W15-T2）：以指定起始索引打开全屏预览（Element el-image 多图
+     * 语义）——弹窗内 ←→ 键步进切换图片（单图模式 ←→ 旋转语义不变），换图重置
+     * 缩放/旋转/平移，滚轮缩放 / 拖拽平移 / Esc 关闭同既有口径。任意线程可调
+     * （非 EDT 内部落 EDT）。已开着的预览弹窗先收再开。
+     *
+     * @param images     图片列表（不可为 null/空表/含 null 元素）
+     * @param startIndex 起始索引（越界钳到 [0, size-1]）
+     * @throws IllegalArgumentException images 为 null、空表或含 null 元素
+     */
+    public void setPreviewImages(final List<Image> images, final int startIndex) {
+        if (images == null || images.isEmpty()) {
+            throw new IllegalArgumentException("images must not be empty");
+        }
+        for (Image i : images) {
+            if (i == null) throw new IllegalArgumentException("images must not contain null");
+        }
+        Runnable open = new Runnable() {
+            public void run() {
+                previewList = new ArrayList<Image>(images);   // 防御性副本
+                previewIndex = Math.max(0, Math.min(startIndex, previewList.size() - 1));
+                if (previewDialog != null && previewDialog.isVisible()) previewDialog.dispose();
+                showPreview();
+            }
+        };
+        if (SwingUtilities.isEventDispatchThread()) open.run();
+        else SwingUtilities.invokeLater(open);
+    }
+
+    /**
+     * 当前预览画面的图（多图模式取 {@code previewIndex} 钳位项；单图模式取 image）。
+     *
+     * @return 当前预览图
+     */
+    private Image currentPreviewImage() {
+        if (previewList != null && !previewList.isEmpty()) {
+            int i = Math.max(0, Math.min(previewIndex, previewList.size() - 1));
+            return previewList.get(i);
+        }
+        return image;
+    }
+
+    /**
+     * 多图步进（包内自检缝 + ←→ 键动作共用；{@code delta} 正负各一档）：
+     * 越界钳位、单图模式 no-op（←→ 保持旋转语义）、换图重置缩放/旋转/平移。
+     *
+     * @param delta 步进量（-1 上一张 / +1 下一张）
+     */
+    void previewStep(int delta) {
+        if (previewList == null || previewList.isEmpty()) return;
+        previewIndex = Math.max(0, Math.min(previewIndex + delta, previewList.size() - 1));
+        zoom = 1.0;
+        rotation = 0;
+        panX = 0;
+        panY = 0;
+        if (previewDialog != null) previewDialog.getContentPane().repaint();
+    }
 
     @Override public Dimension getPreferredSize() { return new Dimension(thumbW, thumbH); }
 
@@ -195,12 +451,18 @@ public class AstImage extends AstAbstractComponent {
             getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
                     KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0), "rotL");
             getActionMap().put("rotL", new AbstractAction() {
-                public void actionPerformed(java.awt.event.ActionEvent e) { rotation -= 90; repaint(); }
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    if (previewList != null && !previewList.isEmpty()) previewStep(-1);   // 多图：← 上一张
+                    else { rotation -= 90; repaint(); }                                   // 单图：旋转（既有语义）
+                }
             });
             getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
                     KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0), "rotR");
             getActionMap().put("rotR", new AbstractAction() {
-                public void actionPerformed(java.awt.event.ActionEvent e) { rotation += 90; repaint(); }
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    if (previewList != null && !previewList.isEmpty()) previewStep(+1);   // 多图：→ 下一张
+                    else { rotation += 90; repaint(); }
+                }
             });
             setFocusable(true);
         }
@@ -209,7 +471,8 @@ public class AstImage extends AstAbstractComponent {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setColor(getBackground());
             g2.fillRect(0, 0, getWidth(), getHeight());
-            int iw = image.getWidth(null), ih = image.getHeight(null);
+            Image cur = currentPreviewImage();   // W15-T2：多图模式取 previewList 当前项
+            int iw = cur.getWidth(null), ih = cur.getHeight(null);
             if (iw <= 0 || ih <= 0) { g2.dispose(); return; }
             double fitScale = Math.min((double) (getWidth() - 40) / iw, (double) (getHeight() - 40) / ih);
             double scale = fitScale * zoom;
@@ -219,7 +482,7 @@ public class AstImage extends AstAbstractComponent {
             AffineTransform tx = AffineTransform.getRotateInstance(
                     Math.toRadians(rotation), cx + dw / 2.0, cy + dh / 2.0);
             g2.setTransform(tx);
-            g2.drawImage(image, cx, cy, dw, dh, null);
+            g2.drawImage(cur, cx, cy, dw, dh, null);
             g2.dispose();
         }
     }
@@ -304,7 +567,254 @@ public class AstImage extends AstAbstractComponent {
             assert icThrew : "setIcon(null) 应 IAE";
         }
 
+        // ==================== W15-T2：异步加载状态机 + 预览开关 + 多图预览 ====================
+        {
+            // 本地字节 fixture（离屏不触网）：内存 PNG 写临时文件走 file 协议
+            try {
+                java.io.File fGreen = java.io.File.createTempFile("astimg-w15-green", ".png");
+                java.io.File fBlue = java.io.File.createTempFile("astimg-w15-blue", ".png");
+                fGreen.deleteOnExit();
+                fBlue.deleteOnExit();
+                BufferedImage greenImg = new BufferedImage(60, 40, BufferedImage.TYPE_INT_RGB);
+                Graphics2D ggr = greenImg.createGraphics();
+                ggr.setColor(Color.GREEN);
+                ggr.fillRect(0, 0, 60, 40);
+                ggr.dispose();
+                BufferedImage blueImg = new BufferedImage(50, 50, BufferedImage.TYPE_INT_RGB);
+                Graphics2D gbl = blueImg.createGraphics();
+                gbl.setColor(Color.BLUE);
+                gbl.fillRect(0, 0, 50, 50);
+                gbl.dispose();
+                javax.imageio.ImageIO.write(greenImg, "png", fGreen);
+                javax.imageio.ImageIO.write(blueImg, "png", fBlue);
+                final java.net.URL greenUrl = fGreen.toURI().toURL();
+                final java.net.URL blueUrl = fBlue.toURI().toURL();
+                final java.net.URL badUrl = new java.io.File(fGreen.getParentFile(),
+                        "no-such-astimg.png").toURI().toURL();
+                // 慢源：自定义协议 handler——首次读阻塞 400ms 后再给绿图字节（陈旧丢弃钉的时差源）
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                javax.imageio.ImageIO.write(greenImg, "png", bos);
+                final byte[] slowBytes = bos.toByteArray();
+                final java.net.URL slowUrl = new java.net.URL(null, "slowastimg://blocked/x.png",
+                        new java.net.URLStreamHandler() {
+                            @Override protected java.net.URLConnection openConnection(final java.net.URL u) {
+                                return new java.net.URLConnection(u) {
+                                    @Override public void connect() { /* 无真实连接 */ }
+                                    @Override public java.io.InputStream getInputStream() {
+                                        return new java.io.InputStream() {
+                                            boolean slept = false;
+                                            int pos = 0;
+                                            @Override public int read() throws java.io.IOException {
+                                                if (!slept) {
+                                                    slept = true;
+                                                    try { Thread.sleep(400); }
+                                                    catch (InterruptedException e) { throw new java.io.IOException("interrupted"); }
+                                                }
+                                                return pos < slowBytes.length ? (slowBytes[pos++] & 0xFF) : -1;
+                                            }
+                                        };
+                                    }
+                                };
+                            }
+                        });
+
+                final BufferedImage baseImg = img;
+                // ---- a) 成功路径：LOADING→LOADED 回调全在 EDT，回填换图 ----
+                final AtomicInteger ld1 = new AtomicInteger(), lo1 = new AtomicInteger(), fa1 = new AtomicInteger();
+                final AtomicBoolean edtOk1 = new AtomicBoolean(true);
+                AstImage a1 = new AstImage(baseImg, 120, 80);
+                a1.addLoadListener(stateCounter(ld1, lo1, fa1, edtOk1));
+                assert a1.getLoadState() == LoadState.LOADED : "W15 初始态应 LOADED（构造即同步给图）";
+                assert a1.isPreviewEnabled() : "W15 预览开关默认应为 true（零变化）";
+                boolean t15 = false;
+                try { a1.addLoadListener(null); } catch (IllegalArgumentException e) { t15 = true; }
+                assert t15 : "W15 addLoadListener(null) 应 IAE";
+                a1.setSource(greenUrl);
+                assert a1.getSource() == greenUrl : "W15 getSource 应读回加载源";
+                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                    public boolean getAsBoolean() {
+                        // 条件键在回调投递计数上（settleState 先落状态后广播——只等状态会出现投递中窗口）
+                        return a1.getLoadState() == LoadState.LOADED
+                                && a1.getImage() != baseImg && lo1.get() == 1;
+                    }
+                }, 5000, "W15 setSource 成功应 LOADED 并回填新图");
+                assert a1.getLoadState() == LoadState.LOADED && lo1.get() == 1 && ld1.get() == 1
+                        && fa1.get() == 0 : "W15 成功路径回调序列应 LOADING→LOADED, ld/lo/fa="
+                        + ld1.get() + "/" + lo1.get() + "/" + fa1.get();
+                assert edtOk1.get() : "W15 加载回调应全在 EDT（回填经 invokeLater 路由）";
+                a1.setSize(120, 80);
+                BufferedImage out1 = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g1 = out1.createGraphics();
+                try { a1.paint(g1); } finally { g1.dispose(); }
+                int px1 = out1.getRGB(60, 40);
+                assert ((px1 >> 8) & 0xFF) > 200 && ((px1 >> 16) & 0xFF) < 60
+                        : "W15 回填后缩略图应呈新图（绿）, px=" + Integer.toHexString(px1);
+
+                // ---- b) 失败路径：FAILED + errorPlaceholder 换装 ----
+                final AtomicInteger ld2 = new AtomicInteger(), lo2 = new AtomicInteger(), fa2 = new AtomicInteger();
+                final AtomicBoolean edtOk2 = new AtomicBoolean(true);
+                AstImage a2 = new AstImage(baseImg, 120, 80);
+                a2.addLoadListener(stateCounter(ld2, lo2, fa2, edtOk2));
+                a2.setErrorPlaceholder(new ImageIcon(blueImg));
+                a2.setSource(badUrl);
+                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                    public boolean getAsBoolean() {
+                        return a2.getLoadState() == LoadState.FAILED && fa2.get() == 1;   // 键在投递计数
+                    }
+                }, 5000, "W15 setSource 失败应 FAILED（回调投递完毕）");
+                assert a2.getImage() != baseImg : "W15 失败应换装 errorPlaceholder";
+                assert ld2.get() == 1 && lo2.get() == 0 && fa2.get() == 1
+                        : "W15 失败路径回调序列应 LOADING→FAILED, ld/lo/fa="
+                        + ld2.get() + "/" + lo2.get() + "/" + fa2.get();
+                assert edtOk2.get() : "W15 失败回调也应全在 EDT";
+                a2.setSize(120, 80);
+                BufferedImage out2 = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = out2.createGraphics();
+                try { a2.paint(g2); } finally { g2.dispose(); }
+                int px2 = out2.getRGB(60, 40);
+                assert ((px2 >> 16) & 0xFF) < 60 && (px2 & 0xFF) > 200
+                        : "W15 失败占位应呈占位图（蓝）, px=" + Integer.toHexString(px2);
+
+                // ---- c) 陈旧结果丢弃（W12-T2 代次口径平移）：慢源 400ms 后到，被代次检查丢弃 ----
+                final AtomicInteger ld3 = new AtomicInteger(), lo3 = new AtomicInteger(), fa3 = new AtomicInteger();
+                final AtomicBoolean edtOk3 = new AtomicBoolean(true);
+                AstImage a3 = new AstImage(baseImg, 120, 80);
+                a3.addLoadListener(stateCounter(ld3, lo3, fa3, edtOk3));
+                a3.setSource(slowUrl);   // gen1：400ms 后才返回（绿）
+                a3.setSource(blueUrl);   // gen2：立即返回（蓝）
+                final long staleDeadline = System.currentTimeMillis() + 1200;   // 覆盖慢源返回窗口
+                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                    public boolean getAsBoolean() {
+                        return System.currentTimeMillis() >= staleDeadline
+                                && a3.getLoadState() == LoadState.LOADED && lo3.get() == 1;   // 键在投递计数
+                    }
+                }, 5000, "W15 快源应 LOADED（回调投递完毕）");
+                a3.setSize(120, 80);
+                BufferedImage out3 = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g3 = out3.createGraphics();
+                try { a3.paint(g3); } finally { g3.dispose(); }
+                int px3 = out3.getRGB(60, 40);
+                assert ((px3 >> 16) & 0xFF) < 60 && (px3 & 0xFF) > 200
+                        : "W15 陈旧慢源结果应被代次丢弃（画面应呈快源蓝而非慢源绿）, px="
+                        + Integer.toHexString(px3);
+                assert fa3.get() == 0 : "W15 陈旧慢源不得以 FAILED 落地";
+                assert ld3.get() == 2 && lo3.get() == 1 : "W15 陈旧路径回调应 2×LOADING+1×LOADED, ld/lo="
+                        + ld3.get() + "/" + lo3.get();
+                assert edtOk3.get() : "W15 陈旧路径回调也应全在 EDT";
+
+                // ---- d) 监听器四件套：异常隔离留痕 + remove 不再收 ----
+                AstImage a4 = new AstImage(baseImg, 120, 80);
+                final AtomicInteger got4 = new AtomicInteger();
+                final java.util.function.Consumer<LoadState> bomb4 =
+                        new java.util.function.Consumer<LoadState>() {
+                            public void accept(LoadState s) { throw new RuntimeException("boom"); }
+                        };
+                a4.addLoadListener(bomb4);
+                a4.addLoadListener(new java.util.function.Consumer<LoadState>() {
+                    public void accept(LoadState s) { if (s == LoadState.FAILED) got4.incrementAndGet(); }
+                });
+                a4.setSource(badUrl);
+                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                    public boolean getAsBoolean() { return got4.get() == 1; }
+                }, 5000, "W15 异常监听器应被隔离（正常监听器仍收到 FAILED）");
+                a4.removeLoadListener(bomb4);
+                a4.setSource(greenUrl);
+                final long calm4 = System.currentTimeMillis() + 600;
+                AwaitUtil.edtAwait(new java.util.function.BooleanSupplier() {
+                    public boolean getAsBoolean() { return System.currentTimeMillis() >= calm4; }
+                }, 3000, "W15 remove 后静默窗口");
+                assert got4.get() == 1 : "W15 removeLoadListener 后不得再收回调, got " + got4.get();
+
+                // ---- e) 预览开关 + 多图预览（真窗：showPreview 依赖宿主窗口）----
+                final Throwable[] err15 = {null};
+                try {
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            AstImage pv = new AstImage(baseImg, 120, 80);
+                            JFrame jf15 = new JFrame("AstImage W15");
+                            jf15.setSize(600, 400);
+                            jf15.getContentPane().setLayout(new FlowLayout());
+                            jf15.getContentPane().add(pv);
+                            jf15.setVisible(true);
+                            try {
+                                jf15.validate();
+                                // 开关 false：点击不开预览
+                                pv.setPreviewEnabled(false);
+                                pv.dispatchEvent(new java.awt.event.MouseEvent(pv,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, 10, 10, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                                assert pv.previewDialog == null || !pv.previewDialog.isVisible()
+                                        : "W15 预览开关 false 应拦截点击预览";
+                                // 开关 true（默认语义回归）：点击开预览
+                                pv.setPreviewEnabled(true);
+                                assert pv.isPreviewEnabled() : "W15 isPreviewEnabled 应读回 true";
+                                pv.dispatchEvent(new java.awt.event.MouseEvent(pv,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, 10, 10, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                                assert pv.previewDialog != null && pv.previewDialog.isVisible()
+                                        : "W15 预览开关 true 点击应开预览";
+                                pv.previewDialog.dispose();
+                                // 多图预览：越界起始钳末位 + 包内步进
+                                java.util.List<Image> two = new java.util.ArrayList<Image>();
+                                two.add(baseImg);
+                                two.add(greenImg);
+                                pv.setPreviewImages(two, 5);
+                                assert pv.previewDialog != null && pv.previewDialog.isVisible()
+                                        : "W15 多图预览应开窗";
+                                assert pv.currentPreviewImage() == greenImg : "W15 越界起始应钳到末位";
+                                pv.previewStep(-1);
+                                assert pv.currentPreviewImage() == baseImg : "W15 步进 -1 应切首图";
+                                pv.previewStep(-1);
+                                assert pv.currentPreviewImage() == baseImg : "W15 首位再步进应钳住";
+                                pv.previewStep(1);
+                                assert pv.currentPreviewImage() == greenImg : "W15 步进 +1 应切末图";
+                                pv.previewDialog.dispose();
+                                // IAE 家族
+                                boolean i15 = false;
+                                try { pv.setPreviewImages(null, 0); } catch (IllegalArgumentException e) { i15 = true; }
+                                assert i15 : "W15 setPreviewImages(null) 应 IAE";
+                                i15 = false;
+                                try { pv.setPreviewImages(new java.util.ArrayList<Image>(), 0); }
+                                catch (IllegalArgumentException e) { i15 = true; }
+                                assert i15 : "W15 setPreviewImages(空表) 应 IAE";
+                                i15 = false;
+                                java.util.List<Image> withNull = new java.util.ArrayList<Image>();
+                                withNull.add(baseImg);
+                                withNull.add(null);
+                                try { pv.setPreviewImages(withNull, 0); } catch (IllegalArgumentException e) { i15 = true; }
+                                assert i15 : "W15 setPreviewImages(含 null) 应 IAE";
+                            } finally { jf15.dispose(); }   // 可见窗必须撤（AWT 挂起 JVM 退出教训）
+                        } catch (Throwable t) { err15[0] = t; }
+                    }});
+                } catch (Throwable t) { err15[0] = t; }
+                if (err15[0] != null) throw new RuntimeException(err15[0]);
+            } catch (java.io.IOException e) {
+                throw new RuntimeException("W15 fixture 临时 PNG 构造失败", e);
+            }
+        }
+
         System.out.println("AstImage self-check OK");
+    }
+
+    /**
+     * W15 自检：三态回调计数器工厂（回调 EDT 断言捆绑——loadListeners 广播必须全在 EDT）。
+     *
+     * @param loading LOADING 计数
+     * @param loaded  LOADED 计数
+     * @param failed  FAILED 计数
+     * @param edtOk   回调线程全在 EDT 时保持 true
+     * @return 三态计数监听器
+     */
+    private static java.util.function.Consumer<LoadState> stateCounter(final AtomicInteger loading,
+            final AtomicInteger loaded, final AtomicInteger failed, final AtomicBoolean edtOk) {
+        return new java.util.function.Consumer<LoadState>() {
+            public void accept(LoadState s) {
+                edtOk.set(edtOk.get() && SwingUtilities.isEventDispatchThread());
+                if (s == LoadState.LOADING) loading.incrementAndGet();
+                else if (s == LoadState.LOADED) loaded.incrementAndGet();
+                else failed.incrementAndGet();
+            }
+        };
     }
 
     /** 自检入口。 */

@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.ElementTheme;
+import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
@@ -52,6 +53,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>主题热切：ThemeChangeListener → 原文重放全量重渲；removeNotify 移除监听
  *       （{@link #themeListenerCount()} 包内计数钩子），dispose 终态后重挂不复活。</li>
  *   <li>线程模型：setMarkdown 任意线程可调（内部 invokeLater 落 EDT，EDT 直行）。</li>
+ *   <li>W15-T2 流式追加：{@link #appendMarkdown(String)} 任意线程可调——原文累计后
+ *       重解析，与已渲染块序列求最长稳定前缀，仅重写变更后缀（文档对象不换装），
+ *       适配 LLM 流式分片落屏；{@link #addLinkListener(Consumer)} 链接点击回调
+ *       （链接文本经 run 属性标记落档，pane 内 viewToModel 反查命中即回喂）。</li>
  * </ul></p>
  */
 public class AstMarkdown extends AstDisplayComponent {
@@ -76,6 +81,19 @@ public class AstMarkdown extends AstDisplayComponent {
     /** 挂载主题广播的实例计数（selfCheck ⑦ 的包内监听计数钩子）。 */
     private static final AtomicInteger LIVE_THEME_LISTENERS = new AtomicInteger();
 
+    // ===== W15-T2：流式追加 + 链接回调 =====
+    /** 链接回调注册表（A5 弱表四件套——W13-T1 AstCheckbox.Group 先例；匿名 lambda 无外部引用会随 GC 静默失效，请保持外部强引用）。 */
+    private final WeakListenerList<java.util.function.Consumer<String>> linkListeners =
+            new WeakListenerList<java.util.function.Consumer<String>>();
+    /** 链接文本属性键（link run 落档；点击时 viewToModel 反查命中即回喂——HTML HyperlinkListener 需 HTMLEditorKit，组合 StyledDocument 走属性标记同口径）。 */
+    private static final Object ATTR_LINK_TEXT = new Object() {
+        @Override public String toString() { return "ast.markdown.linkText"; }
+    };
+    /** 增量渲染：每块在文档中的起始偏移（与 parsed.blocks() 平行；全量重渲重建）。 */
+    private final List<Integer> blockOffsets = new ArrayList<Integer>();
+    /** 增量渲染：每块自产装饰区间（QUOTE 左条 / HR 线，与 parsed.blocks() 平行；全局区间由此派生）。 */
+    private final List<List<int[]>> blockDecor = new ArrayList<List<int[]>>();
+
     /**
      * 构造空 markdown 的渲染器（内嵌 JTextPane 只读、透明底、spaceSm 内边距）。
      */
@@ -86,6 +104,17 @@ public class AstMarkdown extends AstDisplayComponent {
         pane.setOpaque(false);
         pane.setMargin(new Insets(0, 0, 0, 0));
         applyTextBasics();
+        // W15-T2：链接点击 + 悬停手型（属性标记 ATTR_LINK_TEXT 反查）
+        pane.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent e) { fireLinkAt(e); }
+        });
+        pane.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override public void mouseMoved(java.awt.event.MouseEvent e) {
+                pane.setCursor(linkAt(e) != null
+                        ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                        : Cursor.getDefaultCursor());
+            }
+        });
         add(pane, BorderLayout.CENTER);
         LIVE_THEME_LISTENERS.incrementAndGet();
         rerender();
@@ -97,8 +126,9 @@ public class AstMarkdown extends AstDisplayComponent {
     enum BlockKind { HEADING, PARAGRAPH, CODE, LIST, QUOTE, HR }
 
     /**
-     * 内联段：文本 + 标记位（粗/斜/行内码/链接）。链接 URL 不渲染（v1 仅样式，
-     * 无点击回调），故只携带 link 标记。
+     * 内联段：文本 + 标记位（粗/斜/行内码/链接）。链接 URL 不入模型（渲染样式 +
+     * 链接文本属性标记；点击回调经 {@link AstMarkdown#addLinkListener} 回喂链接
+     * 文本，URL 本体不参与渲染与回调——W15-T2 口径）。
      */
     static final class Inline {
         /** 段文本。 */
@@ -558,15 +588,12 @@ public class AstMarkdown extends AstDisplayComponent {
     private void rerender() {
         quoteRanges.clear();
         hrRanges.clear();
+        blockOffsets.clear();
+        blockDecor.clear();
         applyTextBasics();
         DefaultStyledDocument d = new DefaultStyledDocument();
         try {
-            boolean first = true;
-            for (Block b : parsed.blocks()) {
-                if (!first) d.insertString(d.getLength(), "\n", null);
-                first = false;
-                appendBlock(d, b);
-            }
+            renderInto(d, parsed.blocks(), 0);
         } catch (BadLocationException e) {
             throw new IllegalStateException("markdown render failed", e);
         }
@@ -576,15 +603,53 @@ public class AstMarkdown extends AstDisplayComponent {
     }
 
     /**
+     * 渲染 blocks[from..] 追加到 d 尾部（W15-T2：全量 rerender 与增量 appendMarkdown
+     * 共用通道）：块间 {@code "\n"} 分隔（每块 ≥1 字符保证分隔规则等价既有 first 门）、
+     * 逐块记录起始偏移与自产装饰区间，收口派生全局 quoteRanges/hrRanges。仅在 EDT 调用。
+     *
+     * @param d      目标文档（可含前缀内容——增量路径）
+     * @param blocks 块序列
+     * @param from   起始块索引
+     * @throws BadLocationException 插入越界（内部不变量破坏时）
+     */
+    private void renderInto(DefaultStyledDocument d, List<Block> blocks, int from)
+            throws BadLocationException {
+        for (int i = from; i < blocks.size(); i++) {
+            if (d.getLength() > 0) d.insertString(d.getLength(), "\n", null);
+            while (blockOffsets.size() <= i) blockOffsets.add(Integer.valueOf(0));
+            blockOffsets.set(i, Integer.valueOf(d.getLength()));
+            List<int[]> decor = new ArrayList<int[]>();
+            appendBlock(d, blocks.get(i), decor);
+            while (blockDecor.size() <= i) blockDecor.add(null);
+            blockDecor.set(i, decor);
+        }
+        rebuildDecorRanges();
+    }
+
+    /** 由 blockDecor（逐块自产区间）派生全局装饰区间（quoteRanges/hrRanges，按块归属分流）。 */
+    private void rebuildDecorRanges() {
+        quoteRanges.clear();
+        hrRanges.clear();
+        List<Block> bs = parsed.blocks();
+        for (int i = 0; i < blockDecor.size() && i < bs.size(); i++) {
+            for (int[] r : blockDecor.get(i)) {
+                if (bs.get(i).kind == BlockKind.QUOTE) quoteRanges.add(r);
+                else hrRanges.add(r);
+            }
+        }
+    }
+
+    /**
      * 单块装配：按块类型插入运行文本并落段属性（replace=true——段落分裂继承的旧键
      * 全量覆盖，防前块 LeftIndent 等键泄漏到后块）。多行块（代码/列表/引用）逐行
      * 落段属性：首行 SpaceAbove / 末行 SpaceBelow，行间零段距。
      *
-     * @param d 目标文档
-     * @param b 待装配块
+     * @param d        目标文档
+     * @param b        待装配块
+     * @param decorOut 块自产装饰区间输出（QUOTE 左条 / HR 线段，W15-T2 增量渲染按块归属收集）
      * @throws BadLocationException 插入越界（内部不变量破坏时）
      */
-    private void appendBlock(DefaultStyledDocument d, Block b) throws BadLocationException {
+    private void appendBlock(DefaultStyledDocument d, Block b, List<int[]> decorOut) throws BadLocationException {
         switch (b.kind) {
             case HEADING: {
                 int start = d.getLength();
@@ -639,14 +704,14 @@ public class AstMarkdown extends AstDisplayComponent {
                     setPara(d, start, paraAttrs(i == 0, i == b.rows.size() - 1,
                             quoteIndent(), null, null));
                 }
-                quoteRanges.add(new int[]{blockStart, d.getLength()});
+                decorOut.add(new int[]{blockStart, d.getLength()});
                 break;
             }
             case HR: {
                 int start = d.getLength();
                 d.insertString(start, " ", bodyRun());
                 setPara(d, start, paraAttrs(true, true, 0, null, null));
-                hrRanges.add(new int[]{start, start + 1});
+                decorOut.add(new int[]{start, start + 1});
                 break;
             }
             default:
@@ -676,6 +741,7 @@ public class AstMarkdown extends AstDisplayComponent {
         if (in.link) {
             StyleConstants.setForeground(a, linkInk());
             StyleConstants.setUnderline(a, true);
+            a.addAttribute(ATTR_LINK_TEXT, in.text);   // W15-T2：链接文本标记，供点击反查
         }
         return a;
     }
@@ -784,6 +850,155 @@ public class AstMarkdown extends AstDisplayComponent {
      */
     public int getBlockCount() {
         return parsed.size();
+    }
+
+    // ==================== W15-T2：流式追加 + 链接回调 ====================
+
+    /**
+     * 流式追加一段 markdown 分片（W15-T2，任意线程可调；非 EDT 内部 invokeLater 落 EDT）：
+     * 原文累计后整体重解析，与已渲染块序列求最长稳定前缀（逐块结构等价比较），仅把文档
+     * 从首个差异块起截断重写——<b>文档对象不换装</b>（{@code getStyledDocument()} 引用
+     * 恒定），适配 LLM 流式分片落屏（跨围栏/跨段分片均收敛）。
+     * <ul>
+     *   <li>{@link #setMarkdown(String)} 仍是全量替换口径（换装新文档），二者可混用；</li>
+     *   <li>null/空串为 no-op（不重排——区别于 {@code setMarkdown(null)} 的清空语义）；</li>
+     *   <li>{@link #getMarkdown()} 返回累计原文。</li>
+     * </ul>
+     *
+     * @param chunk 追加的 markdown 分片
+     */
+    public void appendMarkdown(String chunk) {
+        final String c = chunk == null ? "" : chunk;
+        if (SwingUtilities.isEventDispatchThread()) {
+            appendMarkdownOnEdt(c);
+        } else {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() {
+                    appendMarkdownOnEdt(c);
+                }
+            });
+        }
+    }
+
+    /**
+     * EDT 上的流式追加实现：稳定前缀比对 → 文档截断 → 后缀重写（平行表随剪随补）。
+     *
+     * @param c 归一化分片（非 null）
+     */
+    private void appendMarkdownOnEdt(String c) {
+        if (c.isEmpty()) return;
+        String combined = markdown + c;
+        MarkdownDoc newDoc = parse(combined);
+        List<Block> oldB = parsed.blocks();
+        List<Block> newB = newDoc.blocks();
+        int k = 0;
+        int m = Math.min(oldB.size(), newB.size());
+        while (k < m && blockEquals(oldB.get(k), newB.get(k))) k++;
+        DefaultStyledDocument d = (DefaultStyledDocument) pane.getStyledDocument();
+        try {
+            int cut = k < blockOffsets.size() ? blockOffsets.get(k).intValue() : d.getLength();
+            if (d.getLength() > cut) d.remove(cut, d.getLength() - cut);
+            if (k < blockOffsets.size()) blockOffsets.subList(k, blockOffsets.size()).clear();
+            if (k < blockDecor.size()) blockDecor.subList(k, blockDecor.size()).clear();
+            parsed = newDoc;   // renderInto→rebuildDecorRanges 按新块序列分流装饰区间
+            markdown = combined;
+            renderInto(d, newB, k);
+        } catch (BadLocationException e) {
+            throw new IllegalStateException("markdown append render failed", e);
+        }
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 块结构等价比较（增量渲染稳定前缀判据）：种类/级别/有序性 + 代码行 + 逐内联段
+     * （文本与四标记位）全等。
+     *
+     * @param a 块一
+     * @param b 块二
+     * @return 结构等价返回 true
+     */
+    private static boolean blockEquals(Block a, Block b) {
+        if (a.kind != b.kind || a.level != b.level || a.ordered != b.ordered) return false;
+        if (!a.codeLines.equals(b.codeLines)) return false;
+        if (a.rows.size() != b.rows.size()) return false;
+        for (int i = 0; i < a.rows.size(); i++) {
+            List<Inline> ra = a.rows.get(i);
+            List<Inline> rb = b.rows.get(i);
+            if (ra.size() != rb.size()) return false;
+            for (int j = 0; j < ra.size(); j++) {
+                Inline x = ra.get(j);
+                Inline y = rb.get(j);
+                if (!x.text.equals(y.text) || x.bold != y.bold || x.italic != y.italic
+                        || x.code != y.code || x.link != y.link) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 注册链接点击回调（W15-T2）：点击渲染文本中的链接段时回喂<b>链接文本</b>
+     * （{@code [text](url)} 的 text；URL 不参与回调）。回调在 EDT 派发。
+     * <p>弱引用持有（A5 口径——匿名 lambda 无外部引用会随 GC 静默失效，请保持外部
+     * 强引用）；单监听器异常逐个隔离留痕（ThemeManager/AstCheckbox.Group 先例）；
+     * null 抛 IllegalArgumentException。</p>
+     *
+     * @param listener 回调（收链接文本）
+     * @throws IllegalArgumentException listener 为 null
+     */
+    public void addLinkListener(java.util.function.Consumer<String> listener) {
+        if (listener == null) throw new IllegalArgumentException("listener must not be null");
+        linkListeners.add(listener);
+    }
+
+    /**
+     * 摘除链接点击回调。null/未注册为无操作。
+     *
+     * @param listener 要摘除的回调
+     */
+    public void removeLinkListener(java.util.function.Consumer<String> listener) {
+        linkListeners.remove(listener);
+    }
+
+    /**
+     * 命中点链接文本反查（viewToModel → 字符属性 ATTR_LINK_TEXT）。
+     *
+     * @param e 鼠标事件（pane 坐标系）
+     * @return 链接文本；非链接命中返回 null
+     */
+    private String linkAt(java.awt.event.MouseEvent e) {
+        int off = pane.viewToModel(e.getPoint());
+        AttributeSet a = pane.getStyledDocument().getCharacterElement(off).getAttributes();
+        return (String) a.getAttribute(ATTR_LINK_TEXT);
+    }
+
+    /**
+     * 链接点击派发：反查命中 → 快照多播（逐监听器异常隔离留痕——W13-T1 先例）。
+     *
+     * @param e 鼠标事件（pane 坐标系）
+     */
+    private void fireLinkAt(java.awt.event.MouseEvent e) {
+        String link = linkAt(e);
+        if (link == null) return;
+        for (java.util.function.Consumer<String> l : linkListeners.snapshot()) {
+            try {
+                l.accept(link);
+            } catch (RuntimeException ex) {
+                System.err.println("[AstMarkdown] link listener " + l.getClass().getName() + " threw: " + ex);
+            }
+        }
+    }
+
+    /**
+     * 包内自检缝（AstTypewriter caretDirtyRect / AstStatistic countdownTickMs 同款）：
+     * 内嵌文本面板（AstChatList 链接转发钉对内嵌 pane 派发点击用）。
+     *
+     * @return 内嵌 JTextPane
+     */
+    JTextPane paneForSelfCheck() {
+        return pane;
     }
 
     // ==================== 生命周期 ====================
@@ -1316,6 +1531,103 @@ public class AstMarkdown extends AstDisplayComponent {
                                     for (int x = 0; x < img.getWidth(); x++)
                                         if (((img.getRGB(x, y) >>> 24) & 0xFF) > 120) ink++;
                                 assert ink > 50 : "⑫ 墨迹应存在, ink=" + ink;
+                            }
+                        });
+                        // ⑬ W15-T2 流式追加：增量渲染不重建（文档身份不变）+ 累计语义
+                        runGroup(failures, "⑬ 流式追加", new Runnable() {
+                            public void run() {
+                                AstMarkdown m13 = new AstMarkdown();
+                                m13.setMarkdown("# 流式\n\n第一段");
+                                javax.swing.text.Document d13 = m13.pane.getStyledDocument();
+                                m13.appendMarkdown(" 第一段续");
+                                assert m13.pane.getStyledDocument() == d13
+                                        : "⑬ appendMarkdown 不得重建文档（增量渲染）";
+                                assert m13.getBlockCount() == 2
+                                        : "⑬ 应 2 块, got " + m13.getBlockCount();
+                                assert textOf(m13.pane).contains("第一段 第一段续")
+                                        : "⑬ 段落应增量合入, doc=" + textOf(m13.pane).replace("\n", "\\n");
+                                assert "# 流式\n\n第一段 第一段续".equals(m13.getMarkdown())
+                                        : "⑬ getMarkdown 应累计原文, got " + m13.getMarkdown();
+                                // 空分片/null no-op：文档与原文不动
+                                javax.swing.text.Document d13s = m13.pane.getStyledDocument();
+                                m13.appendMarkdown("");
+                                m13.appendMarkdown(null);
+                                assert m13.pane.getStyledDocument() == d13s && m13.getBlockCount() == 2
+                                        : "⑬ 空分片应 no-op";
+                                // 跨围栏流式：围栏行→代码行→闭合→尾段（后缀重写、文档不换）
+                                AstMarkdown m13b = new AstMarkdown();
+                                m13b.setMarkdown("```java");
+                                javax.swing.text.Document d13b = m13b.pane.getStyledDocument();
+                                m13b.appendMarkdown("\ncode1\n```\n\n尾段");
+                                assert m13b.pane.getStyledDocument() == d13b : "⑬ 围栏流式不得重建文档";
+                                assert m13b.getBlockCount() == 2
+                                        : "⑬ 围栏闭合+尾段应 2 块, got " + m13b.getBlockCount();
+                                String t13b = textOf(m13b.pane);
+                                assert t13b.contains("code1") && t13b.contains("尾段")
+                                        && t13b.indexOf("```") < 0
+                                        : "⑬ 围栏流式文本, got " + t13b.replace("\n", "\\n");
+                                // 尾段续写：前缀块（代码块）稳定——仍是同一文档
+                                m13b.appendMarkdown(" 尾段续");
+                                assert m13b.pane.getStyledDocument() == d13b : "⑬ 后续追加仍不重建";
+                                assert textOf(m13b.pane).contains("尾段 尾段续") : "⑬ 尾段应续写";
+                            }
+                        });
+
+                        // ⑭ W15-T2 链接回调：点击链接文本回喂 + 非链接不喂 + 移除/隔离/IAE
+                        runGroup(failures, "⑭ 链接回调", new Runnable() {
+                            public void run() {
+                                final AstMarkdown m14 = new AstMarkdown();
+                                m14.setMarkdown("看 [文档](https://example.com) 与 正文");
+                                m14.setSize(300, 200);
+                                m14.doLayout();
+                                final java.util.List<String> got = new java.util.ArrayList<String>();
+                                final java.util.function.Consumer<String> cb =
+                                        new java.util.function.Consumer<String>() {
+                                            public void accept(String s) { got.add(s); }
+                                        };
+                                m14.addLinkListener(cb);
+                                boolean threw14 = false;
+                                try { m14.addLinkListener(null); } catch (IllegalArgumentException e) { threw14 = true; }
+                                assert threw14 : "⑭ addLinkListener(null) 应 IAE";
+                                java.awt.Rectangle r14;
+                                try { r14 = m14.pane.modelToView(offsetOf(m14.pane, "文档")); }
+                                catch (javax.swing.text.BadLocationException e) { throw new RuntimeException(e); }
+                                assert r14 != null : "⑭ 链接视图矩形应可得（setSize+doLayout 后）";
+                                m14.pane.dispatchEvent(new java.awt.event.MouseEvent(m14.pane,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, r14.x + 1, r14.y + r14.height / 2, 1, false,
+                                        java.awt.event.MouseEvent.BUTTON1));
+                                assert got.size() == 1 && "文档".equals(got.get(0))
+                                        : "⑭ 链接点击应回喂链接文本, got " + got;
+                                // 非链接区点击不回喂
+                                java.awt.Rectangle rb14;
+                                try { rb14 = m14.pane.modelToView(offsetOf(m14.pane, "正文")); }
+                                catch (javax.swing.text.BadLocationException e) { throw new RuntimeException(e); }
+                                m14.pane.dispatchEvent(new java.awt.event.MouseEvent(m14.pane,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, rb14.x + 1, rb14.y + rb14.height / 2, 1, false,
+                                        java.awt.event.MouseEvent.BUTTON1));
+                                assert got.size() == 1 : "⑭ 非链接点击不得回喂, got " + got;
+                                // 移除后不再回喂
+                                m14.removeLinkListener(cb);
+                                m14.pane.dispatchEvent(new java.awt.event.MouseEvent(m14.pane,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, r14.x + 1, r14.y + r14.height / 2, 1, false,
+                                        java.awt.event.MouseEvent.BUTTON1));
+                                assert got.size() == 1 : "⑭ 移除后不得回喂, got " + got;
+                                // 异常监听器隔离：炸的与正常的并存，正常仍收
+                                final java.util.List<String> got2 = new java.util.ArrayList<String>();
+                                m14.addLinkListener(new java.util.function.Consumer<String>() {
+                                    public void accept(String s) { throw new RuntimeException("boom"); }
+                                });
+                                m14.addLinkListener(new java.util.function.Consumer<String>() {
+                                    public void accept(String s) { got2.add(s); }
+                                });
+                                m14.pane.dispatchEvent(new java.awt.event.MouseEvent(m14.pane,
+                                        java.awt.event.MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                                        0, r14.x + 1, r14.y + r14.height / 2, 1, false,
+                                        java.awt.event.MouseEvent.BUTTON1));
+                                assert got2.size() == 1 : "⑭ 异常监听器应被隔离（正常监听器仍收）, got2=" + got2;
                             }
                         });
                     } catch (Throwable t) {
