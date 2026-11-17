@@ -29,6 +29,10 @@ import java.util.List;
  * 钳制 0~0.9）；hover 扇区沿角平分线外扩 4px，tooltip=项名+值+百分比（series 恒 -1，
  * 饼图不区分系列）；图例=类目项（BitSet 逐项开关、至少保留一项，alpha 过渡复用基类
  * {@link AstChart#startLegendFade} 按名匹配）；total≤0 画「暂无数据」。
+ * <p>W16 显隐/高亮门面：{@link #setSliceVisible(int, boolean)} / {@link #isSliceVisible(int)}
+ * 为图例/标签点击同一状态源（{@code itemVisible} BitSet 单源，toggleItem 同通道——
+ * 三源恒一致）；{@link #setHighlightedSlice(int)} 为 hover 之外的持久高亮态
+ * （静态全量外扩，<b>高亮优先于 hover</b>——与 hover 并存，见方法 javadoc）。
  */
 public class AstPieChart extends AstChart {
 
@@ -57,6 +61,10 @@ public class AstPieChart extends AstChart {
     private float donutRatio = 0.6f;
     /** 类目可见性：未设置位 = 可见（BitSet 默认 false → 未设置即开）。 */
     private final BitSet itemVisible = new BitSet();
+    /** 持久高亮扇区索引（W16 T2）：-1 = 无。hover 之外的持久态——渲染与 hover 同视觉
+     *  语言（沿角平分线静态全量外扩 {@link #HOVER_OFFSET}px，无新动画通道）；存原值，
+     *  绘制只在 0..n-1 循环内比较、越界索引自然失配（与 hoverCategory 陈旧索引同口径）。 */
+    private int highlightedSlice = -1;
     /** 引导线标签开关（默认 false：关闭时行为与 V1 完全一致）。 */
     private boolean labelEnabled;
     /** 引导线延伸长度（px，钳制 [LABEL_LINE_MIN, LABEL_LINE_MAX]）。 */
@@ -339,10 +347,12 @@ public class AstPieChart extends AstChart {
             if (sweep <= MIN_SWEEP) continue;
             Color color = palette().seriesColor(i);
             // hover 外扩：沿扇区角平分线偏移 4px × pieHover 过渡（评审批 D：原瞬时无动画；
-            // Arc2D 角 y 向上、屏幕 y 向下 → oy 取负）
+            // Arc2D 角 y 向上、屏幕 y 向下 → oy 取负）。W16 T2 持久高亮并存（高亮优先于
+            // hover，setHighlightedSlice javadoc 契约）：同切片取高亮静态全量、hover 过渡
+            // 不叠加；异切片并存（高亮切片恒全量外扩，hover 切片随过渡外扩）
             int ox = 0, oy = 0;
-            if (hoverCategory == i) {
-                float hp = anim.getProgress("pieHover");
+            if (hoverCategory == i || highlightedSlice == i) {
+                float hp = highlightedSlice == i ? 1f : anim.getProgress("pieHover");
                 double mid = Math.toRadians(start - sweep / 2d);
                 ox = (int) Math.round(Math.cos(mid) * HOVER_OFFSET * hp);
                 oy = (int) -Math.round(Math.sin(mid) * HOVER_OFFSET * hp);
@@ -460,6 +470,64 @@ public class AstPieChart extends AstChart {
     }
 
     private boolean itemOn(int i) { return !itemVisible.get(i); }
+
+    // ==================== 显隐/高亮门面（W16 T2） ====================
+
+    /**
+     * 设置类目扇区显隐（W16 T2 公开门面）：与图例点击 / 标签点击<b>同一状态源</b>——
+     * 内部委托 {@code toggleItem} 同通道（{@code itemVisible} BitSet 单源，三源恒一致），
+     * 生效时同样驱动图例 alpha 过渡（{@link AstChart#startLegendFade}）并重绘。
+     * <ul>
+     *   <li>幂等：设为当前可见性时无操作（不触发过渡/重绘）；</li>
+     *   <li>「至少一个可见」守卫沿用：隐藏唯一可见项被拒绝（<b>静默忽略</b>，与图例
+     *       点击同口径，不抛异常）；</li>
+     *   <li>无数据 / {@code idx} 越界：静默忽略（toggleItem 既有防御同款）。</li>
+     * </ul>
+     *
+     * @param idx     类目索引（0..类目数-1）
+     * @param visible true = 可见（恢复），false = 隐藏
+     * @see #isSliceVisible(int)
+     */
+    public void setSliceVisible(int idx, boolean visible) {
+        ChartData d = getChartData();
+        if (d == null || idx < 0 || idx >= d.getCategoryCount()) return; // 与 toggleItem 同防御
+        if (itemOn(idx) == visible) return; // 幂等：已是目标态无操作
+        toggleItem(idx); // 同一状态源（守卫 / 图例 alpha 过渡 / 重绘全链沿用）
+    }
+
+    /**
+     * 读回类目扇区可见性（W16 T2）：与渲染 / 图例 / 标签同一状态源（{@code itemOn}）。
+     * 无数据或 {@code idx} 越界返回 true（{@code itemVisible}「未设置位 = 可见」的
+     * BitSet 默认语义——陈旧索引按可见处理，与渲染越界防御同口径）。
+     *
+     * @param idx 类目索引
+     * @return 可见返回 true
+     */
+    public boolean isSliceVisible(int idx) {
+        ChartData d = getChartData();
+        if (d == null || idx < 0 || idx >= d.getCategoryCount()) return true;
+        return itemOn(idx);
+    }
+
+    /**
+     * 设置持久高亮扇区（W16 T2）：hover（指针态，由 {@link #locateHover} 驱动）之外的
+     * <b>持久态</b>——视觉沿用 hover 的外扩语言但为静态全量（沿角平分线外扩
+     * {@link #HOVER_OFFSET}px、无过渡、无新动画通道，spec §7「静态高亮足」）。
+     * <p><b>并存规则（高亮优先于 hover，写死）</b>：
+     * <ul>
+     *   <li>hover <b>其他</b>切片时，高亮切片<b>保持</b>高亮渲染（两者并存互不压制）；</li>
+     *   <li>hover 落在<b>高亮切片自身</b>时，取高亮的静态全量外扩，hover 过渡进度不叠加。</li>
+     * </ul>
+     * 高亮不影响 hover 定位与 tooltip（{@link #locateHover} 语义不变）；新数据渲染后
+     * 类目数变化时索引自然失配（越界防御与 hoverCategory 同口径），重设即可。
+     *
+     * @param idx 持久高亮的类目索引；{@code idx &lt; 0}（{@code -1} 为规范清除值，
+     *            其他负值等价清除）
+     */
+    public void setHighlightedSlice(int idx) {
+        highlightedSlice = idx;
+        repaint();
+    }
 
     /** 可见项正值和（paint/locate/自检共用口径；负值按 0 跳过——Excel 策略，V2 spec §9）。 */
     double visibleTotalForTest() {
@@ -770,6 +838,112 @@ public class AstPieChart extends AstChart {
                 assert pieClick.getCategory() >= 0 && pieClick.getCategory() < 3
                         : "⑪ 饼图点击 category 应为命中扇区下标, got " + pieClick.getCategory();
             }
+
+            // ⑫ W16 T2：setSliceVisible/isSliceVisible 公开门面（toggleItem 同一状态源——
+            //     图例点击 / 标签点击 / API 三源一致）+「至少一个可见」守卫沿用 +
+            //     setHighlightedSlice 持久高亮（高亮优先于 hover——与 hover 并存）
+            AstPieChart fv = new AstPieChart(sample());
+            fv.setSize(480, 320);
+            render(fv);
+
+            // ⑫-1 API 面：隐藏切片 0 → API 读回/图例/渲染/total 四钉
+            fv.setSliceVisible(0, false);
+            assert !fv.isSliceVisible(0) : "⑫ setSliceVisible(0,false) 后 API 读回应 false";
+            assert !fv.legendItems().get(0).on : "⑫ 三源一致：API 隐藏后图例应 off";
+            assert fv.visibleTotalForTest() == 100d
+                    : "⑫ visibleTotal 应重算 60+40, got " + fv.visibleTotalForTest();
+            assert countColor(render(fv), itemColor(fv, 0)) == 0 : "⑫ 隐藏切片 0 扇区应消失";
+            // 幂等：重复设同值保持；恢复可见回读
+            fv.setSliceVisible(0, false);
+            assert !fv.isSliceVisible(0) : "⑫ 幂等设置应保持隐藏";
+            fv.setSliceVisible(0, true);
+            assert fv.isSliceVisible(0) && fv.legendItems().get(0).on : "⑫ 恢复可见 + 图例同步";
+            assert fv.visibleTotalForTest() == 200d
+                    : "⑫ 恢复后 total 应回 200, got " + fv.visibleTotalForTest();
+
+            // ⑫-2 标签面（三源之三）：dispatchEvent 直派点击标签矩形（W11 R4 口径）——
+            //     点击后恰一个切片翻转，API 读回与图例同步（标签矩形↔切片映射经翻转经验定位，
+            //     labelIndex 私有无缝）
+            fv.setLabelEnabled(true);
+            render(fv);
+            java.util.List<Rectangle> fRects = fv.labelRectsForTest();
+            assert fRects.size() == 3 : "全可见应三标签, got " + fRects.size();
+            boolean on0 = fv.isSliceVisible(0), on1 = fv.isSliceVisible(1), on2 = fv.isSliceVisible(2);
+            fv.dispatchEvent(new MouseEvent(fv, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0,
+                    fRects.get(0).x + fRects.get(0).width / 2,
+                    fRects.get(0).y + fRects.get(0).height / 2, 1, false));
+            int flipped = -1;
+            if (fv.isSliceVisible(0) != on0) flipped = 0;
+            if (fv.isSliceVisible(1) != on1) {
+                assert flipped < 0 : "一次标签点击只应翻转一个切片";
+                flipped = 1;
+            }
+            if (fv.isSliceVisible(2) != on2) {
+                assert flipped < 0 : "一次标签点击只应翻转一个切片";
+                flipped = 2;
+            }
+            assert flipped >= 0 : "⑫ 标签点击应隐藏一个切片";
+            assert !fv.legendItems().get(flipped).on : "⑫ 三源一致：标签隐藏后图例应 off";
+
+            // ⑫-3 「至少一个可见」守卫沿用（API/图例/标签三通道同守卫）：再隐藏一个后，
+            //     对唯一可见项三通道全被拒
+            int firstHide = -1, lastVisible = -1;
+            for (int i = 0; i < 3; i++) {
+                if (!fv.isSliceVisible(i)) continue;
+                if (firstHide < 0) firstHide = i; else lastVisible = i;
+            }
+            fv.setSliceVisible(firstHide, false);
+            assert !fv.isSliceVisible(firstHide) : "⑫ 第二个隐藏应成功（剩一个可见）";
+            fv.setSliceVisible(lastVisible, false);
+            assert fv.isSliceVisible(lastVisible) : "⑫ 「至少一个可见」守卫：API 全隐应被拒";
+            assert fv.visibleTotalForTest() > 0d : "⑫ 守卫后仍应有可见 total";
+            fv.legendItems().get(lastVisible).onToggle.run();
+            assert fv.isSliceVisible(lastVisible) : "⑫ 「至少一个可见」守卫：图例通道同守卫（既有钉回归）";
+            render(fv); // 登记唯一可见切片的标签
+            java.util.List<Rectangle> oneRect = fv.labelRectsForTest();
+            assert oneRect.size() == 1 : "唯一可见切片应有唯一标签, got " + oneRect.size();
+            fv.dispatchEvent(new MouseEvent(fv, MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), 0,
+                    oneRect.get(0).x + oneRect.get(0).width / 2,
+                    oneRect.get(0).y + oneRect.get(0).height / 2, 1, false));
+            assert fv.isSliceVisible(lastVisible) : "⑫ 「至少一个可见」守卫：标签通道同守卫";
+
+            // ⑫-4 三通道交叉恢复全可见（收尾状态干净）
+            fv.setSliceVisible(firstHide, true);
+            fv.setSliceVisible(flipped, true);
+            assert fv.isSliceVisible(0) && fv.isSliceVisible(1) && fv.isSliceVisible(2)
+                    : "⑫ 恢复后应全可见";
+
+            // ⑫-5 setHighlightedSlice：持久高亮 = 静态全量外扩（同 hover 视觉语言、无新动画通道——
+            //     spec §7「静态高亮足」）；并存规则：hover 其他切片时高亮切片保持外扩（高亮优先于
+            //     hover）；同切片时高亮静态全量、hover 过渡不叠加；-1 清除
+            fv.setLabelEnabled(false);
+            render(fv);
+            Rectangle fp = fv.lastPlotRect();
+            int fcx = fp.x + fp.width / 2, fcy = fp.y + fp.height / 2;
+            int fR = radiusOf(fp);
+            double mid2 = 324d; // 样例切片 2 分角线（288° + 40/200×360/2）
+            int hlProbe = ringCount(fv, fcx, fcy, fR + 2, fR + 3, mid2, itemColor(fv, 2));
+            assert hlProbe == 0 : "⑫ 未高亮时切片 2 圆外 R+2~R+3 无墨, got " + hlProbe;
+            fv.setHighlightedSlice(2);
+            hlProbe = ringCount(fv, fcx, fcy, fR + 2, fR + 3, mid2, itemColor(fv, 2));
+            assert hlProbe > 0 : "⑫ 高亮切片 2 应静态全量外扩, got " + hlProbe;
+            // 并存钉：hover 切片 1 时切片 2 高亮保持（高亮优先于 hover）
+            fv.hoverCategory = 1;
+            assert ringCount(fv, fcx, fcy, fR + 2, fR + 3, mid2, itemColor(fv, 2)) > 0
+                    : "⑫ hover 其他切片时高亮切片 2 应保持外扩（高亮优先于 hover）";
+            assert ringCount(fv, fcx, fcy, fR + 2, fR + 3, 234d, itemColor(fv, 1)) > 0
+                    : "⑫ hover 切片 1 外扩照常（与高亮并存）";
+            // 同切片：高亮优先（静态全量），hover 过渡不叠加
+            fv.hoverCategory = 2;
+            assert ringCount(fv, fcx, fcy, fR + 2, fR + 3, mid2, itemColor(fv, 2)) > 0
+                    : "⑫ 同切片高亮优先：静态全量外扩保持";
+            fv.hoverCategory = -1;
+            // 清除：-1 回常态
+            fv.setHighlightedSlice(-1);
+            assert ringCount(fv, fcx, fcy, fR + 2, fR + 3, mid2, itemColor(fv, 2)) == 0
+                    : "⑫ setHighlightedSlice(-1) 清除后切片 2 外扩应消失";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }

@@ -29,6 +29,10 @@ import java.util.List;
  * 外层 plot 不动、绘图区内层收缩一个右轴带宽，主/副系列各自分域绘制与命中
  * （参考线只并入主轴域——镜像 AstLineChart/AstParetoChart 先例）；
  * 关闭时几何逐值同旧（零回归红线）。
+ * <p>W16 实时流/显隐门面：{@link #appendPoint(int, double, double)} 追加点并经
+ * XYChartData 变更通知驱动 tween 入场与重绘；{@link #setXYSeriesVisible(int, boolean)}
+ * 为 {@code XYSeries.setVisible} 的组件级纯门面（基类 {@code setSeriesVisible} 对散点
+ * 恒抛 no chart data 的可用化——行为变化随 T5 CHANGELOG 声明）。
  */
 public class AstScatterChart extends AstChart {
 
@@ -192,6 +196,65 @@ public class AstScatterChart extends AstChart {
      * @return 当前 XYChartData（未绑定为 null）
      */
     public XYChartData getXYData() { return xyData; }
+
+    // ==================== 实时流/显隐门面（W16 T2） ====================
+
+    /**
+     * 向指定系列追加一个数据点（W16 T2 实时流门面）：走 {@code XYSeries} 点集写入通道
+     * （{@code addPoint} 为私有——本方法经 {@code setPoints} 全量克隆重写实现语义等价
+     * 追加）并<b>触发 {@code XYChartData} 变更通知</b>——图表自挂的 dataListener 随之
+     * 驱动 tween 入场（A_TWEEN：既有点同位插值、新点直接落终值）与重绘，免调用方手动
+     * {@code fireChanged()}。
+     * <p>非有限值（NaN/±∞）不另行校验：按既有 T3 口径跳过绘制与命中。
+     * dataZoom 消费不受影响：窗口外新点不绘制/不命中（既有过滤对追加点同样生效）。
+     *
+     * @param series 系列索引（xyData 全量绝对序）
+     * @param x      新点 X 值
+     * @param y      新点 Y 值
+     * @throws IllegalArgumentException    未绑定数据（{@code setXYData} 未调用），与基类
+     *                                     {@code appendData} 同口径
+     * @throws IndexOutOfBoundsException  {@code series} 越界（负值或 ≥ 系列数）
+     */
+    public void appendPoint(int series, double x, double y) {
+        if (xyData == null) throw new IllegalArgumentException("no chart data");
+        List<XYSeries> all = xyData.getXYSeries();
+        if (series < 0 || series >= all.size()) {
+            throw new IndexOutOfBoundsException(
+                    "series index out of range [0," + (all.size() - 1) + "]: " + series);
+        }
+        XYSeries s = all.get(series);
+        List<double[]> pts = s.getPoints();
+        double[][] arr = new double[pts.size() + 1][];
+        for (int i = 0; i < pts.size(); i++) arr[i] = pts.get(i);
+        arr[pts.size()] = new double[]{x, y};
+        s.setPoints(arr);
+        xyData.fireChanged(); // dataListener：tweenFrom 快照 + hideChartTip + A_TWEEN + repaint
+    }
+
+    /**
+     * 设置 XY 系列显隐（W16 T2 纯门面）：直写 {@code XYSeries.setVisible} 状态源——
+     * 渲染/命中/图例全链已按可见性过滤（{@code paintPoints}/{@code visibleSeriesXY}/
+     * {@code legendItems}），无「至少一个可见」守卫（与基类 {@code setSeriesVisible}
+     * 纯门面同型；图例点击通道 {@code toggleXY} 保留守卫）。
+     * <p><b>行为变化（随 T5 CHANGELOG 声明）</b>：基类 {@code setSeriesVisible} 对散点
+     * 恒抛 {@code no chart data}（散点走 XYChartData、基类 data 恒 null）——本门面使
+     * 组件级系列显隐对散点可用。
+     *
+     * @param idx     系列绝对序（0..系列数-1）
+     * @param visible 是否可见
+     * @throws IllegalArgumentException 未绑定数据，或 {@code idx} 越界（消息对齐基类
+     *                                  {@code setSeriesVisible} 口径）
+     */
+    public void setXYSeriesVisible(int idx, boolean visible) {
+        if (xyData == null) throw new IllegalArgumentException("no chart data");
+        List<XYSeries> ss = xyData.getXYSeries();
+        if (idx < 0 || idx >= ss.size()) {
+            throw new IllegalArgumentException(
+                    "series index out of range [0," + (ss.size() - 1) + "]: " + idx);
+        }
+        ss.get(idx).setVisible(visible);
+        repaint();
+    }
 
     /** 气泡模式开关（默认 false）：第三维 size → 半径 [BUBBLE_MIN, BUBBLE_MAX] 线性映射。 */
     public void setBubbleEnabled(boolean b) {
@@ -1322,6 +1385,110 @@ public class AstScatterChart extends AstChart {
                     : "关闭 zoom 不清窗口状态（模型独立）";
             double[] xdOff10 = sr10.xDomainForTest();
             assert xdOff10[0] == 10d && xdOff10[1] == 37d : "关闭后 x 域应回钉死全值";
+
+            // ⑪ W16 T2：appendPoint（实时流门面——XYSeries.addPoint 私有通道公开化 +
+            //     xyData.fireChanged 触发图表 dataListener 重绘/A_TWEEN 入场）+
+            //     setXYSeriesVisible（纯门面——基类 setSeriesVisible 对 scatter 抛
+            //     no chart data 的可用化，行为变化随 T5 CHANGELOG）
+            XYChartData dAp = new XYChartData();
+            final int[] apFired = {0};
+            dAp.addListener(new XYChartData.XYDataListener() {
+                public void dataChanged() { apFired[0]++; }
+            });
+            dAp.addXYSeries(new XYSeries("AP", new double[]{10, 10}, new double[]{20, 40}));
+            AstScatterChart sap = new AstScatterChart(dAp);
+            sap.setSize(480, 320);
+            render(sap);
+            // ⑪-1 appendPoint：dataListener 触发 + A_TWEEN 入场落终值钉 + 点出现 + 命中
+            sap.anim.setProgress(A_TWEEN, 0.25f); // 预置非终值：listener 驱动 go(0,1) 后必落 1（禁动画同步）
+            int apBefore = apFired[0];
+            sap.appendPoint(0, 28, 70);
+            assert apFired[0] == apBefore + 1
+                    : "⑪ appendPoint 应触发 dataListener, fired delta=" + (apFired[0] - apBefore);
+            assert sap.anim.getProgress(A_TWEEN) == 1f
+                    : "⑪ appendPoint 应经图表 dataListener 驱动 A_TWEEN 入场（禁动画同步落终值）, got "
+                      + sap.anim.getProgress(A_TWEEN);
+            assert dAp.getXYSeries().get(0).size() == 3 : "⑪ 点应已入系列";
+            BufferedImage apImg = render(sap);
+            Rectangle apPlot = sap.lastPlotRect();
+            double[] xeAp = alignedEnds(sap.xDomainForTest());
+            double[] yeAp = alignedEnds(sap.yDomainForTest());
+            int apPx = (int) (apPlot.x + (28d - xeAp[0]) / (xeAp[1] - xeAp[0]) * apPlot.width);
+            int apPy = (int) (apPlot.y + (1 - (70d - yeAp[0]) / (yeAp[1] - yeAp[0])) * apPlot.height);
+            assert hasColorNear(apImg, apPx, apPy, colorOf(sap, 0), 6)
+                    : "⑪ appendPoint 新点 (28,70) 应出现";
+            HoverInfo apHit = sap.locateHoverForTest(apPx, apPy);
+            assert apHit != null && apHit.series == 0 && apHit.category == 2
+                    : "⑪ 新点应可命中（category=系列内点索引 2）";
+            // ⑪-2 越界 IOOBE / 无数据 IAE
+            boolean apOob = false;
+            try { sap.appendPoint(1, 1, 1); } catch (IndexOutOfBoundsException e) { apOob = true; }
+            assert apOob : "⑪ series 越界应 IOOBE";
+            boolean apNeg = false;
+            try { sap.appendPoint(-1, 1, 1); } catch (IndexOutOfBoundsException e) { apNeg = true; }
+            assert apNeg : "⑪ series 负索引应 IOOBE";
+            boolean apIae = false;
+            try { new AstScatterChart().appendPoint(0, 1, 1); } catch (IllegalArgumentException e) { apIae = true; }
+            assert apIae : "⑪ 无数据应 IAE";
+
+            // ⑪-3 zoom 窗口外新点不命中（既有口径回归钉——多一张点后仍成立）：
+            //     钉死域 [5,30] 全含三点，窗 [0,0.5] → x 域 [5,17.5]：新点 (28,70) 窗外
+            //     不绘制/不命中；旧点 (10,10) 窗内命中（正控）
+            sap.setXRange(5, 30);
+            sap.setZoomEnabled(true);
+            sap.getZoom().setRange(0d, 0.5d);
+            BufferedImage apZ = render(sap);
+            Rectangle zpAp = sap.lastPlotRect();
+            double[] xeZAp = alignedEnds(sap.xDomainForTest()); // [5,17.5]
+            double[] yeZAp = alignedEnds(sap.yDomainForTest());
+            int newZx = (int) (zpAp.x + (28d - xeZAp[0]) / (xeZAp[1] - xeZAp[0]) * zpAp.width);
+            int newZy = (int) (zpAp.y + (1 - (70d - yeZAp[0]) / (yeZAp[1] - yeZAp[0])) * zpAp.height);
+            assert !hasColorNear(apZ, newZx, newZy, colorOf(sap, 0), 6) : "⑪ zoom 窗口外新点不应绘制";
+            assert sap.locateHoverForTest(newZx, newZy) == null : "⑪ zoom 窗口外新点不应命中";
+            int oldZx = (int) (zpAp.x + (10d - xeZAp[0]) / (xeZAp[1] - xeZAp[0]) * zpAp.width);
+            int oldZy = (int) (zpAp.y + (1 - (10d - yeZAp[0]) / (yeZAp[1] - yeZAp[0])) * zpAp.height);
+            HoverInfo oldHit = sap.locateHoverForTest(oldZx, oldZy);
+            assert oldHit != null && oldHit.category == 0 : "⑪ 窗内旧点 (10,10) 应命中（正控）";
+            sap.setZoomEnabled(false);
+            sap.getZoom().setRange(0d, 1d);
+
+            // ⑪-4 setXYSeriesVisible：纯门面（渲染/命中/图例全链）+ 行为变化钉
+            AstScatterChart sf = new AstScatterChart(sample());
+            sf.setSize(480, 320);
+            render(sf);
+            // 行为变化钉：基类门面对 scatter 无 ChartData 仍 IAE（基类零改动——历史口径保持），
+            // 新门面 setXYSeriesVisible 不抛且生效（可用化=行为变化本体，随 T5 CHANGELOG）
+            boolean baseThrew = false;
+            try { sf.setSeriesVisible(0, false); } catch (IllegalArgumentException e) {
+                baseThrew = e.getMessage() != null && e.getMessage().contains("no chart data");
+            }
+            assert baseThrew : "⑪ 基类 setSeriesVisible 对 scatter 应仍 IAE no chart data（基类未改）";
+            int bBefore = countColor(render(sf), colorOf(sf, 1));
+            assert bBefore > 0 : "⑪ 前置：B 系列应有墨";
+            sf.setXYSeriesVisible(1, false);
+            assert !sf.getXYData().getXYSeries().get(1).isVisible()
+                    : "⑪ 门面应写 XYSeries 状态源";
+            assert countColor(render(sf), colorOf(sf, 1)) == 0 : "⑪ 隐藏系列点应消失（渲染链）";
+            // 命中链：B 系列点 (15,30) 不再命中
+            double[] xeF = alignedEnds(sf.xDomainForTest());
+            double[] yeF = alignedEnds(sf.yDomainForTest());
+            Rectangle fPlot = sf.lastPlotRect();
+            int bPx = (int) (fPlot.x + (15d - xeF[0]) / (xeF[1] - xeF[0]) * fPlot.width);
+            int bPy = (int) (fPlot.y + (1 - (30d - yeF[0]) / (yeF[1] - yeF[0])) * fPlot.height);
+            HoverInfo bHit = sf.locateHoverForTest(bPx, bPy);
+            assert bHit == null || bHit.series != 1 : "⑪ 隐藏系列点不应命中（命中链）";
+            assert !sf.legendItems().get(1).on : "⑪ 隐藏系列图例应 off（图例链）";
+            // IAE：越界（对齐基类消息口径）/ 无数据
+            boolean fOob = false;
+            try { sf.setXYSeriesVisible(5, true); } catch (IllegalArgumentException e) { fOob = true; }
+            assert fOob : "⑪ 系列越界应 IAE";
+            boolean fNd = false;
+            try { new AstScatterChart().setXYSeriesVisible(0, true); } catch (IllegalArgumentException e) { fNd = true; }
+            assert fNd : "⑪ 无数据应 IAE";
+            // 恢复可见
+            sf.setXYSeriesVisible(1, true);
+            assert sf.getXYData().getXYSeries().get(1).isVisible() : "⑪ 恢复可见读回";
+            assert countColor(render(sf), colorOf(sf, 1)) > 0 : "⑪ 恢复后点应重现";
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prev);
         }
