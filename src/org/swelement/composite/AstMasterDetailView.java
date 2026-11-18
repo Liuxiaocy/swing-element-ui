@@ -6,6 +6,7 @@ import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
@@ -22,6 +23,7 @@ import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
 import javax.swing.table.JTableHeader;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.FlowLayout;
@@ -34,6 +36,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /**
@@ -83,6 +86,15 @@ import java.util.function.IntConsumer;
  * 灌表，行宽须匹配当前列数（先 setMasterColumns 再 setMasterData；占位表单列）。
  * 分栏默认 40/60（{@code setResizeWeight(0.4)}），拖动重分栏后两侧子组件自适应
  * （repaint/revalidate 走 {@link AstSplit} 既有）。</p>
+ *
+ * <p><b>增量口与加载态（W17-T1）</b>：{@link #addMasterRow}/{@link #updateMasterRow}/
+ * {@link #removeMasterRow} 为 {@link #setMasterData} 全量替换外的<b>内存模式</b>增量口
+ * （loader 模式抛 IllegalStateException——页内切片直改将被翻页回填覆写，
+ * {@link AstCrudPage#removeMemoryRows} 同款裁定；越界静默 no-op，composite 增量口惯例）。
+ * 选择变化公开回调 {@link #setOnSelectionChanged}——用户点击/键盘/程序选三路统一，
+ * 行值快照负载、异常留痕不炸。{@link #setLoading(boolean)} 统一加载态（主区切
+ * {@link AstSkeleton} 骨架卡；loader 取数自动进出，AstRecordList :546 先例形态）。
+ * {@link #refreshDetail()} 强制重渲染（公开化既有私有联动落点，选择驱动路径不经它）。</p>
  */
 public class AstMasterDetailView extends AstContainerComponent {
 
@@ -125,12 +137,27 @@ public class AstMasterDetailView extends AstContainerComponent {
     private int loadSeq;
     /** loader 模式筛选参数快照（本件无筛选通道，恒空只读 Map——{@link DataLoader} 参数契约）。 */
     private static final Map<String, Object> EMPTY_FILTER_PARAMS = Collections.emptyMap();
+    /** 加载态（W17-T1 统一模式：主区切骨架卡；loader 取数期间自动进出）。 */
+    private boolean loading;
+    /** 加载骨架（TABLE 型；动画仅加载态期间运行——零空闲时钟，AstRecordList 教训）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.TABLE, 6);
+    /** 主区二态内容卡：content(split) / loading(骨架)。 */
+    private final JPanel bodyCards = new JPanel(new CardLayout());
+    /** 内容卡键（split 主区）。 */
+    private static final String BODY_CONTENT = "content";
+    /** 加载卡键（骨架）。 */
+    private static final String BODY_LOADING = "loading";
+    /** 选择变化公开回调（W17-T1；null = 未配/清除）。 */
+    private Consumer<Object[]> selectionCallback;
+    /** 回调水位（上次通知的选中行号，-1 起步——渲染收口路径幂等去重；换表重建复位）。 */
+    private int notifiedSelectionRow = -1;
 
     /**
      * 构造：左 master（占位单列 AstTable，SINGLE 单选）+ 右 detail（默认占位
      * {@code AstEmpty(masterview.placeholder)}）装入 {@link AstSplit}（40/60 可拖分栏）。
      */
     public AstMasterDetailView() {
+        loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
         setLayout(new BorderLayout());
         setOpaque(false);
         masterHolder.setOpaque(false);
@@ -140,7 +167,14 @@ public class AstMasterDetailView extends AstContainerComponent {
         showPlaceholder();
         AstSplit split = new AstSplit(masterHolder, detailPane);
         split.setResizeWeight(MASTER_SPLIT_WEIGHT);
-        add(split, BorderLayout.CENTER);
+        // W17-T1 加载态：主区二态卡（setLoading 切换；AstRecordList/SectionCard 三态卡先例形态）
+        bodyCards.setOpaque(false);
+        bodyCards.add(split, BODY_CONTENT);
+        JPanel loadingCard = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, theme().getSpaceMd()));
+        loadingCard.setOpaque(false);
+        loadingCard.add(loadingSkeleton);
+        bodyCards.add(loadingCard, BODY_LOADING);
+        add(bodyCards, BorderLayout.CENTER);
         // V2-3：loader 模式底部翻页器（默认隐藏；setMasterLoader 时出现，与 AstCrudPage 右对齐同构）
         JPanel pagerLine = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         pagerLine.setOpaque(false);
@@ -170,6 +204,8 @@ public class AstMasterDetailView extends AstContainerComponent {
         data = new ArrayList<Object[]>();
         dataVersion++;
         loadSeq++;                              // 作废在途回填（旧列宽与新页行不匹配，不得落新表）
+        notifiedSelectionRow = -1;              // 换表选择已空、旧表监听已卸——水位手动复位（新表同号选择须照常首发）
+        setLoading(false);                      // 在途回填被作废后无人复位加载态——兜底（AstRecordList R1 先例）
         installMaster(new AstTable(cols));
         showPlaceholder();                      // 换表无选择事件，直接回占位
     }
@@ -198,10 +234,96 @@ public class AstMasterDetailView extends AstContainerComponent {
         loader = null;                          // 互斥：后设者生效（内存接管，loader 失效）
         pager.setVisible(false);
         restartAtFirstPage();                   // 作废在途回填 + 页号回 1（CrudPage 同口径）
+        setLoading(false);                      // 在途回填被作废后无人复位加载态——兜底（AstRecordList R1 先例）
         data = copy;
         dataVersion++;
         master.setRows(copy);                   // 清选事件路 → refreshDetail
         refreshDetailFromSelection();           // 无事件路径（本就无选择）确定性收口
+    }
+
+    // ==================== master 行增量口（W17-T1，仅内存模式） ====================
+
+    /**
+     * 内存模式增量口：末尾追加一行（W17-T1，{@link #setMasterData} 全量替换外）。行值经
+     * 防御性拷贝镜像进数据快照，表格走 {@link AstTable#addRow} 手术式入列（既有行编辑
+     * 会话收口、撤销历史保留）。元素 {@code null} 由 AstTable 拒绝（IAE）——<b>增量口
+     * 写入口径</b>（全量口 {@link #setMasterData} 允许 null 元素，两口径并存 javadoc 写死）。
+     * 追加触发视图重建清选（AstTable addRow 既有口径）：选择变化回调收 {@code null}、
+     * 右侧回占位。<b>仅内存模式可用</b>：loader 模式数据为页内切片，直改将被翻页回填
+     * 覆写——抛 IllegalStateException（{@link AstCrudPage#removeMemoryRows} 同款裁定；
+     * loader 侧请在数据源修改后翻页/重载）。
+     *
+     * @param row 行数据（非 null；长度 == 当前列数；元素非 null）
+     * @throws IllegalArgumentException row 为 null / 行宽不匹配 / 含 null 元素（此时数据不动——先表后镜像）
+     * @throws IllegalStateException loader 模式（内存全量不在档）
+     */
+    public void addMasterRow(Object[] row) {
+        requireMemoryMode("addMasterRow");
+        master.addRow(row);                     // 先表后镜像：表校验抛 IAE 则镜像不动（原子）
+        data.add(Arrays.copyOf(row, row.length));
+        dataVersion++;
+        refreshDetailFromSelection();           // 无事件路径确定性收口（清选已回占位，幂等）
+    }
+
+    /**
+     * 内存模式增量口：原位更新一行（W17-T1）。行值经防御性拷贝替换数据快照该行，表格走
+     * {@link AstTable#setValueAt} 逐格程序写入（<b>选择保留</b>、不整表重建）；随后数据
+     * 版本自增并联动刷新——更新的是当前选中行时，右侧详情立即按新值重渲染（更新其他行时
+     * 版本自增使选中行详情幂等重渲染一次，内容不变）。<b>越界静默 no-op</b>（composite
+     * 增量口惯例，{@link AstCrudPage#removeMemoryRows} 越界跳过同款）；行值非法抛
+     * IllegalArgumentException——实参契约与数据状态无关，先校验后越界判定。
+     * <b>仅内存模式可用</b>（loader 模式 ISE，裁定见 {@link #addMasterRow}）。
+     *
+     * @param row 数据视图行号（越界静默 no-op）
+     * @param values 新行值（非 null；长度 == 当前列数；元素非 null——AstTable 程序写入口径）
+     * @throws IllegalArgumentException values 为 null / 行宽不匹配 / 含 null 元素（此时数据不动）
+     * @throws IllegalStateException loader 模式（内存全量不在档）
+     */
+    public void updateMasterRow(int row, Object[] values) {
+        requireMemoryMode("updateMasterRow");
+        if (values == null) throw new IllegalArgumentException("values must not be null");
+        int leaves = master.getColumnCount();
+        if (values.length != leaves) {
+            throw new IllegalArgumentException("row length (" + values.length
+                    + ") must match master columns (" + leaves + ")");
+        }
+        for (Object v : values) {
+            if (v == null) throw new IllegalArgumentException("row values must not contain null");
+        }
+        if (row < 0 || row >= data.size()) return;   // 越界静默 no-op（composite 增量口惯例）
+        data.set(row, Arrays.copyOf(values, values.length));
+        dataVersion++;
+        for (int col = 0; col < values.length; col++) {
+            master.setValueAt(row, col, values[col]);   // 逐格写入：选择保留、不整表重建
+        }
+        refreshDetailFromSelection();           // 版本已自增 → 选中行（含被更新行）重渲染
+    }
+
+    /**
+     * 内存模式增量口：按数据视图行号删除一行（W17-T1）。表格走 {@link AstTable#removeRows}
+     * 手术式删行（存活行编辑/撤销历史随行保留）；数据快照同步移除、版本自增。删除触发清选
+     * （AstTable removeRows 既有口径）：选择变化回调收 {@code null}、右侧回占位。
+     * <b>越界静默 no-op</b>（同 {@link #updateMasterRow} 口径）。
+     * <b>仅内存模式可用</b>（loader 模式 ISE，裁定见 {@link #addMasterRow}）。
+     *
+     * @param row 数据视图行号（越界静默 no-op）
+     * @throws IllegalStateException loader 模式（内存全量不在档）
+     */
+    public void removeMasterRow(int row) {
+        requireMemoryMode("removeMasterRow");
+        if (row < 0 || row >= data.size()) return;   // 越界静默 no-op（composite 增量口惯例）
+        master.removeRows(row);                 // 先表后镜像（越界已预判，此处不抛）
+        data.remove(row);
+        dataVersion++;
+        refreshDetailFromSelection();           // 无事件路径确定性收口（幂等）
+    }
+
+    /** 增量口内存模式守卫（AstCrudPage.removeMemoryRows 同款裁定：loader 页内切片不可直改）。 */
+    private void requireMemoryMode(String op) {
+        if (loader != null) {
+            throw new IllegalStateException(op
+                    + " 仅内存模式可用（先 setMasterData；loader 模式请在数据源侧修改后重载）");
+        }
     }
 
     // ==================== master 数据 loader 模式（V2-3） ====================
@@ -247,21 +369,24 @@ public class AstMasterDetailView extends AstContainerComponent {
         pager.setCurrentPage(1);
     }
 
-    /** loader 模式异步装载（序号防在途串页；异常/null 回填走 Notification，数据与页号不动）。 */
+    /** loader 模式异步装载（序号防在途串页；异常/null 回填走 Notification，数据与页号不动；
+     *  取数期间自动进入加载态、回填成功/失败自动退出——AstRecordList 先例同款）。 */
     private void loadAsync(final int page) {
         final DataLoader l = loader;
         if (l == null || master == null) return;
         final int seq = ++loadSeq;
         final int pageSize = pager.getPageSize();
+        setLoading(true);                       // 取数期间骨架卡（W17-T1 统一加载态）
         org.swelement.framework.AsyncTasks.run(
                 new org.swelement.framework.AsyncTasks.BackgroundTask<DataLoader.PageResult>() {
                     public DataLoader.PageResult run() { return l.load(page, pageSize, EMPTY_FILTER_PARAMS); }
                 },
                 new org.swelement.framework.AsyncTasks.SuccessCallback<DataLoader.PageResult>() {
                     public void onSuccess(DataLoader.PageResult result) {
-                        if (seq != loadSeq) return;           // 在途作废（翻页/模式切换/换列）
+                        if (seq != loadSeq) return;           // 在途作废（翻页/模式切换/换列；加载态由新装载接管）
                         if (result == null) {                // 契约：null 按异常路径处理
                             notifyLoadError(new IllegalStateException("loader returned null PageResult"));
+                            setLoading(false);
                             return;
                         }
                         List<Object[]> copy = new ArrayList<Object[]>(result.rows.size());
@@ -274,16 +399,18 @@ public class AstMasterDetailView extends AstContainerComponent {
                         pager.setTotal(result.totalCount);
                         if (pager.getCurrentPage() > pager.getTotalPages() && pager.getTotalPages() >= 1) {
                             pager.setCurrentPage(pager.getTotalPages());   // 总数收缩回夹（批二十一复审同 CrudPage）
-                            return;
+                            return;                          // 回夹触发新装载，加载态由其接管
                         }
                         master.setRows(copy);                // 清选事件路 → 回占位
                         refreshDetailFromSelection();        // 无事件路径确定性收口
+                        setLoading(false);
                     }
                 },
                 new org.swelement.framework.AsyncTasks.FailureCallback() {
                     public void onFailure(Exception e) {
                         if (seq != loadSeq) return;
                         notifyLoadError(e);
+                        setLoading(false);
                     }
                 });
     }
@@ -302,6 +429,29 @@ public class AstMasterDetailView extends AstContainerComponent {
         AstNotification.error(title, message);
     }
 
+    // ==================== 加载态（W17-T1 统一模式） ====================
+
+    /**
+     * 加载态开关（统一模式，AstRecordList/AstSectionCard 先例形态）：主区
+     * （master+detail 分栏整体）切 TABLE 型 {@link AstSkeleton} 骨架卡——骨架动画仅
+     * 加载期间运行（零空闲时钟）；幂等（同态重复设置不动作）。生命周期：手动开关即设
+     * 即生效；loader 模式取数期间自动进入、回填成功/失败自动退出（AstRecordList 先例
+     * 同款）；{@link #setMasterData}/{@link #setMasterColumns} 重灌兜底退出（在途回填
+     * 作废后无人复位的 R1 先例）。加载卡为无文字纯骨架——AA 文字对不适用（块色经
+     * AstSkeleton 自身自检）。加载态只覆盖主区视觉，不阻断程序 API（底部翻页器保持
+     * 可见，翻页/重载照常）。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        ((CardLayout) bodyCards.getLayout()).show(bodyCards, b ? BODY_LOADING : BODY_CONTENT);
+        revalidate();
+        repaint();
+    }
+
     // ==================== detail 渲染通道 ====================
 
     /**
@@ -316,6 +466,19 @@ public class AstMasterDetailView extends AstContainerComponent {
         if (r == null) throw new IllegalArgumentException("renderer must not be null");
         renderer = r;
         refreshDetailFromSelection();           // renderer 身份入短路键 → 选中态立即重渲染
+    }
+
+    /**
+     * 强制刷新右侧详情（W17-T1：公开化既有私有 {@code refreshDetailFromSelection}——
+     * 裁定不另写渲染通道；私有名保留为内部联动路径的本体，见其注释）。与选择驱动路径
+     * 的差别：本方法<b>重置同值短路键</b>后重走渲染——renderer 闭包引用的外部状态
+     * （文案/主题/外部数据）变化后无需重选即可重取内容；选中行号未变化，故<b>不触发
+     * {@link #setOnSelectionChanged} 回调</b>。无选择/renderer 未配置时幂等保持占位
+     * 不炸；renderer 返回 null/抛异常的兜底同选择驱动路径（保持旧详情）。
+     */
+    public void refreshDetail() {
+        lastRenderedDataVersion = -1;           // 短路键失配 → 强制重渲染（选择驱动路径不经此，幂等不受扰）
+        refreshDetailFromSelection();
     }
 
     /**
@@ -377,6 +540,22 @@ public class AstMasterDetailView extends AstContainerComponent {
         refreshDetailFromSelection();           // 无事件路径（同值/无变化）确定性收口
     }
 
+    /**
+     * 设置选择变化公开回调（W17-T1，挂在既有内层 ListSelectionListener→联动落点链上）：
+     * master 选中行变化即触发——用户点击/键盘导航（监听路）、程序 {@link #setSelectedRawRow}
+     * 路、数据重灌/增删行清选路统一覆盖；<b>同值重选不重发</b>（水位去重）。负载为选中行
+     * 值数组<b>防御性快照</b>（每次通知独立拷贝，与 {@link #getSelectedRowValues()} 同物；
+     * W16 终审 M-1 可变负载快照先例）；清选（-1）收 {@code null}。回调异常经 System.err
+     * 留痕不外抛，选择与渲染联动不受扰（W13-T1 广播留痕先例）。仅<b>选中行号变化</b>才
+     * 通知——{@link #refreshDetail()} 强制重渲染、行值原位更新（{@link #updateMasterRow}
+     * 未选中行）不触发本回调。传 {@code null} 清除回调（AstFilterBar.setOnQuery 同款）。
+     *
+     * @param cb 选择回调（null = 清除）
+     */
+    public void setOnSelectionChanged(Consumer<Object[]> cb) {
+        selectionCallback = cb;
+    }
+
     // ==================== 内部装配 ====================
 
     /** 换装 master 表：卸旧接线 → 单选模式 → holder 换装 → 挂新选择接线。 */
@@ -413,8 +592,13 @@ public class AstMasterDetailView extends AstContainerComponent {
         selectionListener = null;
     }
 
-    /** 选择 → 渲染联动落点（监听路/程序路/数据路共用；幂等）。 */
+    /**
+     * 选择 → 渲染联动落点（监听路/程序路/数据路共用；幂等）。W17-T1 公开化裁定：
+     * 本体保留私有（既有调用点零改动、语义不变），公开入口 {@link #refreshDetail()}
+     * 重置短路键后转发至此（强制重渲染语义）。首位先走选择回调通知（与渲染联动正交）。
+     */
     private void refreshDetailFromSelection() {
+        notifySelectionChanged();
         int row = master == null ? -1 : master.getSelectedRow();
         if (row < 0 || row >= data.size() || renderer == null) {
             if (!showingPlaceholder) showPlaceholder();
@@ -439,6 +623,26 @@ public class AstMasterDetailView extends AstContainerComponent {
         } catch (RuntimeException e) {
             System.err.println("AstMasterDetailView: detail renderer failed for row "
                     + row + "; keeping previous detail");
+            e.printStackTrace(System.err);
+        }
+    }
+
+    /**
+     * 选择回调通知（W17-T1）：水位去重（选中行号未变化不重发——渲染收口路径高频进入），
+     * 负载为行值防御性快照（清选 null）；回调异常 System.err 留痕不外抛（联动不受扰）。
+     */
+    private void notifySelectionChanged() {
+        int row = master == null ? -1 : master.getSelectedRow();
+        if (row == notifiedSelectionRow) return;
+        notifiedSelectionRow = row;
+        Consumer<Object[]> cb = selectionCallback;
+        if (cb == null) return;
+        Object[] payload = (row >= 0 && row < data.size())
+                ? Arrays.copyOf(data.get(row), data.get(row).length) : null;
+        try {
+            cb.accept(payload);
+        } catch (RuntimeException e) {
+            System.err.println("AstMasterDetailView: selection callback failed; keeping selection flow");
             e.printStackTrace(System.err);
         }
     }
@@ -861,6 +1065,152 @@ public class AstMasterDetailView extends AstContainerComponent {
             AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
         }
 
+        // ---- ㉓ W17-T1 事件钉：setOnSelectionChanged——真实点击/程序选/清选三路触发、行值快照负载、
+        //      同值不重发、回调异常留痕不炸、null 清除、refreshDetail 强制重渲染（不触发回调） ----
+        final AstMasterDetailView cv = new AstMasterDetailView();
+        cv.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
+        cv.setMasterData(rows);
+        final List<Object[]> cbRows = new ArrayList<Object[]>();
+        cv.setOnSelectionChanged(new java.util.function.Consumer<Object[]>() {
+            public void accept(Object[] rowValues) { cbRows.add(rowValues); }
+        });
+        clickRow(findInnerTable(cv), 1);                    // 用户路（真实 MouseEvent 派发）
+        assert cbRows.size() == 1 : "点击选择应触发回调一次, got " + cbRows.size();
+        assert cbRows.get(0) != null && "B".equals(cbRows.get(0)[0]) && Integer.valueOf(20).equals(cbRows.get(0)[1])
+                : "回调负载应为选中行值快照 {B,20}, got " + Arrays.toString(cbRows.get(0));
+        cv.setSelectedRawRow(2);                            // 程序路
+        assert cbRows.size() == 2 && "C".equals(cbRows.get(1)[0])
+                : "程序选择也应触发回调, got " + cbRows.size();
+        cv.setSelectedRawRow(-1);                           // 清选
+        assert cbRows.size() == 3 && cbRows.get(2) == null
+                : "清选应回调 null（清除语义）, got " + (cbRows.size() == 3 ? Arrays.toString(cbRows.get(2)) : cbRows.size());
+        cv.setSelectedRawRow(2);
+        cv.setSelectedRawRow(2);                            // 同值重选：水位去重不重发
+        assert cbRows.size() == 4 : "同值重选不应重复回调, got " + cbRows.size();
+        cv.setOnSelectionChanged(new java.util.function.Consumer<Object[]>() {
+            public void accept(Object[] rowValues) { throw new RuntimeException("boom（MasterDetailView 回调异常路径）"); }
+        });
+        clickRow(findInnerTable(cv), 0);                    // 回调抛异常：留痕不炸、选择与占位联动不受扰
+        assert cv.getSelectedRawRow() == 0 : "回调异常不应吞选择, got " + cv.getSelectedRawRow();
+        assert findAstEmpty(cv) != null : "回调异常路径右侧保持占位（renderer 未配）不炸";
+        cv.setOnSelectionChanged(null);                     // null = 清除（FilterBar.setOnQuery 同款）
+        cv.setSelectedRawRow(1);
+        assert cv.getSelectedRawRow() == 1 : "清除回调后选择照常";
+        final List<Integer> frRows = new ArrayList<Integer>();
+        final int cbBefore = cbRows.size();
+        cv.setDetailRenderer(new BiFunction<Integer, Object[], JComponent>() {
+            public JComponent apply(Integer row, Object[] vals) { frRows.add(row); return new JLabel("fr-" + vals[0]); }
+        });
+        cv.setSelectedRawRow(1);
+        int afterSelect = frRows.size();
+        assert afterSelect == 1 && findLabelByText(cv, "fr-B") != null : "refreshDetail 钉前置：选中行 1 渲染";
+        cv.refreshDetail();                                  // 强制重渲染（无选择变化）
+        assert frRows.size() == afterSelect + 1 && frRows.get(frRows.size() - 1) == 1
+                : "refreshDetail 应强制 renderer 重取内容, got " + frRows;
+        assert cbRows.size() == cbBefore : "refreshDetail 不应触发选择回调";
+        assert findLabelByText(cv, "fr-B") != null : "强制刷新后详情内容保持";
+        cv.setSelectedRawRow(-1);
+        cv.refreshDetail();                                  // 无选择强刷：回占位幂等不炸
+        assert findAstEmpty(cv) != null : "无选择 refreshDetail 应保持占位";
+
+        // ---- ㉔ W17-T1 增量钉：addMasterRow/updateMasterRow/removeMasterRow（内存模式；越界静默 no-op；
+        //      loader 模式 ISE；选中行 update 原位换值+选择保留+详情联动） ----
+        final AstMasterDetailView iv = new AstMasterDetailView();
+        iv.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
+        iv.setMasterData(rows);
+        AstTable ivMaster = findAstTable(iv);
+        iv.addMasterRow(new Object[]{ "D", 40 });
+        assert ivMaster.getRowCount() == 4 : "addMasterRow 应 +1 行, got " + ivMaster.getRowCount();
+        assert "D".equals(ivMaster.getValueAt(3, 0)) : "新增行应落末位, got " + ivMaster.getValueAt(3, 0);
+        threw = false;
+        try { iv.addMasterRow(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addMasterRow(null) 应 IAE"; threw = false;
+        try { iv.addMasterRow(new Object[]{ "宽度不匹配" }); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addMasterRow 行宽不匹配应 IAE"; threw = false;
+        try { iv.addMasterRow(new Object[]{ null, 1 }); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addMasterRow 含 null 元素应 IAE（AstTable 写入口径）"; threw = false;
+        final List<Object[]> upVals = new ArrayList<Object[]>();
+        iv.setDetailRenderer(new BiFunction<Integer, Object[], JComponent>() {
+            public JComponent apply(Integer row, Object[] vals) { upVals.add(vals); return new JLabel("up-" + vals[0]); }
+        });
+        iv.setSelectedRawRow(0);
+        int upBefore = upVals.size();
+        iv.updateMasterRow(0, new Object[]{ "A2", 99 });
+        assert "A2".equals(ivMaster.getValueAt(0, 0)) && Integer.valueOf(99).equals(ivMaster.getValueAt(0, 1))
+                : "updateMasterRow 应原位换值, got " + ivMaster.getValueAt(0, 0) + "/" + ivMaster.getValueAt(0, 1);
+        assert ivMaster.getRowCount() == 4 : "update 不改行数";
+        assert iv.getSelectedRawRow() == 0 : "update 选中行应保留";
+        assert upVals.size() == upBefore + 1 && "A2".equals(upVals.get(upVals.size() - 1)[0])
+                : "update 选中行应驱动详情重渲染（新值）, got " + upVals.size();
+        assert findLabelByText(iv, "up-A2") != null : "详情应显示更新后内容";
+        threw = false;
+        try { iv.updateMasterRow(0, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "updateMasterRow 行值 null 应 IAE"; threw = false;
+        try { iv.updateMasterRow(0, new Object[]{ "宽" }); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "updateMasterRow 行宽不匹配应 IAE"; threw = false;
+        iv.updateMasterRow(99, new Object[]{ "越界", 0 });   // 越界静默 no-op（composite 增量口惯例）
+        assert ivMaster.getRowCount() == 4 && iv.getSelectedRawRow() == 0 : "update 越界应静默 no-op";
+        iv.removeMasterRow(1);
+        assert ivMaster.getRowCount() == 3 : "removeMasterRow 应 -1 行, got " + ivMaster.getRowCount();
+        assert "A2".equals(ivMaster.getValueAt(0, 0)) && "C".equals(ivMaster.getValueAt(1, 0))
+                && "D".equals(ivMaster.getValueAt(2, 0))
+                : "删除行 1 后后续行应前移, got " + ivMaster.getValueAt(0, 0) + "/" + ivMaster.getValueAt(1, 0)
+                  + "/" + ivMaster.getValueAt(2, 0);
+        assert iv.getSelectedRawRow() == -1 : "删除应清选（AstTable removeRows 口径）";
+        assert findAstEmpty(iv) != null : "删除清选后应回占位";
+        iv.removeMasterRow(99);                              // 越界静默 no-op
+        assert ivMaster.getRowCount() == 3 : "remove 越界应静默 no-op";
+        final AstMasterDetailView ivl = new AstMasterDetailView();
+        ivl.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
+        ivl.setMasterLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> filterParams) {
+                return new PageResult(new ArrayList<Object[]>(), 0);
+            }
+        });
+        sleepMs(400);
+        threw = false;
+        try { ivl.addMasterRow(new Object[]{ "x", 1 }); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "loader 模式 addMasterRow 应 ISE"; threw = false;
+        try { ivl.updateMasterRow(0, new Object[]{ "x", 1 }); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "loader 模式 updateMasterRow 应 ISE"; threw = false;
+        try { ivl.removeMasterRow(0); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "loader 模式 removeMasterRow 应 ISE";
+
+        // ---- ㉕ W17-T1 loading 钉（统一模式，AstRecordList :546/AstSectionCard :400 先例形态）：
+        //      主区骨架卡切换/幂等/内容恢复/loader 取数自动进出。加载卡无文字纯骨架——
+        //      AA 文字对不适用（先例同款；块色经 AstSkeleton 自身自检） ----
+        final AstMasterDetailView lv2 = new AstMasterDetailView();
+        lv2.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
+        lv2.setMasterData(rows);
+        AstTable lv2Master = findAstTable(lv2);
+        AstSplit lv2Split = findAstSplit(lv2);   // 加载卡切换的是 AstSplit 包装件（内层 JSplitPane 自身标志不动）
+        lv2.setLoading(true);
+        assert !lv2Split.isVisible() : "加载态主区应切骨架卡（split 卡隐藏）";
+        AstSkeleton lv2Sk = findSkeleton(lv2);
+        assert lv2Sk != null && lv2Sk.isVisible() : "加载态应显示骨架";
+        lv2.setLoading(true);                                // 幂等
+        assert !lv2Split.isVisible() : "重复 setLoading(true) 应幂等";
+        lv2.setLoading(false);
+        assert lv2Split.isVisible() && lv2Master.getRowCount() == 3 : "退出加载态内容应恢复";
+        final java.util.concurrent.CountDownLatch gate2 = new java.util.concurrent.CountDownLatch(1);
+        lv2.setMasterLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> filterParams) {
+                try { gate2.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                List<Object[]> r = new ArrayList<Object[]>();
+                r.add(new Object[]{ "L1", 1 });
+                return new PageResult(r, 1);
+            }
+        });
+        assert !lv2Split.isVisible() : "loader 取数期间应自动进入加载态（骨架卡）";
+        gate2.countDown();
+        boolean lv2Settled = false;
+        for (int i = 0; i < 40 && !lv2Settled; i++) {
+            sleepMs(100);
+            lv2Settled = lv2Split.isVisible() && "L1".equals(String.valueOf(lv2Master.getValueAt(0, 0)));
+        }
+        assert lv2Settled : "回填后应退出加载态并落表";
+
         lvHost.dispose();
         System.out.println("AstMasterDetailView self-check OK");
     }
@@ -934,6 +1284,30 @@ public class AstMasterDetailView extends AstContainerComponent {
         while (!q.isEmpty()) {
             Component c = q.poll();
             if (c instanceof AstPagination) return (AstPagination) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 子树内定位首个 AstSkeleton（W17-T1 加载态骨架判定）。 */
+    private static AstSkeleton findSkeleton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstSkeleton) return (AstSkeleton) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** BFS 子树内定位首个 AstSplit（W17-T1 加载态主区卡判定——AstSplit 包装 JSplitPane，卡切换动包装件）。 */
+    private static AstSplit findAstSplit(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstSplit) return (AstSplit) c;
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;
