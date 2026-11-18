@@ -26,6 +26,7 @@ import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -53,8 +54,11 @@ import java.util.function.Function;
  *
  * <p><b>选择联动语义</b>：树行<b>选择变化</b>（非点击）→ 右侧换装（内层 JTable 的
  * {@code ListSelectionModel} 挂 {@code ListSelectionListener}（{@code !
- * getValueIsAdjusting()} 收口），鼠标点击 / 键盘上下键三路统一，与
- * {@link AstMasterDetailView} 同构）。默认详情 = Descriptions 六项（物料号 / 名称 /
+ * getValueIsAdjusting()} 收口），鼠标点击 / 键盘上下键 / 程序
+ * {@link #select(BomNode)} 路统一，与 {@link AstMasterDetailView} 同构）。
+ * 选择变化公开回调 {@link #setOnSelect}——用户点击/键盘/程序选中/数据重灌清选
+ * 多路统一，节点引用负载、异常留痕不炸（W17-T6，MasterDetailView
+ * {@code setOnSelectionChanged} 同款先例）。默认详情 = Descriptions 六项（物料号 / 名称 /
  * 用量 / 单位 / 类型 / 层级深度）；renderer 抛 RuntimeException 或返回 null →
  * System.err 记录 + 保持旧详情不炸。类型缺省按结构推导：叶 = 原料、根 = 成品、
  * 中间层 = 半成品（{@link BomNode#type} 可显式覆写）。同值重选不重复渲染
@@ -62,7 +66,9 @@ import java.util.function.Function;
  *
  * <p><b>展开语义</b>：{@code setBom} 后默认全部收起（仅根可见）；
  * {@link #expandAll()}/{@link #collapseAll()} 走模型展开集（{@code treeExpanded}）。
- * 树展开状态变更经 {@code rebuildView} 清空选择（AstTable 既有口径）→ 右侧回占位。</p>
+ * {@link #select(BomNode)}/{@link #selectByMaterial(String)} 命中定位走同一通道
+ * 逐层展开祖先链（W17-T6）；树展开状态变更经 {@code rebuildView} 清空选择
+ * （AstTable 既有口径）→ 右侧回占位。</p>
  */
 public class AstBomExplorerView extends AstContainerComponent {
 
@@ -165,6 +171,13 @@ public class AstBomExplorerView extends AstContainerComponent {
     private final JTable innerTable;
     /** 内层表选择监听。 */
     private final ListSelectionListener selectionListener;
+    /** 选中回调（W17-T6；null = 未配置，AstFilterBar.setOnQuery 同款 null 清除）。 */
+    private Consumer<BomNode> onSelect;
+    /** 上次通知的选中节点（水位去重——同节点/同为清选不重发；身份比较）。 */
+    private BomNode lastNotifiedNode;
+    /** 程序选中展开定位期守卫（W17-T6）：抑制展开清选（AstTable 口径）的瞬时 null
+     *  通知——select/selectByMaterial 收口为恰一次目标节点通知。 */
+    private boolean selecting;
 
     /**
      * 构造：左树表（五列固定 + 单选 + 空态 {@code AstEmpty(bom.empty)}）+ 右详情
@@ -274,6 +287,112 @@ public class AstBomExplorerView extends AstContainerComponent {
         return (raw >= 0 && raw < rawNodes.size()) ? rawNodes.get(raw) : null;
     }
 
+    // ==================== 程序选中与公开回调（W17-T6） ====================
+
+    /**
+     * 设置选中变化公开回调（W17-T6，挂在既有内层 ListSelectionListener →
+     * {@link #refreshDetailFromSelection} 联动链上）：树选中行变化即触发——用户点击/
+     * 键盘导航（监听路）、程序 {@link #select(BomNode)}/{@link #selectByMaterial(String)}
+     * 路、{@link #setBom} 重灌清选路、{@link #expandAll()}/{@link #collapseAll()} 展开
+     * 清选路统一覆盖。<b>同节点重选不重发</b>（水位去重，节点身份比较）；程序选中
+     * 展开定位期的展开清选不产生瞬时 null（select 收口为恰一次目标节点通知）。负载为选中
+     * {@link BomNode} 引用；清选收 {@code null}。回调异常经 System.err 留痕不外抛，
+     * 选择与渲染联动不受扰（W13-T1 广播留痕先例）。传 {@code null} 清除回调。
+     *
+     * @param cb 选中回调（null = 清除）
+     */
+    public void setOnSelect(Consumer<BomNode> cb) {
+        this.onSelect = cb;
+    }
+
+    /**
+     * 程序选中（W17-T6，与 {@link AstMasterDetailView#setSelectedRawRow} 同思路）：
+     * 按 {@link #setBom} 登记序定位节点 → 逐层展开祖先链（模型展开集
+     * {@code treeExpanded} 同通道——收起态下深层节点先展开再选中）→ 选中并 best-effort
+     * 滚动至可见。命中即触发 {@link #setOnSelect} 回调（程序选择也触发，W17-T1
+     * MasterDetail 先例；同值重选水位去重不重发）。
+     *
+     * @param node 目标节点（须在当前登记中）；null / 池外未命中静默 no-op
+     *        （选中与回调均不变，composite 程序选中口惯例）
+     */
+    public void select(BomNode node) {
+        if (node == null) return;   // 未命中 no-op 语义：null 直接收口
+        selectRaw(rawNodes.indexOf(node));
+    }
+
+    /**
+     * 按物料号程序选中（W17-T6，{@link #select} 的按值查找形态）：按 {@link #setBom}
+     * 登记序（DFS 先序）取<b>首个</b>物料号精确匹配（区分大小写）节点 →
+     * {@link #select} 语义（祖先链展开 + 选中 + 滚动 + 回调）。
+     *
+     * @param material 物料号；null / 未命中静默 no-op（选中与回调均不变）
+     */
+    public void selectByMaterial(String material) {
+        if (material == null) return;   // 未命中 no-op 语义：null 直接收口
+        for (int i = 0; i < rawNodes.size(); i++) {
+            if (rawNodes.get(i).getMaterial().equals(material)) {
+                selectRaw(i);
+                return;
+            }
+        }   // 登记序先序扫描完毕无命中 → no-op
+    }
+
+    /** raw 行定位收口（select/selectByMaterial 共用）：祖先链逐层展开 → 选中 → 滚动 →
+     *  确定性收口（同值重选无事件路径；回调由水位去重防重发）。未命中（raw &lt; 0）no-op。 */
+    private void selectRaw(int raw) {
+        if (raw < 0 || raw >= rawNodes.size()) return;   // 池外未命中 no-op
+        AstTableModel m = tree.getModel();
+        selecting = true;   // 展开清选期通知抑制（notifySelect）——不产生瞬时 null 回调
+        try {
+            for (int p = m.parentOf(raw); p >= 0; p = m.parentOf(p)) {
+                if (!m.isTreeExpanded(p)) m.setRowExpanded(p, true);   // 祖先链逐层展开（幂等）
+            }
+        } finally {
+            selecting = false;
+        }
+        int view = -1;
+        for (int v = 0; v < m.viewRowCount(); v++) {
+            if (m.rawRowOf(v) == raw) { view = v; break; }
+        }
+        if (view < 0) return;   // 防御：展开后仍不可见（不应发生）不动作
+        tree.setSelectedRow(view);              // 事件路 → 选择联动 + 回调（选择变化时）
+        scrollTreeToRow(view);
+        refreshDetailFromSelection();           // 无事件路径（同值重选）确定性收口
+    }
+
+    /** best-effort 滚动树表使 view 行可见（滚动是可选增强：布局未定等场景不炸主流程，
+     *  AstMasterDetailView.scrollMasterToRow 同款口径）。 */
+    private void scrollTreeToRow(int view) {
+        if (view < 0 || innerTable == null) return;
+        try {
+            if (view >= innerTable.getRowCount()) return;
+            int vr = innerTable.convertRowIndexToView(view);
+            if (vr >= 0) innerTable.scrollRectToVisible(innerTable.getCellRect(vr, 0, true));
+        } catch (RuntimeException ignore) {
+            // 滚动失败不炸主流程
+        }
+    }
+
+    /**
+     * 选中回调通知（W17-T6）：水位去重（节点身份等值不重发——渲染收口路径高频进入），
+     * 负载为选中 {@link BomNode} 引用（清选 null）；程序选中展开定位期（{@code selecting}）
+     * 通知抑制——展开清选（AstTable 口径）不产生瞬时 null，select/selectByMaterial
+     * 收口为恰一次目标节点通知；回调异常 System.err 留痕不外抛（联动不受扰）。
+     */
+    private void notifySelect(BomNode node) {
+        if (selecting) return;
+        if (node == lastNotifiedNode) return;
+        lastNotifiedNode = node;
+        Consumer<BomNode> cb = onSelect;
+        if (cb == null) return;
+        try {
+            cb.accept(node);
+        } catch (RuntimeException e) {
+            System.err.println("AstBomExplorerView: select callback failed; keeping selection flow");
+            e.printStackTrace(System.err);
+        }
+    }
+
     // ==================== detail 渲染通道 ====================
 
     /**
@@ -323,7 +442,8 @@ public class AstBomExplorerView extends AstContainerComponent {
         return String.valueOf(q);
     }
 
-    /** 选择 → 渲染联动落点（监听路/展开路/数据路共用；幂等）。 */
+    /** 选择 → 渲染联动落点（监听路/展开路/数据路共用；幂等）。W17-T6 公开化裁定：
+     *  本体保留私有语义不变，首位先走选中回调通知（与渲染联动正交）。 */
     private void refreshDetailFromSelection() {
         BomNode sel = null;
         int depth = 0;
@@ -338,6 +458,7 @@ public class AstBomExplorerView extends AstContainerComponent {
                 }
             }
         }
+        notifySelect(sel);   // W17-T6：选中回调首位通知（水位去重；清选收 null）
         if (sel == null) {
             if (!showingPlaceholder) showPlaceholder();
             return;
@@ -401,7 +522,9 @@ public class AstBomExplorerView extends AstContainerComponent {
 
     /**
      * 自检（java -ea）：守卫（setDetailRenderer/BomNode null 的 IAE 与归一）→ 构造
-     * （55/45 分栏、初始占位、空态）→ 树表联动/展开/Detail 渲染等分组断言。
+     * （55/45 分栏、初始占位、空态）→ 树表联动/展开/Detail 渲染等分组断言；
+     * W17-T6：选中回调三路统一/程序 select 收起态展开定位/selectByMaterial 首个命中/
+     * 未命中 no-op/异常留痕（⑪b）。
      */
     @Override protected void selfCheck() {
         ThemeManager.ensureDefaultTheme();
@@ -581,6 +704,68 @@ public class AstBomExplorerView extends AstContainerComponent {
         assert view.getSelected() == null : "清空后无选择";
         assert findAstEmpty(view) != null : "清空后右侧应回占位";
 
+        // ---- ⑪b W17-T6：setOnSelect/select/selectByMaterial——回调三路统一+收起态展开定位+未命中 no-op ----
+        final List<BomNode> selEvents = new ArrayList<BomNode>();
+        AstBomExplorerView t6v = new AstBomExplorerView();
+        t6v.setBom(root);
+        AstTable t6Tree = findAstTable(t6v);
+        assert t6Tree != null : "应能定位 t6v 树表";
+        assert t6Tree.getModel().viewRowCount() == 1 : "前置：t6v 收起态仅根可见";
+        t6v.setOnSelect(new java.util.function.Consumer<BomNode>() {
+            public void accept(BomNode n) { selEvents.add(n); }
+        });
+        BomNode fy12 = root.children().get(1).children().get(0);   // FY-12（深层叶）
+        t6v.select(fy12);
+        assert selEvents.size() == 1 && selEvents.get(0) == fy12
+                : "select 命中应触发回调收深层叶节点, got " + selEvents.size();
+        assert t6v.getSelected() == fy12 : "select 应选中目标节点";
+        assert t6Tree.getModel().viewRowCount() == 5
+                : "select 应展开祖先链（根+XF-300-B 展开：根/A/X-B/FY-12/CL-35 = 5 行）, got "
+                  + t6Tree.getModel().viewRowCount();
+        t6v.select(fy12);   // 同值重选
+        assert selEvents.size() == 1 : "同值重选不应重发回调（水位去重）";
+        BomNode mf80 = root.children().get(0).children().get(1);   // MF-80（另一深层叶）
+        t6v.selectByMaterial("MF-80");
+        assert selEvents.size() == 2 && selEvents.get(1) == mf80
+                : "selectByMaterial 命中应回调（登记序首个命中）";
+        assert t6v.getSelected() == mf80 : "selectByMaterial 应选中目标节点";
+        assert t6Tree.getModel().viewRowCount() == 7
+                : "selectByMaterial 应补展祖先链（MF-80 父 XF-300-A 展开 → 7 行全可见）, got "
+                  + t6Tree.getModel().viewRowCount();
+        t6v.selectByMaterial("NO-SUCH-MATERIAL");
+        t6v.selectByMaterial(null);
+        t6v.select(null);
+        assert selEvents.size() == 2 && t6v.getSelected() == mf80
+                : "未命中/null 应 no-op（回调不发/选中不变）";
+        clickRow(findInnerTable(t6v), 0, 100);   // 用户点击路 → view 行 0 = XF-300（x=100 绕开树展开指示器命中区）
+        assert selEvents.size() == 3 && selEvents.get(2) == root
+                : "用户点击路应触发回调收 XF-300";
+        t6v.collapseAll();   // 清选路
+        assert selEvents.size() == 4 && selEvents.get(3) == null
+                : "collapseAll 清选应回调收 null";
+        t6v.setOnSelect(null);   // 清除回调
+        clickRow(findInnerTable(t6v), 0);
+        assert selEvents.size() == 4 : "清除后点击不应再通知";
+        assert t6v.getSelected() == root : "回调清除不影响选择联动本体";
+        // 回调异常留痕：RuntimeException 不外抛、选择与渲染联动不受扰
+        t6v.setOnSelect(new java.util.function.Consumer<BomNode>() {
+            public void accept(BomNode n) { throw new RuntimeException("boom（T6 回调异常留痕钉）"); }
+        });
+        t6v.expandAll();   // 展开清选 → 通知 null → 异常被留痕吞掉
+        assert t6v.getSelected() == null && findAstEmpty(t6v) != null
+                : "回调异常不应扰选择联动（清选后回占位）";
+        clickRow(findInnerTable(t6v), 1);   // 再点击：异常同样留痕不外抛
+        assert t6v.getSelected() == root.children().get(0)
+                : "回调异常不应吞选择联动";
+        // 重灌清选路通知
+        final List<BomNode> reEvents = new ArrayList<BomNode>();
+        t6v.setOnSelect(new java.util.function.Consumer<BomNode>() {
+            public void accept(BomNode n) { reEvents.add(n); }
+        });
+        t6v.setBom(root2);
+        assert reEvents.size() == 1 && reEvents.get(0) == null
+                : "setBom 重灌清选应回调收 null";
+
         // ---- ⑫ 整页渲染烟雾：真实窗口 validate + 拖动重分栏不炸、两侧自适应 ----
         final AstBomExplorerView host = new AstBomExplorerView();
         host.setBom(root);
@@ -728,9 +913,15 @@ public class AstBomExplorerView extends AstContainerComponent {
     /** 在内层表指定行派发真实鼠标按下/释放/点击（BasicTableUI 选择路径；
      *  modifier 须带 BUTTON1 位——0 位派发会被 UI 的左键守卫忽略，非真实左键）。 */
     private static void clickRow(JTable inner, int row) {
+        clickRow(inner, row, 2);
+    }
+
+    /** 同上（x 偏移可调）：W17-T6 用户点击钉绕开行首树展开指示器命中区（AstTableCore
+     *  processMouseEvent 指示器命中即 toggle+return——x=2 会收展切换而非纯选行）。 */
+    private static void clickRow(JTable inner, int row, int xOffset) {
         Rectangle r = inner.getCellRect(row, 0, true);
         long t = System.currentTimeMillis();
-        int x = r.x + 2, y = r.y + r.height / 2;
+        int x = r.x + xOffset, y = r.y + r.height / 2;
         int mods = java.awt.event.InputEvent.BUTTON1_DOWN_MASK;
         inner.dispatchEvent(new MouseEvent(inner, MouseEvent.MOUSE_PRESSED, t, mods, x, y, 1, false));
         inner.dispatchEvent(new MouseEvent(inner, MouseEvent.MOUSE_RELEASED, t + 8, mods, x, y, 1, false));

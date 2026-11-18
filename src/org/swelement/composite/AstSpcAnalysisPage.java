@@ -10,6 +10,7 @@ import org.swelement.ui.AstControlChart;
 import org.swelement.ui.AstDescriptions;
 import org.swelement.ui.AstSection;
 import org.swelement.ui.AstSegmented;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
@@ -17,6 +18,7 @@ import org.swelement.ui.AstTableColumn;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -67,17 +69,29 @@ import java.util.Locale;
  * refLineInk 主题派生），与组件自带控制线互不干扰（底层既有契约：组件控制线不占用户
  * 参考线 API）。重复 setLslUsl = 清旧加新。</p>
  *
- * <p><b>联动收口</b>：setSamples / setSubgroupSize / setShowMr / setViolationRules /
- * setLslUsl / setSampleLabels / 模式切换全部经私有 {@code refreshPanels()} 单一出口
- * 重算底部双面板（判异清单行数 ≡ 底层 getViolations；能力面板随模式/规格限/规则集重算）。</p>
+ * <p><b>联动收口</b>：setSamples / appendSamples / setSubgroupSize / setShowMr /
+ * setViolationRules / setLslUsl / clearSpecLimits / setSampleLabels / 模式切换全部经私有
+ * {@code refreshPanels()} 单一出口重算底部双面板（判异清单行数 ≡ 底层 getViolations；
+ * 能力面板随模式/规格限/规则集重算）。</p>
  *
  * <p><b>i18n</b>：本件自有文案前缀 {@code spcpage.*}（模式/面板标题/列名/未设置规格限/
  * 规则说明，批 12 四份同源）；"USL"/"LSL"/"Nelson R#"/"MR-UCL" 等为 SPC 标准记号不翻译；
  * 数值格式 σ̂/μ 4 位小数、Cp/Cpk 2 位（与底层能力角标同式 BigDecimal HALF_UP）。</p>
  *
- * <p><b>V1 边界（留档）</b>：无 loader/实时通道（setSamples 整批重灌）；不透出底层
- * addCustomRule（自定义规则归因留后续批次）；无 clearSpecLimits 对外 API（重复 setLslUsl
- * 覆盖即可）；底部不汇总多特性/多参数（一页一特性，多页并置）。</p>
+ * <p><b>W17-T6 增补</b>：规格限清空 {@link #clearSpecLimits}（立项 javadoc 明文留白
+ * ——本版立项即补：规格限 + 主图 USL/LSL 参考线一并撤，chart 同步）；批量样本增量
+ * {@link #appendSamples}（底层 {@code appendSample} 单样本通道同源——滚动窗口/子组
+ * 静默积累口径一致）；违规点点击回调 {@link #setOnViolationClicked}（判异清单行点击
+ * ——负载 (行号, 违规点下标) 快照）；模式切换公开回调 {@link #setOnModeChanged}
+ * （既有分段私有接线转公开——分段用户路 + 程序 setter 路统一）；状态透出
+ * {@link #isShowMr()}/{@link #getSubgroupSize()}（页级转发底层读数）；加载态
+ * {@link #setLoading(boolean)}（统一模式：主图区切骨架卡）。</p>
+ *
+ * <p><b>V1 边界（留档，W17-T6 更新）</b>：无 loader 通道（setSamples 整批重灌 + 批量
+ * 增量 appendSamples；实时逐样本通道归底层 appendSample 不透出）；不透出底层
+ * addCustomRule（自定义规则归因留后续批次）；clearSpecLimits 对外 API 已补（立项
+ * javadoc 原明文留白「无 clearSpecLimits 对外 API（重复 setLslUsl 覆盖即可）」——
+ * W17-T6 立项即补）；底部不汇总多特性/多参数（一页一特性，多页并置）。</p>
  */
 public class AstSpcAnalysisPage extends AstContainerComponent {
 
@@ -91,6 +105,10 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     private static final int DEFAULT_SUBGROUP_SIZE = 5;
     /** 底部双面板最小首选高（px）。 */
     private static final int BOTTOM_PREF_HEIGHT = 224;
+    /** 主图区二态卡约束名：控制图（默认）。 */
+    private static final String CARD_CHART = "chart";
+    /** 主图区二态卡约束名：加载骨架卡。 */
+    private static final String CARD_LOADING = "loading";
     /** 能力面板「无定义」占位（样本 &lt;2 或零变异 σ̂=0——区别于「未设置」规格限）。 */
     private static final String NA = "—";
     /** 多规则说明列连接符（locale 中性）。 */
@@ -114,6 +132,22 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     private int lastSubgroupSize = DEFAULT_SUBGROUP_SIZE;
     /** 程序 setter → 分段选中同步的防回环守卫（同步期分段监听不触发 applyMode）。 */
     private boolean syncing;
+    /** 违规点点击回调（W17-T6；负载 (清单行号, 违规点下标) 快照；null = 未配置）。 */
+    private java.util.function.BiConsumer<Integer, Integer> onViolationClicked;
+    /** 模式切换回调（W17-T6；负载新模式分段下标；null = 未配置）。 */
+    private java.util.function.IntConsumer onModeChanged;
+    /** 上次通知的模式下标（水位去重；构造末定基线——装配非切换，SectionCard tab 先例）。 */
+    private int lastNotifiedMode = MODE_I;
+    /** 违规点下标快照（refreshPanels 与清单行同源登记；点击回调负载源——W17-T6）。 */
+    private final List<Integer> violationPoints = new ArrayList<Integer>();
+    /** 加载态骨架（W17-T6 统一模式——主图区 LIST 三行；动画仅加载期运行）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.LIST, 3);
+    /** 主图区二态卡宿主（CardLayout：控制图 ↔ 加载骨架卡）。 */
+    private final JPanel chartZone = new JPanel(new CardLayout());
+    /** 加载骨架卡（loading 可见性探针——W17-T6）。 */
+    private final JPanel loadingCard = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 24));
+    /** 当前是否处于加载态（幂等守卫——W17-T6）。 */
+    private boolean loading;
 
     /**
      * 构造：顶控制条（模式分段）+ 主区控制图 + 底部左右分栏（判异清单 | 过程能力），
@@ -137,6 +171,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
                 new AstTableColumn(AstMessages.get("spcpage.col.sample"), 96),
                 new AstTableColumn(AstMessages.get("spcpage.col.rule"), 170),
                 new AstTableColumn(AstMessages.get("spcpage.col.desc"), 330)});
+        wireViolationClick();   // W17-T6：违规点点击回调接线（内层 JTable 定位一次，表不重建）
         AstSection violationSection = new AstSection(AstMessages.get("spcpage.panel.violations"));
         violationSection.add(table);
         // 过程能力（单列；AstSection 已带框，描述列表退框避免双框）
@@ -156,13 +191,23 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         bottomHost.setOpaque(false);
         bottomHost.add(bottom, BorderLayout.CENTER);
         add(topBar, BorderLayout.NORTH);
-        add(chart, BorderLayout.CENTER);
+        // W17-T6 主图区二态卡（控制图 ↔ 加载骨架卡；顶部分段与底部双面板不遮——
+        // ToolLife 统计头不遮同口径）：骨架动画仅加载期运行（零空闲时钟）
+        loadingSkeleton.setAnimated(false);
+        loadingCard.setOpaque(false);
+        loadingCard.add(loadingSkeleton);
+        loadingCard.setVisible(false);   // 初态确定性：非加载卡不可见（布局前 isVisible 显式钉死）
+        chartZone.setOpaque(false);
+        chartZone.add(chart, CARD_CHART);
+        chartZone.add(loadingCard, CARD_LOADING);
+        add(chartZone, BorderLayout.CENTER);
         add(bottomHost, BorderLayout.SOUTH);
         // 初态：I 模式选中（同步守卫——构造期不触发 applyMode）
         syncing = true;
         segmented.setSelectedIndex(MODE_I);
         syncing = false;
         refreshPanels();
+        lastNotifiedMode = currentModeIndex();   // W17-T6 模式回调基线（装配非切换）
     }
 
     // ==================== 公开 API（spec 契约照实现） ====================
@@ -182,6 +227,29 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     }
 
     /**
+     * 批量追加样本（W17-T6 增量口，{@link #setSamples} 全量替换外）：逐值经底层
+     * {@code appendSample} 单通道灌入（滚动窗口滑出/子组模式静默积累等底层既有口径
+     * 一致生效），成功后快照与底层 {@code getSamples()} 同源重同步（超窗滑出首部时
+     * 本件缓存同步收紧）并重算底部双面板。<b>all-or-nothing</b>：null / 含非有限值
+     * 整批预校验先行（IAE 时本件与底层状态均不动，不半灌）；空数组 = no-op。
+     *
+     * @param values 追加样本（非 null、全有限；空数组 no-op）
+     * @throws IllegalArgumentException values 为 null 或含非有限值（消息附下标/值）
+     */
+    public void appendSamples(double[] values) {
+        if (values == null) throw new IllegalArgumentException("values must not be null");
+        for (int i = 0; i < values.length; i++) {   // 全批预校验先行（不半灌）
+            if (!Double.isFinite(values[i]))
+                throw new IllegalArgumentException("values must be finite: v[" + i + "]=" + values[i]);
+        }
+        for (int i = 0; i < values.length; i++) {
+            chart.appendSample(values[i]);   // 底层增量单通道（appendData 恒拒口径不变）
+        }
+        samples = chart.getSamples();   // 快照与底层同源（滚动窗口超限滑出后同步收紧）
+        refreshPanels();
+    }
+
+    /**
      * 设置子组大小（透传底层，2..10 = X̄-R 联图、0 = 回单值 I 模式）：成功后记忆为
      * 分段 X̄-R 入口的子组大小，分段选中自动同步。冲突组合（I-MR 开启时 n≥2 /
      * 样本不足以满组）由底层 IAE 兜底透传；分段切换路径见类注释「模式切换与互斥」。
@@ -194,6 +262,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         if (n >= 2) lastSubgroupSize = n;
         syncSegmented();
         refreshPanels();
+        notifyModeChanged();   // W17-T6：程序路模式变化通知（水位去重）
     }
 
     /**
@@ -207,7 +276,14 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         chart.setShowMr(b);
         syncSegmented();
         refreshPanels();
+        notifyModeChanged();   // W17-T6：程序路模式变化通知（水位去重）
     }
+
+    /** @return 底层当前是否 I-MR 联图（W17-T6 页级透出——读数与 chart 内部一致） */
+    public boolean isShowMr() { return chart.isShowMr(); }
+
+    /** @return 底层当前子组大小（0 = 单值 I 模式；2..10 = X̄-R；W17-T6 页级透出） */
+    public int getSubgroupSize() { return chart.getSubgroupSize(); }
 
     /**
      * 设置判异规则集（Nelson 1-4 任选非空子集，varargs → 底层集合口径透传）：成功后
@@ -241,6 +317,21 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     }
 
     /**
+     * 清除规格限（W17-T6——立项 javadoc 原明文留白「无 clearSpecLimits 对外 API（重复
+     * setLslUsl 覆盖即可）」随本版立项即补）：① 底层 {@link AstControlChart
+     * #clearSpecLimits} 透传（能力角标随隐）；② {@link #setLslUsl} 加挂的 USL/LSL
+     * 两条参考线一并撤（清旧加新的「清」半边——chart 同步）；③ 本件快照复位 →
+     * 能力面板 Cp/Cpk 行回「未设置」占位（其余三项照常）。未设规格限时调用幂等
+     * （状态本就为空）。清后可重设（setLslUsl 通道不受影响）。
+     */
+    public void clearSpecLimits() {
+        chart.clearSpecLimits();       // 底层规格限清空（角标随隐）
+        chart.clearReferenceLines();   // USL/LSL 参考线一并撤（chart 同步）
+        specLimits = null;
+        refreshPanels();               // Cp/Cpk 回「未设置」占位（联动单一收口）
+    }
+
+    /**
      * 设置类目标签（样本号列显示时间戳/批次号等业务标识）：I/I-MR 按<b>样本下标</b>取用；
      * X̄-R 的违规 idx 是<b>子组号</b>，须乘子组大小映射回样本下标再取标签（批 C 修复，
      * 底层 getViolations 索引 = 子组号），越界/未设置回退数字号 1..n。
@@ -259,6 +350,51 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         refreshPanels();
     }
 
+    // ==================== 违规点点击回调（W17-T6） ====================
+
+    /**
+     * 设违规点点击公开回调（W17-T6）：点击底部判异清单行即触发。负载为
+     * <b>(清单行号 row, 违规点下标 idx)</b> 不可变快照（两个装箱 Integer，W16 终审
+     * M-1 快照口径）——idx 与底层 {@code getViolations()} 同一口径（I/I-MR 模式 =
+     * 样本下标、X̄-R 模式 = 子组下标；换算样本号见清单首列 {@code sampleLabelOf}
+     * 同式：X̄-R 下 idx × 子组大小 = 样本下标）。行号/下标取自最近一次
+     * {@code refreshPanels} 的违规点快照（与清单行一一同源，模式/数据切换后旧负载
+     * 不漂移）。仅实际点击清单行触发（程序路径无「点击」语义不派发）；空清单/
+     * 越界行点击不动作。回调异常经 System.err 留痕不外抛（清单渲染不受扰）。传
+     * {@code null} 清除回调。
+     *
+     * @param cb 违规点点击回调（null = 清除）
+     */
+    public void setOnViolationClicked(java.util.function.BiConsumer<Integer, Integer> cb) {
+        this.onViolationClicked = cb;
+    }
+
+    /** 违规点点击接线（构造期一次）：定位判异清单内层 JTable（表不重建，BomExplorerView
+     *  同款定位）挂真实鼠标点击监听——行号经 rowAtPoint 直读，越界/空清单静默收口。 */
+    private void wireViolationClick() {
+        javax.swing.JTable inner = findInnerTable(table);
+        if (inner == null) return;   // 防御：内层表未就绪不接线（自检定位口可另行验证）
+        inner.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                int row = ((javax.swing.JTable) e.getComponent()).rowAtPoint(e.getPoint());
+                if (row < 0 || row >= violationPoints.size()) return;   // 空清单/表头外不动作
+                notifyViolationClicked(row, violationPoints.get(row).intValue());
+            }
+        });
+    }
+
+    /** 违规点点击回调通知（W17-T6）：负载装箱快照；回调异常 System.err 留痕不外抛。 */
+    private void notifyViolationClicked(int row, int idx) {
+        java.util.function.BiConsumer<Integer, Integer> cb = onViolationClicked;
+        if (cb == null) return;
+        try {
+            cb.accept(Integer.valueOf(row), Integer.valueOf(idx));
+        } catch (RuntimeException e) {
+            System.err.println("AstSpcAnalysisPage: violation click callback failed; keeping list flow");
+            e.printStackTrace(System.err);
+        }
+    }
+
     // ==================== 模式切换（分段 → 底层安全落地） ====================
 
     /**
@@ -270,6 +406,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         int prev = currentModeIndex();
         if (applyMode(idx)) {
             refreshPanels();
+            notifyModeChanged();   // W17-T6：分段路模式变化通知（回弹路径模式未落地不通知）
         } else {
             // 样本不足以满组：回弹原模式（分段无逐段禁用 API，回弹 = 禁用冲突项等效呈现）
             syncing = true;
@@ -325,6 +462,38 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     private int currentModeIndex() {
         if (chart.getSubgroupSize() >= 2) return MODE_XBAR;
         return chart.isShowMr() ? MODE_IMR : MODE_I;
+    }
+
+    /**
+     * 设模式切换公开回调（W17-T6，构造期分段私有接线 {@code onSegmentSelected} 转公开
+     * ——照 W17-T1/T4 既有监听暴露先例）：负载为<b>新模式分段下标</b>（0=I-MR、1=X̄-R、
+     * 2=I，与 {@link AstSegmented} 选中下标同语义）。触发通道统一覆盖：用户分段切换
+     * （applyMode 落地后）、程序 {@link #setSubgroupSize}/{@link #setShowMr} 落地后——
+     * 仅<b>实际模式变化</b>触发（水位去重）；X̄-R 样本不足回弹不触发（模式未落地）；
+     * 构造初选为基线不触发（装配非切换，SectionCard tab 先例）；回调清除期间发生的
+     * 切换基线仍无条件追踪（重挂后首次切换收正确负载）。回调异常经 System.err 留痕
+     * 不外抛（模式落地与联动不受扰）。传 {@code null} 清除回调。
+     *
+     * @param cb 模式切换回调（null = 清除）
+     */
+    public void setOnModeChanged(java.util.function.IntConsumer cb) {
+        this.onModeChanged = cb;
+    }
+
+    /** 模式回调通知（W17-T6）：水位去重（下标等值不重发）；清挂期基线照常追踪；
+     *  回调异常 System.err 留痕不外抛。 */
+    private void notifyModeChanged() {
+        int cur = currentModeIndex();
+        if (cur == lastNotifiedMode) return;
+        lastNotifiedMode = cur;
+        java.util.function.IntConsumer cb = onModeChanged;
+        if (cb == null) return;
+        try {
+            cb.accept(cur);
+        } catch (RuntimeException e) {
+            System.err.println("AstSpcAnalysisPage: mode changed callback failed; keeping mode flow");
+            e.printStackTrace(System.err);
+        }
     }
 
     // ==================== 底部双面板重算（单一收口） ====================
@@ -397,6 +566,8 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         Stats st = computeStats();
         // ---- 判异清单（行数 ≡ 底层 getViolations） ----
         List<Integer> violations = chart.getViolations();
+        violationPoints.clear();          // W17-T6：违规点下标快照（与清单行一一同源登记）
+        violationPoints.addAll(violations);
         List<Object[]> rows = new ArrayList<Object[]>(violations.size());
         for (int idx : violations) {
             rows.add(new Object[]{ sampleLabelOf(st, idx), ruleLabelOf(st, idx), descLabelOf(st, idx) });
@@ -525,6 +696,29 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
                 .toPlainString();
     }
 
+    // ==================== 加载态（W17-T6 统一模式） ====================
+
+    /**
+     * 加载态开关（统一模式，RecordList/ToolLife/Traceability 先例形态）：主图区
+     * （CENTER 控制图整体）切 LIST 型 {@link AstSkeleton} 骨架卡——顶部分段与底部
+     * 双面板不遮（统计/工具条同源可见，ToolLife「遮卡不遮头」同口径）；骨架动画仅
+     * 加载期间运行（零空闲时钟）；幂等（同态重复设置不动作）。<b>本件无 loader
+     * 通道</b>——加载态为纯手动开关：即设即生效、需显式 {@code setLoading(false)}
+     * 退出。加载卡为无文字纯骨架——AA 文字对不适用（块色经 AstSkeleton 自身自检）。
+     * 加载态只遮主图视觉，不阻断程序 API（数据/模式/规格限通道照常，退出后按最新
+     * 状态呈现）。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        ((CardLayout) chartZone.getLayout()).show(chartZone, b ? CARD_LOADING : CARD_CHART);
+        revalidate();
+        repaint();
+    }
+
     // ==================== 自检 ====================
 
     /** 自检入口：骨架三区/联动清单/能力一致性/规格限参考线/模式互斥与切换/归因/i18n/渲染烟雾。 */
@@ -534,7 +728,9 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
 
     /**
      * 自检：EDT 上跑 {@code runSelfCheck}（骨架三区/联动清单/能力一致性/规格限参考线/
-     * 模式互斥与切换/归因/i18n/渲染烟雾），异常聚拢为 RuntimeException 抛出。
+     * 模式互斥与切换/归因/i18n/渲染烟雾）；W17-T6：clearSpecLimits 留白补齐/
+     * appendSamples 增量/违规点点击/模式回调/透出/loading（⑾b），异常聚拢为
+     * RuntimeException 抛出。
      */
     @Override
     protected void selfCheck() {
@@ -800,9 +996,130 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         page.setSampleLabels(labels);
         page.setSize(960, 640);
         page.doLayout();
+        page.chartZone.doLayout();   // W17-T6 机械适配：主图区改二态卡（CardLayout 区子界由自身 doLayout 下发——离屏无 peer 时 validate 不下钻）
         BufferedImage img = render(page);
         assert countNear(img, ThemeManager.getCurrent().getTextPrimary()) > 0
                 : "整页渲染应有主文本色墨迹（清单/能力面板文本在位）";
+
+        // ---- ⑾b W17-T6：clearSpecLimits（:79 留白立项即补）/appendSamples/违规点击/mode 回调/透出/loading ----
+        final AstSpcAnalysisPage t6 = new AstSpcAnalysisPage();
+        // ⑾b-1 clearSpecLimits：规格限清空 + chart 同步（参考线撤/角标隐）+ Cp/Cpk 回未设置占位
+        t6.setSamples(SPIKE);
+        t6.setLslUsl(96, 106);
+        assert t6.chart.getReferenceLineCount() == 2
+                && !t6.capValue(0).equals(AstMessages.get("spcpage.spec-unset"))
+                : "前置：规格限已设（参考线 2 条/Cp 已算）";
+        t6.clearSpecLimits();
+        assert t6.capValue(0).equals(AstMessages.get("spcpage.spec-unset"))
+                && t6.capValue(1).equals(AstMessages.get("spcpage.spec-unset"))
+                : "clear 后 Cp/Cpk 应回未设置占位, got " + t6.capValue(0);
+        assert t6.chart.getReferenceLineCount() == 0 : "clear 后 USL/LSL 参考线应一并撤（chart 同步）";
+        assert t6.chart.getCapabilitySummary().isEmpty() : "clear 后底层能力角标应隐藏";
+        t6.clearSpecLimits();   // 幂等
+        assert t6.capValue(0).equals(AstMessages.get("spcpage.spec-unset")) : "重复 clear 应幂等";
+        t6.setLslUsl(96, 106);
+        assert t6.chart.getReferenceLineCount() == 2 : "clear 后重设应恢复参考线";
+
+        // ⑾b-2 appendSamples：底层 appendSample 同源批量增量 + all-or-nothing 守卫
+        t6.setSamples(new double[]{100, 100, 100, 100});
+        t6.appendSamples(new double[]{100, 104});
+        assert t6.chart.getSamples() != null && t6.chart.getSamples().length == 6
+                : "append 后底层样本应 6, got "
+                  + (t6.chart.getSamples() == null ? -1 : t6.chart.getSamples().length);
+        double[] merged = {100, 100, 100, 100, 100, 104};
+        assert t6.capValue(3).equals(fmt(SpcStatistics.mean(merged), 4))
+                : "append 后均值应按并集重算（快照与底层同源）, got " + t6.capValue(3);
+        threw = false;
+        try { t6.appendSamples(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "appendSamples(null) 应 IAE";
+        threw = false;
+        try { t6.appendSamples(new double[]{1, Double.NaN}); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "appendSamples 含非有限应 IAE";
+        assert t6.chart.getSamples() != null && t6.chart.getSamples().length == 6
+                : "IAE 后不得半灌（all-or-nothing）, got "
+                  + (t6.chart.getSamples() == null ? -1 : t6.chart.getSamples().length);
+        t6.appendSamples(new double[0]);   // 空批 no-op
+        assert t6.chart.getSamples().length == 6 : "空批应 no-op";
+
+        // ⑾b-3 setOnViolationClicked：点击判异清单行 → (行号, 违规点下标) 快照负载
+        final List<Integer> clickRows = new ArrayList<Integer>();
+        final List<Integer> clickIdxs = new ArrayList<Integer>();
+        t6.setOnViolationClicked(new java.util.function.BiConsumer<Integer, Integer>() {
+            public void accept(Integer row, Integer idx) { clickRows.add(row); clickIdxs.add(idx); }
+        });
+        javax.swing.JTable t6Inner = findInnerTable(t6.table);
+        assert t6Inner != null : "应能定位判异清单内层 JTable";
+        assert t6.table.getRowCount() == 1
+                : "前置：merged 应有 1 行违规（idx5 R1）, got " + t6.table.getRowCount();
+        clickRow(t6Inner, 0);
+        assert clickRows.equals(Arrays.asList(0)) && clickIdxs.equals(Arrays.asList(5))
+                : "点击违规行应回调 (0,5), got " + clickRows + "/" + clickIdxs;
+        t6.setOnViolationClicked(null);
+        clickRow(t6Inner, 0);
+        assert clickRows.size() == 1 : "null 清除后点击不应通知";
+        t6.setOnViolationClicked(new java.util.function.BiConsumer<Integer, Integer>() {
+            public void accept(Integer row, Integer idx) {
+                throw new RuntimeException("boom（T6 违规点击回调异常留痕钉）");
+            }
+        });
+        clickRow(t6Inner, 0);   // 异常留痕不外抛
+        assert t6.table.getRowCount() == 1 : "回调异常不应扰清单";
+
+        // ⑾b-4 isShowMr/getSubgroupSize 透出（页级读数与 chart 一致）
+        assert !t6.isShowMr() && t6.getSubgroupSize() == 0 : "初态透出应 I 模式";
+        t6.setShowMr(true);
+        assert t6.isShowMr() && t6.chart.isShowMr() : "isShowMr 应透出与 chart 一致";
+        t6.setShowMr(false);
+        t6.setSubgroupSize(2);
+        assert t6.getSubgroupSize() == 2 && t6.chart.getSubgroupSize() == 2
+                && !t6.isShowMr() : "getSubgroupSize 应透出（X̄-R）";
+        t6.setSubgroupSize(0);
+        assert t6.getSubgroupSize() == 0 : "回 I 后透出应复位";
+
+        // ⑾b-5 setOnModeChanged：分段用户路+程序 setter 路统一触发（仅实际变化；水位去重）
+        final List<Integer> modeEvts = new ArrayList<Integer>();
+        t6.setOnModeChanged(new java.util.function.IntConsumer() {
+            public void accept(int m) { modeEvts.add(m); }
+        });
+        t6.segmented.setSelectedIndex(MODE_IMR);
+        assert modeEvts.equals(Arrays.asList(MODE_IMR)) : "分段切 I-MR 应回调 0, got " + modeEvts;
+        t6.segmented.setSelectedIndex(MODE_IMR);   // 同模式重复选中
+        assert modeEvts.size() == 1 : "同模式重复选中不应重发（水位去重）";
+        t6.setShowMr(false);   // 程序路 I-MR → I
+        assert modeEvts.equals(Arrays.asList(MODE_IMR, MODE_I))
+                : "程序 setter 模式变化也应回调, got " + modeEvts;
+        t6.setSubgroupSize(2);   // 程序路 I → X̄-R
+        assert modeEvts.equals(Arrays.asList(MODE_IMR, MODE_I, MODE_XBAR))
+                : "setSubgroupSize 切 X̄-R 应回调, got " + modeEvts;
+        t6.setOnModeChanged(null);
+        t6.segmented.setSelectedIndex(MODE_I);
+        assert modeEvts.size() == 3 : "清除后切换不应通知";
+        // 回弹不触发（样本不足满组：fresh page n=3 < 默认子组 5）
+        final AstSpcAnalysisPage smallT6 = new AstSpcAnalysisPage();
+        smallT6.setSamples(new double[]{1, 2, 3});
+        final List<Integer> smallModeEvts = new ArrayList<Integer>();
+        smallT6.setOnModeChanged(new java.util.function.IntConsumer() {
+            public void accept(int m) { smallModeEvts.add(m); }
+        });
+        smallT6.segmented.setSelectedIndex(MODE_XBAR);   // 回弹（3 < 5）
+        assert smallT6.segmented.getSelectedIndex() == MODE_I && smallModeEvts.isEmpty()
+                : "X̄-R 回弹（模式未落地）不应触发模式回调";
+        // 异常留痕：回调抛 RuntimeException 不外抛、模式落地不受扰
+        t6.setOnModeChanged(new java.util.function.IntConsumer() {
+            public void accept(int m) { throw new RuntimeException("boom（T6 模式回调异常留痕钉）"); }
+        });
+        t6.segmented.setSelectedIndex(MODE_IMR);
+        assert t6.isShowMr() && t6.getSubgroupSize() == 0
+                && t6.segmented.getSelectedIndex() == MODE_IMR : "回调异常不应扰模式落地";
+
+        // ⑾b-6 setLoading：统一模式（主图区 LIST 骨架卡，顶部分段/底部双面板不遮）
+        assert !t6.loadingCard.isVisible() && t6.chart.isVisible() : "初态应非加载态（图卡可见）";
+        t6.setLoading(true);
+        assert t6.loadingCard.isVisible() && !t6.chart.isVisible() : "setLoading(true) 应切骨架遮罩卡";
+        t6.setLoading(true);   // 幂等
+        assert t6.loadingCard.isVisible() : "重复 setLoading(true) 应幂等";
+        t6.setLoading(false);
+        assert !t6.loadingCard.isVisible() && t6.chart.isVisible() : "退出应恢复图卡";
 
         // ---- ⑿ i18n：zh 锚点 + en 新构造解析（V1 已渲染组件不自动刷新） ----
         assert "未设置".equals(AstMessages.get("spcpage.spec-unset"))
@@ -858,6 +1175,37 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
                         && Math.abs(b - c.getBlue()) <= 30) n++;
             }
         return n;
+    }
+
+    /** 自检辅助：BFS 子树内定位 AstTable 子树内层 JTable（经视口；AstBomExplorerView 同款）。 */
+    private static javax.swing.JTable findInnerTable(java.awt.Container root) {
+        java.util.ArrayDeque<java.awt.Component> q = new java.util.ArrayDeque<java.awt.Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            java.awt.Component c = q.poll();
+            if (c instanceof javax.swing.JTable && !(c instanceof javax.swing.table.JTableHeader)) {
+                return (javax.swing.JTable) c;
+            }
+            if (c instanceof java.awt.Container) {
+                for (java.awt.Component ch : ((java.awt.Container) c).getComponents()) q.add(ch);
+            }
+        }
+        return null;
+    }
+
+    /** 自检辅助：在内层表指定行派发真实鼠标按下/释放/点击（BasicTableUI 选择路径；
+     *  modifier 须带 BUTTON1 位——AstBomExplorerView clickRow 同款口径）。 */
+    private static void clickRow(javax.swing.JTable inner, int row) {
+        java.awt.Rectangle r = inner.getCellRect(row, 0, true);
+        long t = System.currentTimeMillis();
+        int x = r.x + 2, y = r.y + r.height / 2;
+        int mods = java.awt.event.InputEvent.BUTTON1_DOWN_MASK;
+        inner.dispatchEvent(new java.awt.event.MouseEvent(
+                inner, java.awt.event.MouseEvent.MOUSE_PRESSED, t, mods, x, y, 1, false));
+        inner.dispatchEvent(new java.awt.event.MouseEvent(
+                inner, java.awt.event.MouseEvent.MOUSE_RELEASED, t + 8, mods, x, y, 1, false));
+        inner.dispatchEvent(new java.awt.event.MouseEvent(
+                inner, java.awt.event.MouseEvent.MOUSE_CLICKED, t + 8, mods, x, y, 1, false));
     }
 
     /** 自检辅助：子树内某类型实例计数（AstKpiBoard 同款）。 */

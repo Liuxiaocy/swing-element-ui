@@ -48,6 +48,12 @@ import java.util.List;
  * <p><b>边界申报（V1）</b>：无内建新建交接表单（业务写入 setEntries/setTodos）；待办滚班
  * 由业务改 carried 后重灌（组件展示警示不改数据）；无分页（纵向滚动）。
  *
+ * <p><b>W17-T6 增补</b>：班次级当前用户 {@link #setCurrentUser}——卡头标签反映 +
+ * <b>新入列</b> entry 的交班人缺省源（entry 级 {@link HandoverEntry#from(String)}/
+ * {@link HandoverEntry#to(String)} 链式字段既有保留；缺省只填 {@code from} 为 null 的新
+ * entry，显式 {@code from(...)} 优先，既有 entry 不追溯改写）；待办增量口
+ * {@link #addTodo}（{@link #setTodos} 全量替换外——尾部追加 + 行区重建，守卫同口径）。
+ *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstHandoverLog extends AstContainerComponent {
@@ -180,6 +186,10 @@ public class AstHandoverLog extends AstContainerComponent {
     private final JPanel entryPanel = new JPanel();
     /** 未完成计数标签。 */
     private final JLabel openCountLabel = new JLabel();
+    /** 班次当前用户（null = 未设；W17-T6——新入列 entry 的 from 缺省源）。 */
+    private String currentUser;
+    /** 卡头当前用户标签（setCurrentUser 反映；未设时隐藏——W17-T6）。 */
+    private final JLabel currentUserLabel = new JLabel();
     /** 滚动宿主（addEntry 滚动到底用；W7-T2）。 */
     private final JScrollPane scrollPane;
 
@@ -193,6 +203,12 @@ public class AstHandoverLog extends AstContainerComponent {
             throw new IllegalArgumentException("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
+        // W17-T6 班次头当前用户标签（未设时隐藏——文本撤 + visible false 双确定性；
+        // 墨用 textRegular——textSecondary 在 light 卡面 3.08 不达 AA，禁用）
+        currentUserLabel.setFont(theme().getFontBase());
+        currentUserLabel.setForeground(theme().getTextRegular());
+        currentUserLabel.setVisible(false);
+        card.addHeaderAction(currentUserLabel);
         JPanel body = new JPanel();
         body.setLayout(new javax.swing.BoxLayout(body, javax.swing.BoxLayout.Y_AXIS));
         body.setOpaque(false);
@@ -255,6 +271,26 @@ public class AstHandoverLog extends AstContainerComponent {
         return this;
     }
 
+    /**
+     * 待办增量口（W17-T6，{@link #setTodos} 全量替换外）：尾部追加一条待办 + 行区重建。
+     * 守卫与 setTodos 同口径（null / 与池内同实例重复抛 IllegalArgumentException——
+     * 校验先行，任何 IAE 均不改变既有池）。程序灌入不触发 onTodoCompleted
+     * （完成流转回调专属，addEntry 同思路）。
+     *
+     * @param t 待办（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException t 为 null 或与池内待办同实例
+     */
+    public AstHandoverLog addTodo(TodoItem t) {
+        if (t == null) throw new IllegalArgumentException("todo item must not be null");
+        if (todos.contains(t)) {
+            throw new IllegalArgumentException("duplicate todo item (same instance): " + t.getText());
+        }
+        todos.add(t);
+        renderBody();
+        return this;
+    }
+
     /** @return 待办总数 */
     public int getTodoCount() { return todos.size(); }
 
@@ -290,10 +326,37 @@ public class AstHandoverLog extends AstContainerComponent {
         this.onTodoCompleted = l;
     }
 
+    // ==================== 班次级当前用户（W17-T6） ====================
+
+    /**
+     * 设班次当前用户（W17-T6 班次级口）：① 卡头标签即时反映（未设/清除时撤除）；
+     * ② 此后<b>新入列</b>交接记录的交班人缺省源——与 entry 级字段的调和方法写死：
+     * {@link HandoverEntry#from(String)} 等链式字段为 entry 级既有保留，本口只对
+     * <b>入列时 {@code from == null}</b> 的新 entry 缺省填当前用户（显式
+     * {@code from(...)} 优先不覆盖），<b>既有 entry 不追溯改写</b>（setCurrentUser
+     * 调用前已入列的记录保持原值），{@link #setEntries}/{@link #addEntry} 两入口
+     * 统一缺省。null / 空白串 = 清除（归一 null，卡头标签同步撤除）。
+     *
+     * @param user 当前用户（null/空白 = 清除）
+     * @return this（链式）
+     */
+    public AstHandoverLog setCurrentUser(String user) {
+        boolean blank = user == null || user.trim().isEmpty();
+        this.currentUser = blank ? null : user;
+        currentUserLabel.setText(blank ? "" : user);
+        currentUserLabel.setVisible(!blank);
+        return this;
+    }
+
+    /** @return 班次当前用户（null = 未设/已清除） */
+    public String getCurrentUser() { return currentUser; }
+
     // ==================== 交接记录 ====================
 
     /**
-     * 交接记录全量写入（重建行区）。
+     * 交接记录全量写入（重建行区）。已设当前用户（{@link #setCurrentUser}）时，
+     * 入列 {@code from == null} 的记录缺省填当前用户（W17-T6——显式 from 优先、
+     * 既有记录不受影响，见该方法 javadoc「调和方法写死」）。
      *
      * @param es 记录（可为空数组；含 null 抛 IllegalArgumentException）
      * @return this（链式）
@@ -309,6 +372,7 @@ public class AstHandoverLog extends AstContainerComponent {
         }
         entries.clear();
         entries.addAll(unique);
+        applyDefaultFrom(unique);
         renderBody();
         return this;
     }
@@ -340,9 +404,19 @@ public class AstHandoverLog extends AstContainerComponent {
             throw new IllegalArgumentException("duplicate entry (same instance): " + e.getFromShift());
         }
         entries.add(e);
+        applyDefaultFrom(java.util.Collections.singletonList(e));
         renderBody();
         scrollEntriesToBottom();
         return this;
+    }
+
+    /** 班次级缺省交班人（W17-T6）：已设当前用户且 entry.from 为 null 的新入列记录
+     *  填当前用户（显式 from 优先；既有记录不在入列路径上不追溯改写）。 */
+    private void applyDefaultFrom(java.util.Collection<HandoverEntry> fresh) {
+        if (currentUser == null) return;
+        for (HandoverEntry e : fresh) {
+            if (e.from == null) e.from = currentUser;
+        }
     }
 
     /**
@@ -531,6 +605,18 @@ public class AstHandoverLog extends AstContainerComponent {
         return n;
     }
 
+    /** 自检辅助：子树内是否存在文本含指定片段的标签（W17-T6 班次头反映断言）。 */
+    private static boolean findLabelContains(Component c, String fragment) {
+        if (c instanceof JLabel && ((JLabel) c).getText() != null
+                && ((JLabel) c).getText().contains(fragment)) return true;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                if (findLabelContains(child, fragment)) return true;
+            }
+        }
+        return false;
+    }
+
     /** 自检辅助：按文字找 checkbox。 */
     private static AstCheckbox findCheckbox(Component c, String text) {
         if (c instanceof AstCheckbox && text.equals(((AstCheckbox) c).getText())) return (AstCheckbox) c;
@@ -546,7 +632,9 @@ public class AstHandoverLog extends AstContainerComponent {
     /**
      * 自检（批十八 RED 先行——renderBody 留桩跑红后转绿）：构造/Item·Entry IAE/setTodos·
      * setEntries 装配/待办完成（API + 勾选同路 + 二次拒绝 + 回调）/未完成计数/carried 警示/
-     * 交接确认（合法 + 已确认/池外/空人拒绝 + 回调 + 默认接班人）/双段空态/双主题烟雾。EDT 岛。
+     * 交接确认（合法 + 已确认/池外/空人拒绝 + 回调 + 默认接班人）/双段空态/双主题烟雾。
+     * W17-T6：setCurrentUser 班次头反映+新 entry 缺省 from+不追溯改写+清除、addTodo
+     * 增量（④c）。EDT 岛。
      */
     protected void selfCheck() {
         final Throwable[] err = {null};
@@ -696,6 +784,44 @@ public class AstHandoverLog extends AstContainerComponent {
             hframe.dispose();
         }
 
+        // ---- ④c W17-T6：setCurrentUser（班次头反映+新 entry 缺省 from+不追溯改写）+ addTodo 增量 ----
+        AstHandoverLog clog = new AstHandoverLog("T6 班次用户");
+        assert clog.getCurrentUser() == null : "初态应无当前用户";
+        assert !findLabelContains(clog, "张三") : "未设当前用户卡头不应有标签";
+        HandoverEntry preEntry = new HandoverEntry("早班 A");   // from 未设（先于 setCurrentUser 入列）
+        clog.setEntries(preEntry);
+        clog.setCurrentUser("张三");
+        assert "张三".equals(clog.getCurrentUser()) : "getCurrentUser 应读回";
+        assert findLabelContains(clog, "张三") : "卡头应反映当前用户（班次头标签）";
+        assert preEntry.getFrom() == null : "既有 entry 不追溯改写";
+        HandoverEntry newEntry = new HandoverEntry("中班 B");
+        clog.addEntry(newEntry);
+        assert "张三".equals(newEntry.getFrom()) : "新入列 entry 缺省 from=当前用户";
+        HandoverEntry explicit = new HandoverEntry("夜班 C").from("李四");
+        clog.addEntry(explicit);
+        assert "李四".equals(explicit.getFrom()) : "entry 显式 from 优先（缺省不覆盖）";
+        HandoverEntry batch = new HandoverEntry("夜班 D");
+        clog.setEntries(batch);
+        assert "张三".equals(batch.getFrom()) : "setEntries 全量入口同样缺省 from";
+        clog.setCurrentUser(null);
+        assert clog.getCurrentUser() == null : "setCurrentUser(null) 应清除";
+        assert clog.currentUserLabel.getText().isEmpty() : "清除后卡头标签文本应撤";
+        clog.setCurrentUser("   ");
+        assert clog.getCurrentUser() == null : "空白串归一清除";
+        // addTodo 增量（setTodos 全量替换外）
+        assert clog.getTodoCount() == 0 : "前置：待办池空";
+        TodoItem at1 = new TodoItem("增量待办 1");
+        clog.addTodo(at1).addTodo(new TodoItem("增量待办 2"));   // 链式
+        assert clog.getTodoCount() == 2 && clog.getOpenTodoCount() == 2
+                : "addTodo 应增量入列（两条全未完成）";
+        assert findCheckbox(clog, "增量待办 1") != null : "增量待办应渲染行";
+        threw = false;
+        try { clog.addTodo(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addTodo(null) 应 IAE（setTodos 同口径）";
+        threw = false;
+        try { clog.addTodo(at1); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addTodo 重复实例应 IAE（addEntry 同口径）";
+
         // ---- ⑤ 双主题烟雾 ----
         String savedTheme = theme().getName();
         try {
@@ -704,6 +830,9 @@ public class AstHandoverLog extends AstContainerComponent {
                 AstHandoverLog smoke = new AstHandoverLog("烟雾");
                 smoke.setTodos(new TodoItem("a").carried(3), new TodoItem("b"));
                 smoke.setEntries(new HandoverEntry("早班").toShift("中班"));
+                smoke.setCurrentUser("王五");   // W17-T6：班次头标签在位（双主题 AA）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "handover 当前用户标签", 4.5f);
                 smoke.setSize(380, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         380, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
