@@ -196,6 +196,34 @@ public class AstApprovalView extends AstContainerComponent {
      */
     public List<ApprovalRecord> getRecords() { return new ArrayList<ApprovalRecord>(records); }
 
+    /**
+     * 追加一条审批记录（W17-T3 增量口——{@link #setRecords(ApprovalRecord...)} 全量替换外
+     * 的末尾追加）：内部列表追加 + 时间线重建，时间线立即同步渲染。与全量口同口径：
+     * {@code null} 抛 IllegalArgumentException。
+     *
+     * @param r 记录（非 null，null 抛 IllegalArgumentException）
+     * @return this（链式）
+     */
+    public AstApprovalView addRecord(ApprovalRecord r) {
+        if (r == null) throw new IllegalArgumentException("record must not be null");
+        records.add(r);
+        rebuildTimeline();
+        return this;
+    }
+
+    /**
+     * 程序写入意见输入框（W17-T3 写口——{@link #getComment()} 读口的对称面）：预填默认
+     * 意见/回显草稿用；与用户键入同路（后续 {@link #setOnAction(ActionListener)} 操作路
+     * 触发时按当前输入框值回调）。{@code null} 归一空串（getComment 恒非 null 口径）。
+     *
+     * @param comment 意见文本，null 归一空串
+     * @return this（链式）
+     */
+    public AstApprovalView setComment(String comment) {
+        commentArea.setText(comment == null ? "" : comment);
+        return this;
+    }
+
     /** 卡身 = 时间线宿主（CENTER）+ 操作区（SOUTH）——操作区不能 card.add(SOUTH)：AstCard 为
      *  null 布局仅摆 headerActions 与 content，SOUTH 约束恒 0×0 不可见不可点（审查 A1）。 */
     private JComponent buildBody() {
@@ -649,6 +677,28 @@ public class AstApprovalView extends AstContainerComponent {
         assert layoutProbe.actionsHost.getWidth() > 0 && layoutProbe.actionsHost.getHeight() > 0
                 : "操作区经卡身 BorderLayout SOUTH 应获真实布局";
         avFrame.dispose();
+
+        // ---- ⑤c W17-T3：增量记录口 addRecord + 意见写口 setComment ----
+        AstApprovalView inc = new AstApprovalView("增量口");
+        inc.setRecords(new ApprovalRecord("甲").action(Action.SUBMITTED).time("t1"));
+        assert inc.getRecordCount() == 1 : "增量口前置：1 条";
+        assert inc.addRecord(new ApprovalRecord("乙").action(Action.APPROVED)
+                .time("t2").comment("ok")) == inc : "addRecord 链式";
+        assert inc.getRecordCount() == 2 : "addRecord 计数 +1";
+        assert "乙".equals(inc.getRecords().get(1).getActor())
+                && "ok".equals(inc.getRecords().get(1).getComment())
+                : "addRecord 追加在尾（getRecords 读回）";
+        assert findDescendant(inc, AstTimeline.class) != null : "addRecord 渲染同步（时间线重建在卡内）";
+        threw = false;
+        try { inc.addRecord(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addRecord(null) 应 IAE（与 setRecords 同口径）";
+        assert inc.setComment("程序写入意见") == inc : "setComment 链式";
+        assert "程序写入意见".equals(inc.getComment()) : "setComment → getComment 读回";
+        assert "".equals(inc.setComment(null).getComment())
+                : "setComment(null) 归一空串（getComment 恒非 null）";
+        // 写入意见后操作路直取同值（与既有 getComment 直取钉同路）
+        inc.setComment("同意放行");
+        assert "同意放行".equals(inc.getComment()) : "setComment 后操作路意见直取同值";
 
         // ---- ⑥ 双主题烟雾 ----
         String savedTheme = theme().getName();

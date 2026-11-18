@@ -45,6 +45,11 @@ import java.util.Map;
  * SELECT 配 options）；取消编辑（cancelEditing + 卡头取消钮，编辑态可见）；重复标签后写覆盖
  * （getValues 即 map 语义）；值取已提交口径（编辑中未保存的输入不落入 getValues）。
  *
+ * <p><b>W17-T3 增补</b>：编辑钮开关 {@link #setEditable(boolean)}——false 隐藏卡头入口钮
+ * （<b>挡的是入口钮</b>，程序 {@link #setEditing(boolean)} 态切换不受挡——两方法语义分工
+ * 写死）；保存前置拦截 {@link #setOnBeforeSave(Predicate)}——表单校验通过后、落值前收
+ * 待落候选值快照，返回 false 阻止保存并保持编辑态。
+ *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstDescCard extends AstContainerComponent {
@@ -145,6 +150,10 @@ public class AstDescCard extends AstContainerComponent {
     private boolean editing;
     /** 编辑钮（头右侧最末；文案双态）。 */
     private AstButton editBtn;
+    /** 编辑钮开关（W17-T3；false 隐藏入口钮——挡编辑入口，不挡程序态切换）。 */
+    private boolean editable = true;
+    /** 保存前置拦截（W17-T3；null = 未配；false 阻止保存并保持编辑态）。 */
+    private java.util.function.Predicate<Map<String, String>> onBeforeSave;
     /** 保存回调。 */
     private SaveListener onSaved;
 
@@ -295,11 +304,36 @@ public class AstDescCard extends AstContainerComponent {
         return f instanceof AstDynamicForm ? (AstDynamicForm) f : null;
     }
 
-    /** 提交：校验 → 收值落 items → 重建浏览态 → 回调。失败返回 false（错误行自带呈现）。 */
+    /** 提交：校验 → 前置拦截 → 收值落 items → 重建浏览态 → 回调。失败返回 false（错误行
+     *  自带呈现）。W17-T3：表单校验通过后、落值前过 {@link #onBeforeSave} 业务口——收待落
+     *  候选值快照，false 拒（值不落、保持编辑态、onSaved 不发）；拦截器抛异常按拒处理并
+     *  System.err 留痕（fail-closed——不可疑存脏值）。 */
     private boolean commitEdit() {
         AstDynamicForm form = currentForm();
         if (form == null) return true;
         if (!form.validateForm()) return false;
+        java.util.function.Predicate<Map<String, String>> guard = onBeforeSave;
+        if (guard != null) {
+            Map<String, String> candidate = new LinkedHashMap<String, String>();
+            for (ItemSpec it : items) {
+                JComponent editor = form.getField(it.getLabel());
+                String v = null;
+                if (editor instanceof FormValueProvider) {
+                    v = ((FormValueProvider) editor).getFormValue();
+                } else if (editor instanceof AstInput) {
+                    v = ((AstInput) editor).getText();
+                }
+                candidate.put(it.getLabel(), v == null ? "" : v);
+            }
+            boolean allow;
+            try {
+                allow = guard.test(candidate);
+            } catch (RuntimeException e) {
+                System.err.println("[AstDescCard] onBeforeSave guard threw: " + e);
+                allow = false;
+            }
+            if (!allow) return false;
+        }
         for (ItemSpec it : items) {
             JComponent editor = form.getField(it.getLabel());
             if (editor instanceof FormValueProvider) {
@@ -364,6 +398,42 @@ public class AstDescCard extends AstContainerComponent {
         this.onSaved = l;
     }
 
+    /**
+     * 编辑钮开关（W17-T3）：false 隐藏卡头编辑钮（浏览态「编辑」/ 编辑态「保存」双态钮
+     * 整体隐藏——纯查看卡不留编辑入口），true 复显。幂等（同态重复设置不动作）。
+     *
+     * <p><b>与 {@link #setEditing(boolean)} 的语义分工（写死）</b>：{@code setEditable}
+     * 挡的是<b>入口钮</b>（UI 通道），{@code setEditing} 管的是<b>状态</b>（浏览↔编辑切换
+     * 本体）——setEditable(false) 后程序 {@code setEditing(true)} 仍可进入编辑（如业务
+     * 受控的受保护卡临时放行），且编辑态中取消钮照常可见（退出通道仍在）。仅隐藏钮，
+     * 不改变任何编辑/保存行为。</p>
+     *
+     * @param b true 显示编辑钮（默认）；false 隐藏
+     */
+    public void setEditable(boolean b) {
+        if (this.editable == b) return;
+        this.editable = b;
+        syncEditButton();   // 编辑钮可见性随开关收敛（取消钮可见性仍归 editing 管）
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * 设保存前置拦截（W17-T3——保存路径的业务守门）：挂在 {@link #setEditing(boolean)}
+     * false 提交路径上，<b>表单结构校验通过后、值落 items 前</b>触发，收待落候选值快照
+     * （label→编辑器当前值，独立快照非后续快照复用）；返回 false 阻止本次保存——值不落、
+     * 保持编辑态、{@link SaveListener} 不发（返回 false 同款语义；拒绝提示归业务自呈现，
+     * 表单错误行机制不介入——业务拒非结构校验）。表单校验失败先于本拦截（业务口只收
+     * 合法候选值，校验不过不进业务口）。拦截器抛异常按<b>拒绝</b>处理并 System.err 留痕
+     * （fail-closed——不可疑存脏值）。取消编辑（{@link #cancelEditing()}）不经过本拦截
+     * （丢弃≠保存）。传 {@code null} 清除拦截（保存直通）。
+     *
+     * @param guard 拦截谓词（null = 清除）
+     */
+    public void setOnBeforeSave(java.util.function.Predicate<Map<String, String>> guard) {
+        this.onBeforeSave = guard;
+    }
+
     /** @return 卡标题 */
     public String getTitle() { return card.getTitle(); }
 
@@ -406,9 +476,12 @@ public class AstDescCard extends AstContainerComponent {
         return AstMessages.get(editing ? "desc-card.save" : "desc-card.edit");
     }
 
-    /** 编辑钮文案 + 取消钮可见性同步。 */
+    /** 编辑钮文案 + 可见性（editable 管）+ 取消钮可见性（editing 管）同步。 */
     private void syncEditButton() {
-        if (editBtn != null) editBtn.setText(editButtonText());
+        if (editBtn != null) {
+            editBtn.setText(editButtonText());
+            editBtn.setVisible(editable);   // W17-T3：入口钮可见性归 editable（状态归 setEditing）
+        }
         if (cancelBtn != null) cancelBtn.setVisible(editing);
         if (cancelBtn != null && editing) cancelBtn.setText(AstMessages.get("desc-card.cancel"));
     }
@@ -579,6 +652,63 @@ public class AstDescCard extends AstContainerComponent {
         v2.cancelEditing();
         assert !v2.isEditing() && "ok".equals(v2.getValue("备注"))
                 : "取消后值不落（丢弃编辑）";
+
+        // ---- ⑪ W17-T3：编辑钮开关 setEditable + 保存前置拦截 setOnBeforeSave ----
+        AstDescCard ed = new AstDescCard("编辑开关");
+        ed.setItems(new ItemSpec("编号").value("E-01").required(true), new ItemSpec("备注").value(""));
+        assert ed.editBtn.isVisible() : "默认可编辑：编辑钮可见";
+        ed.setEditable(false);
+        assert !ed.editBtn.isVisible() : "setEditable(false) 隐藏编辑钮（挡入口）";
+        assert !ed.cancelBtn.isVisible() : "浏览态取消钮仍隐藏";
+        // 语义区分钉：setEditable 挡入口钮、setEditing 管状态——程序进编辑不受挡
+        assert ed.setEditing(true) && ed.isEditing()
+                : "setEditable(false) 不挡程序 setEditing(true)（语义区分）";
+        assert findDescendant(ed, AstDynamicForm.class) != null : "编辑表单照常装配";
+        assert !ed.editBtn.isVisible() && ed.cancelBtn.isVisible()
+                : "编辑态钮可见性：editable 管编辑钮、editing 管取消钮";
+        assert ed.setEditing(false) : "程序保存路照常（beforeSave 未配直通）";
+        assert !ed.isEditing() : "保存后回浏览态";
+        ed.setEditable(true);
+        assert ed.editBtn.isVisible() : "setEditable(true) 复显编辑钮";
+
+        // setOnBeforeSave：false 阻止保存并保持编辑态（值不落、onSaved 不发）
+        AstDescCard guard = new AstDescCard("保存拦截");
+        guard.setItems(new ItemSpec("编号").value("G-01").required(true),
+                new ItemSpec("备注").value("old"));
+        guard.setOnBeforeSave(new java.util.function.Predicate<Map<String, String>>() {
+            public boolean test(Map<String, String> newValues) {
+                return !"DENY".equals(newValues.get("备注"));   // 备注为 DENY 时拒
+            }
+        });
+        final int[] guardSaved = {0};
+        guard.setOnSaved(new SaveListener() {
+            public void onSaved(Map<String, String> newValues) { guardSaved[0]++; }
+        });
+        assert guard.setEditing(true) : "拦截卡进编辑";
+        ((FormValueProvider) guard.currentForm().getField("备注")).setFormValue("DENY");
+        assert !guard.setEditing(false) : "beforeSave false 应阻止保存（setEditing(false) 返回 false）";
+        assert guard.isEditing() : "拦截后保持编辑态";
+        assert "G-01".equals(guard.getValue("编号")) && "old".equals(guard.getValue("备注"))
+                : "拦截后值不落（已提交口径）";
+        assert guardSaved[0] == 0 : "拦截后 onSaved 不触发";
+        ((FormValueProvider) guard.currentForm().getField("备注")).setFormValue("ALLOW");
+        assert guard.setEditing(false) : "beforeSave true 放行保存";
+        assert "ALLOW".equals(guard.getValue("备注")) && guardSaved[0] == 1
+                : "放行后值落 + onSaved 触发";
+        // 表单校验失败先行于 beforeSave（业务口只收合法候选值）
+        assert guard.setEditing(true) : "二轮进编辑";
+        ((AstInput) guard.currentForm().getField("编号")).setText("");   // 必填清空
+        final int[] guardCalls = {0};
+        guard.setOnBeforeSave(new java.util.function.Predicate<Map<String, String>>() {
+            public boolean test(Map<String, String> newValues) { guardCalls[0]++; return true; }
+        });
+        assert !guard.setEditing(false) : "必填失败仍 false";
+        assert guardCalls[0] == 0 : "表单校验失败不走 beforeSave（结构校验先行）";
+        // 清除拦截后保存直通
+        guard.setOnBeforeSave(null);
+        ((AstInput) guard.currentForm().getField("编号")).setText("G-02");
+        assert guard.setEditing(false) && "G-02".equals(guard.getValue("编号"))
+                : "清除拦截后保存直通";
 
         // ---- ⑨ 双主题烟雾 ----
         String savedTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();

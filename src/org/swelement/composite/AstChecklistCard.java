@@ -50,6 +50,11 @@ import java.util.List;
  * <p><b>色档</b>——结论：PENDING=WARNING / ALL_OK=SUCCESS / ABNORMAL=DANGER；
  * 异常备注行内 danger 色次要文本。
  *
+ * <p><b>W17-T3 增补</b>：项目判定公开回调 {@link #setOnItemChanged(BiConsumer)}（check()
+ * 判定路专属——程序与行内钮同路统一）；只读统一模式 {@link #setReadOnly(boolean)}
+ * （比提交锁更强——submitted 两态均拒改，重灌 setItems 后仍持续）；按名回显
+ * {@link #loadResults(Map)}（历史点检单展示恢复——submitted 拒、readOnly 不拒）。
+ *
  * <p><b>边界申报（V1）</b>：点检项目不可增删（重灌 setItems 复位）；异常备注为纯文本
  * （无结构化处置流转——报修单归业务）；提交无二次确认（业务可自加
  * AstMessageBox.confirm）；无让步概念（域差异申报，见类注释）。
@@ -133,8 +138,12 @@ public class AstChecklistCard extends AstContainerComponent {
     private String device = "", code = "", checker = "";
     /** 提交锁定。 */
     private boolean submitted;
+    /** 只读模式（W17-T3 统一模式——比 submitted 更强：两态均拒改，重灌后仍持续）。 */
+    private boolean readOnly;
     /** 提交回调。 */
     private SubmitListener onSubmit;
+    /** 项目判定变化公开回调（W17-T3；null = 未配/清除）。 */
+    private java.util.function.BiConsumer<CheckItem, Boolean> onItemChanged;
 
     /**
      * 构造点检卡。
@@ -230,6 +239,8 @@ public class AstChecklistCard extends AstContainerComponent {
 
     /**
      * 点检项目全量写入（点检态复位为全未检、备注清空、提交锁解除——新点检单语义）。
+     * <b>只读不复位</b>（W17-T3 统一模式守卫）：{@link #setReadOnly(boolean)} 比提交锁
+     * 更强——重灌新单后 readOnly 仍持续，恢复可写需显式 {@code setReadOnly(false)}。
      *
      * @param newItems 项目（≥1，元素 null 抛 IllegalArgumentException）
      * @return this（链式）
@@ -285,11 +296,13 @@ public class AstChecklistCard extends AstContainerComponent {
     public boolean abnormalItem(int i) { return check(i, ItemResult.ABNORMAL); }
 
     /** 点检落地（改判自由；改判脱离异常不清备注——备注是现场记录，异常改正常时备注
-     *  保留供追溯，渲染仅在异常态显示）。 */
+     *  保留供追溯，渲染仅在异常态显示）。W17-T3：readOnly 与 submitted 两态均拒；
+     *  生效即通知 {@link #onItemChanged}（判定动作语义——同值重判也通知）。 */
     private boolean check(int i, ItemResult r) {
-        if (i < 0 || i >= results.size() || submitted) return false;
+        if (i < 0 || i >= results.size() || submitted || readOnly) return false;
         results.set(i, r);
         renderItems();
+        notifyItemChanged(items.get(i), r == ItemResult.OK);
         return true;
     }
 
@@ -306,14 +319,14 @@ public class AstChecklistCard extends AstContainerComponent {
 
     /**
      * 异常备注（现场处置描述；任意态可写——渲染仅在异常态显示，正常态保留供追溯；
-     * submitted 后拒绝）。
+     * submitted 后拒绝；W17-T3 readOnly 同拒——两态均拒写口径）。
      *
      * @param i    下标
      * @param note 备注，null 归一清除
-     * @return true 生效；越界/锁定 false
+     * @return true 生效；越界/锁定/只读 false
      */
     public boolean setAbnormalNote(int i, String note) {
-        if (i < 0 || i >= notes.size() || submitted) return false;
+        if (i < 0 || i >= notes.size() || submitted || readOnly) return false;
         notes.set(i, note == null || note.trim().isEmpty() ? null : note);
         renderItems();
         return true;
@@ -346,11 +359,12 @@ public class AstChecklistCard extends AstContainerComponent {
 
     /**
      * 提交（全部点检才成功；成功后回调 + 全卡锁定；终值 = suggest）。
+     * W17-T3：readOnly 态拒绝（只读卡不得落提交锁——回显展示卡不是可提交单）。
      *
-     * @return true 成功；有未检/已提交/空集 false
+     * @return true 成功；有未检/已提交/只读/空集 false
      */
     public boolean submit() {
-        if (submitted || items.isEmpty() || getUncheckedCount() > 0) return false;
+        if (readOnly || submitted || items.isEmpty() || getUncheckedCount() > 0) return false;
         submitted = true;
         renderItems();
         if (onSubmit != null) {
@@ -373,6 +387,80 @@ public class AstChecklistCard extends AstContainerComponent {
      */
     public void setOnSubmit(SubmitListener l) {
         this.onSubmit = l;
+    }
+
+    /**
+     * 设项目判定变化公开回调（W17-T3，挂在 check() 私有改值落点上——程序
+     * {@link #okItem(int)}/{@link #abnormalItem(int)} 与行内钮点击同路统一覆盖）。
+     * 每次判定生效即通知——同值重判也通知（判定动作语义，不去重）；越界拒绝不通知。
+     * 负载为 <b>(在档 {@link CheckItem} 规范引用, 勾选态布尔)</b>：item 非拷贝（业务以
+     * 引用同一性对位在档项），ok = true 正常 / false 异常。回调异常经 System.err 留痕
+     * 不外抛，判定生效与渲染联动不受扰（W13-T1 广播留痕先例）。
+     * {@link #loadResults(Map)} 回显<b>不</b>触发本回调（回显是状态恢复非判定动作）。
+     * 传 {@code null} 清除回调。
+     *
+     * @param cb 判定回调（null = 清除）
+     */
+    public void setOnItemChanged(java.util.function.BiConsumer<CheckItem, Boolean> cb) {
+        this.onItemChanged = cb;
+    }
+
+    /**
+     * 只读模式（W17-T3 统一模式首落本域先例口径）：开启后<b>用户交互与程序写路全拒</b>——
+     * 判定（okItem/abnormalItem）、异常备注、提交一概 false，行内钮与提交钮禁用。
+     * <b>与既有单向提交锁的调和（写死）</b>：readOnly 比 submitted 更强——submitted
+     * 两态均拒改（未提交态与已提交态都拒）；{@link #setItems(CheckItem...)} 重灌复位
+     * submitted=false 后 <b>readOnly 仍持续</b>（重灌新单不改只读设置），恢复可写需显式
+     * {@code setReadOnly(false)}。幂等（同态重复设置不动作）。只读态不新增灰字文案
+     * （禁用钮渲染走 AstButton 既有 AA 自检口径）。
+     *
+     * @param ro true 设为只读
+     */
+    public void setReadOnly(boolean ro) {
+        if (this.readOnly == ro) return;
+        this.readOnly = ro;
+        renderItems();   // 行内钮/提交钮可用性随只读态收敛（syncResultBar 同路）
+    }
+
+    /**
+     * 按名回显点检态（W17-T3——历史点检单展示恢复）：key = 项目名（{@link CheckItem#getName()}
+     * 口径），value = true 正常 / false 异常；<b>未在档名跳过、值 null 跳过</b>（对应项保持
+     * UNCHECKED），部分命中合法（整卡先 {@link #setItems(CheckItem...)} 建单后回显）。
+     * 生效后渲染与结论建议实时刷新。
+     *
+     * <p><b>锁语义（写死）</b>：submitted 拒绝（false）——提交锁内数据不得改写；
+     * <b>readOnly 不拒</b>——只读展示卡的预灌通道（回显正是只读模式的主要用途，与
+     * {@link #okItem(int)} 交互写路相反）；不触发 {@link #setOnItemChanged}（状态恢复
+     * 非判定动作）。{@code null} map 抛 IllegalArgumentException（与 setRecords null
+     * 同口径）。</p>
+     *
+     * @param nameToOk 项目名→勾选态（true 正常 / false 异常）
+     * @return true 生效（含部分命中）；submitted false
+     * @throws IllegalArgumentException nameToOk 为 null 时抛出
+     */
+    public boolean loadResults(java.util.Map<String, Boolean> nameToOk) {
+        if (nameToOk == null) throw new IllegalArgumentException("results map must not be null");
+        if (submitted) return false;
+        for (int i = 0; i < items.size(); i++) {
+            Boolean ok = nameToOk.get(items.get(i).getName());
+            if (ok != null) {
+                results.set(i, Boolean.TRUE.equals(ok) ? ItemResult.OK : ItemResult.ABNORMAL);
+            }
+        }
+        renderItems();
+        return true;
+    }
+
+    /** 项目判定回调通知（W17-T3）：负载为 (在档规范引用, 勾选态)；回调异常 System.err
+     *  留痕不外抛（渲染联动不受扰，W13-T1 广播留痕先例）。 */
+    private void notifyItemChanged(CheckItem item, boolean ok) {
+        java.util.function.BiConsumer<CheckItem, Boolean> cb = onItemChanged;
+        if (cb == null) return;
+        try {
+            cb.accept(item, Boolean.valueOf(ok));
+        } catch (RuntimeException e) {
+            System.err.println("[AstChecklistCard] onItemChanged listener threw: " + e);
+        }
     }
 
     // ==================== 渲染 ====================
@@ -469,14 +557,14 @@ public class AstChecklistCard extends AstContainerComponent {
         p.add(l);
     }
 
-    /** 点检钮（实心 = 当前判定；点击改判；锁定禁用）。 */
+    /** 点检钮（实心 = 当前判定；点击改判；锁定/只读禁用）。 */
     private AstButton checkButton(final int idx, final ItemResult r) {
         boolean selected = results.get(idx) == r;
         AstButton b = new AstButton(r == ItemResult.OK
                 ? AstMessages.get("checklist.btn-ok") : AstMessages.get("checklist.btn-abnormal"),
                 r == ItemResult.OK ? AstButton.Type.SUCCESS : AstButton.Type.DANGER,
                 !selected);   // 第三参 = plain 弱化态：选中者实心、未选者描边（IqcCard 同口径）
-        b.setEnabled(!submitted);   // 锁定禁点不只靠 check() 静默拒（IqcCard B3 同口径）
+        b.setEnabled(!submitted && !readOnly);   // 锁定/只读禁点不只靠 check() 静默拒（IqcCard B3 同口径）
         b.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (r == ItemResult.OK) okItem(idx); else abnormalItem(idx);
@@ -500,7 +588,7 @@ public class AstChecklistCard extends AstContainerComponent {
         uncheckedLabel.setText(unchecked > 0
                 ? AstMessages.getFmt("checklist.unchecked-hint", unchecked)
                 : (submitted ? AstMessages.get("checklist.submitted") : ""));
-        submitBtn.setEnabled(!submitted && unchecked == 0 && !items.isEmpty());
+        submitBtn.setEnabled(!submitted && !readOnly && unchecked == 0 && !items.isEmpty());
         if (resultBar != null) {
             resultBar.revalidate();
             resultBar.repaint();
@@ -554,6 +642,18 @@ public class AstChecklistCard extends AstContainerComponent {
             }
         }
         return out;
+    }
+
+    /** 自检辅助：子孙中可点（enabled）按钮计数（W17-T3 只读禁用钉）。 */
+    private static int countEnabledButtons(Component c) {
+        int n = 0;
+        if (c instanceof AstButton && ((AstButton) c).isEnabled()) n++;
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) {
+                n += countEnabledButtons(child);
+            }
+        }
+        return n;
     }
 
     /**
@@ -680,6 +780,99 @@ public class AstChecklistCard extends AstContainerComponent {
         card.submit();
         // 锁定后按钮禁用（数量不变、可点性归 0——API 拒绝已断言）
 
+        // ---- ⑦b W17-T3：判定回调 + readOnly 统一模式（submitted 锁调和）+ 结果回显 ----
+        AstChecklistCard w17 = new AstChecklistCard("W17 点检");
+        CheckItem w17i0 = new CheckItem("油位");
+        w17.setItems(w17i0, new CheckItem("气压"));
+        final List<String> w17Changes = new ArrayList<String>();
+        w17.setOnItemChanged(new java.util.function.BiConsumer<CheckItem, Boolean>() {
+            public void accept(CheckItem it, Boolean ok) {
+                w17Changes.add(it.getName() + "=" + ok);
+            }
+        });
+        w17.okItem(0);
+        assert w17Changes.equals(Arrays.asList("油位=true"))
+                : "check 改值 → 回调 (item,勾选态), got " + w17Changes;
+        assert w17Changes.get(0).startsWith("油位=") && w17.getItemResult(0) == ItemResult.OK
+                : "回调负载 item 应为在档规范引用";
+        w17.abnormalItem(0);
+        assert w17Changes.equals(Arrays.asList("油位=true", "油位=false"))
+                : "abnormalItem → 回调 false, got " + w17Changes;
+        w17.abnormalItem(0);
+        assert w17Changes.size() == 3 : "同值重判仍通知（判定动作语义）, got " + w17Changes;
+        w17.okItem(9);
+        assert w17Changes.size() == 3 : "越界判定不通知";
+        w17.setOnItemChanged(new java.util.function.BiConsumer<CheckItem, Boolean>() {
+            public void accept(CheckItem it, Boolean ok) { throw new RuntimeException("boom"); }
+        });
+        assert w17.abnormalItem(1) && w17.getItemResult(1) == ItemResult.ABNORMAL
+                : "回调异常留痕不炸（判定生效与渲染联动不受扰，W13-T1 先例）";
+        w17.setOnItemChanged(null);
+        assert w17.okItem(1) : "null 清除回调后判定照常";
+
+        // readOnly：未 submitted 态拒改（判定/备注/提交全拒 + 钮全禁用）
+        AstChecklistCard ro = new AstChecklistCard("只读点检");
+        ro.setItems(new CheckItem("a"), new CheckItem("b"));
+        ro.setReadOnly(true);
+        assert !ro.okItem(0) && !ro.abnormalItem(1) : "readOnly 未提交态拒改判";
+        assert !ro.setAbnormalNote(0, "x") : "readOnly 拒备注";
+        assert !ro.submit() : "readOnly 拒提交";
+        assert ro.getItemResult(0) == ItemResult.UNCHECKED : "拒改后判定态不动";
+        assert countEnabledButtons(ro.itemsPanel) == 0 && !ro.submitBtn.isEnabled()
+                : "readOnly 行内钮与提交钮全禁用";
+        ro.setReadOnly(false);
+        assert ro.okItem(0) : "退出 readOnly 恢复可写";
+
+        // readOnly：submitted 态仍拒（两态均拒——readOnly 比 submitted 更强）
+        AstChecklistCard roSub = new AstChecklistCard("提交后只读");
+        roSub.setItems(new CheckItem("a"), new CheckItem("b"));
+        roSub.okItem(0);
+        roSub.okItem(1);
+        assert roSub.submit();
+        roSub.setReadOnly(true);
+        assert !roSub.okItem(0) && !roSub.abnormalItem(0) : "readOnly submitted 态拒改判";
+        assert !roSub.setAbnormalNote(0, "x") && !roSub.submit()
+                : "readOnly submitted 态拒备注/重复提交";
+        // setItems 重置 submitted=false 后 readOnly 持续（统一模式守卫——变异靶）
+        roSub.setItems(new CheckItem("c"));
+        assert !roSub.isSubmitted() : "重灌复位提交锁";
+        assert !roSub.okItem(0) && !roSub.setAbnormalNote(0, "x") && !roSub.submit()
+                : "setItems 重置后 readOnly 仍持续（readOnly 更强）";
+        roSub.setReadOnly(false);
+        assert roSub.okItem(0) : "显式退出 readOnly 后恢复可写";
+
+        // loadResults：按名回显勾选态
+        AstChecklistCard lr = new AstChecklistCard("回显点检");
+        lr.setItems(new CheckItem("油位"), new CheckItem("气压"), new CheckItem("温度"));
+        java.util.Map<String, Boolean> saved = new java.util.LinkedHashMap<String, Boolean>();
+        saved.put("油位", Boolean.TRUE);
+        saved.put("气压", Boolean.FALSE);
+        saved.put("不在档项", Boolean.TRUE);
+        assert lr.loadResults(saved) : "loadResults 生效";
+        assert lr.getItemResult(0) == ItemResult.OK : "按名回显 true→OK";
+        assert lr.getItemResult(1) == ItemResult.ABNORMAL : "按名回显 false→ABNORMAL";
+        assert lr.getItemResult(2) == ItemResult.UNCHECKED : "未映射项保持 UNCHECKED";
+        assert lr.suggestResult() == CheckResult.PENDING : "回显后仍有未检项 → PENDING（建议实时）";
+        final int[] lrCalls = {0};
+        lr.setOnItemChanged(new java.util.function.BiConsumer<CheckItem, Boolean>() {
+            public void accept(CheckItem it, Boolean ok) { lrCalls[0]++; }
+        });
+        lr.loadResults(saved);
+        assert lrCalls[0] == 0 : "loadResults 不触发判定回调（check() 判定路专属）";
+        lr.setOnItemChanged(null);
+        assert lr.okItem(2) : "补检末项";
+        assert lr.suggestResult() == CheckResult.ABNORMAL : "补检后建议刷新为 ABNORMAL";
+        assert lr.submit() : "全检提交";
+        assert !lr.loadResults(saved) : "submitted 拒回显（提交锁内数据不得改写）";
+        AstChecklistCard roLr = new AstChecklistCard("只读回显");
+        roLr.setItems(new CheckItem("油位"));
+        roLr.setReadOnly(true);
+        assert roLr.loadResults(saved) && roLr.getItemResult(0) == ItemResult.OK
+                : "readOnly 不拒回显（只读展示卡预灌通道）";
+        threw = false;
+        try { roLr.loadResults(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "loadResults(null) 应 IAE";
+
         // ---- ⑧ 双主题烟雾 ----
         String savedTheme = theme().getName();
         try {
@@ -691,6 +884,7 @@ public class AstChecklistCard extends AstContainerComponent {
                         new CheckItem("气压").standard("0.5±0.05 MPa"));
                 smoke.abnormalItem(1);
                 smoke.setAbnormalNote(1, "表压偏低");
+                smoke.setReadOnly(true);   // W17-T3：只读态烟雾（钮禁用渲染随 AstButton 既有 AA 口径）
                 smoke.setSize(420, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         420, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

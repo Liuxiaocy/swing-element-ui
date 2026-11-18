@@ -28,6 +28,13 @@ import java.util.List;
  * {@link #setConcession(true)} 切让步）。提交终值 = concession ? CONCESSION : suggest。
  * 提交后全卡锁定（项目改判与让步均拒）。
  *
+ * <p><b>W17-T3 增补</b>：整态灌入 {@link #setResults(ItemResult[], boolean, boolean)}
+ * （历史检验单恢复——判定/让步/提交三面一次落位）；撤锁 {@link #reopen()}（撤销提交
+ * 单向锁——judge/setConcession 恢复可用）；判定公开回调
+ * {@link #setOnItemJudged(BiConsumer)}；只读统一模式 {@link #setReadOnly(boolean)}
+ * （比提交锁更强——两态均拒改，重灌后仍持续，reopen 不撤只读）；标题转发
+ * {@link #setTitle(String)}（对齐 ui/AstCard 运行时改题口）。
+ *
  * <p>用法：
  * <pre>
  *   AstIqcCard card = new AstIqcCard("IQC-20261006-01");
@@ -131,8 +138,12 @@ public class AstIqcCard extends AstContainerComponent {
     private boolean concession;
     /** 提交锁定。 */
     private boolean submitted;
+    /** 只读模式（W17-T3 统一模式——比 submitted 更强：两态均拒改，重灌后仍持续）。 */
+    private boolean readOnly;
     /** 提交回调。 */
     private SubmitListener onSubmit;
+    /** 项目判定变化公开回调（W17-T3；null = 未配/清除）。 */
+    private java.util.function.BiConsumer<IqcItem, ItemResult> onItemJudged;
 
     /**
      * 构造检验卡。
@@ -236,7 +247,9 @@ public class AstIqcCard extends AstContainerComponent {
     }
 
     /**
-     * 检验项目全量写入（判定态复位为全未判；提交锁解除——新检验单语义）。
+     * 检验项目全量写入（判定态复位为全未判、让步与提交锁解除——新检验单语义）。
+     * <b>只读不复位</b>（W17-T3 统一模式守卫）：{@link #setReadOnly(boolean)} 比提交锁
+     * 更强——重灌新单后 readOnly 仍持续，恢复可写需显式 {@code setReadOnly(false)}。
      *
      * @param newItems 项目（≥1，元素 null 抛 IllegalArgumentException）
      * @return this（链式）
@@ -288,12 +301,15 @@ public class AstIqcCard extends AstContainerComponent {
      */
     public boolean failItem(int i) { return judge(i, ItemResult.FAIL); }
 
-    /** 判定落地（改判自由；concession 随 FAIL→非 FAIL 自动清除）。 */
+    /** 判定落地（改判自由；concession 随 FAIL→非 FAIL 自动清除）。W17-T3：readOnly 与
+     *  submitted 两态均拒；生效即通知 {@link #onItemJudged}（判定动作语义——同值重判也
+     *  通知；{@link #setResults} 整态灌入不经此，不通知）。 */
     private boolean judge(int i, ItemResult r) {
-        if (i < 0 || i >= results.size() || submitted) return false;
+        if (i < 0 || i >= results.size() || submitted || readOnly) return false;
         results.set(i, r);
         if (r != ItemResult.FAIL) concession = false;   // 让步仅挂在不合格结论上
         renderItems();
+        notifyItemJudged(items.get(i), r);
         return true;
     }
 
@@ -322,13 +338,14 @@ public class AstIqcCard extends AstContainerComponent {
     }
 
     /**
-     * 让步开关（仅建议 FAIL 时可开；改判脱离 FAIL 自动关；submitted 后拒绝）。
+     * 让步开关（仅建议 FAIL 时可开；改判脱离 FAIL 自动关；submitted 后拒绝；
+     * W17-T3 readOnly 同拒——两态均拒写口径）。
      *
      * @param b true 让步
      * @return true 生效
      */
     public boolean setConcession(boolean b) {
-        if (submitted) return false;
+        if (submitted || readOnly) return false;
         if (b && suggestVerdict() != Verdict.FAIL) return false;
         this.concession = b;
         renderItems();
@@ -340,11 +357,12 @@ public class AstIqcCard extends AstContainerComponent {
 
     /**
      * 提交（全部判定才成功；成功后回调 + 全卡锁定；verdict 终值 = concession?CONCESSION:suggest）。
+     * W17-T3：readOnly 态拒绝（只读卡不得落提交锁——回显展示卡不是可提交单）。
      *
-     * @return true 成功；有未判/已提交 false
+     * @return true 成功；有未判/已提交/只读 false
      */
     public boolean submit() {
-        if (submitted || items.isEmpty() || getUntestedCount() > 0) return false;   // 空检验单不可提交（审查 B1）
+        if (readOnly || submitted || items.isEmpty() || getUntestedCount() > 0) return false;   // 空检验单不可提交（审查 B1）
         submitted = true;
         renderItems();
         if (onSubmit != null) {
@@ -367,6 +385,134 @@ public class AstIqcCard extends AstContainerComponent {
      */
     public void setOnSubmit(SubmitListener l) {
         this.onSubmit = l;
+    }
+
+    // ==================== W17-T3：整态灌入 / 撤锁 / 判定回调 / 只读 / 标题转发 ====================
+
+    /**
+     * 整态灌入（W17-T3——历史检验单恢复）：判定态数组 + 让步 + 提交锁三面一次落位，
+     * 生效后渲染同步（判定钮随提交态禁用、结论条刷新）。<b>在档一致性契约（写死，
+     * 违者抛 IllegalArgumentException 且整卡不动）</b>：数组长度 == {@link #getItemCount()}
+     * （先 {@link #setItems(IqcItem...)} 建单）、元素非 null；{@code newConcession=true}
+     * 要求灌入后有 FAIL 项（让步仅挂不合格结论，与 {@link #setConcession(boolean)} 门禁
+     * 同口径）；{@code newSubmitted=true} 要求灌入后无 UNTESTED 项（提交前提全判，与
+     * {@link #submit()} 门禁同口径）。空卡（未建单）抛 IAE。
+     *
+     * <p><b>锁语义</b>：整态恢复覆盖提交锁（{@code newSubmitted=false} 即解锁——与
+     * {@link #setItems(IqcItem...)} 重灌复位同语义家族）；<b>readOnly 不拒</b>——只读
+     * 展示卡的恢复通道（与 {@link #passItem(int)} 交互写路相反）；<b>不触发</b>
+     * {@link #setOnItemJudged}（状态恢复非判定动作）。全量替换外无逐项写口——
+     * 灌入粒度即整单。</p>
+     *
+     * @param newResults    判定态数组（与项目同序同长，元素非 null）
+     * @param newConcession 让步开关（true 需有 FAIL 项）
+     * @param newSubmitted  提交锁（true 需全判）
+     * @return this（链式）
+     * @throws IllegalArgumentException 数组 null / 空卡 / 长度不匹配 / 含 null 元素 /
+     *         让步-FAIL 不一致 / 提交-全判不一致时抛出
+     */
+    public AstIqcCard setResults(ItemResult[] newResults, boolean newConcession, boolean newSubmitted) {
+        if (newResults == null) throw new IllegalArgumentException("results must not be null");
+        if (items.isEmpty()) throw new IllegalArgumentException("setResults 前先 setItems 建单");
+        if (newResults.length != items.size()) {
+            throw new IllegalArgumentException("results length " + newResults.length
+                    + " != items " + items.size());
+        }
+        int untested = 0;
+        boolean hasFail = false;
+        for (ItemResult r : newResults) {
+            if (r == null) throw new IllegalArgumentException("result must not be null");
+            if (r == ItemResult.UNTESTED) untested++;
+            if (r == ItemResult.FAIL) hasFail = true;
+        }
+        if (newConcession && !hasFail) {
+            throw new IllegalArgumentException("concession=true requires a FAIL result");
+        }
+        if (newSubmitted && untested > 0) {
+            throw new IllegalArgumentException("submitted=true requires all judged, got "
+                    + untested + " untested");
+        }
+        results.clear();
+        results.addAll(Arrays.asList(newResults));
+        concession = newConcession;
+        submitted = newSubmitted;
+        renderItems();
+        return this;
+    }
+
+    /**
+     * 撤销提交单向锁（W17-T3——提交后的解锁口）：submitted 回 false，行内判定钮与让步钮
+     * 恢复可用、提交钮随门禁重新收敛——<b>reopen 后 judge（passItem/failItem）与
+     * setConcession 恢复可用</b>（javadoc 写死与两拒绝语义的关系）。<b>只撤锁不改数据</b>：
+     * 判定态与让步保留（复检改判场景——改完再 {@link #submit()} 重提）。未提交态调用
+     * no-op 返回 false。本方法撤的只是提交锁——{@link #setReadOnly(boolean)} 只读不受
+     * reopen 影响（撤锁非改判；撤后 readOnly 仍拒一切写路，见 setReadOnly javadoc）。
+     *
+     * @return true 状态变化（原已提交）；false 本就未提交
+     */
+    public boolean reopen() {
+        if (!submitted) return false;
+        submitted = false;
+        renderItems();
+        return true;
+    }
+
+    /**
+     * 设项目判定变化公开回调（W17-T3，挂在 judge() 私有判定落点上——程序
+     * {@link #passItem(int)}/{@link #failItem(int)} 与行内钮点击同路统一覆盖）。每次判定
+     * 生效即通知——同值重判也通知（判定动作语义，不去重）；越界拒绝不通知。负载为
+     * <b>(在档 {@link IqcItem} 规范引用, 判定态)</b>：item 非拷贝（业务以引用同一性对位
+     * 在档项）。回调异常经 System.err 留痕不外抛，判定生效与渲染联动不受扰（W13-T1
+     * 广播留痕先例）。{@link #setResults(ItemResult[], boolean, boolean)} 整态灌入<b>不</b>
+     * 触发本回调（状态恢复非判定动作）。传 {@code null} 清除回调。
+     *
+     * @param cb 判定回调（null = 清除）
+     */
+    public void setOnItemJudged(java.util.function.BiConsumer<IqcItem, ItemResult> cb) {
+        this.onItemJudged = cb;
+    }
+
+    /**
+     * 只读模式（W17-T3 统一模式，与 AstChecklistCard 同口径）：开启后<b>用户交互与程序
+     * 写路全拒</b>——判定（passItem/failItem）、让步（setConcession）、提交一概 false，
+     * 行内钮/让步钮/提交钮禁用。<b>与既有单向提交锁的调和（写死）</b>：readOnly 比
+     * submitted 更强——submitted 两态均拒改（未提交态与已提交态都拒）；
+     * {@link #setItems(IqcItem...)} 重灌复位 submitted=false 后 <b>readOnly 仍持续</b>；
+     * {@link #reopen()} 撤提交锁<b>不</b>撤只读（撤后写路仍全拒），恢复可写需显式
+     * {@code setReadOnly(false)}。幂等（同态重复设置不动作）。只读态不新增灰字文案
+     * （禁用钮渲染走 AstButton 既有 AA 自检口径）。
+     *
+     * @param ro true 设为只读
+     */
+    public void setReadOnly(boolean ro) {
+        if (this.readOnly == ro) return;
+        this.readOnly = ro;
+        renderItems();   // 判定钮/让步钮/提交钮可用性随只读态收敛（syncVerdictBar 同路）
+    }
+
+    /**
+     * 运行时更新卡标题（W17-T3 补转发——composite 未转发 ui/AstCard 运行时改题口，
+     * 此前改标题只能销毁重建）：直转 {@link AstCard#setTitle}（W10-T1 既有，标题自绘
+     * 无标题子标签，null 归一空串同口径）。
+     *
+     * @param t 新标题，null 归一空串
+     * @return this（链式）
+     */
+    public AstIqcCard setTitle(String t) {
+        card.setTitle(t);
+        return this;
+    }
+
+    /** 项目判定回调通知（W17-T3）：负载为 (在档规范引用, 判定态)；回调异常 System.err
+     *  留痕不外抛（渲染联动不受扰，W13-T1 广播留痕先例）。 */
+    private void notifyItemJudged(IqcItem item, ItemResult r) {
+        java.util.function.BiConsumer<IqcItem, ItemResult> cb = onItemJudged;
+        if (cb == null) return;
+        try {
+            cb.accept(item, r);
+        } catch (RuntimeException e) {
+            System.err.println("[AstIqcCard] onItemJudged listener threw: " + e);
+        }
     }
 
     // ==================== 渲染 ====================
@@ -455,14 +601,14 @@ public class AstIqcCard extends AstContainerComponent {
         p.add(l);
     }
 
-    /** 判定钮（实心 = 当前判定；点击改判；锁定禁用）。 */
+    /** 判定钮（实心 = 当前判定；点击改判；锁定/只读禁用）。 */
     private AstButton judgeButton(final int idx, final ItemResult r) {
         boolean selected = results.get(idx) == r;
         AstButton b = new AstButton(r == ItemResult.PASS
                 ? AstMessages.get("iqc.btn-pass") : AstMessages.get("iqc.btn-fail"),
                 r == ItemResult.PASS ? AstButton.Type.SUCCESS : AstButton.Type.DANGER,
                 !selected);   // 第三参 = plain 弱化态：选中者实心、未选者描边（审查 B7 传参倒置修正）
-        b.setEnabled(!submitted);   // 锁定禁点不只靠 judge() 静默拒（审查 B3）
+        b.setEnabled(!submitted && !readOnly);   // 锁定/只读禁点不只靠 judge() 静默拒（审查 B3）
         b.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 if (r == ItemResult.PASS) passItem(idx); else failItem(idx);
@@ -487,8 +633,9 @@ public class AstIqcCard extends AstContainerComponent {
                 ? AstMessages.getFmt("iqc.untested-hint", untested)
                 : (submitted ? AstMessages.get("iqc.submitted") : ""));
         concessionBtn.setVisible(!submitted && suggestVerdict() == Verdict.FAIL);
+        concessionBtn.setEnabled(!readOnly);   // W17-T3：只读禁点（可见性仍归 FAIL 结论与提交态管）
         concessionBtn.setText((concession ? "✓ " : "") + AstMessages.get("iqc.btn-concession"));
-        submitBtn.setEnabled(!submitted && untested == 0 && !items.isEmpty());
+        submitBtn.setEnabled(!submitted && !readOnly && untested == 0 && !items.isEmpty());
         if (verdictBar != null) {
             verdictBar.revalidate();   // setEnabled 不触发重绘，显式收敛（审查 B5）
             verdictBar.repaint();
@@ -662,6 +809,141 @@ public class AstIqcCard extends AstContainerComponent {
         AstButton lockedPass = findButton(card, AstMessages.get("iqc.btn-pass"), 0, seen2);
         assert lockedPass != null && !lockedPass.isEnabled() : "锁定后判定钮应禁用（审查 B3）";
 
+        // ---- ⑥c W17-T3：整态灌入 setResults + reopen 撤锁 + 判定回调 + readOnly + setTitle ----
+        AstIqcCard w17 = new AstIqcCard("W17 检验");
+        // setTitle 补转发（ui/AstCard W10-T1 既有运行时改题口——composite 补通道）
+        assert w17.setTitle("IQC-NEW-01") == w17 : "setTitle 链式";
+        assert "IQC-NEW-01".equals(w17.card.getTitle())
+                : "setTitle 补转发落 ui/AstCard（标题自绘数据源）";
+        assert "".equals(w17.setTitle(null).card.getTitle())
+                : "setTitle(null) 归一空串（ui/AstCard 同口径）";
+
+        // setResults 整态灌入：判定/让步/提交三面断言
+        w17.setItems(new IqcItem("外观"), new IqcItem("外径"), new IqcItem("游隙"));
+        assert w17.setResults(new ItemResult[]{ItemResult.PASS, ItemResult.FAIL, ItemResult.PASS},
+                true, false) == w17 : "setResults 链式";
+        assert w17.getItemResult(0) == ItemResult.PASS && w17.getItemResult(1) == ItemResult.FAIL
+                && w17.getItemResult(2) == ItemResult.PASS : "setResults 判定态灌入";
+        assert w17.isConcession() : "setResults 让步灌入（FAIL 结论可让步）";
+        assert !w17.isSubmitted() : "setResults 未提交态灌入";
+        assert w17.suggestVerdict() == Verdict.FAIL : "灌入后建议实时";
+        // 提交态整态灌入（历史单回显）
+        assert w17.setResults(new ItemResult[]{ItemResult.PASS, ItemResult.FAIL, ItemResult.FAIL},
+                true, true) == w17 : "提交态整态灌入";
+        assert w17.isSubmitted() && w17.isConcession() : "提交/让步态落位";
+        int[] w17seen = {0};
+        AstButton w17btn = findButton(w17, AstMessages.get("iqc.btn-pass"), 0, w17seen);
+        assert w17btn != null && !w17btn.isEnabled()
+                : "整态灌入提交态后判定钮禁用（渲染同步）";
+        // 一致性契约 IAE
+        w17.setItems(new IqcItem("外观"), new IqcItem("外径"), new IqcItem("游隙"));
+        threw = false;
+        try { w17.setResults(new ItemResult[]{ItemResult.PASS}, false, false); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "长度不匹配 IAE";
+        threw = false;
+        try { w17.setResults(null, false, false); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null 数组 IAE";
+        threw = false;
+        try { w17.setResults(new ItemResult[]{ItemResult.PASS, null, ItemResult.PASS}, false, false); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "null 元素 IAE";
+        threw = false;
+        try { w17.setResults(new ItemResult[]{ItemResult.PASS, ItemResult.PASS, ItemResult.PASS},
+                true, false); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "concession=true 而无 FAIL 应 IAE（让步仅挂不合格结论）";
+        threw = false;
+        try { w17.setResults(new ItemResult[]{ItemResult.PASS, ItemResult.UNTESTED, ItemResult.PASS},
+                false, true); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "submitted=true 而有未判应 IAE（提交前提全判）";
+        AstIqcCard emptyW17 = new AstIqcCard("空单灌入");
+        threw = false;
+        try { emptyW17.setResults(new ItemResult[]{ItemResult.PASS}, false, false); }
+        catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "空卡 setResults 应 IAE（先 setItems 建单）";
+
+        // reopen：撤销提交单向锁（judge/setConcession 恢复可用——非只读时）
+        w17.setItems(new IqcItem("外观"), new IqcItem("外径"));
+        w17.passItem(0);
+        w17.failItem(1);
+        assert w17.setConcession(true) && w17.submit() : "前置：FAIL 让步提交";
+        assert !w17.setConcession(false) : "提交锁内让步拒（既有语义）";
+        assert w17.reopen() : "reopen 生效（原已提交）";
+        assert !w17.isSubmitted() : "reopen 后 submitted 回 false";
+        assert w17.isConcession() && w17.getItemResult(1) == ItemResult.FAIL
+                : "reopen 只撤锁不改数据（判定态与让步保留）";
+        assert w17.setConcession(false) : "reopen 后让步恢复可用";
+        assert w17.passItem(1) : "reopen 后判定恢复可用";
+        assert !w17.reopen() : "未提交态 reopen no-op（返回 false）";
+
+        // setOnItemJudged：passItem/failItem 回调 (item, 判定态)
+        AstIqcCard cb = new AstIqcCard("回调检验");
+        IqcItem cbItem0 = new IqcItem("外观");
+        cb.setItems(cbItem0, new IqcItem("外径"));
+        final List<String> judgings = new ArrayList<String>();
+        cb.setOnItemJudged(new java.util.function.BiConsumer<IqcItem, ItemResult>() {
+            public void accept(IqcItem it, ItemResult r) { judgings.add(it.getName() + "=" + r); }
+        });
+        cb.passItem(0);
+        assert judgings.equals(Arrays.asList("外观=PASS")) : "passItem → 回调, got " + judgings;
+        cb.failItem(0);
+        assert judgings.equals(Arrays.asList("外观=PASS", "外观=FAIL")) : "failItem → 回调";
+        cb.failItem(0);
+        assert judgings.size() == 3 : "同值重判仍通知（判定动作语义）";
+        cb.passItem(9);
+        assert judgings.size() == 3 : "越界不通知";
+        cb.setOnItemJudged(new java.util.function.BiConsumer<IqcItem, ItemResult>() {
+            public void accept(IqcItem it, ItemResult r) { throw new RuntimeException("boom"); }
+        });
+        assert cb.failItem(1) && cb.getItemResult(1) == ItemResult.FAIL
+                : "回调异常留痕不炸（判定生效与渲染联动不受扰，W13-T1 先例）";
+        cb.setOnItemJudged(null);
+        assert cb.passItem(1) : "null 清除回调后判定照常";
+        final int[] cbCalls = {0};
+        cb.setOnItemJudged(new java.util.function.BiConsumer<IqcItem, ItemResult>() {
+            public void accept(IqcItem it, ItemResult r) { cbCalls[0]++; }
+        });
+        cb.setResults(new ItemResult[]{ItemResult.FAIL, ItemResult.FAIL}, false, false);
+        assert cbCalls[0] == 0 : "setResults 不触发判定回调（judge() 判定路专属）";
+        cb.setOnItemJudged(null);
+
+        // readOnly：未提交态拒改（判定/让步/提交全拒 + 钮禁用）
+        w17.setItems(new IqcItem("a"), new IqcItem("b"));
+        w17.setReadOnly(true);
+        assert !w17.passItem(0) && !w17.failItem(1) : "readOnly 未提交态拒判定";
+        assert !w17.setConcession(true) : "readOnly 拒让步";
+        assert !w17.submit() : "readOnly 拒提交";
+        assert w17.getItemResult(0) == ItemResult.UNTESTED : "拒改后判定态不动";
+        int[] roSeen = {0};
+        AstButton roBtn = findButton(w17, AstMessages.get("iqc.btn-pass"), 0, roSeen);
+        assert roBtn != null && !roBtn.isEnabled() && !w17.submitBtn.isEnabled()
+                : "readOnly 判定钮与提交钮禁用";
+        // readOnly 不拒整态灌入（只读展示卡恢复通道）
+        assert w17.setResults(new ItemResult[]{ItemResult.FAIL, ItemResult.FAIL}, false, false) == w17
+                : "readOnly 不拒 setResults（只读展示卡恢复通道）";
+        assert w17.concessionBtn.isVisible() && !w17.concessionBtn.isEnabled()
+                : "readOnly 让步钮可见但禁用（FAIL 结论态）";
+        // readOnly：submitted 态仍拒；reopen 不撤 readOnly（readOnly 更强）
+        w17.setItems(new IqcItem("a"), new IqcItem("b"));
+        w17.setReadOnly(false);   // 先回可写完成提交（再进只读钉两态调和）
+        w17.passItem(0);
+        w17.passItem(1);
+        assert w17.submit();
+        w17.setReadOnly(true);
+        assert !w17.passItem(0) && !w17.setConcession(true) : "readOnly submitted 态拒判定/让步";
+        assert w17.reopen() : "readOnly 不拒 reopen（撤锁非改判）";
+        assert !w17.isSubmitted() && !w17.passItem(0)
+                : "reopen 后 readOnly 仍拒判定（readOnly 比 submitted 强）";
+        w17.setReadOnly(false);
+        assert w17.passItem(0) : "退出 readOnly 恢复";
+        // setItems 重置后 readOnly 持续（统一模式守卫——变异靶，与 Checklist 同口径）
+        w17.setReadOnly(true);
+        w17.setItems(new IqcItem("fresh"));
+        assert !w17.isSubmitted() : "重灌复位提交锁";
+        assert !w17.passItem(0) && !w17.submit() : "setItems 重置后 readOnly 仍持续";
+        w17.setReadOnly(false);
+        assert w17.passItem(0) : "显式退出后恢复";
+
         // ---- ⑦ 双主题烟雾 ----
         String savedTheme = theme().getName();
         try {
@@ -670,6 +952,8 @@ public class AstIqcCard extends AstContainerComponent {
                 AstIqcCard smoke = new AstIqcCard("烟雾");
                 smoke.setInfo("m", "b", "s");
                 smoke.setItems(new IqcItem("i1").spec("s1"), new IqcItem("i2"));
+                smoke.setResults(new ItemResult[]{ItemResult.FAIL, ItemResult.PASS}, true, true);
+                smoke.setReadOnly(true);   // W17-T3：整态灌入+只读态烟雾（禁用渲染随 AstButton 既有 AA 口径）
                 smoke.setSize(380, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         380, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
