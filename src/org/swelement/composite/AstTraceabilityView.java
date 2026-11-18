@@ -5,6 +5,7 @@ import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstEmpty;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstSplit;
 import org.swelement.ui.AstTimeline;
 import org.swelement.ui.AstTree;
@@ -14,6 +15,9 @@ import javax.swing.JFrame;
 import javax.swing.JSplitPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.FlowLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -84,6 +88,13 @@ import java.util.Locale;
  * 拉取（spec「可选不做」内置详情面板）；大批量装配入口（setTrace/setTimeline）按库内惯例
  * 由调用方负责 EDT 线程（无点更新通道，与 AstDeviceMonitorView updateMetric 的 marshal
  * 语义不同类）；i18n V1 语义——setLocale 后新取值生效，已渲染节点文案不自动刷新。</p>
+ *
+ * <p><b>W17-T5 增补</b>：按批号选中 {@link #setSelected}/{@link #selectLot}（后者定位
+ * +滚动——AstTree scrollToNode 通道：祖先链展开+行可见）；谱系空态新开通道
+ * {@link #clearTrace}（树卸载回占位——不走 setTrace(null) IAE，只清谱系、时间线不动）；
+ * 富 Item 时间线重载 {@link #setTimelineItems}（类型/时间戳原样装载，与
+ * {@link #setTimeline(List)} 文案映射通道并存互认——复用同一 AstTimeline 实例）；
+ * 加载态 {@link #setLoading}（统一模式：主区切 {@link AstSkeleton} 骨架卡）。</p>
  */
 public class AstTraceabilityView extends AstContainerComponent {
 
@@ -173,6 +184,11 @@ public class AstTraceabilityView extends AstContainerComponent {
 
     // ==================== 结构（构造期固定，内容换装） ====================
 
+    /** 主区二态卡名：内容（split 分栏）。 */
+    private static final String BODY_CONTENT = "content";
+    /** 主区二态卡名：加载骨架。 */
+    private static final String BODY_LOADING = "loading";
+
     /** 上谱系树（dummy 根占位起步，setTrace 换根；未设谱系期间不挂树）。 */
     private final AstTree tree;
     /** 上区宿主：谱系树 / 未设占位二选一装填（BorderLayout CENTER 整体替换）。 */
@@ -185,6 +201,16 @@ public class AstTraceabilityView extends AstContainerComponent {
     private final AstEmpty timelineEmpty;
     /** 当前时间线（null = 未设/空，占位可见）。 */
     private AstTimeline timeline;
+    /** 主区内容卡（分栏本体；loading 互斥卡，自检可见性探针）。 */
+    private final AstSplit split;
+    /** 主区二态卡：content(split 分栏) / loading(骨架)（W17-T5 统一加载态）。 */
+    private final JPanel bodyCards = new JPanel(new CardLayout());
+    /** 加载骨架（TABLE 型六行；动画仅加载期间运行——零空闲时钟）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.TABLE, 6);
+    /** 加载骨架卡（bodyCards 二态之一；自检可见性探针）。 */
+    private final JPanel loadingCard;
+    /** 加载态（W17-T5 统一模式；纯手动开关）。 */
+    private boolean loading;
 
     /**
      * 创建批次追溯视图：AstSplit 纵向分栏（上 60% 谱系树 / 下 40% 时间线），
@@ -207,7 +233,16 @@ public class AstTraceabilityView extends AstContainerComponent {
         AstSplit split = new AstSplit(treePane, timelinePane);
         split.setOrientation(JSplitPane.VERTICAL_SPLIT);
         split.setResizeWeight(TREE_WEIGHT);
-        add(split, BorderLayout.CENTER);
+        this.split = split;
+        // W17-T5 加载态：主区二态卡（setLoading 切换；AstRecordList/SectionCard 三态卡先例形态）
+        loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        JPanel lc = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 24));
+        lc.setOpaque(false);
+        lc.add(loadingSkeleton);
+        this.loadingCard = lc;
+        bodyCards.add(split, BODY_CONTENT);
+        bodyCards.add(lc, BODY_LOADING);
+        add(bodyCards, BorderLayout.CENTER);
     }
 
     // ==================== 公开 API（spec 批四契约） ====================
@@ -235,10 +270,11 @@ public class AstTraceabilityView extends AstContainerComponent {
     /**
      * 设置底部工序时间线（工序顺序）：步骤文案逐条映射 {@link AstTimeline.Item}
      * （标题=步骤文案、时间戳=序号槽「步骤 01」式、类型 PRIMARY）；空列表回空态占位
-     * （{@code trace.timeline.empty}，时间线卸载置空——下次非空调用重新构建）。
-     * 换装通道（批六 B3 接入）：连续非空调用<b>复用同一 AstTimeline 组件实例</b>经
+     * （{@code trace.timeline.empty}，时间线卸载置空——下次非空调用重新构建）。换装通道
+     * （批六 B3 接入）：连续非空调用<b>复用同一 AstTimeline 组件实例</b>经
      * {@link AstTimeline#setItems} 整组替换（替代批六前的每次整体重建——items 不可变
-     * 的绕行根因已补齐）；空列表 → 非空边界重建新实例。
+     * 的绕行根因已补齐）；空列表 → 非空边界重建新实例。W17-T5 起与富 Item 重载
+     * {@link #setTimelineItems} 并存互认（共用换装通道）。
      *
      * @param steps 步骤文案列表（非 null、不含 null 元素；空列表 = 占位）
      * @throws IllegalArgumentException steps 为 null 或含 null 元素
@@ -248,31 +284,137 @@ public class AstTraceabilityView extends AstContainerComponent {
         for (String s : steps) {
             if (s == null) throw new IllegalArgumentException("steps 含 null 元素");
         }
-        if (steps.isEmpty()) {
+        List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>(steps.size());
+        for (int i = 0; i < steps.size(); i++) {
+            items.add(new AstTimeline.Item(
+                    AstMessages.getFmt("trace.step.unit", String.format("%02d", i + 1)),
+                    steps.get(i), AstTimeline.Type.PRIMARY));
+        }
+        applyTimelineItems(items);
+    }
+
+    /**
+     * 富 Item 时间线重载（W17-T5，{@link #setTimeline(List)} 文案映射通道既有保留）：
+     * {@link AstTimeline.Item} 原样装载——<b>类型/时间戳由调用方携带，本件不虚构</b>
+     * （工序级差/时刻语义归业务）；元素校验与空列表边界与 {@link #setTimeline(List)}
+     * 同口径（null/含 null 元素 IAE；空列表回占位）；连续非空调用<b>复用同一
+     * AstTimeline 组件实例</b>经 {@link AstTimeline#setItems} 整组替换（批六 B3 通道，
+     * 空 → 非空边界重建新实例）；两通道混用互认（共用同一实例换装，后调者生效）。
+     *
+     * @param items 时间线条目（非 null、不含 null 元素；空列表 = 占位）
+     * @throws IllegalArgumentException items 为 null 或含 null 元素
+     */
+    public void setTimelineItems(List<AstTimeline.Item> items) {
+        if (items == null) throw new IllegalArgumentException("items must not be null");
+        for (AstTimeline.Item it : items) {
+            if (it == null) throw new IllegalArgumentException("items 含 null 元素");
+        }
+        applyTimelineItems(items);
+    }
+
+    /** 时间线换装共用通道（setTimeline/setTimelineItems 共用；非空复用 B3、空回占位）。 */
+    private void applyTimelineItems(List<AstTimeline.Item> items) {
+        if (items.isEmpty()) {
             // 空列表回最小高占位（非 0 高）；既有时间线卸载并置空（复用通道以本边界为界）
             timeline = null;
             timelinePane.removeAll();
             timelinePane.add(timelineEmpty, BorderLayout.CENTER);
+        } else if (timeline == null) {
+            // 首次构建（或空占位后重建）：新 AstTimeline 装入下区宿主（占位卸载）
+            timelinePane.removeAll();
+            timeline = new AstTimeline(items);
+            timelinePane.add(timeline, BorderLayout.CENTER);
         } else {
-            List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>(steps.size());
-            for (int i = 0; i < steps.size(); i++) {
-                items.add(new AstTimeline.Item(
-                        AstMessages.getFmt("trace.step.unit", String.format("%02d", i + 1)),
-                        steps.get(i), AstTimeline.Type.PRIMARY));
-            }
-            if (timeline == null) {
-                // 首次构建（或空占位后重建）：新 AstTimeline 装入下区宿主（占位卸载）
-                timelinePane.removeAll();
-                timeline = new AstTimeline(items);
-                timelinePane.add(timeline, BorderLayout.CENTER);
-            } else {
-                // 批六 B3：连续非空调用复用既有组件——setItems 整组替换（自带失效/revalidate/repaint）
-                timeline.setItems(items);
-            }
+            // 批六 B3：连续非空调用复用既有组件——setItems 整组替换（自带失效/revalidate/repaint）
+            timeline.setItems(items);
         }
         revalidate();
         repaint();
     }
+
+    /**
+     * 按批号选中树内节点（W17-T5）：谱系树深度递归定位首个批号命中的节点并选中
+     * （不滚动——定位滚动走 {@link #selectLot}）；未命中<b>静默 no-op</b>（选中不变，
+     * composite 增量口惯例）。跨视图共享 {@link TraceNode} 数据时各视图树独立定位。
+     *
+     * @param lot 批次号，null/空串抛 IllegalArgumentException
+     * @throws IllegalArgumentException lot 为 null 或空串
+     */
+    public void setSelected(String lot) {
+        selectByLot(lot, false);
+    }
+
+    /**
+     * 按批号定位并滚动到可见（W17-T5，{@link #setSelected} 的定位+滚动形态）：命中节点
+     * 经 {@link AstTree#scrollToNode} 展开<b>祖先链</b>并滚动行可见（无滚动容器时滚动为
+     * no-op、展开仍生效——AstTree 自检同口径）；未命中<b>静默 no-op</b>（选中与展开不变）。
+     *
+     * @param lot 批次号，null/空串抛 IllegalArgumentException
+     * @throws IllegalArgumentException lot 为 null 或空串
+     */
+    public void selectLot(String lot) {
+        selectByLot(lot, true);
+    }
+
+    /** 批号选中共用通道（setSelected 不滚动 / selectLot 定位+滚动）。 */
+    private void selectByLot(String lot, boolean scroll) {
+        if (lot == null || lot.isEmpty()) {
+            throw new IllegalArgumentException("lot must not be null or empty: " + lot);
+        }
+        AstTree.TreeNode hit = findNodeByLot(tree.getRoot(), lot);
+        if (hit == null) return;              // 未命中静默 no-op（composite 增量口惯例）
+        if (scroll) tree.scrollToNode(hit);   // 定位+滚动（展开祖先链 + 行可见）
+        tree.selectNode(hit);
+    }
+
+    /** 谱系树深度递归按批号定位节点（userObject 携带的 TraceNode 批号匹配；未命中 null）。 */
+    private static AstTree.TreeNode findNodeByLot(AstTree.TreeNode n, String lot) {
+        if (n == null) return null;
+        if (n.userObject instanceof TraceNode && lot.equals(((TraceNode) n.userObject).getLot())) {
+            return n;
+        }
+        for (AstTree.TreeNode c : n.getChildren()) {
+            AstTree.TreeNode hit = findNodeByLot(c, lot);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /**
+     * 清空谱系回空态（W17-T5，<b>新开通道——不走 {@code setTrace(null)} IAE</b>）：
+     * 树卸载回 {@code trace.placeholder} 占位（模型重置回占位 dummy 根——选择随根一并
+     * 清空）、{@link #getSelected} 回 null；<b>只清谱系——时间线不受影响</b>（javadoc
+     * 写死）；未设谱系（初态）调用幂等不炸。清空后 {@link #setTrace} 照常重建。
+     */
+    public void clearTrace() {
+        tree.setRoot(new AstTree.TreeNode(AstMessages.get("trace.placeholder")));   // 模型复位 + 选择随根清空
+        treePane.removeAll();
+        treePane.add(treeEmpty, BorderLayout.CENTER);   // 树卸载、占位回装
+        revalidate();
+        repaint();
+    }
+
+    // ==================== 加载态（W17-T5 统一模式） ====================
+
+    /**
+     * 加载态开关（统一模式，AstRecordList :546/AstSectionCard :400 先例形态）：true 主区
+     * （谱系树+时间线分栏整体）切 TABLE 型 {@link AstSkeleton} 骨架卡——骨架动画仅加载
+     * 期间运行（零空闲时钟）；幂等（同态重复设置不动作）。<b>本件无 loader 通道</b>——
+     * 加载态为纯手动开关：即设即生效、需显式 {@code setLoading(false)} 退出。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        ((CardLayout) bodyCards.getLayout()).show(bodyCards, b ? BODY_LOADING : BODY_CONTENT);
+        revalidate();
+        repaint();
+    }
+
+    /** @return 当前是否处于加载态 */
+    public boolean isLoading() { return loading; }
 
     /**
      * 当前树内选中节点对应的域对象。
@@ -341,7 +483,9 @@ public class AstTraceabilityView extends AstContainerComponent {
     /** 自检入口：覆盖 TraceNode 契约、初态占位、谱系树构建（多层递归 + Kind 类型点/类型墨
      *  像素——B1 消费方）、选择联动、换 trace 重建清选择、时间线渲染（AstTimeline 口径 +
      *  离屏烟雾）、空占位、null 守卫、i18n（zh 锚点 + en 新构造 + 后缀格式键保留可用性）、
-     *  60/40 分栏几何、对比度矩阵、整页烟雾。 */
+     *  60/40 分栏几何、对比度矩阵、整页烟雾。W17-T5：setSelected/selectLot 批号定位、
+     *  clearTrace 空态通道、setTimelineItems 富 Item 双通道互认、setLoading 统一模式、
+     *  禁用文字组合 AA（textDisabled 对页面底双主题）。 */
     public static void main(String[] args) {
         new AstTraceabilityView().selfCheck();
     }
@@ -618,6 +762,117 @@ public class AstTraceabilityView extends AstContainerComponent {
         int fullInk = countNear(fullImg, th.getTextPrimary());
         assert fullInk > 0 : "数据态整页应有主文字墨迹（树标签 + 时间线标题）, ink=" + fullInk;
         assert fullInk > phInk : "数据态墨迹应多于占位态, " + fullInk + " vs " + phInk;
+
+        // ---- ⒀ W17-T5：setSelected/selectLot/clearTrace/setTimelineItems/setLoading ----
+        // 禁用文字组合 AA（W17-T5 加载/只读相关态经骨架与禁用控件呈现——AstButton 禁用
+        // 渲染口径：textRegular 墨对 fillBase(钮底)/fillBlank(plain 底)，本件容器底双主题钉）
+        assertContrast(th.getTextRegular(), th.getFillBlank(), "trace disabled ink on fillBlank");
+        assertContrast(th.getTextRegular(), th.getFillBase(), "trace disabled ink on fillBase");
+        String savedTheme5 = ThemeManager.getCurrent().getName();
+        try {
+            ThemeManager.setCurrent("element-dark");
+            Theme dth5 = ThemeManager.getCurrent();
+            assertContrast(dth5.getTextRegular(), dth5.getFillBlank(),
+                    "trace disabled ink on fillBlank (dark)");
+            assertContrast(dth5.getTextRegular(), dth5.getFillBase(),
+                    "trace disabled ink on fillBase (dark)");
+        } finally {
+            ThemeManager.setCurrent(savedTheme5);
+        }
+        assert savedTheme5.equals(ThemeManager.getCurrent().getName()) : "T5 dark 分支后主题现场应恢复";
+        // setSelected：按批号选中（模型递归定位首个命中；未命中静默 no-op）
+        final AstTraceabilityView v5 = new AstTraceabilityView();
+        v5.setTrace(root);
+        AstTree.TreeNode midNode5 = v5.tree.getRoot().getChildren().get(0);
+        assert v5.getSelected() == null : "前置：设谱系后未选";
+        v5.setSelected("SF-11");
+        assert v5.getSelected() == mid1 : "setSelected(批号) 应选中首个命中, got " + v5.getSelected();
+        v5.setSelected("RM-02");
+        assert v5.getSelected() == leaf2 : "换选应命中第二上溯";
+        v5.setSelected("NO-404");
+        assert v5.getSelected() == leaf2 : "未命中应静默 no-op（选中不变）";
+        threw = false;
+        try { v5.setSelected(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSelected(null) 应 IAE"; threw = false;
+        try { v5.setSelected(""); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setSelected(空串) 应 IAE"; threw = false;
+        // selectLot：定位+滚动（AstTree.scrollToNode 通道——祖先链展开+行可见）
+        v5.tree.collapseNode(midNode5);
+        assert !midNode5.isExpanded() : "前置：上工序节点应已折叠";
+        v5.selectLot("RM-01");
+        assert v5.getSelected() == leaf1 : "selectLot 应定位深层命中节点, got " + v5.getSelected();
+        assert midNode5.isExpanded() : "selectLot 应展开祖先链（scrollToNode 通道）";
+        v5.selectLot("NO-404");
+        assert v5.getSelected() == leaf1 : "selectLot 未命中应静默 no-op";
+        threw = false;
+        try { v5.selectLot(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "selectLot(null) 应 IAE"; threw = false;
+        // clearTrace：新开空态通道（不走 setTrace(null) IAE）——树卸载回占位、选择清空、时间线不动
+        threw = false;
+        try { v.setTrace(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setTrace(null) 既有 IAE 应保留"; threw = false;
+        assert v.timeline != null : "前置：v 时间线在挂";
+        v.clearTrace();
+        assert v.tree.getParent() == null : "clearTrace 应卸载谱系树";
+        assert v.treeEmpty.getParent() == v.treePane : "clearTrace 应回谱系占位";
+        assert v.getSelected() == null : "clearTrace 应清空选择";
+        assert v.timeline != null && v.timeline.getParent() == v.timelinePane
+                : "clearTrace 只清谱系——时间线不受影响（javadoc 写死）";
+        v.setTrace(root2);
+        assert v.tree.getParent() == v.treePane && countTreeNodes(v.tree.getRoot()) == 2
+                : "clearTrace 后重设谱系应照常重建";
+        assert v.getSelected() == null : "重建后选择应随新根清空";
+        v0.clearTrace();   // 初态件幂等
+        assert v0.treeEmpty.getParent() != null : "初态 clearTrace 应幂等不炸";
+        // setTimelineItems：富 Item 重载（类型/时间戳原样装载——不虚构）
+        final AstTraceabilityView v6 = new AstTraceabilityView();
+        List<AstTimeline.Item> rich5 = new ArrayList<AstTimeline.Item>();
+        rich5.add(new AstTimeline.Item("2026-09-01", "来料检验", AstTimeline.Type.INFO));
+        rich5.add(new AstTimeline.Item("2026-09-05", "OP20 铣削", AstTimeline.Type.PRIMARY));
+        rich5.add(new AstTimeline.Item("2026-09-10", "终检合格", AstTimeline.Type.SUCCESS));
+        v6.setTimelineItems(rich5);
+        assert v6.timeline != null && v6.timeline.getParent() == v6.timelinePane
+                : "setTimelineItems 后时间线应挂载";
+        assert v6.timeline.getItemCount() == 3 : "富 Item 应 3 条";
+        assert "2026-09-01".equals(v6.timeline.getItems().get(0).timestamp)
+                && "来料检验".equals(v6.timeline.getItems().get(0).title)
+                && v6.timeline.getItems().get(0).type == AstTimeline.Type.INFO
+                : "富 Item 类型/时间戳应原样装载（不虚构）";
+        AstTimeline tlRich5 = v6.timeline;
+        v6.setTimelineItems(rich5.subList(0, 2));
+        assert v6.timeline == tlRich5 : "连续非空 setTimelineItems 应复用实例（B3 通道同款）";
+        assert v6.timeline.getItemCount() == 2 : "换装应整组替换";
+        v6.setTimelineItems(new ArrayList<AstTimeline.Item>());
+        assert v6.timeline == null && v6.timelineEmpty.getParent() != null
+                : "空列表应回占位（setTimeline 同边界）";
+        v6.setTimelineItems(rich5);
+        assert v6.timeline != null && v6.timeline != tlRich5 : "空占位后非空应重建新实例";
+        // 与 setTimeline(String) 通道并存互认（复用同一 AstTimeline 实例）
+        v6.setTimeline(Arrays.asList("OP10 下料", "OP20 铣削"));
+        assert v6.timeline != null && v6.timeline.getItemCount() == 2
+                && v6.timeline.getItems().get(0).type == AstTimeline.Type.PRIMARY
+                : "setTimeline(String) 既有语义保留（文案映射/PRIMARY）";
+        v6.setTimelineItems(rich5);
+        assert v6.timeline.getItemCount() == 3 : "String/Item 双通道应互认换装";
+        threw = false;
+        try { v6.setTimelineItems(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setTimelineItems(null) 应 IAE"; threw = false;
+        List<AstTimeline.Item> withNull5 = new ArrayList<AstTimeline.Item>();
+        withNull5.add(new AstTimeline.Item("t", "x", AstTimeline.Type.INFO));
+        withNull5.add(null);
+        try { v6.setTimelineItems(withNull5); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "setTimelineItems 含 null 元素应 IAE"; threw = false;
+        // setLoading（统一模式）：主区二态卡（content=split / loading=骨架）
+        final AstTraceabilityView v7 = new AstTraceabilityView();
+        assert !v7.isLoading() : "默认非加载态";
+        v7.setLoading(true);
+        assert v7.loadingCard.isVisible() : "setLoading(true) 应切骨架卡";
+        assert !v7.split.isVisible() : "加载态内容卡应隐藏";
+        assert countInstances(v7, AstSkeleton.class) == 1 : "应恰一骨架";
+        v7.setLoading(true);   // 幂等
+        assert v7.loadingCard.isVisible() : "重复 setLoading(true) 应幂等";
+        v7.setLoading(false);
+        assert !v7.loadingCard.isVisible() && v7.split.isVisible() : "退出应恢复内容卡";
     }
 
     // ==================== 自检辅助 ====================

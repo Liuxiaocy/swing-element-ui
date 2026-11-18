@@ -101,6 +101,17 @@ import java.util.Locale;
  * 工位/班组不强制必填（spec 五字段仅声明类型，校验只有数字 ≥0 + 三项不全 0——
  * 未配置数据源时报工值可能为空串，业务侧自行约束）；今日列表不跨日清仓
  * （「今日」语义由调用方装载时机决定）；无 loader/实时通道。</p>
+ *
+ * <p><b>W17-T5 增补</b>：今日账本增删改通道 {@link #removeReport}/{@link #updateReport}
+ * （{@link #addReport} 已有——引用同一性定位、table 行同步、汇总重算；未命中静默
+ * no-op）；<b>提交中态 {@link #setSubmitting}</b>（按钮禁用/程序防重——纯手动开关）；
+ * <b>异步报工通道 {@link #setOnReport}</b>（回调收 {@link java.util.function.Consumer}
+ * 收尾——true 落列清零/false 拒绝保留，收尾可任意线程调用、内部 marshal 回 EDT；
+ * 配置后同步 {@link ReportListener} 挂起不触发——异步优先，两通道共存）；<b>只读统一
+ * 模式 {@link #setReadOnly}</b>（报工路径拒改——提交/删改拒，addReport 预灌与
+ * {@link #setFormValues} 回填不拒；与「未设工单禁用」「提交中禁用」并联调和——任一
+ * 即禁用）；表单值填充 {@link #setFormValues}（≠{@link #setStations}/{@link #setTeams}
+ * 选项列表 setter——不重建表单、不动选项，null = 保留现值）。</p>
  */
 public class AstWorkOrderReportPage extends AstContainerComponent {
 
@@ -278,6 +289,12 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
     private final List<ReportEntry> entries = new ArrayList<ReportEntry>();
     /** 报工回调（null = 未配）。 */
     private ReportListener listener;
+    /** 异步报工通道（W17-T5；null = 未配——同步 listener 通道生效；配置后异步优先）。 */
+    private java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>> onReportAsync;
+    /** 提交中态（W17-T5：按钮禁用/程序防重；纯手动开关）。 */
+    private boolean submitting;
+    /** 只读态（W17-T5 统一模式：报工路径拒改——提交/删改拒，预灌通道不拒）。 */
+    private boolean readOnly;
 
     // ==================== 构造 ====================
 
@@ -444,15 +461,155 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
      */
     public List<ReportEntry> getReports() { return new ArrayList<ReportEntry>(entries); }
 
+    // ==================== 今日账本增删改与状态面（W17-T5） ====================
+
+    /**
+     * 移除已入列报工记录（W17-T5，{@link #addReport} 入列通道外的删改通道）：按
+     * <b>引用同一性</b>定位首个命中（ReportEntry 无 equals 重写，恒等语义）→ 今日表
+     * 对应行同步移除 + 汇总重算（含汇总行 Statistic 刷新）；<b>未命中静默 no-op</b>
+     * （composite 增量口惯例，写死语义）。只读态拒改（{@link #setReadOnly}——展示态不得
+     * 改账，静默 no-op）。
+     *
+     * @param e 报工记录（非 null；未命中 no-op）
+     * @throws IllegalArgumentException e 为 null
+     */
+    public void removeReport(ReportEntry e) {
+        if (e == null) throw new IllegalArgumentException("entry must not be null");
+        if (readOnly) return;                 // W17-T5 readOnly：账本删改拒
+        int i = entries.indexOf(e);
+        if (i < 0) return;                    // 未命中静默 no-op（composite 增量口惯例）
+        entries.remove(i);
+        table.removeRows(i);                  // 入列序 = 表行序（addReport/addReport 通道同源）
+        applySummary();
+    }
+
+    /**
+     * 原位更新已入列报工记录（W17-T5）：按<b>引用同一性</b>定位 target 首个命中 →
+     * entries 原位换为 updated 新引用（ReportEntry 不可变——单参无从改写，故收
+     * (target, updated) 引用对位）→ 今日表对应行六列同步重写 + 汇总重算；
+     * <b>未命中静默 no-op</b>。只读态拒改（同 {@link #removeReport} 口径）。
+     *
+     * @param target  待更新记录（非 null；未命中 no-op）
+     * @param updated 新记录（非 null）
+     * @throws IllegalArgumentException target 或 updated 为 null
+     */
+    public void updateReport(ReportEntry target, ReportEntry updated) {
+        if (target == null) throw new IllegalArgumentException("target must not be null");
+        if (updated == null) throw new IllegalArgumentException("updated must not be null");
+        if (readOnly) return;                 // W17-T5 readOnly：账本删改拒
+        int i = entries.indexOf(target);
+        if (i < 0) return;                    // 未命中静默 no-op（composite 增量口惯例）
+        entries.set(i, updated);
+        table.setValueAt(i, 0, updated.getTime());
+        table.setValueAt(i, 1, updated.getStation());
+        table.setValueAt(i, 2, Integer.valueOf(updated.getGood()));
+        table.setValueAt(i, 3, Integer.valueOf(updated.getDefect()));
+        table.setValueAt(i, 4, Integer.valueOf(updated.getScrap()));
+        table.setValueAt(i, 5, updated.getTeam());
+        applySummary();
+    }
+
+    /**
+     * 提交中态开关（W17-T5；纯手动开关——即设即生效、需显式 {@code setSubmitting(false)}
+     * 退出；幂等同态不动作）：true 报工按钮禁用（防重）+ 程序提交路静默拒
+     * （{@code onSubmitReport} 双保险）；与「未设工单禁用」「只读禁用」并联调和——
+     * 任一条件即禁用（{@link #setWorkOrder}/{@link #setReadOnly} 变更后仍保持提交中
+     * 禁用，恢复需显式退出提交态）。只读展示/预灌通道不受提交中态影响。
+     *
+     * @param s true 进入提交中态
+     */
+    public void setSubmitting(boolean s) {
+        if (this.submitting == s) return;
+        this.submitting = s;
+        syncSubmitButton();
+    }
+
+    /** @return 当前是否处于提交中态 */
+    public boolean isSubmitting() { return submitting; }
+
+    /**
+     * 只读模式（W17-T5 统一模式，ui 域 AstRate 拒改语义同源）：开启后<b>报工路径拒改</b>
+     * ——提交（按钮禁用 + 程序路静默拒）、{@link #removeReport}/{@link #updateReport}
+     * 账本删改一概拒（今日表与汇总保持只读展示）；<b>预灌通道不拒</b>——
+     * {@link #addReport} 程序补录/回显照常（历史账回灌正是只读模式的主要用途，
+     * ChecklistCard loadResults 同口径）、{@link #setFormValues} 表单回填照常
+     * （V1 边界：表单字段保持可编辑可预填）。
+     * <p>
+     * <b>与既有锁的调和（写死）</b>：本件无 submitted 类单向锁，readOnly 与「未设工单
+     * 禁用」「提交中禁用」<b>并联</b>（任一即禁用——{@code setWorkOrder} 后仍只读则按钮
+     * 仍禁用）；重灌数据（addReport/setFormValues）后 readOnly 仍持续，恢复可写需显式
+     * {@code setReadOnly(false)}。幂等（同态重复设置不动作）。只读态不新增灰字文案
+     * （禁用钮渲染走 AstButton 既有 AA 自检口径）。
+     *
+     * @param ro true 设为只读
+     */
+    public void setReadOnly(boolean ro) {
+        if (this.readOnly == ro) return;
+        this.readOnly = ro;
+        syncSubmitButton();
+    }
+
+    /** @return 当前是否处于只读态 */
+    public boolean isReadOnly() { return readOnly; }
+
+    /**
+     * 设异步报工通道（W17-T5，null = 清除）：配置后提交链路<b>走异步</b>——校验/全零
+     * 判断照常通过后收 {@code (entry, finish)}，<b>落列/拒绝由收尾消费者负责</b>：
+     * {@code finish.accept(true)} 落列（addReport + 数字清零，工位/班组保留——同步收尾
+     * 口径同）、{@code finish.accept(false)} 拒绝（不入列、数字保留可重报）；收尾可任意
+     * 线程调用（内部 marshal 回 EDT——AsyncTasks 终态回调先例）、重复调用忽略（首个
+     * 结果生效——防双落列）；异步回调自身抛 RuntimeException 按业务拒绝处理
+     * （System.err 留痕、不入列不清零——同步异常同口径）。
+     * <p>
+     * <b>两通道共存语义（写死）</b>：异步通道已配置时<b>优先</b>——同步
+     * {@link ReportListener} 挂起不触发（业务二选一挂载或自行调和）；{@code null} 清除
+     * 异步后同步通道恢复生效。
+     *
+     * @param cb 异步报工回调（null = 清除，恢复同步通道）
+     * @return this（链式）
+     */
+    public AstWorkOrderReportPage setOnReport(
+            java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>> cb) {
+        this.onReportAsync = cb;
+        return this;
+    }
+
+    /**
+     * 表单五字段值填充（W17-T5；null = 保留该字段现值——部分回填合法）。
+     * <p>
+     * <b>与选项列表 setter 的区别（写死）</b>：本方法<b>只回填当前表单字段值</b>
+     * （FormValueProvider 通道，值写入即归一显示）——<b>不重建表单、不动
+     * {@link #setStations}/{@link #setTeams} 维护的 SELECT 选项列表</b>；值填充后重设
+     * 数据源（setStations/setTeams 整表重建）时已填值照常保留（既有回填通道不冲突）。
+     * 数值串不做域校验（提交时表单规则统一把关——与人工输入同路径）；只读态不拒
+     * （回填=预灌通道）。
+     *
+     * @param station 工位（null = 保留现值；空串 = 不写，同重建回填口径）
+     * @param team    班组（null = 保留现值；空串 = 不写）
+     * @param good    合格数串（null = 保留现值）
+     * @param defect  不良数串（null = 保留现值）
+     * @param scrap   报废数串（null = 保留现值）
+     */
+    public void setFormValues(String station, String team, String good, String defect, String scrap) {
+        if (station != null && !station.isEmpty()) setFieldValue(form, L_STATION, station);
+        if (team != null && !team.isEmpty()) setFieldValue(form, L_TEAM, team);
+        if (good != null) setFieldValue(form, L_GOOD, good);
+        if (defect != null) setFieldValue(form, L_DEFECT, defect);
+        if (scrap != null) setFieldValue(form, L_SCRAP, scrap);
+    }
+
     // ==================== 报工提交通道 ====================
 
     /**
-     * 报工按钮动作：守卫（未设工单）→ 字段校验（数字 ≥ 0，错误行呈现不弹窗）→
-     * 全零判断（warning toast 中止）→ 回调（异常 = 业务拒绝，不入列）→
-     * 入列 → 数字清零（工位/班组保留）。逐段语义见类注释「校验与提交语义」。
+     * 报工按钮动作：守卫（未设工单/提交中/只读）→ 字段校验（数字 ≥ 0，错误行呈现不弹窗）→
+     * 全零判断（warning toast 中止）→ 提交通道分流——异步通道（{@link #setOnReport} 已配）
+     * 收 (entry, 收尾消费者) 交业务，落列/拒绝由收尾负责；未配走同步回调（异常 = 业务拒绝，
+     * 不入列）→ 入列 → 数字清零（工位/班组保留）。逐段语义见类注释「校验与提交语义」。
      */
     private void onSubmitReport() {
         if (workOrder == null || form == null) return;          // 未设工单防路（按钮禁用外的双保险）
+        if (submitting) return;                                 // W17-T5 提交中防重（按钮禁用外的双保险）
+        if (readOnly) return;                                   // W17-T5 readOnly：报工路径拒改
         if (!form.validateForm()) return;                       // 数字 ≥0 等字段规则：错误行呈现，不弹窗
         int good = intValue(fieldText(L_GOOD));
         int defect = intValue(fieldText(L_DEFECT));
@@ -463,6 +620,18 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         }
         ReportEntry entry = new ReportEntry(nowTime(),
                 fieldText(L_STATION), good, defect, scrap, fieldText(L_TEAM));
+        java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>> async =
+                onReportAsync;
+        if (async != null) {
+            try {
+                async.accept(entry, buildFinisher(entry));      // 异步通道：收尾消费者负责落列/拒绝
+            } catch (RuntimeException ex) {
+                System.err.println("AstWorkOrderReportPage: onReport async threw (entry not recorded)");
+                ex.printStackTrace();
+                return;                                        // 业务拒绝：不入列、数字不清零（同步口径同）
+            }
+            return;                                            // 提交终局交收尾——本路径不入列不清零
+        }
         ReportSummary current = computeSummary();              // 含本笔快照（回调口径）
         ReportSummary next = new ReportSummary(current.getGood() + good,
                 current.getDefect() + defect, current.getScrap() + scrap);
@@ -479,6 +648,38 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         setFieldValue(form, L_GOOD, "0");                      // 数字清零
         setFieldValue(form, L_DEFECT, "0");
         setFieldValue(form, L_SCRAP, "0");                     // 工位/班组保留（连续报工惯例）
+    }
+
+    /**
+     * 构建异步收尾消费者（W17-T5）：true = 业务确认 → 落列（addReport + 数字清零，工位/
+     * 班组保留——同步收尾口径同）；false = 业务拒绝 → 不入列、数字保留（操作工可改后重报）。
+     * 收尾<b>可任意线程调用</b>——非 EDT 内部 marshal 回 EDT（AsyncTasks 先例：终态回调
+     * 必在 EDT）；<b>重复调用忽略（首个结果生效）</b>——防双落列/双向收尾竞态。
+     */
+    private java.util.function.Consumer<Boolean> buildFinisher(final ReportEntry entry) {
+        return new java.util.function.Consumer<Boolean>() {
+            private boolean done;   // 首个收尾生效（防双落列）
+
+            @Override public void accept(final Boolean ok) {
+                Runnable apply = new Runnable() {
+                    @Override public void run() {
+                        if (done) return;
+                        done = true;
+                        if (Boolean.TRUE.equals(ok)) {
+                            addReport(entry);                  // 收尾落列（今日表 + 汇总重算）
+                            setFieldValue(form, L_GOOD, "0");  // 数字清零（同步口径同）
+                            setFieldValue(form, L_DEFECT, "0");
+                            setFieldValue(form, L_SCRAP, "0"); // 工位/班组保留
+                        }   // false = 拒绝：不入列、数字保留（可改后重报）
+                    }
+                };
+                if (SwingUtilities.isEventDispatchThread()) {
+                    apply.run();
+                } else {
+                    SwingUtilities.invokeLater(apply);   // 收尾 marshal 回 EDT（终态回调必在 EDT）
+                }
+            }
+        };
     }
 
     /** 表单数值串 → int（regex 通过后必为可解析整数；防御性 round）。 */
@@ -500,7 +701,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
             progress.setValue(0);
             woPanel.setVisible(false);
             woEmpty.setVisible(true);
-            submitBtn.setEnabled(false);
+            syncSubmitButton();
         } else {
             woInfo.clearItems();
             woInfo.addItem(L_WO_ID, String.valueOf(workOrder.getId()));
@@ -516,10 +717,15 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
             progress.setValue(pct);                // AstProgress 自行钳 0..100（超产 100）
             woPanel.setVisible(true);
             woEmpty.setVisible(false);
-            submitBtn.setEnabled(true);
+            syncSubmitButton();
         }
         revalidate();
         repaint();
+    }
+
+    /** 报工按钮启停收口（W17-T5）：未设工单/提交中/只读三条件并联——任一即禁用。 */
+    private void syncSubmitButton() {
+        submitBtn.setEnabled(workOrder != null && !submitting && !readOnly);
     }
 
     /**
@@ -620,13 +826,15 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
     // ==================== 自检（java -ea）====================
 
     /** 自检入口：三区骨架/工单卡与进度/五字段与校验/全零警告/提交链路与连续报工/
-     *  addReport 入列汇总/未设工单防路/渲染与对比度/i18n。 */
+     *  addReport 入列汇总/未设工单防路/渲染与对比度/i18n。W17-T5：removeReport/
+     *  updateReport 增删改同步、setSubmitting 防重、setOnReport 异步通道收尾、
+     *  setReadOnly 报工拒改、setFormValues 值填充。 */
     public static void main(String[] args) { new AstWorkOrderReportPage().selfCheck(); }
 
     /**
      * 自检：EDT 上跑 {@code runSelfCheck}（三区骨架/工单卡与进度/五字段与校验/全零警告/
-     * 提交链路与连续报工/addReport 入列汇总/渲染与对比度/i18n），异常聚拢为
-     * RuntimeException 抛出。
+     * 提交链路与连续报工/addReport 入列汇总/渲染与对比度/i18n；W17-T5 增删改/防重/
+     * 异步通道/只读/值填充），异常聚拢为 RuntimeException 抛出。
      */
     @Override
     protected void selfCheck() {
@@ -865,6 +1073,197 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         }
         assert ThemeManager.getCurrent().getName().equals(saved) : "主题现场应恢复";
 
+        // ---- ⑻b W17-T5：removeReport/updateReport/setSubmitting/setOnReport 异步/setReadOnly/setFormValues ----
+        AstWorkOrderReportPage t5p = new AstWorkOrderReportPage();
+        t5p.setStations(java.util.Arrays.asList("OP10", "OP20", "OP30"));
+        t5p.setTeams(java.util.Arrays.asList("甲班", "乙班"));
+        t5p.setWorkOrder(new WorkOrder("WO-T5", "轴承座", 100, 0));
+        final javax.swing.JFrame f5 = new javax.swing.JFrame("WorkOrderReportPage T5");
+        f5.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        f5.setSize(960, 720);
+        f5.add(t5p);
+        f5.setVisible(true);
+        f5.validate();
+        // updateReport：entries 原位替换 + table 行同步 + 汇总重算
+        //（(target, updated) 引用对位——ReportEntry 不可变，单参无从改写）
+        ReportEntry t5r1 = new ReportEntry("08:00:00", "OP10", 10, 1, 0, "甲班");
+        ReportEntry t5r2 = new ReportEntry("09:00:00", "OP20", 20, 2, 1, "乙班");
+        t5p.addReport(t5r1);
+        t5p.addReport(t5r2);
+        assert t5p.getEntryCount() == 2 && t5p.table.getRowCount() == 2 : "前置：两笔入列";
+        ReportEntry t5r1u = new ReportEntry("08:00:00", "OP10", 15, 1, 0, "甲班");
+        t5p.updateReport(t5r1, t5r1u);
+        assert t5p.getReports().get(0) == t5r1u && t5p.getEntryCount() == 2
+                : "updateReport 应原位换新引用";
+        assert ((Integer) t5p.table.getValueAt(0, 2)).intValue() == 15 : "table 行应同步新值";
+        assert "OP10".equals(t5p.table.getValueAt(0, 1)) : "table 行其余列不动";
+        assert t5p.getSummary().getGood() == 35 && t5p.getSummary().getDefect() == 3
+                && t5p.getSummary().getTotal() == 39 : "汇总应重算（15+20/1+2/39）";
+        assert t5p.sumGood.getDisplayed() == 35d : "汇总行 Statistic 应刷新";
+        threw = false;
+        try { t5p.updateReport(null, t5r1u); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "updateReport(null target) 应 IAE"; threw = false;
+        try { t5p.updateReport(t5r1u, null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "updateReport(null updated) 应 IAE"; threw = false;
+        t5p.updateReport(new ReportEntry("x", "s", 1, 0, 0, "t"), t5r1u);
+        assert t5p.getEntryCount() == 2 : "updateReport 未命中应静默 no-op";
+        // removeReport：命中移除 + 行同步 + 汇总重算；未命中 no-op；null IAE
+        t5p.removeReport(t5r2);
+        assert t5p.getEntryCount() == 1 && t5p.table.getRowCount() == 1 : "removeReport 应移行";
+        assert t5p.getReports().get(0) == t5r1u : "余行应原引用";
+        assert t5p.getSummary().getGood() == 15 && t5p.sumGood.getDisplayed() == 15d : "汇总应重算";
+        t5p.removeReport(t5r2);
+        assert t5p.getEntryCount() == 1 : "removeReport 未命中应静默 no-op";
+        threw = false;
+        try { t5p.removeReport(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "removeReport(null) 应 IAE";
+        // setSubmitting：按钮禁用/防重、退出恢复；与设单并联调和（任一即禁用）
+        assert !t5p.submitting : "默认非提交态";
+        t5p.setSubmitting(true);
+        assert !t5p.submitBtn.isEnabled() : "提交中应禁用报工按钮（防重）";
+        t5p.setWorkOrder(new WorkOrder("WO-T5b", "m", 50, 0));
+        assert !t5p.submitBtn.isEnabled() : "提交中设单按钮仍禁用（并联调和）";
+        t5p.setSubmitting(true);   // 幂等
+        assert !t5p.submitBtn.isEnabled() : "setSubmitting 幂等不动作";
+        t5p.setSubmitting(false);
+        assert t5p.submitBtn.isEnabled() : "退出提交态应恢复按钮";
+        // setOnReport 异步通道：回调收尾落列/拒绝；同步 listener 挂起不触发（两通道共存——异步优先）
+        final List<ReportEntry> syncCb5 = new ArrayList<ReportEntry>();
+        final List<ReportEntry> asyncCb5 = new ArrayList<ReportEntry>();
+        t5p.setReportListener(new ReportListener() {
+            public void onReport(ReportEntry entry, ReportSummary summary) { syncCb5.add(entry); }
+        });
+        ((FormValueProvider) t5p.form.getField(L_STATION)).setFormValue("OP10");
+        ((FormValueProvider) t5p.form.getField(L_TEAM)).setFormValue("甲班");
+        ((FormValueProvider) t5p.form.getField(L_GOOD)).setFormValue("12");
+        t5p.setOnReport(new java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>>() {
+            public void accept(ReportEntry entry, java.util.function.Consumer<Boolean> finish) {
+                asyncCb5.add(entry);
+                finish.accept(Boolean.TRUE);   // EDT 收尾——落列
+            }
+        });
+        dispatchClick(t5p.submitBtn);
+        assert asyncCb5.size() == 1 && syncCb5.isEmpty()
+                : "异步通道配置时同步 listener 应挂起（异步优先——javadoc 写死）, async="
+                  + asyncCb5.size() + " sync=" + syncCb5.size();
+        assert t5p.getEntryCount() == 2 && t5p.table.getRowCount() == 2 : "收尾 true 应落列";
+        assert "0".equals(t5p.fieldText(L_GOOD)) : "收尾落列后数字应清零（同步口径同）";
+        // 收尾 false = 拒绝：不入列、数字保留（可改后重报）
+        ((FormValueProvider) t5p.form.getField(L_GOOD)).setFormValue("6");
+        t5p.setOnReport(new java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>>() {
+            public void accept(ReportEntry entry, java.util.function.Consumer<Boolean> finish) {
+                finish.accept(Boolean.FALSE);
+            }
+        });
+        dispatchClick(t5p.submitBtn);
+        assert t5p.getEntryCount() == 2 : "收尾 false 不应落列";
+        assert "6".equals(t5p.fieldText(L_GOOD)) : "收尾 false 数字应保留";
+        // 收尾重复调用忽略（首个结果生效——防双落列）
+        t5p.setOnReport(new java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>>() {
+            public void accept(ReportEntry entry, java.util.function.Consumer<Boolean> finish) {
+                finish.accept(Boolean.TRUE);
+                finish.accept(Boolean.FALSE);   // 迟到收尾应忽略
+            }
+        });
+        ((FormValueProvider) t5p.form.getField(L_GOOD)).setFormValue("3");
+        dispatchClick(t5p.submitBtn);
+        assert t5p.getEntryCount() == 3 : "首个收尾应生效（落列一次）";
+        assert "0".equals(t5p.fieldText(L_GOOD)) : "首个收尾 true 应清零（迟到 false 忽略）";
+        // 非 EDT 收尾 → 内部 marshal 回 EDT（AsyncTasks 先例——终态回调必在 EDT）
+        final Thread[] bg5 = new Thread[1];
+        t5p.setOnReport(new java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>>() {
+            public void accept(final ReportEntry entry, final java.util.function.Consumer<Boolean> finish) {
+                bg5[0] = new Thread(new Runnable() {
+                    public void run() { finish.accept(Boolean.TRUE); }   // 后台线程收尾
+                });
+                bg5[0].start();
+            }
+        });
+        ((FormValueProvider) t5p.form.getField(L_GOOD)).setFormValue("4");
+        dispatchClick(t5p.submitBtn);
+        // AwaitUtil 嵌套泵等待（EDT 内不阻塞派发——bg 线程 invokeLater marshal 排空后落列）
+        org.swelement.framework.util.AwaitUtil.edtAwait(
+                new java.util.function.BooleanSupplier() {
+                    public boolean getAsBoolean() { return t5p.getEntryCount() == 4; }
+                }, 5000, "非 EDT 收尾 marshal 回 EDT 落列");
+        assert t5p.getEntryCount() == 4 : "非 EDT 收尾应 marshal 回 EDT 落列, got " + t5p.getEntryCount();
+        // 异步回调抛异常 = 拒绝：留痕不外抛、不入列不清零（同步异常同口径）
+        t5p.setOnReport(new java.util.function.BiConsumer<ReportEntry, java.util.function.Consumer<Boolean>>() {
+            public void accept(ReportEntry entry, java.util.function.Consumer<Boolean> finish) {
+                throw new IllegalStateException("boom-async");
+            }
+        });
+        ((FormValueProvider) t5p.form.getField(L_GOOD)).setFormValue("9");
+        dispatchClick(t5p.submitBtn);
+        assert t5p.getEntryCount() == 4 && "9".equals(t5p.fieldText(L_GOOD))
+                : "异步回调异常应不入列不清零";
+        // null 清除 → 恢复同步通道
+        t5p.setOnReport(null);
+        ((FormValueProvider) t5p.form.getField(L_GOOD)).setFormValue("5");
+        dispatchClick(t5p.submitBtn);
+        assert syncCb5.size() == 1 : "清除异步后应恢复同步通道";
+        assert t5p.getEntryCount() == 5 && "0".equals(t5p.fieldText(L_GOOD)) : "同步路照常落列清零";
+        // setReadOnly：报工路径拒改——提交/删改拒；addReport 预灌与 setFormValues 回填不拒
+        AstWorkOrderReportPage t5ro = new AstWorkOrderReportPage();
+        t5ro.setStations(java.util.Arrays.asList("OP10"));
+        t5ro.setTeams(java.util.Arrays.asList("甲班"));
+        t5ro.setWorkOrder(new WorkOrder("WO-RO", "m", 100, 0));
+        final ReportEntry roR5 = new ReportEntry("08:00:00", "OP10", 8, 0, 0, "甲班");
+        t5ro.addReport(roR5);
+        final List<ReportEntry> roSync5 = new ArrayList<ReportEntry>();
+        t5ro.setReportListener(new ReportListener() {
+            public void onReport(ReportEntry entry, ReportSummary summary) { roSync5.add(entry); }
+        });
+        t5ro.setReadOnly(true);
+        assert !t5ro.submitBtn.isEnabled() : "readOnly 应禁用报工按钮";
+        ((FormValueProvider) t5ro.form.getField(L_GOOD)).setFormValue("7");
+        dispatchClick(t5ro.submitBtn);
+        assert roSync5.isEmpty() && t5ro.getEntryCount() == 1 : "readOnly 提交应拒（程序路双保险）";
+        assert "7".equals(t5ro.fieldText(L_GOOD)) : "readOnly 数字不清零";
+        t5ro.removeReport(roR5);
+        assert t5ro.getEntryCount() == 1 : "readOnly removeReport 应拒";
+        t5ro.updateReport(roR5, new ReportEntry("08:00:00", "OP10", 9, 0, 0, "甲班"));
+        assert t5ro.getReports().get(0).getGood() == 8 : "readOnly updateReport 应拒";
+        t5ro.addReport(new ReportEntry("09:00:00", "OP10", 2, 0, 0, "甲班"));
+        assert t5ro.getEntryCount() == 2
+                : "readOnly addReport 预灌不拒（回显通道——ChecklistCard loadResults 同口径）";
+        t5ro.setFormValues("OP10", "甲班", "1", null, null);
+        assert "1".equals(t5ro.fieldText(L_GOOD)) : "readOnly setFormValues 回填不拒";
+        t5ro.setReadOnly(true);   // 幂等
+        assert t5ro.getEntryCount() == 2 : "setReadOnly 幂等不动作";
+        t5ro.setReadOnly(false);
+        assert t5ro.submitBtn.isEnabled() : "退出只读应恢复按钮";
+        t5ro.removeReport(roR5);
+        assert t5ro.getEntryCount() == 1 : "退出只读删改应恢复";
+        // 禁用文字组合 AA（submitting/readOnly 禁用钮渲染口径 = textRegular 墨对
+        // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源；此处钉本页
+        // 容器底组合，双主题覆盖随 ⑻ 既有循环一致）
+        assertContrast(ThemeManager.getCurrent().getTextRegular(),
+                ThemeManager.getCurrent().getFillBase(), "woreport disabled ink on fillBase");
+        assertContrast(ThemeManager.getCurrent().getTextRegular(),
+                ThemeManager.getCurrent().getFillBlank(), "woreport disabled ink on fillBlank");
+        // setFormValues：值填充≠setStations/setTeams 选项列表（不重建表单/不动选项；null=保留现值）
+        AstWorkOrderReportPage t5fv = new AstWorkOrderReportPage();
+        t5fv.setStations(java.util.Arrays.asList("OP10", "OP20", "OP30"));
+        t5fv.setTeams(java.util.Arrays.asList("甲班", "乙班"));
+        t5fv.setFormValues("OP20", "乙班", "7", "3", "1");
+        assert "OP20".equals(t5fv.fieldText(L_STATION)) && "乙班".equals(t5fv.fieldText(L_TEAM))
+                && "7".equals(t5fv.fieldText(L_GOOD)) && "3".equals(t5fv.fieldText(L_DEFECT))
+                && "1".equals(t5fv.fieldText(L_SCRAP)) : "setFormValues 五字段应回填";
+        t5fv.setFormValues("OP30", null, null, "5", null);
+        assert "OP30".equals(t5fv.fieldText(L_STATION)) : "工位应更新";
+        assert "乙班".equals(t5fv.fieldText(L_TEAM)) : "null 班组应保留";
+        assert "7".equals(t5fv.fieldText(L_GOOD)) : "null 合格应保留";
+        assert "5".equals(t5fv.fieldText(L_DEFECT)) : "不良应更新";
+        assert "1".equals(t5fv.fieldText(L_SCRAP)) : "null 报废应保留";
+        org.swelement.ui.AstSelect fvSel5 = (org.swelement.ui.AstSelect) t5fv.form.getField(L_STATION);
+        assert fvSel5.getOptions().size() == 3 : "setFormValues 不动选项列表（≠setStations）";
+        assert countInstances(t5fv, AstDynamicForm.class) == 1 : "setFormValues 不重建表单";
+        // 回填后重设数据源：值照常保留（既有 rebuildForm 回填通道不冲突）
+        t5fv.setTeams(java.util.Arrays.asList("甲班", "乙班", "丙班"));
+        assert "乙班".equals(t5fv.fieldText(L_TEAM)) : "重建后 setFormValues 已填值应保留";
+        f5.dispose();
+
         // ---- ⑼ i18n：zh 锚点 + en 新构造解析 ----
         assert "报工".equals(AstMessages.get("woreport.form.submit"))
                 : "zh submit=" + AstMessages.get("woreport.form.submit");
@@ -897,6 +1296,20 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
     /** 工单卡第 i 项的值（自检辅助；woWindow 与 addItem 同序登记）。 */
     private String woValue(int i) {
         return woWindow.size() > i ? woWindow.get(i) : null;
+    }
+
+    /** 自检辅助：原始 MouseEvent 直派点击按钮（press→release→clicked 序列；AstButton
+     *  动作在 release 触发——不经 doClick 以走真实事件通道，W17-T2 评审修复口径）。 */
+    private static void dispatchClick(Component c) {
+        long now = System.currentTimeMillis();
+        int x = Math.max(1, c.getWidth() / 2);
+        int y = Math.max(1, c.getHeight() / 2);
+        c.dispatchEvent(new java.awt.event.MouseEvent(c, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                now, java.awt.event.MouseEvent.BUTTON1_MASK, x, y, 1, false));
+        c.dispatchEvent(new java.awt.event.MouseEvent(c, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                now, java.awt.event.MouseEvent.BUTTON1_MASK, x, y, 1, false));
+        c.dispatchEvent(new java.awt.event.MouseEvent(c, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                now, java.awt.event.MouseEvent.BUTTON1_MASK, x, y, 1, false));
     }
 
     /** 自检辅助：树内 PRIMARY 报工按钮（BFS 定位）。 */

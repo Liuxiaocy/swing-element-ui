@@ -5,6 +5,7 @@ import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstCard;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstProgress;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstTag;
 
 import javax.swing.JComponent;
@@ -13,12 +14,17 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 /**
  * 刀具寿命视图（新场景，批四十九）——数控加工刀具的寿命追踪面板：统计头（四状态计数）+
@@ -51,6 +57,17 @@ import java.util.List;
  * <b>边界申报（V1）</b>：寿命分钟由业务汇报（`usage` 全量写入——增量口径 newUsed ≥ 旧值
  * 或 IAE，防倒退）；无自动加工时长累计（机床数据采集归业务）；行内仅换刀钮（寿命调整/
  * 报废原因不做）。
+ * <p>
+ * <b>W17-T5 增补</b>：行增量口 {@link #addTool}（{@link #setTools} 全量替换外——本件
+ * 纯手动数据无 loader 通道，无 loader 模式互斥问题）；按编号查找 {@link #findTool}；
+ * 行点击公开回调 {@link #setOnToolClicked}（负载含 Swing 派发 {@link MouseEvent} 原对象，
+ * 异常留痕不外炸）；换刀前置守卫 {@link #setReplaceGuard}（false 阻断——状态不变、
+ * 回调不发，抛异常按拒处理 fail-closed）；<b>只读统一模式 {@link #setReadOnly}
+ * （composite 域首例）</b>：readOnly 态替换/用量更新写路全拒、行内换刀钮禁用，只读
+ * 展示正常——数据装配通道（setTools/addTool）作为预灌口不拒（ChecklistCard loadResults
+ * 同口径）；本件无既有单向锁，readOnly 与「REPLACED 终态不可变」并存（两口径始终同时
+ * 成立，恢复可写需显式 {@code setReadOnly(false)}）；加载态 {@link #setLoading}（统一
+ * 模式：行区切 {@link AstSkeleton} 骨架卡，统计头不遮）。
  * <p>
  * 线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
@@ -165,16 +182,37 @@ public class AstToolLifeView extends AstContainerComponent {
         void onReplaced(ToolItem tool);
     }
 
+    /** 行区二态卡名：行内容（滚动）。 */
+    private static final String CARD_ROWS = "rows";
+    /** 行区二态卡名：加载骨架。 */
+    private static final String CARD_LOADING = "loading";
+
     /** 卡壳。 */
     private final AstCard card;
     /** 统计头。 */
     private final JLabel summaryLabel = new JLabel();
     /** 行宿主。 */
     private final JPanel rowsPanel = new JPanel();
+    /** 行区二态卡：rows(滚动行区) / loading(骨架)（W17-T5 统一加载态）。 */
+    private final JPanel rowsZone = new JPanel();
+    /** 行区滚动宿主（loading 互斥卡；自检可见性探针）。 */
+    private final JScrollPane rowsScroll;
+    /** 加载骨架（LIST 型三行；动画仅加载期间运行——零空闲时钟）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.LIST, 3);
+    /** 加载骨架卡（rowsZone 二态之一）。 */
+    private final JPanel loadingCard;
+    /** 加载态（W17-T5 统一模式；纯手动开关）。 */
+    private boolean loading;
+    /** 只读态（W17-T5 统一模式首落本域：替换/用量写路拒，预灌通道不拒）。 */
+    private boolean readOnly;
     /** 刀具列表。 */
     private final List<ToolItem> tools = new ArrayList<ToolItem>();
     /** 换刀回调。 */
     private ToolListener onReplaced;
+    /** 换刀前置守卫（null = 不拦截；抛异常按拒处理 fail-closed）。 */
+    private Predicate<ToolItem> replaceGuard;
+    /** 行点击回调（null = 未配）。 */
+    private BiConsumer<ToolItem, MouseEvent> onToolClick;
 
     /**
      * 构造刀具寿命视图。
@@ -197,7 +235,17 @@ public class AstToolLifeView extends AstContainerComponent {
         sp.setBorder(null);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
-        body.add(sp, BorderLayout.CENTER);
+        loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        JPanel loadingHost = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 24));
+        loadingHost.setOpaque(false);
+        loadingHost.add(loadingSkeleton);
+        this.loadingCard = loadingHost;
+        this.rowsScroll = sp;
+        rowsZone.setLayout(new CardLayout());
+        rowsZone.setOpaque(false);
+        rowsZone.add(sp, CARD_ROWS);
+        rowsZone.add(loadingHost, CARD_LOADING);
+        body.add(rowsZone, BorderLayout.CENTER);
         card.setContent(body);
         setLayout(new BorderLayout());
         add(card, BorderLayout.CENTER);
@@ -238,6 +286,45 @@ public class AstToolLifeView extends AstContainerComponent {
     public List<ToolItem> getTools() { return new ArrayList<ToolItem>(tools); }
 
     /**
+     * 单刀增量口（W17-T5，{@link #setTools} 全量替换外）：尾部追加一把刀 + 统计头刷新 +
+     * 行区重建（装配序 = setTools 装配后的尾插序）。<b>身份去重</b>——已在面板内的实例
+     * 静默丢弃 no-op（setTools/AndonBoard 同口径，身份语义冲突防双计）。只读态<b>不拒</b>
+     * ——数据装配通道作为预灌口（只读展示卡的历史刀回灌正是只读模式的主要用途，
+     * ChecklistCard loadResults 同口径）。
+     * <p>
+     * <b>与 loader 模式共存语义（写死）</b>：本件为纯手动数据组件（无 loader/实时通道），
+     * 无 AstMasterDetailView/AstRecordList 增量口的 loader 模式 IllegalStateException 互斥
+     * 问题（T1/T4 先例的「页内切片直改将被翻页回填覆写」不适用——本件数据全量在档）。
+     *
+     * @param t 刀具（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException t 为 null
+     */
+    public AstToolLifeView addTool(ToolItem t) {
+        if (t == null) throw new IllegalArgumentException("tool must not be null");
+        if (tools.contains(t)) return this;     // 身份去重（setTools 去重同口径）
+        tools.add(t);
+        syncSummary();
+        renderRows();
+        return this;
+    }
+
+    /**
+     * 按刀具编号查刀（W17-T5；装配序首个命中）。
+     *
+     * @param code 刀具编号，null 抛 IllegalArgumentException（ScheduleBoard findOrder 同源守卫）
+     * @return 命中刀具（原引用）；未命中返回 null
+     * @throws IllegalArgumentException code 为 null
+     */
+    public ToolItem findTool(String code) {
+        if (code == null) throw new IllegalArgumentException("code must not be null");
+        for (ToolItem t : tools) {
+            if (code.equals(t.getCode())) return t;
+        }
+        return null;
+    }
+
+    /**
      * 按状态过滤的刀具快照（W11 getters；装配序保持）。
      *
      * @param s 状态，null 抛 IllegalArgumentException（{@link #getCountByStatus} 同口径）
@@ -275,13 +362,29 @@ public class AstToolLifeView extends AstContainerComponent {
     }
 
     /**
-     * 换刀（ACTIVE/WARNING/EXPIRED → REPLACED）。
+     * 换刀（ACTIVE/WARNING/EXPIRED → REPLACED）。W17-T5 起流转前置两级拦截：
+     * <b>只读拒</b>——{@link #setReadOnly(boolean)} 态直接 false（状态不变、回调不发）；
+     * <b>业务守卫</b>——{@link #setReplaceGuard} 已配置时收待流转刀具，false 阻断
+     * （状态不变、回调不发），守卫抛 RuntimeException 按拒处理并 System.err 留痕
+     * （fail-closed，AstDescCard onBeforeSave 先例）。null 守卫 = 不拦截。
      *
      * @param t 刀具
-     * @return true 流转成功（回调已触发）；面板外 / 已换返回 false
+     * @return true 流转成功（回调已触发）；面板外 / 已换 / 只读 / 守卫拒返回 false
      */
     public boolean replace(ToolItem t) {
         if (t == null || !tools.contains(t) || t.status == ToolStatus.REPLACED) return false;
+        if (readOnly) return false;                  // W17-T5 readOnly 统一模式：流转写路拒
+        Predicate<ToolItem> g = replaceGuard;
+        if (g != null) {
+            boolean allow;
+            try {
+                allow = g.test(t);
+            } catch (RuntimeException ex) {
+                System.err.println("[AstToolLifeView] replaceGuard threw: " + ex);
+                allow = false;                       // fail-closed（AstDescCard onBeforeSave 先例）
+            }
+            if (!allow) return false;                // 前置拦截——false 阻断，状态不变、回调不发
+        }
         t.status = ToolStatus.REPLACED;
         syncSummary();
         renderRows();
@@ -299,18 +402,103 @@ public class AstToolLifeView extends AstContainerComponent {
     }
 
     /**
+     * 设换刀前置守卫（W17-T5，null 清除 = 不拦截）：{@link #replace} 流转前收待流转
+     * 刀具，返回 false 阻断（状态不变、统计不变、{@link ToolListener} 回调不发）；
+     * 守卫抛 RuntimeException 按拒处理并 System.err 留痕（fail-closed——不可疑存脏流转）。
+     * 与只读态的先后（写死）：readOnly 先拒（更强），守卫仅在可写态被咨询。
+     *
+     * @param guard 守卫谓词（null = 清除，不拦截）
+     */
+    public void setReplaceGuard(Predicate<ToolItem> guard) {
+        this.replaceGuard = guard;
+    }
+
+    /**
+     * 设刀具行点击公开回调（W17-T5，内部行 MouseListener 既有形态转公开；null 清除）：
+     * 整行可点（含 REPLACED 历史刀行——追溯视角）。负载为
+     * <b>(在档 {@link ToolItem} 规范引用, Swing 派发 {@link MouseEvent} 原对象)</b>：
+     * tool 非拷贝（业务以引用同一性对位在档刀具）；事件对象为 Swing 派发对象，消费方
+     * <b>不得复用或改写</b>。回调异常经 System.err 留痕不外抛（渲染状态不受扰，
+     * AstRecordList notifyRecordClick 同款口径）。
+     *
+     * @param cb 点击回调（null = 清除）
+     */
+    public void setOnToolClicked(BiConsumer<ToolItem, MouseEvent> cb) {
+        this.onToolClick = cb;
+    }
+
+    /**
+     * 只读模式（W17-T5 统一模式，<b>composite 域首例</b>——ui 域 AstRate :298 拒改语义
+     * 同源落本域）：开启后<b>写路全拒</b>——{@link #replace} 流转、
+     * {@link #updateUsage} 用量更新一概 false（状态不变、统计不变、回调不发），行内
+     * 换刀钮禁用（只读展示不隐藏——行渲染照常）；<b>数据装配通道不拒</b>——
+     * {@link #setTools}/{@link #addTool} 预灌口照常（历史刀回灌正是只读模式的主要用途，
+     * ChecklistCard loadResults 同口径）。
+     * <p>
+     * <b>与既有锁的调和（写死）</b>：本件无 submitted 类单向锁，readOnly 与「REPLACED
+     * 终态不可变」并存——两口径始终同时成立（REPLACED 刀具在只读内外都不可再流转/
+     * 回写）；重灌新数据（setTools）后 readOnly 仍持续，恢复可写需显式
+     * {@code setReadOnly(false)}。幂等（同态重复设置不动作）。只读态不新增灰字文案
+     * （禁用钮渲染走 AstButton 既有 AA 自检口径）。
+     *
+     * @param ro true 设为只读
+     */
+    public void setReadOnly(boolean ro) {
+        if (this.readOnly == ro) return;
+        this.readOnly = ro;
+        renderRows();   // 行内换刀钮可用性随只读态收敛
+    }
+
+    // ==================== 加载态（W17-T5 统一模式） ====================
+
+    /**
+     * 加载态开关（统一模式，AstRecordList :546/AstSectionCard :400 先例形态）：true 行区
+     * 切 LIST 型 {@link AstSkeleton} 骨架卡（统计头不遮——AstScheduleBoard 同口径：统计头
+     * 与行区同源刷新，遮卡不遮头）；骨架动画仅加载期间运行（零空闲时钟）；幂等（同态
+     * 重复设置不动作）。<b>本件无 loader 通道</b>——加载态为纯手动开关：即设即生效、
+     * 需显式 {@code setLoading(false)} 退出。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        ((CardLayout) rowsZone.getLayout()).show(rowsZone, b ? CARD_LOADING : CARD_ROWS);
+        revalidate();
+        repaint();
+    }
+
+    /** @return 当前是否处于加载态 */
+    public boolean isLoading() { return loading; }
+
+    /** 行点击回调通知（W17-T5）：负载为 (在档刀具引用, Swing 派发原事件对象)；回调异常
+     *  System.err 留痕不外抛（渲染状态不受扰，AstRecordList notifyRecordClick 同口径）。 */
+    private void notifyToolClick(ToolItem t, MouseEvent e) {
+        BiConsumer<ToolItem, MouseEvent> cb = onToolClick;
+        if (cb == null) return;
+        try {
+            cb.accept(t, e);
+        } catch (RuntimeException ex) {
+            System.err.println("[AstToolLifeView] onToolClick listener threw: " + ex);
+        }
+    }
+
+    /**
      * 单刀增量用量更新（W7 批次 B·实时数据流）：模型经 {@link ToolItem#usage} 全量域校验
      * （REPLACED 不可变 / 域 0..寿命×2）+ 增量防倒退（used &lt; 当前累计 → IAE，类注释
      * 申报口径）→ 视图刷新（{@link #setTools} 同款 syncSummary+renderRows 路径——统计头、
-     * 行内分钟文案、寿命比进度条与状态 tag 随寿命比重新派生）。
+     * 行内分钟文案、寿命比进度条与状态 tag 随寿命比重新派生）。W17-T5：只读态拒改
+     * （{@link #setReadOnly}——写路静默 false，不做域校验）。
      *
      * @param t    刀具（面板内实例）
      * @param used 新累计加工分钟
-     * @return true 更新成功；面板外 / null 入参 no-op false
+     * @return true 更新成功；面板外 / null 入参 / 只读态 no-op false
      * @throws IllegalArgumentException used 倒退、超域（&gt; 寿命×2）或刀具已换（消息附值）
      */
     public boolean updateUsage(ToolItem t, int used) {
         if (t == null || !tools.contains(t)) return false;
+        if (readOnly) return false;           // W17-T5 readOnly 统一模式：用量写路拒（静默 false）
         if (used < t.getUsedMinutes()) {
             throw new IllegalArgumentException("usage must not regress: " + t.getCode()
                     + " used " + used + " < current " + t.getUsedMinutes());
@@ -355,10 +543,14 @@ public class AstToolLifeView extends AstContainerComponent {
         rowsPanel.repaint();
     }
 
-    /** 单刀行：[状态 tag] 编号(名称·工位) ··· 分钟 · [寿命条 + 换刀钮]。 */
+    /** 单刀行：[状态 tag] 编号(名称·工位) ··· 分钟 · [寿命条 + 换刀钮]。整行挂点击
+     *  MouseListener（W17-T5 setOnToolClicked 通道——含 REPLACED 行，追溯视角）。 */
     private JComponent buildRow(final ToolItem t) {
         JPanel row = new JPanel(new BorderLayout(8, 0));
         row.setOpaque(false);
+        row.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { notifyToolClick(t, e); }
+        });
         JPanel head = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         head.setOpaque(false);
         head.add(new AstTag(statusText(t.status), statusTagType(t.status), false));
@@ -382,6 +574,7 @@ public class AstToolLifeView extends AstContainerComponent {
                     AstMessages.get("toollife.btn-replace"),
                     org.swelement.ui.AstButton.Type.DEFAULT, true);
             btn.setTextStyle(true);
+            btn.setEnabled(!readOnly);   // W17-T5：只读态行内换刀钮禁用（只读展示不隐藏）
             btn.addActionListener(new java.awt.event.ActionListener() {
                 public void actionPerformed(java.awt.event.ActionEvent e) { replace(t); }
             });
@@ -464,7 +657,10 @@ public class AstToolLifeView extends AstContainerComponent {
     /**
      * 自检（批四十九）：ToolItem IAE 家族 / 状态派生三档（79.9% ACTIVE、80% WARNING、
      * 100% EXPIRED）/ setTools 去重 / 统计计数 / usage 增量域与已换拒绝 / replace 流转
-     * + 回调 + 终态拒 + 行内钮显隐 / 空态 / 双主题烟雾。EDT 岛。
+     * + 回调 + 终态拒 + 行内钮显隐 / 空态 / 双主题烟雾。EDT 岛。W17-T5：addTool 增量
+     * 去重 / findTool 命中与守卫 / setOnToolClicked dispatchEvent 直派与异常留痕 /
+     * setReplaceGuard 阻断·放行·fail-closed / setReadOnly 写路拒·预灌不拒·行内钮禁用 /
+     * setLoading 骨架卡统一模式。
      */
     protected void selfCheck() {
         final Throwable[] err = {null};
@@ -615,6 +811,144 @@ public class AstToolLifeView extends AstContainerComponent {
                 560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         java.awt.Graphics2D ug = ubi.createGraphics();
         try { uv.paint(ug); } finally { ug.dispose(); }   // 增量路径渲染不抛
+
+        // ---- ③c W17-T5：addTool/findTool/setOnToolClicked/setReplaceGuard/setReadOnly/setLoading ----
+        // 增量口（setTools 全量替换外；本件无 loader 通道——T1/T4 loader 互斥语义不适用）
+        AstToolLifeView t5v = new AstToolLifeView("T5 增量");
+        ToolItem t5a = new ToolItem("T5-A", "铣刀", 100);
+        ToolItem t5b = new ToolItem("T5-B", "钻头", 200);
+        t5v.setTools(t5a);
+        t5v.addTool(t5b);
+        assert t5v.getToolCount() == 2 && t5v.getTools().get(1) == t5b : "addTool 应尾随增量";
+        assert t5v.getCountByStatus(ToolStatus.ACTIVE) == 2 : "统计头应随增量刷新";
+        threw = false;
+        try { t5v.addTool(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "addTool(null) 应 IAE";
+        t5v.addTool(t5a);   // 重复实例
+        assert t5v.getToolCount() == 2 : "addTool 重复实例应静默丢弃（setTools 去重同口径）";
+        // findTool：按编号查（ScheduleBoard findOrder 同源口径——null IAE、未命中 null）
+        assert t5v.findTool("T5-A") == t5a : "findTool 命中原引用";
+        assert t5v.findTool("T5-404") == null : "findTool 未命中 null";
+        threw = false;
+        try { t5v.findTool(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "findTool(null) 应 IAE";
+        // 行点击公开回调：dispatchEvent 直派（T4 RecordList 先例——交互路径不 doClick）
+        AstToolLifeView t5ck = new AstToolLifeView("T5 点击");
+        ToolItem t5c1 = new ToolItem("C-01", "铣刀", 100);
+        ToolItem t5c2 = new ToolItem("C-02", "钻头", 100);
+        t5ck.setTools(t5c1, t5c2);
+        final List<String> clicks5 = new ArrayList<String>();
+        t5ck.setOnToolClicked(new java.util.function.BiConsumer<ToolItem, java.awt.event.MouseEvent>() {
+            public void accept(ToolItem t, java.awt.event.MouseEvent e) { clicks5.add(t.getCode()); }
+        });
+        java.awt.Component row05 = t5ck.rowsPanel.getComponent(0);
+        row05.dispatchEvent(new java.awt.event.MouseEvent(row05,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert clicks5.equals(Arrays.asList("C-01")) : "行点击应回调, got " + clicks5;
+        t5ck.replace(t5c2);   // REPLACED 行仍可点（历史刀追溯视角）
+        java.awt.Component row15 = t5ck.rowsPanel.getComponent(1);
+        row15.dispatchEvent(new java.awt.event.MouseEvent(row15,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert clicks5.equals(Arrays.asList("C-01", "C-02")) : "REPLACED 行点击应回调, got " + clicks5;
+        // 异常留痕不炸（AstIqcCard/AstRecordList 广播留痕先例）
+        t5ck.setOnToolClicked(new java.util.function.BiConsumer<ToolItem, java.awt.event.MouseEvent>() {
+            public void accept(ToolItem t, java.awt.event.MouseEvent e) {
+                throw new RuntimeException("boom-click");
+            }
+        });
+        row05.dispatchEvent(new java.awt.event.MouseEvent(row05,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert t5ck.getToolCount() == 2 : "回调异常不得扰渲染状态";
+        t5ck.setOnToolClicked(null);   // null 清除
+        row05.dispatchEvent(new java.awt.event.MouseEvent(row05,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert clicks5.size() == 2 : "null 清除后不应再回调, got " + clicks5;
+        // setReplaceGuard：false 阻断（状态不变、回调不发）/ true 放行 / 抛异常 fail-closed / null 清除
+        AstToolLifeView t5g = new AstToolLifeView("T5 守卫");
+        ToolItem t5g1 = new ToolItem("G-01", "铰刀", 100);
+        ToolItem t5g2 = new ToolItem("G-02", "镗刀", 100);
+        t5g.setTools(t5g1, t5g2);
+        final List<String> replaced5 = new ArrayList<String>();
+        t5g.setOnReplaced(new ToolListener() {
+            public void onReplaced(ToolItem t) { replaced5.add(t.getCode()); }
+        });
+        t5g.setReplaceGuard(new java.util.function.Predicate<ToolItem>() {
+            public boolean test(ToolItem t) { return false; }
+        });
+        assert !t5g.replace(t5g1) : "守卫 false 应阻断 replace";
+        assert t5g.getStatus(t5g1) == ToolStatus.ACTIVE : "阻断后状态不变";
+        assert t5g.getCountByStatus(ToolStatus.REPLACED) == 0 && replaced5.isEmpty()
+                : "阻断不落终态不回调";
+        t5g.setReplaceGuard(new java.util.function.Predicate<ToolItem>() {
+            public boolean test(ToolItem t) { return true; }
+        });
+        assert t5g.replace(t5g1) && replaced5.equals(Arrays.asList("G-01")) : "守卫 true 应放行流转";
+        t5g.setReplaceGuard(new java.util.function.Predicate<ToolItem>() {
+            public boolean test(ToolItem t) { throw new RuntimeException("boom-guard"); }
+        });
+        assert !t5g.replace(t5g2) : "守卫抛异常应按拒处理（fail-closed）";
+        assert t5g.getStatus(t5g2) == ToolStatus.ACTIVE : "守卫异常后状态不变";
+        t5g.setReplaceGuard(null);   // null 清除（不再拦截）
+        assert t5g.replace(t5g2) : "null 守卫应放行";
+        // setReadOnly（composite 域首例）：替换/用量写路拒、行内钮禁用；预灌通道不拒
+        AstToolLifeView t5ro = new AstToolLifeView("T5 只读");
+        ToolItem t5r1 = new ToolItem("R-01", "铣刀", 100);
+        ToolItem t5r2 = new ToolItem("R-02", "钻头", 100);
+        t5ro.setTools(t5r1, t5r2);
+        final List<String> roCb5 = new ArrayList<String>();
+        t5ro.setOnReplaced(new ToolListener() {
+            public void onReplaced(ToolItem t) { roCb5.add(t.getCode()); }
+        });
+        t5ro.setReadOnly(true);
+        assert !t5ro.replace(t5r1) : "readOnly 应拒 replace";
+        assert t5ro.getStatus(t5r1) == ToolStatus.ACTIVE : "readOnly 阻断状态不变";
+        assert roCb5.isEmpty() : "readOnly 不发流转回调";
+        assert !t5ro.updateUsage(t5r1, 50) : "readOnly 应拒 updateUsage（写路径）";
+        assert t5r1.getUsedMinutes() == 0 : "readOnly 用量不变";
+        java.util.List<org.swelement.ui.AstButton> roBtns5 = new ArrayList<org.swelement.ui.AstButton>();
+        collectDescendants(t5ro.rowsPanel, org.swelement.ui.AstButton.class, roBtns5);
+        assert roBtns5.size() == 2 : "只读态行内换刀钮仍在（只读展示不隐藏）, got " + roBtns5.size();
+        for (org.swelement.ui.AstButton rb5 : roBtns5) {
+            assert !rb5.isEnabled() : "只读态换刀钮应禁用";
+        }
+        ToolItem t5r3 = new ToolItem("R-03", "铰刀", 100);
+        t5ro.addTool(t5r3);
+        assert t5ro.getToolCount() == 3
+                : "readOnly 数据装配（addTool）不拒——预灌通道（ChecklistCard loadResults 同口径）";
+        assert t5ro.getCountByStatus(ToolStatus.ACTIVE) == 3 : "只读展示统计正常";
+        t5ro.setReadOnly(true);   // 幂等
+        assert t5ro.getToolCount() == 3 : "setReadOnly 幂等不动作";
+        t5ro.setReadOnly(false);
+        assert t5ro.replace(t5r3) && roCb5.equals(Arrays.asList("R-03")) : "退出只读应恢复可写+回调";
+        // setLoading（统一模式）：行区骨架卡切换、幂等、退出恢复（统计头不遮——ScheduleBoard 同口径）
+        AstToolLifeView t5lg = new AstToolLifeView("T5 加载");
+        assert !t5lg.isLoading() : "默认非加载态";
+        assert t5lg.rowsScroll.isVisible() && !t5lg.loadingCard.isVisible() : "初态行卡应可见";
+        t5lg.setLoading(true);
+        assert t5lg.loadingCard.isVisible() && !t5lg.rowsScroll.isVisible()
+                : "setLoading(true) 应切骨架遮罩卡";
+        t5lg.setLoading(true);   // 幂等
+        assert t5lg.loadingCard.isVisible() : "重复 setLoading(true) 应幂等";
+        t5lg.setLoading(false);
+        assert t5lg.rowsScroll.isVisible() && !t5lg.loadingCard.isVisible() : "退出应恢复行卡";
+        // 只读/加载态渲染烟雾（离屏 paint 不抛；禁用钮渲染走 AstButton 既有 AA 自检口径）
+        t5ro.setReadOnly(true);
+        t5ro.setSize(560, 300);
+        java.awt.image.BufferedImage roImg5 = new java.awt.image.BufferedImage(
+                560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D roG5 = roImg5.createGraphics();
+        try { t5ro.paint(roG5); } finally { roG5.dispose(); }
+        t5lg.setLoading(true);
+        t5lg.setSize(560, 300);
+        java.awt.image.BufferedImage lgImg5 = new java.awt.image.BufferedImage(
+                560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D lgG5 = lgImg5.createGraphics();
+        try { t5lg.paint(lgG5); } finally { lgG5.dispose(); }
+        t5lg.setLoading(false);
+        // 禁用文字组合 AA（readOnly 禁用钮渲染口径 = textRegular 墨对 fillBase(钮底)/
+        // fillBlank(plain 底)——AstButton 禁用渲染分支同源，双主题覆盖随 ④ 既有循环一致）
+        assertContrast(theme().getTextRegular(), theme().getFillBase(), "toollife disabled ink on fillBase");
+        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "toollife disabled ink on fillBlank");
 
         // ---- ④ 空态 + 双主题烟雾 ----
         view.setTools();
