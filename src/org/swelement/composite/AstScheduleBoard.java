@@ -5,6 +5,7 @@ import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstCard;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstProgress;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstTag;
 
 import javax.swing.JComponent;
@@ -13,6 +14,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Font;
@@ -26,7 +28,9 @@ import java.util.Set;
 /**
  * 排产看板（新场景，批二十八）——产线 × 时段的工单排布网格：统计头（四状态计数）+
  * 产线行（行名 + 行负载 + 时段槽位列，槽内工单卡：状态 tag / 单号 / 产品 / 数量进度）+
- * 流转 API（非法迁移拒绝、合法迁移回调）+ 点击选中回调。聚合：壳 = {@link AstCard}、
+ * 流转 API（非法迁移拒绝、合法迁移回调）+ 点击选中回调 + 工单增量口（{@link #addOrder} 追加 /
+ * {@link #removeOrder} 按单号移除，W17-T2）+ 加载态（{@link #setLoading}，行区骨架遮罩卡）。
+ * 聚合：壳 = {@link AstCard}、
  * 标签 = {@link AstTag}、进度 = {@link AstProgress}、空态 = {@link AstEmpty}——与
  * {@link AstAndonBoard}（安灯看板）同族的 Board 聚合件，视角互补：安灯看异常、排产看计划。
  *
@@ -172,6 +176,17 @@ public class AstScheduleBoard extends AstContainerComponent {
     /** 选中工单（null = 无）。 */
     private WorkOrder selected;
 
+    // ---- W17-T2 加载态：行区二态卡（AstSectionCard/AstRecordList 先例形态） ----
+    private static final String DATA_CONTENT = "data.content";
+    private static final String DATA_LOADING = "data.loading";
+    /** 行区承载件（CardLayout 二态卡）：CONTENT = 滚动行区，LOADING = 骨架遮罩卡。
+     *  统计头在卡外（loading 只遮数据区——统计头与行区同源刷新，遮卡不遮头）。 */
+    private final JPanel dataZone = new JPanel(new CardLayout());
+    /** 加载态骨架（LIST 型；动画仅加载期间运行——零空闲时钟）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.LIST, 3);
+    /** 当前加载态。 */
+    private boolean loading;
+
     /**
      * 构造排产看板。
      *
@@ -208,7 +223,15 @@ public class AstScheduleBoard extends AstContainerComponent {
         sp.setBorder(null);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
-        body.add(sp, BorderLayout.CENTER);
+        // W17-T2 加载态：行区二态卡（CONTENT = 滚动行区 / LOADING = 骨架遮罩卡）
+        loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        JPanel loadingCard = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 24));
+        loadingCard.setOpaque(false);
+        loadingCard.add(loadingSkeleton);
+        dataZone.setOpaque(false);
+        dataZone.add(sp, DATA_CONTENT);
+        dataZone.add(loadingCard, DATA_LOADING);
+        body.add(dataZone, BorderLayout.CENTER);
         card.setContent(body);
         setLayout(new BorderLayout());
         add(card, BorderLayout.CENTER);
@@ -283,6 +306,47 @@ public class AstScheduleBoard extends AstContainerComponent {
         syncSummary();
         renderRows();
         return this;
+    }
+
+    /**
+     * 按单号移除一张工单（W17-T2）：命中即从数据源移除——行区全量重建、统计头刷新；
+     * 被移除的恰是选中单时清除选中（{@code setOrders} 口径：不在板内即无选中）。
+     * <b>未命中 no-op</b>（计数、选中、渲染均不动——composite 增量口惯例，越界跳过同款）；
+     * null 单号 IAE（与 {@link #findOrder} 同源守卫）。
+     *
+     * @param orderNo 单号（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException orderNo 为 null
+     */
+    public AstScheduleBoard removeOrder(String orderNo) {
+        WorkOrder o = findOrder(orderNo);      // null IAE 守卫同源
+        if (o == null) return this;            // 未命中 no-op（javadoc 写死语义）
+        orders.remove(o);
+        if (selected == o) selected = null;
+        syncSummary();
+        renderRows();
+        return this;
+    }
+
+    // ==================== 加载态（W17-T2 统一模式） ====================
+
+    /**
+     * 加载态开关（统一模式，AstRecordList/AstSectionCard 先例形态）：行区二态卡——
+     * CONTENT（滚动行区）↔ LOADING（LIST 型骨架遮罩卡）。骨架动画仅加载期间运行
+     * （零空闲时钟）；幂等（同态重复设置不动作）。统计头在卡外不被遮蔽（loading 只遮
+     * 数据区——统计头与行区同源刷新，遮卡不遮头）。加载卡为无文字纯骨架——AA 文字对
+     * 不适用（块色经 AstSkeleton 自身自检）。本件无内建 loader（数据由业务写入），
+     * 加载态为<b>纯手动开关</b>：即设即生效、需显式 {@code setLoading(false)} 退出。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        ((CardLayout) dataZone.getLayout()).show(dataZone, b ? DATA_LOADING : DATA_CONTENT);
+        revalidate();
+        repaint();
     }
 
     /**
@@ -668,7 +732,8 @@ public class AstScheduleBoard extends AstContainerComponent {
     /**
      * 自检（批二十八）：构造与槽位列 IAE 家族 / WorkOrder IAE / setOrders 去重与槽位校验 /
      * 行派生与列头 / 流转矩阵（合法四路 + 非法拒绝）/ 回调 from-to / updateProgress 域与态 /
-     * 选中与点击回调 / 空态 / 双主题烟雾。EDT 岛。
+     * 选中与点击回调 / W17-T2（removeOrder 命中与未命中 / setLoading 统一模式）/ 空态 /
+     * 双主题烟雾。EDT 岛。
      */
     protected void selfCheck() {
         final Throwable[] err = {null};
@@ -878,6 +943,50 @@ public class AstScheduleBoard extends AstContainerComponent {
         try { ab.addOrder(new WorkOrder("WO-X", "L1", "白班", 1)); }
         catch (IllegalArgumentException e) { threw = true; }
         assert threw : "槽位不在面板列内应 IAE";
+
+        // ---- ⑦c W17-T2：removeOrder（命中移除 + 未命中 no-op）+ setLoading（统一模式：
+        //      骨架遮罩行区、幂等、退出恢复；加载卡无文字纯骨架——AA 文字对不适用）----
+        AstScheduleBoard rb2 = new AstScheduleBoard("移除排产", "早班", "中班");
+        WorkOrder r1 = new WorkOrder("WO-R1", "L1", "早班", 100);
+        WorkOrder r2 = new WorkOrder("WO-R2", "L1", "中班", 80);
+        WorkOrder r3 = new WorkOrder("WO-R3", "L2", "早班", 60);
+        rb2.setOrders(r1, r2, r3);
+        rb2.setSelected(r2);
+        rb2.removeOrder("WO-R2");
+        assert rb2.getOrderCount() == 2 && rb2.findOrder("WO-R2") == null
+                : "removeOrder 命中应移除, got " + rb2.getOrderCount();
+        assert rb2.getSelected() == null : "移除选中单应清除选中（setOrders 口径）";
+        assert countDescendants(rb2.rowsPanel, AstTag.class) == 2
+                : "行区随移除重建, got " + countDescendants(rb2.rowsPanel, AstTag.class);
+        assert rb2.getCountByStatus(OrderStatus.PLANNED) == 2 : "统计头随移除刷新";
+        rb2.setSelected(r1);
+        rb2.removeOrder("WO-404");
+        assert rb2.getOrderCount() == 2 && rb2.getSelected() == r1
+                : "未命中应 no-op（计数与选中均不动）";
+        threw = false;
+        try { rb2.removeOrder(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "removeOrder(null) 应 IAE（findOrder 同源守卫）";
+        javax.swing.JFrame t2f = new javax.swing.JFrame("ScheduleBoard W17T2 SC");
+        t2f.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        t2f.getContentPane().setLayout(new java.awt.BorderLayout());
+        t2f.getContentPane().add(rb2, java.awt.BorderLayout.CENTER);
+        t2f.setSize(460, 360);
+        t2f.setVisible(true);
+        t2f.validate();
+        AstSkeleton t2sk = findDescendant(rb2, AstSkeleton.class);
+        assert t2sk != null : "加载卡应常驻骨架树";
+        // 可见性判据取二态卡（CardLayout 切换动的是直接子件标志；MasterDetail ㉕ 同款口径）
+        java.awt.Component t2Content = rb2.dataZone.getComponent(0);
+        java.awt.Component t2Loading = rb2.dataZone.getComponent(1);
+        assert !t2Loading.isVisible() && t2Content.isVisible() : "默认行区卡可见、加载卡不可见";
+        rb2.setLoading(true);
+        assert t2Loading.isVisible() : "setLoading(true) 应切骨架遮罩卡";
+        assert !t2Content.isVisible() : "加载态行区卡应隐藏";
+        rb2.setLoading(true);
+        assert t2Loading.isVisible() && !t2Content.isVisible() : "重复 setLoading(true) 应幂等";
+        rb2.setLoading(false);
+        assert !t2Loading.isVisible() && t2Content.isVisible() : "退出加载态行区应恢复";
+        t2f.dispose();
 
         // ---- ⑧ 空态 + 双主题烟雾 ----
         board.setOrders();

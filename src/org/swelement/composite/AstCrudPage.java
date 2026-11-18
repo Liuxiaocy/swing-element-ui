@@ -14,6 +14,7 @@ import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstPopover;
 import org.swelement.ui.AstRow;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstTable;
 import org.swelement.ui.AstTableColumn;
 
@@ -27,6 +28,7 @@ import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
 import javax.swing.text.JTextComponent;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -90,10 +92,18 @@ import java.util.function.IntConsumer;
  * 模态不阻塞 EDT 队列）则确认作废</b>：提示重新选择、不执行回调（捕获期行号已不指向用户
  * 当初选中的记录，防错删）。未配置的通道不出现对应按钮。选择模式可经 {@link #setRowSelection}
  * 显式指定（NONE 经内层表 rowSelectionAllowed=false 实现——AstTableModel 无 NONE 枚举值）。
- * <b>行号口径</b>：两条行回调的行号均为数据视图行号，<b>非</b> AstTable 原始行号（raw）——需 raw 坐标
+ * <b>行级操作扩展（W17-T2）</b>：{@link #setRowActions} 在每个可见行行尾挂操作钮组（行内通道，
+ * 作用于单行）——与固定 CRUD 的工具栏通道正交并存、互不挤占，共存与点击语义见其 javadoc。
+ * <b>行号口径</b>：行回调与行操作回调的行号均为数据视图行号，<b>非</b> AstTable 原始行号（raw）——需 raw 坐标
  * （{@code setValueAt}/{@code removeRows}/{@code setRowStatus} 等）时经门面
  * {@code getTable().rawRowOf(row)} 换算（表内排序、表头漏斗筛选、展开详情行下均正确；
  * <b>勿用</b> {@code getTable().getModel().rawRowOf}——其按模型视图取值、未计表头漏斗筛选，漏斗下错位）。</p>
+ *
+ * <p><b>加载态（W17-T2 统一模式首落 CrudPage）</b>：{@link #setLoading} 经 table 槽二态卡
+ * （实表 ↔ TABLE 型骨架遮罩卡）切换加载态——loader 模式取数期自动进入、回填成功/失败自动
+ * 退出；装载成功/失败旁路回调 {@link #setOnLoaded}/{@link #setOnLoadError}（AstRecordList/
+ * AstSectionCard 先例形态，AstMasterDetailView 同款）。程序化筛选值回填/复位见
+ * {@link #setFilterValues}/{@link #resetFilter}，筛选条读回 {@link #getFilterBar}。</p>
  *
  * <p><b>DirtyBar 可见性接线（读源裁定）</b>：AstTable 无脏行变化监听（{@code CellEditListener}
  * 包私有、门面未暴露），且编辑提交路径（CoreTable.setValueAt → commitEdit）只重绘不触发
@@ -148,6 +158,35 @@ public class AstCrudPage extends AstListPage {
     private Consumer<int[]> deleteHandler;
     private int selectionMode = SELECTION_NONE;
     private int loadSeq;
+    /** 装载成功回调（W17-T2；null = 未配/清除）。仅 loader 异步回填成功触发（挂 onSuccess 落表点）。 */
+    private Runnable onLoaded;
+    /** 装载失败回调（W17-T2；null = 未配/清除）。挂 {@link #notifyLoadError} 收口点
+     *  （load 抛异常与 null PageResult 两路统一），收原 Throwable。 */
+    private java.util.function.Consumer<Throwable> onLoadError;
+    // ---- W17-T2 加载态：table 槽二态卡（实表 + 骨架遮罩；AstSectionCard/AstRecordList 先例形态） ----
+    private static final String ZONE_CONTENT = "zone.content";
+    private static final String ZONE_LOADING = "zone.loading";
+    /** table 槽承载件（CardLayout 二态卡）：CONTENT = 实表，LOADING = 骨架遮罩卡。
+     *  槽恒装本件（{@link #setTable} 入口装配），{@link #getTable()} 覆写仍返回实表——
+     *  基类槽字段已非 AstTable，故 {@link #getSelectedRows()} 一并覆写保委托语义。 */
+    private final JPanel tableZone = new JPanel(new CardLayout());
+    /** 加载态骨架（TABLE 型；动画仅加载期间运行——零空闲时钟）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.TABLE, 6);
+    /** 加载卡（骨架载体；theme 依赖 → 构造体建）。 */
+    private JPanel loadingCard;
+    /** 当前加载态。 */
+    private boolean loading;
+    // ---- W17-T2 行级操作扩展：行内操作钮覆盖层（内层表子件，所见即所点） ----
+    /** 行操作标签（非 null = 已配置；元素非 null 非空白、互不重复）。 */
+    private List<String> rowActionLabels;
+    /** 行操作回调（数据视图行号, 标签）。 */
+    private BiConsumer<Integer, String> rowActionHandler;
+    /** 行操作钮覆盖层（null 布局透明层，内层表子件；钮几何在 paint 期随行同步——排序/漏斗/滚动下恒正确）。 */
+    private JPanel actionsOverlay;
+    /** 行区几何同步监听（视口滚动；换表卸载）。 */
+    private javax.swing.event.ChangeListener rowActionsViewportSync;
+    /** 行区几何同步监听（内层表尺寸变化；换表卸载）。 */
+    private java.awt.event.ComponentListener rowActionsResizeSync;
     /** 在途装载句柄（A1 · 2026-10-26）：新装载先 cancel(false) 旧者；dispose 终局收口。
      *  removeNotify 不取消——瞬态出树可能是暂时的（JTabbedPane 切页/重挂），见 spec §2.3。 */
     private javax.swing.SwingWorker<?, ?> inFlightLoad;
@@ -171,6 +210,11 @@ public class AstCrudPage extends AstListPage {
         south.add(dirtyBar, AstColumn.FILL_WIDTH);
         south.add(pagerLine, AstColumn.FILL_WIDTH);
         dirtyBar.setVisible(false);
+        // W17-T2 加载卡（theme 依赖 → 构造体建；AstMasterDetailView 同款二态卡形态）
+        loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        loadingCard = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, theme().getSpaceMd()));
+        loadingCard.setOpaque(false);
+        loadingCard.add(loadingSkeleton);
         setTable(new AstTable(new AstTableColumn[]{ new AstTableColumn("", 120) }));
         setPagination(south);
         pager.addPageChangeListener(new IntConsumer() {
@@ -201,10 +245,13 @@ public class AstCrudPage extends AstListPage {
     /**
      * {@inheritDoc}
      * <p>AstCrudPage 扩展：换入 {@link AstTable} 时自动迁移 CRUD 接线（行双击、脏条监听、
-     * 选择模式）。<b>table 槽须为 AstTable</b>——本类按其扩展 API（脏行/多选/数据行号/
-     * setRows）装配 CRUD 通道，传入非 AstTable 组件抛 {@code IllegalArgumentException}
+     * 选择模式、行操作钮 W17-T2）。<b>table 槽须为 AstTable</b>——本类按其扩展 API（脏行/多选/
+     * 数据行号/setRows）装配 CRUD 通道，传入非 AstTable 组件抛 {@code IllegalArgumentException}
      * （旧实现的「装入但不接线」幽灵表路径会使 {@link #getTable} 与槽内实际组件脱钩、
-     * 旧表接线残留，属误用，构造期即拦；null 语义归基类）。</p>
+     * 旧表接线残留，属误用，构造期即拦；null 语义归基类）。实表不入槽直装——槽恒装
+     * {@code tableZone} 二态卡（CONTENT=实表 / LOADING=骨架遮罩卡，W17-T2 加载态承载）；
+     * {@link #getTable()} 覆写仍返回实表、{@link #getSelectedRows()} 覆写保委托语义；
+     * 换表重灌兜底退出加载态（AstRecordList R1 先例——在途回填作废后无人复位）。</p>
      *
      * @throws IllegalArgumentException t 为 null（基类），或 t 非 {@link AstTable}
      */
@@ -214,8 +261,12 @@ public class AstCrudPage extends AstListPage {
                     "AstCrudPage 的 table 槽须为 AstTable（CRUD 通道按其扩展 API 装配）, got: "
                             + t.getClass().getName());
         }
-        super.setTable(t);
-        if (t instanceof AstTable) wireTable((AstTable) t);
+        if (t == null) {                      // 基类 null 语义保持（IAE），槽不动
+            super.setTable(null);
+            return;
+        }
+        super.setTable(tableZone);            // 槽恒装二态卡（W17-T2 加载态承载）
+        wireTable((AstTable) t);
     }
 
     /**
@@ -230,8 +281,19 @@ public class AstCrudPage extends AstListPage {
         toolbarRow = b instanceof AstRow ? (AstRow) b : null;
     }
 
-    /** 当前 table 槽的 AstTable（构造即有；setColumns/setTable 后为最新实例）。 */
+    /** 当前 table 槽的 AstTable（构造即有；setColumns/setTable 后为最新实例）。
+     *  槽内装载的是 tableZone 二态卡（W17-T2 加载态承载），本覆写保证读回的仍是实表。 */
     public AstTable getTable() { return table; }
+
+    /**
+     * 当前选中行（数据视图行号，升序；W11 口径保持）。基类经槽字段委托，本类槽内为
+     * tableZone 二态卡（W17-T2）——覆写直达实表，委托语义不变（无表/无选中为空数组）。
+     *
+     * @return 选中数据视图行数组（升序）
+     */
+    @Override public int[] getSelectedRows() {
+        return table == null ? new int[0] : table.getSelectedRows();
+    }
 
     /** 内部驱动的分页器（与 DirtyBar 组合占据 pagination 槽）。 */
     public AstPagination getPagination() { return pager; }
@@ -252,7 +314,8 @@ public class AstCrudPage extends AstListPage {
         return vals;
     }
 
-    /** 换表接线：卸旧表监听 → 挂新表（双击/编辑器/桥模型事件）→ 应用选择模式 → 刷新脏条。 */
+    /** 换表接线：卸旧表监听 → 挂新表（双击/编辑器/桥模型事件）→ tableZone 内容卡重建
+     *  （实表入 CONTENT 卡，加载态兜底退出）→ 应用选择模式 → 行操作钮迁移 → 刷新脏条。 */
     private void wireTable(AstTable nt) {
         unwireInnerTable();
         table = nt;
@@ -268,15 +331,24 @@ public class AstCrudPage extends AstListPage {
                 }
             });
             innerTable.getModel().addTableModelListener(tableModelListener = new TableModelListener() {
-                public void tableChanged(TableModelEvent e) { refreshDirtyBar(); }
+                public void tableChanged(TableModelEvent e) {
+                    syncRowActionButtons();    // W17-T2：行数变化 → 钮集重建（每可见行 × 每标签一枚）
+                    refreshDirtyBar();
+                }
             });
         }
+        // W17-T2：tableZone 内容卡重建（实表 = CONTENT 卡；加载卡常驻 LOADING 卡）
+        tableZone.removeAll();
+        tableZone.add(nt, ZONE_CONTENT);
+        tableZone.add(loadingCard, ZONE_LOADING);
+        applyLoadingCard();                    // 换表重灌兜底退出加载态（R1 先例——在途作废后无人复位）
         applySelectionMode();
         refreshDirtyBar();
+        installRowActions();                   // W17-T2：行操作钮随换表迁移（CRUD 接线迁移同款）
         if (columnPanelEnabled) rebuildColumnPanelBody();   // V2-1：换表后列全显，面板体随新列重建
     }
 
-    /** 卸掉旧内层表上的全部接线（换表/setColumns 重建时）。 */
+    /** 卸掉旧内层表上的全部接线（换表/setColumns 重建时；行操作覆盖层与其几何监听随表卸载）。 */
     private void unwireInnerTable() {
         if (innerTable != null) {
             if (doubleClickListener != null) innerTable.removeMouseListener(doubleClickListener);
@@ -284,7 +356,15 @@ public class AstCrudPage extends AstListPage {
             if (tableModelListener != null && innerTable.getModel() != null) {
                 innerTable.getModel().removeTableModelListener(tableModelListener);
             }
+            if (rowActionsResizeSync != null) innerTable.removeComponentListener(rowActionsResizeSync);
         }
+        if (rowActionsViewportSync != null) {
+            javax.swing.JViewport vp = rowActionsViewport();
+            if (vp != null) vp.removeChangeListener(rowActionsViewportSync);
+        }
+        rowActionsViewportSync = null;
+        rowActionsResizeSync = null;
+        actionsOverlay = null;
         innerTable = null;
         doubleClickListener = null;
         editorListener = null;
@@ -340,6 +420,7 @@ public class AstCrudPage extends AstListPage {
     /**
      * 进入内存模式：loader 失效（置 null），全量数据交分页器前端切片翻页；
      * filterParams 对全量做包含匹配过滤（见类注释「内存过滤语义」）。页号回 1。
+     * W17-T2：内存重灌兜底退出加载态（在途回填作废后无人复位的 R1 先例）。
      *
      * @param allRows 全量行数据（非 null；防御性拷贝）
      * @throws IllegalArgumentException allRows 为 null
@@ -349,6 +430,7 @@ public class AstCrudPage extends AstListPage {
         loader = null;
         memoryRows = new ArrayList<Object[]>(allRows);
         restartAtFirstPage();
+        setLoading(false);
     }
 
     /** 当前页重载（双模式通用）：loader 模式异步重取当前页，内存模式按当前过滤重切片。 */
@@ -506,7 +588,8 @@ public class AstCrudPage extends AstListPage {
     }
 
     /** loader 模式异步装载（序号防在途串页；A1：句柄保存 + 新装载作废旧者 + dispose 守卫；
-     *  异常/null 回填走 Notification，数据与页号不动）。 */
+     *  异常/null 回填走 Notification，数据与页号不动；W17-T2：取数期自动进入加载态，
+     *  回填成功/失败自动退出——AstRecordList 先例同款）。 */
     private void loadAsync(final int page) {
         final DataLoader l = loader;
         if (l == null || table == null) return;
@@ -514,6 +597,7 @@ public class AstCrudPage extends AstListPage {
         final int seq = ++loadSeq;
         final int pageSize = pager.getPageSize();
         final Map<String, Object> params = filterParams;
+        setLoading(true);                       // W17-T2：取数期间骨架遮罩（回填成功/失败自动退出）
         inFlightLoad = org.swelement.framework.AsyncTasks.run(
                 new org.swelement.framework.AsyncTasks.BackgroundTask<DataLoader.PageResult>() {
                     public DataLoader.PageResult run() { return l.load(page, pageSize, params); }
@@ -529,23 +613,96 @@ public class AstCrudPage extends AstListPage {
                         pager.setTotal(result.totalCount);
                         if (pager.getCurrentPage() > pager.getTotalPages() && pager.getTotalPages() >= 1) {
                             // 服务端总数收缩回夹末页（批二十一复审，AstRecordList 批十五同款）：
-                            // 删除末页数据后 reload 停在越界空页的缺陷
+                            // 删除末页数据后 reload 停在越界空页的缺陷。回夹触发新装载，加载态
+                            // 与 onLoaded 由新装载收口（本请求不触发——javadoc 写死）
                             pager.setCurrentPage(pager.getTotalPages());
                             return;
                         }
                         dataEpoch++;
                         refreshDirtyBar();
+                        setLoading(false);               // W17-T2：回填落地自动退出加载态
+                        fireOnLoaded();                  // 回调在遮罩退出后触发（可安全读最终态）
                     }
                 },
                 new org.swelement.framework.AsyncTasks.FailureCallback() {
                     public void onFailure(Exception e) {
                         if (isDisposed() || seq != loadSeq) return;   // A1：终局/在途均不呈现
                         notifyLoadError(e);
+                        setLoading(false);               // W17-T2：失败路同样自动退出加载态
                     }
                 });
     }
 
     /** A1 终局收口：作废在途装载（世代号 + cancel）并清句柄。 */
+    // ==================== 加载态（W17-T2 统一模式） ====================
+
+    /**
+     * 装载成功回调（W17-T2；null = 清除）：挂 loader 异步流程 onSuccess 落表私有点——
+     * 回填（setRows + 总数驱动 + 脏条刷新）完成后、加载态退出后触发，回调内可安全读最终态。
+     * <b>仅 loader 模式异步装载触发</b>（内存模式切片同步落表不触发）；翻页/查询/定时刷新/
+     * reload 每次成功装载各触发一次。<b>总数收缩回夹路径不触发</b>（该路径立即发起新装载，
+     * 由新装载的落表回调收口）；在途作废（快速翻页/模式切换）与终局（dispose）守卫先行，
+     * 被作废装载不触发。回调异常 System.err 留痕不炸（W17-T1 先例）。
+     *
+     * @param r 回调（null 清除）
+     */
+    public void setOnLoaded(Runnable r) { this.onLoaded = r; }
+
+    /**
+     * 装载失败回调（W17-T2；null = 清除）：挂 {@code notifyLoadError} 收口私有点——
+     * {@code load} 抛异常与返回 null（按异常路径处理）两路统一，收原 Throwable
+     * （null 路径收 {@code IllegalStateException}）。Notification 呈现照旧并行（本回调为
+     * 旁路监听，不替代呈现）；在途作废与终局守卫先行，被作废装载不触发。回调异常
+     * System.err 留痕不炸（W17-T1 先例）。
+     *
+     * @param c 回调（null 清除）
+     */
+    public void setOnLoadError(java.util.function.Consumer<Throwable> c) { this.onLoadError = c; }
+
+    /**
+     * 加载态开关（统一模式，AstRecordList/AstSectionCard 先例形态；composite 域统一加载态
+     * W17-T2 首落 CrudPage）：table 槽二态卡——CONTENT（实表）↔ LOADING（TABLE 型骨架遮罩卡）。
+     * 骨架动画仅加载期间运行（零空闲时钟）；幂等（同态重复设置不动作）。
+     * 生命周期：<b>手动开关即设即生效</b>；loader 模式取数期间自动进入、回填成功/失败自动
+     * 退出（AstRecordList 先例同款）；{@link #setData}/{@link #setTable}（含
+     * {@link #setColumns} 重建）重灌兜底退出（在途回填作废后无人复位的 R1 先例）。加载卡为
+     * 无文字纯骨架——AA 文字对不适用（块色经 AstSkeleton 自身自检）。加载态只覆盖 table 槽
+     * 视觉（筛选条/工具行/DirtyBar/分页器保持可见），不阻断程序 API（装载回填照常落模型）。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        applyLoadingCard();
+    }
+
+    /** 加载态卡切换落地（幂等早退在 {@link #setLoading}；换表重灌兜底亦走此处）。 */
+    private void applyLoadingCard() {
+        loadingSkeleton.setAnimated(loading);  // 循环随加载卡启停（离开即零帧零时钟）
+        ((CardLayout) tableZone.getLayout()).show(tableZone, loading ? ZONE_LOADING : ZONE_CONTENT);
+        revalidate();
+        repaint();
+    }
+
+    /** 装载成功回调触发（W17-T2；异常留痕不炸）。 */
+    private void fireOnLoaded() {
+        if (onLoaded == null) return;
+        try { onLoaded.run(); }
+        catch (RuntimeException e) {
+            System.err.println("[AstCrudPage] onLoaded 回调异常已留痕: " + e);
+        }
+    }
+
+    /** 装载失败回调触发（W17-T2；异常留痕不炸）。 */
+    private void fireOnLoadError(Throwable t) {
+        if (onLoadError == null) return;
+        try { onLoadError.accept(t); }
+        catch (RuntimeException e) {
+            System.err.println("[AstCrudPage] onLoadError 回调异常已留痕: " + e);
+        }
+    }
+
     // ==================== N2-1 定时刷新（W2-5 · 2026-10-26）====================
 
     /** 定时刷新周期（秒；0 = 关）。 */
@@ -593,12 +750,15 @@ public class AstCrudPage extends AstListPage {
     }
 
     /** 装载失败呈现（AstNotification error，宿主=页面窗口祖先——确定性，不依赖活动窗口
-     *  解析；页面未入窗回退全局门面；不动数据不翻页）。 */
+     *  解析；页面未入窗回退全局门面；不动数据不翻页）。W17-T2：本方法为 loader 异步流程
+     *  的失败收口私有点（load 抛异常 / null PageResult 两路统一），公开 onLoadError 回调
+     *  挂此处——seq/disposed 守卫在调用点先行，被作废装载不触发。 */
     private void notifyLoadError(Exception e) {
         String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
         notifyUser(AstNotification.NotificationType.ERROR,
                 AstMessages.get("crudpage.load-error-title"),
                 AstMessages.getFmt("crudpage.load-error", detail));
+        fireOnLoadError(e);
     }
 
     // ==================== 声明式筛选通道 ====================
@@ -631,6 +791,137 @@ public class AstCrudPage extends AstListPage {
     /** 最近一次查询的筛选参数快照（无 FilterBar 或未查询过为空 Map；永不为 null）。 */
     public Map<String, Object> currentFilterParams() {
         return new LinkedHashMap<String, Object>(filterParams);
+    }
+
+    /**
+     * 当前声明式筛选条（W17-T2 转正——包私有测试钩子 {@code getFilterBarForTest} 与本方法
+     * <b>同源同一字段</b>，测试钩子保留为别名转发，二者恒返回同一实例）。未配声明式筛选
+     * 通道（{@link #setFilterFields} 未调）返回 null。读回后可走 {@link AstFilterBar} 公开
+     * API（{@code setOptions}/{@code setOnQuery} 等）；字段值回填请优先 {@link #setFilterValues}
+     * （自带查询链路联动）。
+     *
+     * @return 当前筛选条；未配置返回 null
+     */
+    public AstFilterBar getFilterBar() { return filterBar; }
+
+    /**
+     * 程序化回填筛选值（W17-T2）：按「标签 → 值」逐字段写入 {@link AstFilterBar} 对应控件
+     * （典型用途：恢复已保存的筛选状态），随后走<b>与查询按钮同一链路</b>——参数快照
+     * （{@link #currentFilterParams()} 随之反映）→ 页号回 1 → 双模式重载（loader 异步重取 /
+     * 内存重新过滤切片）。值类型口径（按字段控件类型，与 FilterBar 收集/复位语义对齐）：
+     * <ul>
+     *   <li>文本类字段（TEXT/NUMBER，内嵌 {@code AstInput}）：{@code String.valueOf} 落框；
+     *       Number 值按数值规范化落框（18.0 → "18"，与内存过滤数值包含同式）；null → 清空。</li>
+     *   <li>下拉字段（SELECT，{@code AstSelect}）：值落选中项（未在选项内由 AstSelect 既有
+     *       口径忽略）；null → 清空选择。</li>
+     *   <li>日期字段（DATE，{@code AstDatePicker}）：{@link LocalDate} 或 {@code yyyy-MM-dd}
+     *       串（其余类型 IllegalArgumentException 附标签与值）；null → 清除。</li>
+     * </ul>
+     * <b>未命中标签静默 no-op</b>（composite 增量口惯例，越界跳过同款）；映射中缺席的字段
+     * 保持原值不动（整条回默认请用 {@link #resetFilter()}）。
+     *
+     * <p><b>挂点申报（读源裁定）</b>：标签 → 控件定位经 FilterBar 既有装配契约
+     * （「标签：」行单元 + 控件同容器，与 {@link AstFilterBar#collectParams} 的键寻址同源；
+     * 布局内幕依赖与 {@link AstTable} 内层表 BFS {@code findInnerTable} 同款读源取舍——
+     * FilterBar 未公开字段写入口，最小侵入不为单一场景改基础件）。</p>
+     *
+     * @param values 标签 → 值（非 null；空 Map 为无害 no-op——仍走一次查询链路）
+     * @return this（链式）
+     * @throws IllegalArgumentException values 为 null；DATE 值类型非法
+     * @throws IllegalStateException 未配声明式筛选通道（先 {@link #setFilterFields}）
+     */
+    public AstCrudPage setFilterValues(Map<String, Object> values) {
+        if (values == null) throw new IllegalArgumentException("values must not be null");
+        requireFilterBar("setFilterValues");
+        for (Map.Entry<String, Object> e : values.entrySet()) {
+            applyFilterValue(e.getKey(), e.getValue());   // 未命中标签 no-op（composite 惯例）
+        }
+        onFilterQuery();                       // 与查询按钮同链路：快照 + 页 1 重载
+        return this;
+    }
+
+    /**
+     * 筛选复位（W17-T2）：全部字段回规格默认值（无默认即空态）并经 FilterBar 既有
+     * {@code reset()} → onQuery 链联动——参数快照清空（有默认值字段则落默认值）、
+     * 页号回 1、双模式重载。与筛选条自带「重置」按钮完全同语义。
+     *
+     * @throws IllegalStateException 未配声明式筛选通道（先 {@link #setFilterFields}）
+     */
+    public void resetFilter() {
+        requireFilterBar("resetFilter");
+        filterBar.reset();
+    }
+
+    /** 声明式筛选通道守卫（未配置 ISE——removeMemoryRows 内存模式守卫同款裁定）。 */
+    private void requireFilterBar(String op) {
+        if (filterBar == null) {
+            throw new IllegalStateException(op + " 仅声明式筛选通道可用（先 setFilterFields 配置筛选字段）");
+        }
+    }
+
+    /**
+     * 按标签写单个字段值（未命中标签静默 no-op）。控件定位见 {@link #setFilterValues} 挂点申报。
+     */
+    private void applyFilterValue(String label, Object value) {
+        if (label == null || filterBar == null) return;
+        Component control = filterControlOf(label);
+        if (control instanceof org.swelement.ui.AstInput) {
+            ((org.swelement.ui.AstInput) control).setText(filterTextOf(value));
+        } else if (control instanceof org.swelement.ui.AstSelect) {
+            if (value == null) ((org.swelement.ui.AstSelect) control).clearSelection();
+            else ((org.swelement.ui.AstSelect) control).setSelectedValue(value);
+        } else if (control instanceof AstDatePicker) {
+            AstDatePicker dp = (AstDatePicker) control;
+            if (value == null) { dp.clear(); return; }
+            if (value instanceof LocalDate) { dp.setDate((LocalDate) value); return; }
+            if (value instanceof String) {
+                try {
+                    dp.setDate(LocalDate.parse(((String) value).trim()));
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new IllegalArgumentException(
+                            "DATE filter value must be LocalDate or yyyy-MM-dd: " + label + " = " + value);
+                }
+                return;
+            }
+            throw new IllegalArgumentException(
+                    "DATE filter value must be LocalDate or yyyy-MM-dd: " + label + " = " + value);
+        }
+        // 控件未定位到（标签未命中）→ no-op
+    }
+
+    /** 文本类字段值落框串：Number 数值规范化（18.0→"18"，与内存过滤同式）；null → 空串；其余 String.valueOf。 */
+    private static String filterTextOf(Object value) {
+        if (value == null) return "";
+        if (value instanceof Number) return numericString(((Number) value).doubleValue());
+        return String.valueOf(value);
+    }
+
+    /**
+     * 标签 → FilterBar 字段控件（读源裁定见 {@link #setFilterValues}）：BFS 定位「标签：」
+     * 行单元标签，就近上溯取同容器内的字段控件（AstInput/AstSelect/AstDatePicker）。
+     * 未命中返回 null。
+     */
+    private Component filterControlOf(String label) {
+        String want = label + "：";
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(filterBar);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof JLabel && want.equals(((JLabel) c).getText())) {
+                Container unit = c.getParent();          // labelCell → unit（控件与标签同容器链）
+                for (int hop = 0; unit != null && hop < 4; hop++, unit = unit.getParent()) {
+                    for (Component ch : unit.getComponents()) {
+                        if (ch instanceof org.swelement.ui.AstInput || ch instanceof org.swelement.ui.AstSelect
+                                || ch instanceof AstDatePicker) {
+                            return ch;
+                        }
+                    }
+                }
+                return null;
+            }
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
     }
 
     // ==================== 列设置面板（V2-1） ====================
@@ -875,6 +1166,185 @@ public class AstCrudPage extends AstListPage {
         return true;
     }
 
+    // ==================== 行级操作扩展（W17-T2） ====================
+
+    /**
+     * 行级操作扩展（W17-T2）：给每个可见数据行的行尾挂一组操作钮（每行 × 每标签一枚
+     * SMALL DEFAULT 钮，自右向左排布），点击回调 {@code cb.accept(数据视图行号, 标签)}
+     * ——行号为<b>数据视图行号</b>（与 {@code getValueAt/getSelectedRows/setRowEditor} 同一
+     * 索引空间，非 AstTable 原始行号，换算见类注释「行号口径」），语义为<b>所见即所点</b>：
+     * 排序/表头漏斗/翻页下钮位恒随行重排，点击的永远是所见该行的钮。再次调用即整体替换
+     * （钮集按新配置重建）；本类不提供移除口（YAGNI——无调用方需求）。
+     *
+     * <p><b>形态申报（读源裁定）</b>：AstTable 模型 {@code setRows} 校验行宽=叶子列数
+     * （追加「操作」列需全数据通路补宽，不可行）、C7 详情行为直绘不入组件层级（点击不落
+     * 组件，不可行）——故操作钮取<b>内层表子件覆盖层</b>形态（真实 AstButton 子件、
+     * 真实点击；几何在绘制期随行同步，滚动/排序/漏斗下恒正确）。覆盖层其余区域
+     * {@code contains} 穿透——行选择/双击编辑/悬停等表格既有交互不受遮罩影响；
+     * 钮区自身消费点击（<b>行尾钮区双击不触发行编辑器</b>，点击不改变行选择——与
+     * {@link #setDeleteConfirm} 的选中行删除语义互不干扰）。</p>
+     *
+     * <p><b>与固定 CRUD 三通道的并存关系（写死）</b>：{@link #onCreate}/
+     * {@link #setDeleteConfirm} 是<b>工具栏通道</b>（按钮在工具行，作用于选中行集），
+     * 本方法是<b>行内通道</b>（按钮在行尾，作用于单行）——三者正交并存、互不挤占槽位，
+     * 同页同时配置为预期用法（典型：工具栏「新增/删除」+ 行内「编辑/下架」）；
+     * {@link #setRowEditor} 行双击编辑与行内钮并存（见上——钮区双击归钮、其余区域双击
+     * 照常进编辑器）。换表（{@link #setColumns}/{@link #setTable}）随 CRUD 接线一并迁移。</p>
+     *
+     * @param labels 操作标签（非 null、非空；元素非 null 非空白、互不重复——重复使
+     *               回调 (行序,label) 寻址歧义）
+     * @param cb     点击回调（非 null；入参 = 数据视图行号 + 标签；回调异常 System.err
+     *               留痕不炸）
+     * @return this（链式）
+     * @throws IllegalArgumentException labels 为 null/空/含 null 或空白元素/含重复标签，
+     *                                  或 cb 为 null
+     */
+    public AstCrudPage setRowActions(List<String> labels, BiConsumer<Integer, String> cb) {
+        if (labels == null) throw new IllegalArgumentException("labels must not be null");
+        if (labels.isEmpty()) throw new IllegalArgumentException("labels must not be empty");
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (String l : labels) {
+            if (l == null || l.trim().isEmpty()) throw new IllegalArgumentException("label must not be null or blank");
+            if (!seen.add(l)) throw new IllegalArgumentException("duplicate row action label: " + l);
+        }
+        if (cb == null) throw new IllegalArgumentException("callback must not be null");
+        rowActionLabels = new ArrayList<String>(labels);
+        rowActionHandler = cb;
+        installRowActions();
+        return this;
+    }
+
+    /**
+     * 行操作钮装配（配置/换表两路汇入）：覆盖层惰性建（内层表子件；contains 穿透 +
+     * 绘制期几何同步）→ 几何同步监听挂载（视口滚动/内层表尺寸）→ 钮集按当前可见行重建。
+     * 内层表未定位（理论不可达——wireTable 前置）时保守不动。
+     */
+    private void installRowActions() {
+        if (innerTable == null) return;
+        if (rowActionLabels == null) {         // 未配置（含换表后）：覆盖层卸载
+            if (actionsOverlay != null) { actionsOverlay.getParent().remove(actionsOverlay); }
+            actionsOverlay = null;
+            return;
+        }
+        if (actionsOverlay == null) {
+            actionsOverlay = new JPanel(null) {
+                /** 钮区外事件穿透（行选择/双击编辑等表格既有交互不受遮罩影响）。 */
+                @Override public boolean contains(int x, int y) {
+                    for (Component ch : getComponents()) {
+                        if (ch.isVisible() && ch.getBounds().contains(x, y)) return true;
+                    }
+                    return false;
+                }
+                /** 绘制期几何同步（排序/漏斗等不发模型事件的路径兜底——钮位恒随行）。 */
+                @Override protected void paintComponent(java.awt.Graphics g) {
+                    super.paintComponent(g);
+                    relayoutActionButtons();
+                }
+            };
+            actionsOverlay.setOpaque(false);
+            innerTable.add(actionsOverlay);
+            actionsOverlay.setBounds(0, 0, innerTable.getWidth(), innerTable.getHeight());
+            rowActionsResizeSync = new java.awt.event.ComponentAdapter() {
+                @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                    actionsOverlay.setBounds(0, 0, innerTable.getWidth(), innerTable.getHeight());
+                    relayoutActionButtons();
+                }
+            };
+            innerTable.addComponentListener(rowActionsResizeSync);
+            javax.swing.JViewport vp = rowActionsViewport();
+            if (vp != null) {
+                vp.addChangeListener(rowActionsViewportSync = new javax.swing.event.ChangeListener() {
+                    public void stateChanged(javax.swing.event.ChangeEvent e) { relayoutActionButtons(); }
+                });
+            }
+        }
+        actionsOverlay.setBounds(0, 0, innerTable.getWidth(), innerTable.getHeight());
+        syncRowActionButtons();
+    }
+
+    /** 内层表所在视口（滚动同步挂点；未入滚动层级返回 null）。 */
+    private javax.swing.JViewport rowActionsViewport() {
+        return innerTable == null ? null
+                : (javax.swing.JViewport) SwingUtilities.getAncestorOfClass(javax.swing.JViewport.class, innerTable);
+    }
+
+    /** 钮集重建（每可见数据行 × 每标签一枚 SMALL DEFAULT 钮；行序即钮的身份——所见即所点）。 */
+    private void syncRowActionButtons() {
+        if (actionsOverlay == null || rowActionLabels == null) return;
+        actionsOverlay.removeAll();
+        int rows = table == null ? 0 : table.getRowCount();
+        for (int k = 0; k < rows; k++) {
+            for (final String label : rowActionLabels) {
+                final int dataRow = k;
+                AstButton b = new AstButton(label, AstButton.Type.DEFAULT, false);
+                b.setSize(SizeTier.SMALL);
+                b.addActionListener(new java.awt.event.ActionListener() {
+                    public void actionPerformed(java.awt.event.ActionEvent e) {
+                        try {
+                            rowActionHandler.accept(Integer.valueOf(dataRow), label);
+                        } catch (RuntimeException ex) {
+                            System.err.println("[AstCrudPage] 行操作回调异常已留痕: " + ex);
+                        }
+                    }
+                });
+                actionsOverlay.add(b);
+            }
+        }
+        actionsOverlay.setVisible(rows > 0);
+        relayoutActionButtons();
+        actionsOverlay.revalidate();
+        actionsOverlay.repaint();
+    }
+
+    /** 钮几何随行落位（右缘对齐、行内垂直居中；数据视图行 → 内层桥行经 {@link #innerViewRowOf}）。 */
+    private void relayoutActionButtons() {
+        if (actionsOverlay == null || rowActionLabels == null || innerTable == null || table == null) return;
+        int rows = table.getRowCount();
+        int labels = rowActionLabels.size();
+        int rowH = innerTable.getRowHeight();
+        int gap = theme().getSpaceInline();
+        int rightPad = theme().getSpaceMd();
+        java.util.List<Component> btns = new ArrayList<Component>();
+        for (Component c : actionsOverlay.getComponents()) btns.add(c);
+        int idx = 0;
+        for (int k = 0; k < rows; k++) {
+            int viewRow = innerViewRowOf(k);
+            if (viewRow < 0) break;
+            java.awt.Rectangle band = innerTable.getCellRect(viewRow, 0, true);
+            int x = innerTable.getWidth() - rightPad;
+            // 同行内自右向左排布（标签序从右往左：首标签最靠右）
+            for (int li = labels - 1; li >= 0; li--) {
+                Component b = btns.get(idx + li);
+                java.awt.Dimension pref = b.getPreferredSize();
+                x -= pref.width;
+                b.setBounds(x, band.y + Math.max(0, (band.height - pref.height) / 2),
+                        pref.width, pref.height);
+                b.setVisible(true);
+                if (li > 0) x -= gap;
+            }
+            idx += labels;
+        }
+        for (int i = idx; i < btns.size(); i++) btns.get(i).setVisible(false);   // 行数收缩：富余钮隐藏
+    }
+
+    /**
+     * 数据视图行 → 内层 JTable 桥行（{@code dataRowOfInner} 的逆走——展开详情行桥位跳过，
+     * 同构口径）。未命中（越界）返回 -1。
+     */
+    private int innerViewRowOf(int dataRow) {
+        org.swelement.ui.AstTableModel m = table.getModel();
+        int rows = m.viewRowCount();
+        int v = 0, dataCursor = 0;
+        while (v < rows) {
+            if (dataCursor == dataRow) return v;
+            boolean expanded = m.isExpandedView(v);   // 该数据行展开 → 详情桥行紧随其后
+            v++;
+            if (expanded) v++;
+            dataCursor++;
+        }
+        return -1;
+    }
+
     /**
      * 行选择模式（NONE/SINGLE/MULTI 常量）。NONE 经内层表 rowSelectionAllowed=false 实现
      * （AstTableModel 无 NONE 枚举值）；显式调用可覆盖 {@link #setDeleteConfirm} 的自动 MULTI。
@@ -1112,7 +1582,8 @@ public class AstCrudPage extends AstListPage {
 
     /**
      * 自检（java -ea）：守卫 IAE → 装配/双模式数据装载口径 → CRUD 三通道回调时序 →
-     * DirtyBar 可见性接线 → 列设置面板（V2-1）等分组断言（见方法体内分组注释）。
+     * DirtyBar 可见性接线 → 列设置面板（V2-1）→ W17-T2（筛选回填/重置/getFilterBar 转正/
+     * 加载回调与遮罩/行级操作）等分组断言（见方法体内分组注释）。
      */
     @Override protected void selfCheck() {
         // ---- ⑴ 守卫（IAE） ----
@@ -1825,6 +2296,171 @@ public class AstCrudPage extends AstListPage {
         edt(new Runnable() { public void run() { page.setColumnPanelEnabled(false); } });
         assert findColumnPopover(page) == null : "关闭后不应再有列设置面板";
 
+        // ---- ⒂-4 W17-T2 筛选回填族：getFilterBar 转正（与测试钩子同源）/ setFilterValues
+        //      （字段回填 + currentFilterParams 反映 + 页 1 重载；未命中标签 no-op）/ resetFilter（回默认） ----
+        AstCrudPage gp2 = new AstCrudPage();
+        assert gp2.getFilterBar() == null : "未配筛选通道 getFilterBar 应为 null";
+        gp2.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        gp2.setData(genRows(25));
+        gp2.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
+        assert gp2.getFilterBar() != null && gp2.getFilterBar() == gp2.getFilterBarForTest()
+                : "getFilterBar 应与包私有测试钩子同源（同一 filterBar 字段转正）";
+        Map<String, Object> fvs = new LinkedHashMap<String, Object>();
+        fvs.put("名称", "行2");
+        gp2.setFilterValues(fvs);
+        JTextComponent fvField = findText(gp2.getFilterBarForTest());
+        assert fvField != null && "行2".equals(fvField.getText())
+                : "setFilterValues 应回填字段值, got " + (fvField == null ? "null" : fvField.getText());
+        assert "行2".equals(gp2.currentFilterParams().get("名称"))
+                : "currentFilterParams 应反映回填值";
+        assert gp2.getPagination().getCurrentPage() == 1 : "回填后页号应回 1（查询链路）";
+        assert gp2.getPagination().getTotalCount() == 7
+                : "「行2」包含匹配应 7 行（行2、行20..行25）, got " + gp2.getPagination().getTotalCount();
+        Map<String, Object> ghost2 = new LinkedHashMap<String, Object>();
+        ghost2.put("不存在", "x");
+        gp2.setFilterValues(ghost2);
+        assert "行2".equals(gp2.currentFilterParams().get("名称"))
+                : "未命中标签应 no-op（快照不变）";
+        boolean t2threw = false;
+        try { gp2.setFilterValues(null); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setFilterValues(null) 应 IAE"; t2threw = false;
+        try { new AstCrudPage().setFilterValues(fvs); } catch (IllegalStateException e) { t2threw = true; }
+        assert t2threw : "未配筛选通道 setFilterValues 应 ISE（先 setFilterFields）";
+        gp2.resetFilter();
+        assert fvField.getText().isEmpty() : "resetFilter 应回字段默认（空）, got " + fvField.getText();
+        assert gp2.currentFilterParams().isEmpty() : "resetFilter 后快照应空";
+        assert gp2.getPagination().getTotalCount() == 25 : "resetFilter 应回全量 25";
+        assert gp2.getPagination().getCurrentPage() == 1 : "resetFilter 页号应回 1";
+        t2threw = false;
+        try { new AstCrudPage().resetFilter(); } catch (IllegalStateException e) { t2threw = true; }
+        assert t2threw : "未配筛选通道 resetFilter 应 ISE（先 setFilterFields）";
+
+        // ---- ⒂-5 W17-T2 加载态：setOnLoaded/setOnLoadError（loader 异步流程挂点）+
+        //      setLoading（统一模式首落 CrudPage：取数期自动进入、回填成功/失败自动退出、
+        //      手动开关幂等。加载卡无文字纯骨架——AA 文字对不适用，块色经 AstSkeleton 自身自检） ----
+        final java.util.concurrent.atomic.AtomicInteger w17Loaded = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.List<Throwable> w17Errs = new ArrayList<Throwable>();
+        final AstCrudPage lv3 = new AstCrudPage();
+        lv3.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        javax.swing.JFrame lvFrame = new javax.swing.JFrame("CrudPage W17T2 loading SC");
+        lvFrame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        lvFrame.getContentPane().setLayout(new BorderLayout());
+        lvFrame.getContentPane().add(lv3, BorderLayout.CENTER);
+        lvFrame.setSize(560, 400);
+        lvFrame.setVisible(true);
+        lv3.setOnLoaded(new Runnable() { public void run() { w17Loaded.incrementAndGet(); } });
+        lv3.setOnLoadError(new java.util.function.Consumer<Throwable>() { public void accept(Throwable t) { w17Errs.add(t); } });
+        final CountDownLatch t2Gate = new CountDownLatch(1);
+        lv3.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                try { t2Gate.await(5, TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                List<Object[]> rows = new ArrayList<Object[]>();
+                rows.add(new Object[]{ "T2L" + p, 1 });
+                return new PageResult(rows, 1);
+            }
+        });
+        boolean t2LoadingSeen = false;
+        for (int i = 0; i < 40 && !t2LoadingSeen; i++) {
+            AstSkeleton sk = findSkeleton(lv3);
+            // 可见性判据取二态卡（CardLayout 切换动的是直接子件标志；MasterDetail ㉕ 同款口径）
+            t2LoadingSeen = sk != null && lv3.loadingCard.isVisible() && !lv3.getTable().isVisible();
+            if (!t2LoadingSeen) sleep(100);
+        }
+        assert t2LoadingSeen : "loader 取数期间应自动进入加载态（骨架遮罩内容卡）";
+        t2Gate.countDown();
+        boolean t2Settled = false;
+        for (int i = 0; i < 40 && !t2Settled; i++) {
+            sleep(100);
+            t2Settled = lv3.getTable().isVisible()
+                    && "T2L1".equals(String.valueOf(lv3.getTable().getValueAt(0, 0)));
+        }
+        assert t2Settled : "回填后应自动退出加载态并落表";
+        assert w17Loaded.get() == 1 : "onLoaded 应恰一次, got " + w17Loaded.get();
+        assert w17Errs.isEmpty() : "成功装载不得触发 onLoadError";
+        edt(new Runnable() { public void run() {
+            lv3.setLoading(true);
+            assert lv3.loadingCard.isVisible() : "setLoading(true) 应切骨架遮罩卡";
+            assert !lv3.getTable().isVisible() : "加载态内容卡应隐藏";
+            lv3.setLoading(true);                                // 幂等
+            assert lv3.loadingCard.isVisible() && !lv3.getTable().isVisible() : "重复 setLoading(true) 应幂等";
+            lv3.setLoading(false);
+            assert lv3.getTable().isVisible() : "退出加载态内容卡应恢复";
+        }});
+        final RuntimeException t2Boom = new RuntimeException("boom（W17-T2 onLoadError 钉）");
+        lv3.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) { throw t2Boom; }
+        });
+        boolean t2ErrSettled = false;
+        for (int i = 0; i < 40 && !t2ErrSettled; i++) {
+            sleep(100);
+            t2ErrSettled = !w17Errs.isEmpty() && lv3.getTable().isVisible();
+        }
+        assert t2ErrSettled : "装载失败应触发 onLoadError 并退出加载态";
+        assert w17Errs.get(0) == t2Boom : "onLoadError 应收原异常, got " + w17Errs.get(0);
+        assert w17Loaded.get() == 1 : "失败路不得触发 onLoaded";
+        lvFrame.dispose();
+
+        // ---- ⒂-6 W17-T2 行级操作扩展：setRowActions（行内出现操作钮 + 点击回调 (行序,label)；
+        //      排序下钮位随行——所见即所点；与固定 CRUD 工具栏通道正交并存） ----
+        final AstCrudPage rv = new AstCrudPage();
+        rv.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        rv.setData(genRows(25));
+        final List<String> rowActionCalls = new ArrayList<String>();
+        rv.setRowActions(java.util.Arrays.asList("编辑", "下架"),
+                new BiConsumer<Integer, String>() {
+                    public void accept(Integer row, String label) { rowActionCalls.add(row + "|" + label); }
+                });
+        javax.swing.JFrame rvFrame = new javax.swing.JFrame("CrudPage W17T2 rowActions SC");
+        rvFrame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
+        rvFrame.getContentPane().setLayout(new BorderLayout());
+        rvFrame.getContentPane().add(rv, BorderLayout.CENTER);
+        rvFrame.setSize(560, 400);
+        rvFrame.setVisible(true);
+        sleep(500);                                      // 布局收敛（行内钮几何随行定位）
+        JTable rvInner = findInnerTable(rv.getTable());
+        assert rvInner != null : "行操作前置：内层表在位";
+        final List<AstButton> editBtns = new ArrayList<AstButton>();
+        collectRowActionButtons(rvInner, "编辑", editBtns);
+        assert editBtns.size() == 10 : "每可见行应一枚「编辑」钮, got " + editBtns.size();
+        assert editBtns.get(0).isVisible() : "行内操作钮应在显示层级";
+        edt(new Runnable() { public void run() {
+            AstButton b = rowActionButtonAt(editBtns, 1);
+            assert b != null : "应定位到行 1 的「编辑」钮";
+            b.doClick();
+        }});
+        assert rowActionCalls.size() == 1 && "1|编辑".equals(rowActionCalls.get(0))
+                : "点击行内钮应回调 (行序,label), got " + rowActionCalls;
+        edt(new Runnable() { public void run() {
+            rv.getTable().setSort(1, org.swelement.ui.AstTableModel.SortDir.DESC);
+        }});
+        sleep(500);                                      // 钮位随行重排（排序下所见即所点）
+        edt(new Runnable() { public void run() {
+            final List<AstButton> xiajiaBtns = new ArrayList<AstButton>();
+            collectRowActionButtons(rvInner, "下架", xiajiaBtns);
+            AstButton b0 = rowActionButtonAt(xiajiaBtns, 0);
+            assert b0 != null : "排序后行 0 的「下架」钮应在位";
+            b0.doClick();
+        }});
+        assert "0|下架".equals(rowActionCalls.get(rowActionCalls.size() - 1))
+                : "排序后点击行内钮应回调所见行 (0,下架), got " + rowActionCalls;
+        t2threw = false;
+        java.util.function.BiConsumer<Integer, String> noopHandler =
+                new java.util.function.BiConsumer<Integer, String>() { public void accept(Integer r, String l) { } };
+        try { rv.setRowActions(null, noopHandler); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setRowActions(null labels) 应 IAE"; t2threw = false;
+        try { rv.setRowActions(new ArrayList<String>(), noopHandler); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setRowActions(空列表) 应 IAE"; t2threw = false;
+        try { rv.setRowActions(java.util.Arrays.asList("a", null), noopHandler); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setRowActions(含 null 标签) 应 IAE"; t2threw = false;
+        try { rv.setRowActions(java.util.Arrays.asList("a", " "), noopHandler); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setRowActions(空白标签) 应 IAE"; t2threw = false;
+        try { rv.setRowActions(java.util.Arrays.asList("a", "a"), noopHandler); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setRowActions(重复标签) 应 IAE（回调 (行序,label) 歧义）"; t2threw = false;
+        try { rv.setRowActions(java.util.Arrays.asList("a"), null); } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "setRowActions(null handler) 应 IAE";
+        rvFrame.dispose();
+
         // ---- ⒃ i18n BATCH8（zh 默认 + en） ----
         assert "新增".equals(AstMessages.get("crudpage.create")) : "zh crudpage.create=" + AstMessages.get("crudpage.create");
         assert "删除".equals(AstMessages.get("crudpage.delete")) : "zh crudpage.delete";
@@ -1942,7 +2578,9 @@ public class AstCrudPage extends AstListPage {
     }
 
 
-    AstFilterBar getFilterBarForTest() { return filterBar; }
+    /** 包私有测试钩子（W17-T2 前的本钩子即 filterBar 字段直读；公开 API {@link #getFilterBar}
+     *  转正后保留为同源别名——二者恒返回同一实例，既有钉调用点零改动）。 */
+    AstFilterBar getFilterBarForTest() { return getFilterBar(); }
 
     private static List<Object[]> genRows(int n) {
         List<Object[]> rows = new ArrayList<Object[]>();
@@ -2028,6 +2666,40 @@ public class AstCrudPage extends AstListPage {
             if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
         }
         return null;
+    }
+
+    /** BFS 定位子树内加载态骨架（AstSkeleton，W17-T2 loading 钉）。 */
+    private static AstSkeleton findSkeleton(Container root) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstSkeleton) return (AstSkeleton) c;
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+        return null;
+    }
+
+    /** 收集内层表子树内指定文案的行操作钮（W17-T2 setRowActions 钉；overlay 为内层表子件）。 */
+    private static void collectRowActionButtons(Container root, String text, List<AstButton> out) {
+        java.util.ArrayDeque<Component> q = new java.util.ArrayDeque<Component>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            Component c = q.poll();
+            if (c instanceof AstButton && text.equals(((AstButton) c).getText())) out.add((AstButton) c);
+            if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) q.add(ch);
+        }
+    }
+
+    /** 按钮位 y 升序取第 k 行的操作钮（W17-T2 setRowActions 钉；一行一枚同文案钮）。 */
+    private static AstButton rowActionButtonAt(List<AstButton> btns, final int row) {
+        List<AstButton> sorted = new ArrayList<AstButton>(btns);
+        java.util.Collections.sort(sorted, new java.util.Comparator<AstButton>() {
+            public int compare(AstButton a, AstButton b) {
+                return Integer.valueOf(a.getY()).compareTo(Integer.valueOf(b.getY()));
+            }
+        });
+        return row >= 0 && row < sorted.size() ? sorted.get(row) : null;
     }
 
     /** BFS 定位 AstTable 子树内层 JTable（经 JScrollPane viewport）。 */
