@@ -89,3 +89,38 @@ TraceNode sel = view.getSelected();                    // 树内选中节点 →
 自检：`java -ea -cp out org.swelement.composite.AstTraceabilityView`
 （Showcase 演示：「聚合组件 → 批次追溯」，三层谱系 4 节点 + 五步时间线 + 节点
 选择回显）
+
+## 程序选中/清空/富时间线/加载态（W17-T5）
+
+`setSelected(String lot)`——按批号选中树内节点（深度递归首个命中，不滚动）；`selectLot`
+——定位+滚动形态（命中经 AstTree.scrollToNode 展开祖先链滚动行可见；无滚动容器时滚动
+no-op、展开仍生效）；两者未命中均**静默 no-op**，null/空串 IAE。`clearTrace()`——清空谱系
+回空态（**新开通道，不走 setTrace(null) IAE**：树卸载回占位、getSelected 回 null；**只清
+谱系——时间线不受影响**；未设谱系调用幂等；清后 setTrace 照常重建）。
+`setTimelineItems(List<AstTimeline.Item>)`——富 Item 时间线重载（**类型/时间戳由调用方
+携带，本件不虚构**；`setTimeline(List)` 文案通道既有保留，两通道混用互认、共用同一
+AstTimeline 实例换装；空列表回占位；null/含 null IAE）。`setLoading(boolean)`——统一加载态
+（主区分栏整体 TABLE 骨架；纯手动开关）。
+
+```java
+import org.swelement.composite.AstTraceabilityView;
+import org.swelement.ui.AstTimeline;
+import java.util.ArrayList;
+import java.util.List;
+
+AstTraceabilityView view = new AstTraceabilityView();
+AstTraceabilityView.TraceNode fg = new AstTraceabilityView.TraceNode("FG-2610-118", "缸体",
+        "OP60", "2026-10-01", AstTraceabilityView.Kind.PRODUCT);
+view.setTrace(fg);
+view.setSelected("FG-2610-118");   // 命中 -> getSelected() 即该节点
+view.setSelected("NOPE");          // 未命中静默 no-op（选择不变）
+view.selectLot("FG-2610-118");     // 定位+滚动（祖先链展开）
+List<AstTimeline.Item> items = new ArrayList<AstTimeline.Item>();
+items.add(new AstTimeline.Item("10-01 08:00", "成品入库", AstTimeline.Type.SUCCESS));
+view.setTimelineItems(items);      // 富 Item：类型/时间戳调用方携带
+view.clearTrace();                 // 树回占位、选择回 null；时间线不受影响
+view.clearTrace();                 // 已清幂等不炸
+view.setTrace(fg);                 // 清后照常重建
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstTraceabilityView`

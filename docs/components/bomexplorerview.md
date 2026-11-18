@@ -98,3 +98,33 @@ raw 行号 → `BomNode` 映射表——`getSelected()` 按内层表选择（vie
 自检：`java -ea -cp out org.swelement.composite.AstBomExplorerView`
 （Showcase 演示：「聚合组件 → BOM 浏览器」，三层 7 节点 + 展开收起 + 自定义
 renderer + 重灌 BOM）
+
+## 选中回调与程序定位（W17-T6）
+
+`setOnSelect(Consumer<BomNode>)`——树选中变化公开回调：点击/键盘、程序 `select`/
+`selectByMaterial`、`setBom` 重灌与展开清选统一覆盖（清选收 null；**同节点重选不重发**
+水位去重；程序选中定位期的展开清选不产生瞬时 null——select 收口为恰一次目标节点通知）。
+`select(BomNode)`——登记序定位 + 逐层展开祖先链 + 选中 + best-effort 滚动（null/池外
+未命中静默 no-op——选中与回调均不变）。`selectByMaterial(String)`——按值查找形态（DFS
+先序**首个**物料号精确匹配、区分大小写；未命中静默 no-op）。
+
+```java
+import org.swelement.composite.AstBomExplorerView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+AstBomExplorerView view = new AstBomExplorerView();
+AstBomExplorerView.BomNode root = new AstBomExplorerView.BomNode("XF-300", "变速箱总成", 1, "台")
+        .child(new AstBomExplorerView.BomNode("XF-300-A", "上壳体总成", 1, "件"));
+view.setBom(root);
+final List<AstBomExplorerView.BomNode> hits = new ArrayList<AstBomExplorerView.BomNode>();
+view.setOnSelect(new Consumer<AstBomExplorerView.BomNode>() { public void accept(AstBomExplorerView.BomNode n) {
+    hits.add(n);   // 程序选中同样触发；清选收 null；同节点重选不重发
+} });
+view.select(root.children().get(0));   // -> 选中 XF-300-A + 回调恰 1 次（原引用）
+view.selectByMaterial("XF-300-A");     // 按物料号定位（DFS 首个精确匹配）
+view.selectByMaterial("NOPE");         // 未命中静默 no-op（选中与回调均不变）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstBomExplorerView`

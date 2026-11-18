@@ -137,3 +137,27 @@ board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(100));
 board.updateKpi("产量", 108.5);   // 单卡推送：从当前显示值 100 滚向 108.5，他卡不动
 board.updateKpi("不存在", 1);     // 未命中静默 no-op
 ```
+
+## 单卡移除与加载态（W17-T4）
+
+`removeKpi(String title)`——单卡增量移除：复用 `updateKpi` 的 title 定位通道（specs/cards
+装配序平行、**首个命中**移除），整墙重建生效（被移除卡连同监听/动画状态随卡对象丢弃）；
+**未命中（含 null）静默 no-op**；实时通道不受影响。`setLoading(boolean)`——统一加载态
+（LIST 型骨架铺满本件；本件无 loader 通道，纯手动开关需显式 `setLoading(false)` 退出；
+与实时通道正交——加载期间取值照常，退出即见新值）。
+
+```java
+import org.swelement.composite.AstKpiBoard;
+
+AstKpiBoard board = new AstKpiBoard(4);
+board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(12800));
+board.addKpi(new AstKpiBoard.KpiCardSpec("良率").value(99.2));
+board.addKpi(new AstKpiBoard.KpiCardSpec("不良率").value(0.74));
+board.removeKpi("良率");       // -> getKpiCount()==2（首个命中移除）
+board.removeKpi("不存在");     // 未命中 no-op（仍 2 卡）
+board.removeKpi(null);         // null 同静默 no-op
+board.setLoading(true);        // 骨架铺满（需显式 setLoading(false) 退出）
+board.setLoading(false);
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstKpiBoard`

@@ -411,6 +411,69 @@ public final class CompositePages {
             }
         });
 
+        // ---- W17-T2 实景（一景一族新 API）：「行级操作」setRowActions——每行行尾一枚
+        //      「详情」钮（内层表覆盖层形态：钮区消费点击、其余区域穿透），回调收
+        //      (数据视图行号, 标签) 所见即所点，与上方工具栏 CRUD 三通道正交并存；
+        //      「装载回调」setOnLoaded/setOnLoadError 仅异步模式触发（内存切片同步落表
+        //      不触发）——切「切异步模式」或「模拟一次加载失败」即见回显；「回填筛选/
+        //      复位/读回」setFilterValues（走与查询按钮同一链路：页号回 1+双模式重载）/
+        //      resetFilter/getFilterBar（与内部同源实例）；「加载态」setLoading 手动脉冲
+        //      0.9s（异步装载期组件自动进出——同一开关）
+        final JLabel w17Echo = lbl(AstMessages.get("demo.w17.crud.echo-init"));
+        final int[] loadedOk = {0};
+        page.setOnLoaded(new Runnable() {
+            public void run() {
+                loadedOk[0]++;
+                w17Echo.setText(AstMessages.getFmt("demo.w17.crud.echo-loaded", Integer.valueOf(loadedOk[0])));
+            }
+        });
+        page.setOnLoadError(new Consumer<Throwable>() {
+            public void accept(Throwable t) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.crud.echo-error",
+                        t == null ? "-" : String.valueOf(t.getMessage())));
+            }
+        });
+        page.setRowActions(Arrays.asList(AstMessages.get("demo.w17.crud.row-action")),
+                new BiConsumer<Integer, String>() {
+                    public void accept(Integer row, String label) {
+                        Object code = page.getTable().getValueAt(row.intValue(), 0);
+                        w17Echo.setText(AstMessages.getFmt("demo.w17.crud.echo-action",
+                                label, String.valueOf(code), row));
+                    }
+                });
+        final AstButton fillBtn = new AstButton(AstMessages.get("demo.w17.crud.fill"), AstButton.Type.PRIMARY, false);
+        fillBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                Map<String, Object> v = new LinkedHashMap<String, Object>();
+                v.put(colName, mats[0]);
+                v.put(colType, types[1]);
+                page.setFilterValues(v);   // 未命中标签静默 no-op；缺席字段保持原值
+                w17Echo.setText(AstMessages.get("demo.w17.crud.echo-filled"));
+            }
+        });
+        final AstButton resetBtn = new AstButton(AstMessages.get("demo.w17.crud.reset"));
+        resetBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                page.resetFilter();   // 全字段回规格默认 → FilterBar reset 同语义
+                w17Echo.setText(AstMessages.get("demo.w17.crud.echo-reset"));
+            }
+        });
+        final AstButton barBtn = new AstButton(AstMessages.get("demo.w17.crud.bar"));
+        barBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstFilterBar fb = page.getFilterBar();   // getFilterBarForTest 转正——同一字段同源
+                w17Echo.setText(AstMessages.getFmt("demo.w17.crud.echo-bar",
+                        fb == null ? Integer.valueOf(0) : Integer.valueOf(fb.collectParams().size())));
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.crud.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { page.setLoading(true); } },
+                        new Runnable() { public void run() { page.setLoading(false); } });
+            }
+        });
+
         page.setData(rows);
         fixed(page, 880, 470);
         // ---- FilterBar 选项热替换（W7 批次 B）：独立小节——setOptions(标签, 新选项)单字段
@@ -452,7 +515,8 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.crudpage.toolbar-hint"))),
                 row(null, lbl(AstMessages.get("demo.crudpage.dirty-hint"))),
                 row(null, lbl(AstMessages.get("demo.crudpage.colpanel-hint"))),
-                row(AstMessages.get("demo.common.ops"), modeBtn, failBtn, colBtn, modeLbl, echo)
+                row(AstMessages.get("demo.common.ops"), modeBtn, failBtn, colBtn, modeLbl, echo),
+                row(AstMessages.get("demo.w17"), fillBtn, resetBtn, barBtn, loadStateBtn, w17Echo)
         ));
         p.add(section(AstMessages.get("demo.crudpage.filterbar-live"),
                 row(null, fbar),
@@ -778,6 +842,27 @@ public final class CompositePages {
             }
         });
 
+        // ---- W17-T4 实景：「单卡移除」removeKpi——updateKpi 同款 title 定位（首个命中；
+        //      未命中含 null 静默 no-op），整墙重建生效、实时通道不受影响；「加载态」
+        //      setLoading 手动脉冲 0.9s——LIST 型骨架铺满本件（纯手动开关，需显式退出）
+        final JLabel w17Echo = lbl(" ");
+        final String defectTitle = AstMessages.get("demo.kpiboard.kpi-defect");
+        final AstButton rmKpiBtn = new AstButton(AstMessages.get("demo.w17.kpi.remove"), AstButton.Type.PRIMARY, false);
+        rmKpiBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                board.removeKpi(defectTitle);   // 首次点击移除；此后未命中 no-op（计数不动）
+                w17Echo.setText(AstMessages.getFmt("demo.w17.kpi.echo-remove",
+                        Integer.valueOf(board.getKpiCount())));
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.kpi.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { board.setLoading(true); } },
+                        new Runnable() { public void run() { board.setLoading(false); } });
+                w17Echo.setText(AstMessages.get("demo.w17.kpi.echo-loading"));
+            }
+        });
         fixed(board, 880, 480);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.kpiboard.section"),
@@ -786,7 +871,8 @@ public final class CompositePages {
                 row(null, lblWrap(AstMessages.get("demo.kpiboard.hint-badge"))),
                 row(null, lblWrap(AstMessages.get("demo.kpiboard.hint-live"))),
                 row(AstMessages.get("demo.common.ops"), refreshBtn, pushBtn, pushEcho,
-                        lbl(AstMessages.get("demo.kpiboard.live")), live)
+                        lbl(AstMessages.get("demo.kpiboard.live")), live),
+                row(AstMessages.get("demo.w17"), rmKpiBtn, loadStateBtn, w17Echo)
         ));
         return p;
     }
@@ -837,6 +923,16 @@ public final class CompositePages {
     /** KpiBoard 演示：扰动值三位小数收口（避免浮点长尾串进滚动终值）。 */
     private static double round3(double v) {
         return Math.round(v * 1000d) / 1000d;
+    }
+    /** W17 实景：各组件「加载态」手动脉冲共用节拍——进入后 900ms 自动退出（一次性
+     *  Timer 零常驻时钟；组件各自 setLoading(boolean) 统一模式即设即生效）。 */
+    private static void pulseLoading(final Runnable enter, final Runnable exit) {
+        enter.run();
+        javax.swing.Timer t = new javax.swing.Timer(900, new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { exit.run(); }
+        });
+        t.setRepeats(false);
+        t.start();
     }
     /**
      * 聚合组件页（AstMasterDetailView 主从视图，组合层 composite 包）：物料主数据 12 行——
@@ -927,6 +1023,84 @@ public final class CompositePages {
                 }
             }
         });
+        // ---- W17-T1 实景（一景一族新 API）：「选中回调」setOnSelectionChanged——用户点击/
+        //      键盘、程序 setSelectedRawRow（上方清除钮同样触发收 null）、数据重灌清选三路统一
+        //      覆盖，同值重选不重发；「行增量三件」addMasterRow/updateMasterRow/removeMasterRow
+        //      仅内存模式可用（loader 模式下 demo 先自查提示不触发 ISE）；updateMasterRow 选中
+        //      行时右侧详情立即联动重渲染；「加载态」setLoading 手动脉冲 0.9s 自动退出（loader
+        //      取数期组件自动进出——同一开关）；「刷新详情」refreshDetail 重置同值短路键重走
+        //      renderer（选中行号未变，不触发选择回调）
+        final JLabel w17Echo = lbl(AstMessages.get("demo.w17.mv.echo-init"));
+        view.setOnSelectionChanged(new Consumer<Object[]>() {
+            public void accept(Object[] v) {
+                w17Echo.setText(v == null
+                        ? AstMessages.get("demo.w17.mv.echo-cleared")
+                        : AstMessages.getFmt("demo.w17.mv.echo-sel", String.valueOf(v[0])));
+            }
+        });
+        final int[] added = {0};   // 净追加行数（内存模式视图行数 = rows.size() + added[0]）
+        final AstButton addRowBtn = new AstButton(AstMessages.get("demo.w17.mv.add"), AstButton.Type.PRIMARY, false);
+        addRowBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (loaderMode[0]) {
+                    w17Echo.setText(AstMessages.get("demo.w17.mv.echo-loader"));
+                    return;
+                }
+                added[0]++;
+                int i = added[0];
+                view.addMasterRow(new Object[]{String.format("M-%03d", 12 + i),
+                        mats[i % mats.length], types[i % types.length]});
+                w17Echo.setText(AstMessages.getFmt("demo.w17.mv.echo-added",
+                        String.format("M-%03d", 12 + i), Integer.valueOf(12 + added[0])));
+            }
+        });
+        final AstButton updBtn = new AstButton(AstMessages.get("demo.w17.mv.update"));
+        updBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int sel = view.getSelectedRawRow();
+                Object[] cur = view.getSelectedRowValues();
+                if (loaderMode[0] || sel < 0 || cur == null) {
+                    w17Echo.setText(AstMessages.get(loaderMode[0]
+                            ? "demo.w17.mv.echo-loader" : "demo.w17.mv.echo-no-sel"));
+                    return;
+                }
+                view.updateMasterRow(sel, new Object[]{cur[0], cur[1],
+                        types[(sel + 1) % types.length]});   // 类型位轮换一格——选中行详情即时重渲染
+                w17Echo.setText(AstMessages.getFmt("demo.w17.mv.echo-updated", String.valueOf(cur[0])));
+            }
+        });
+        final AstButton rmBtn = new AstButton(AstMessages.get("demo.w17.mv.remove"));
+        rmBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (loaderMode[0]) {
+                    w17Echo.setText(AstMessages.get("demo.w17.mv.echo-loader"));
+                    return;
+                }
+                if (added[0] <= 0) {
+                    w17Echo.setText(AstMessages.get("demo.w17.mv.echo-remove-base"));
+                    return;   // 预置 12 行不在本景删除范围（防把演示数据删空）
+                }
+                int last = 12 + added[0] - 1;
+                view.removeMasterRow(last);
+                added[0]--;
+                w17Echo.setText(AstMessages.getFmt("demo.w17.mv.echo-removed",
+                        Integer.valueOf(12 + added[0]), Integer.valueOf(12 + added[0])));
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.mv.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { view.setLoading(true); } },
+                        new Runnable() { public void run() { view.setLoading(false); } });
+            }
+        });
+        final AstButton refreshBtn = new AstButton(AstMessages.get("demo.w17.mv.refresh"));
+        refreshBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.refreshDetail();
+                w17Echo.setText(AstMessages.get("demo.w17.mv.echo-refreshed"));
+            }
+        });
         fixed(view, 880, 420);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.masterview.section"),
@@ -935,7 +1109,8 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.masterview.hint-renderer"))),
                 row(null, lbl(AstMessages.get("demo.masterview.hint-boundary"))),
                 row(null, lblWrap(AstMessages.get("demo.masterview.hint-loader"))),
-                row(AstMessages.get("demo.common.ops"), clearBtn, loadBtn, echo)
+                row(AstMessages.get("demo.common.ops"), clearBtn, loadBtn, echo),
+                row(AstMessages.get("demo.w17"), addRowBtn, updBtn, rmBtn, loadStateBtn, refreshBtn, w17Echo)
         ));
         return p;
     }
@@ -987,6 +1162,59 @@ public final class CompositePages {
                         : new SpcRule[]{SpcRule.R1, SpcRule.R2, SpcRule.R3, SpcRule.R4});
             }
         });
+        // ---- W17-T6 实景：「增量样本」appendSamples——逐值走底层 appendSample 单通道
+        //      （all-or-nothing 预校验；末点 10.25 超 USL 新增违规点，判异清单/能力面板联动）；
+        //      「规格限清除/重设」clearSpecLimits——立项 javadoc 明文留白即补（参考线随撤、
+        //      角标随隐、面板回未设置；未设时幂等）↔ setLslUsl 重设；「违规点击/模式回调」
+        //      setOnViolationClicked（判异清单行真实点击，(行号,违规下标) 快照）/
+        //      setOnModeChanged（分段与程序 setShowMr/setSubgroupSize 统一，仅实际变化触发）；
+        //      「透出」isShowMr/getSubgroupSize——页级读数与底层一致；「加载态」setLoading
+        //      手动脉冲（主图区骨架，分段/双面板不遮）
+        final JLabel w17Echo = lbl(" ");
+        page.setOnViolationClicked(new java.util.function.BiConsumer<Integer, Integer>() {
+            public void accept(Integer row, Integer idx) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.spc.echo-viol", row, idx));
+            }
+        });
+        page.setOnModeChanged(new java.util.function.IntConsumer() {
+            public void accept(int mode) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.spc.echo-mode",
+                        Integer.valueOf(mode), Boolean.valueOf(page.isShowMr()),
+                        Integer.valueOf(page.getSubgroupSize())));
+            }
+        });
+        final AstButton appendBtn = new AstButton(AstMessages.get("demo.w17.spc.append"), AstButton.Type.PRIMARY, false);
+        appendBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 5 点批：末点超 USL 10.2 → 新违规点（X̄-R 子组 n=5 下恰补一组满组）
+                page.appendSamples(new double[]{10.01, 10.02, 10.01, 10.03, 10.25});
+                w17Echo.setText(AstMessages.get("demo.w17.spc.echo-append"));
+            }
+        });
+        final AstButton specBtn = new AstButton(AstMessages.get("demo.w17.spc.clearspec"));
+        final boolean[] specOn = {true};
+        specBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                specOn[0] = !specOn[0];
+                if (specOn[0]) {
+                    page.setLslUsl(9.8, 10.2);   // 清后可重设（通道不受影响）
+                    w17Echo.setText(AstMessages.get("demo.w17.spc.echo-set"));
+                } else {
+                    page.clearSpecLimits();   // 未设规格限调用幂等
+                    w17Echo.setText(AstMessages.get("demo.w17.spc.echo-clear"));
+                }
+                specBtn.setText(AstMessages.get(specOn[0]
+                        ? "demo.w17.spc.clearspec" : "demo.w17.spc.setspec"));
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.spc.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { page.setLoading(true); } },
+                        new Runnable() { public void run() { page.setLoading(false); } });
+                w17Echo.setText(AstMessages.get("demo.w17.spc.echo-loading"));
+            }
+        });
         fixed(page, 880, 560);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.spcpage.section"),
@@ -997,7 +1225,8 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.spcpage.hint-labels"))),
                 row(AstMessages.get("demo.common.ops"),
                         lbl(AstMessages.get("demo.spcpage.sample-label")), sampleSeg,
-                        lbl(AstMessages.get("demo.spcpage.rules-label")), rulesSeg)
+                        lbl(AstMessages.get("demo.spcpage.rules-label")), rulesSeg),
+                row(AstMessages.get("demo.w17"), appendBtn, specBtn, loadStateBtn, w17Echo)
         ));
         return p;
     }
@@ -1166,6 +1395,101 @@ public final class CompositePages {
                         ? "demo.woreport.wo-set-btn" : "demo.woreport.wo-clear-btn"));
             }
         });
+        // ---- W17-T5 实景（一景一族新 API）：「账本删改」updateReport/removeReport——按
+        //      引用同一性定位（ReportEntry 不可变故 update 收 (target,updated) 引用对位），
+        //      未命中静默 no-op、汇总与今日表同步重算；「表单回填」setFormValues——值填充
+        //      ≠选项列表 setter（不动 setStations/setTeams 维护的 SELECT 选项集，null 保留
+        //      现值）；「只读」setReadOnly——提交/删改拒，addReport/setFormValues 预灌不拒；
+        //      「提交中」setSubmitting——按钮禁用防重（与未设工单/只读禁用并联调和）；
+        //      「异步报工」setOnReport——配置后提交走异步：校验通过收 (entry, finish)，
+        //      落列/拒绝由收尾消费者负责（重复调用忽略——首个结果生效；600ms 后首单落列
+        //      次单驳回对照）；两通道共存写死：异步配置期同步 ReportListener 挂起，null
+        //      清除后恢复
+        final JLabel w17Echo = lbl(" ");
+        final AstButton updBtn = new AstButton(AstMessages.get("demo.w17.wo.update"), AstButton.Type.PRIMARY, false);
+        updBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                java.util.List<AstWorkOrderReportPage.ReportEntry> snap = page.getReports();   // 同引用快照
+                if (snap.isEmpty()) {
+                    w17Echo.setText(AstMessages.get("demo.w17.wo.echo-remove-none"));
+                    return;
+                }
+                AstWorkOrderReportPage.ReportEntry first = snap.get(0);
+                page.updateReport(first, new AstWorkOrderReportPage.ReportEntry(
+                        first.getTime(), first.getStation(), first.getGood() + 10,
+                        first.getDefect(), first.getScrap(), first.getTeam()));
+                w17Echo.setText(AstMessages.getFmt("demo.w17.wo.echo-update",
+                        String.valueOf(first.getTime()), Integer.valueOf(page.getSummary().getTotal())));
+            }
+        });
+        final AstButton rmBtn = new AstButton(AstMessages.get("demo.w17.wo.remove"));
+        rmBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                java.util.List<AstWorkOrderReportPage.ReportEntry> snap = page.getReports();
+                if (snap.isEmpty()) {
+                    w17Echo.setText(AstMessages.get("demo.w17.wo.echo-remove-none"));
+                    return;
+                }
+                page.removeReport(snap.get(snap.size() - 1));
+                w17Echo.setText(AstMessages.getFmt("demo.w17.wo.echo-remove",
+                        Integer.valueOf(page.getEntryCount())));
+            }
+        });
+        final AstButton formBtn = new AstButton(AstMessages.get("demo.w17.wo.form"));
+        formBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // null = 保留现值；数值串不做域校验（提交时表单规则统一把关）
+                page.setFormValues("CNC-01", teamA, "120", "2", "0");
+                w17Echo.setText(AstMessages.get("demo.w17.wo.echo-form"));
+            }
+        });
+        final AstSwitch roSw = new AstSwitch();
+        roSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                page.setReadOnly(roSw.isSelected());
+                w17Echo.setText(AstMessages.get(roSw.isSelected()
+                        ? "demo.w17.wo.echo-ro-on" : "demo.w17.wo.echo-ro-off"));
+            }
+        });
+        final AstSwitch submittingSw = new AstSwitch();
+        submittingSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                page.setSubmitting(submittingSw.isSelected());   // 纯手动开关，需显式退出
+                w17Echo.setText(AstMessages.get(submittingSw.isSelected()
+                        ? "demo.w17.wo.echo-sub-on" : "demo.w17.wo.echo-sub-off"));
+            }
+        });
+        final AstSwitch asyncSw = new AstSwitch();
+        final int[] asyncSeq = {0};
+        asyncSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                if (!asyncSw.isSelected()) {
+                    page.setOnReport(null);   // 清除异步 → 同步通道恢复生效
+                    w17Echo.setText(AstMessages.get("demo.w17.wo.echo-async-off"));
+                    return;
+                }
+                page.setOnReport(new java.util.function.BiConsumer<
+                        AstWorkOrderReportPage.ReportEntry, java.util.function.Consumer<Boolean>>() {
+                    public void accept(final AstWorkOrderReportPage.ReportEntry entry,
+                            final java.util.function.Consumer<Boolean> finish) {
+                        final boolean ok = ++asyncSeq[0] % 2 == 1;   // 首单受理落列 / 次单驳回对照
+                        w17Echo.setText(AstMessages.getFmt(ok
+                                ? "demo.w17.wo.echo-async-accept" : "demo.w17.wo.echo-async-reject",
+                                entry.getTime()));
+                        javax.swing.Timer t = new javax.swing.Timer(600, new java.awt.event.ActionListener() {
+                            public void actionPerformed(java.awt.event.ActionEvent ev) {
+                                finish.accept(Boolean.valueOf(ok));   // 收尾可任意线程（内部 marshal 回 EDT）；重复调用忽略
+                                w17Echo.setText(AstMessages.getFmt("demo.w17.wo.echo-async-done",
+                                        entry.getTime(), Boolean.valueOf(ok)));
+                            }
+                        });
+                        t.setRepeats(false);
+                        t.start();
+                    }
+                });
+                w17Echo.setText(AstMessages.get("demo.w17.wo.echo-async-on"));
+            }
+        });
         fixed(page, 880, 660);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.woreport.section"),
@@ -1179,7 +1503,11 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.woreport.hint-unset"))),
                 row(AstMessages.get("demo.common.ops"), woToggle,
                         lbl(AstMessages.get("demo.woreport.echo-label")), echoEntry),
-                row(null, echoSum)
+                row(null, echoSum),
+                row(AstMessages.get("demo.w17"), updBtn, rmBtn, formBtn,
+                        lbl(AstMessages.get("demo.w17.wo.ro")), roSw, w17Echo),
+                row(AstMessages.get("demo.w17"), lbl(AstMessages.get("demo.w17.wo.submitting")), submittingSw,
+                        lbl(AstMessages.get("demo.w17.wo.async")), asyncSw)
         ));
         return p;
     }
@@ -1194,7 +1522,8 @@ public final class CompositePages {
      */
     private static JComponent demoBomExplorerView() {
         final AstBomExplorerView view = new AstBomExplorerView();
-        view.setBom(buildDemoBom());
+        final AstBomExplorerView.BomNode bomRoot = buildDemoBom();   // W17 实景持根引用（程序选中用）
+        view.setBom(bomRoot);
         view.expandAll();
         final AstButton expandBtn = new AstButton(AstMessages.get("demo.bom.expand-all"), AstButton.Type.PRIMARY, false);
         expandBtn.addActionListener(new java.awt.event.ActionListener() {
@@ -1225,6 +1554,32 @@ public final class CompositePages {
         reloadBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { view.setBom(buildDemoBom()); }
         });
+        // ---- W17-T6 实景：「选中回调」setOnSelect——点击/键盘、程序 select/selectByMaterial、
+        //      重灌与展开清选统一覆盖（清选收 null；同节点重选不重发）；「程序选中」select——
+        //      登记序定位+祖先链展开+滚动+回调（下方「重灌 BOM」后旧引用池外→no-op 静默，
+        //      正好演示守卫口径）；「按值定位」selectByMaterial——DFS 先序首个精确匹配
+        //      （区分大小写），重灌后仍可按物料号命中新树
+        final JLabel w17Echo = lbl(" ");
+        view.setOnSelect(new Consumer<AstBomExplorerView.BomNode>() {
+            public void accept(AstBomExplorerView.BomNode n) {
+                w17Echo.setText(n == null
+                        ? AstMessages.get("demo.w17.bom.echo-cleared")
+                        : AstMessages.getFmt("demo.w17.bom.echo-select", n.getMaterial()));
+            }
+        });
+        final AstButton selBtn = new AstButton(AstMessages.get("demo.w17.bom.select"), AstButton.Type.PRIMARY, false);
+        selBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.select(bomRoot.children().get(0));   // XF-300-A 半成品节点（原引用）
+                // 命中即回调（回显经 setOnSelect 通道）；池外未命中选中与回调均不变
+            }
+        });
+        final AstButton matBtn = new AstButton(AstMessages.get("demo.w17.bom.bymat"));
+        matBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.selectByMaterial("CL-35");   // 齿轮轴原料：物料号中性不翻译
+            }
+        });
         fixed(view, 880, 520);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.bom.section"),
@@ -1236,7 +1591,8 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.bom.hint-split"))),
                 row(null, lbl(AstMessages.get("demo.bom.hint-reload"))),
                 row(AstMessages.get("demo.common.ops"),
-                        expandBtn, collapseBtn, customBtn, reloadBtn, bomEcho)
+                        expandBtn, collapseBtn, customBtn, reloadBtn, bomEcho),
+                row(AstMessages.get("demo.w17"), selBtn, matBtn, w17Echo)
         ));
         return p;
     }
@@ -1301,6 +1657,61 @@ public final class CompositePages {
             }
         });
         traceEchoTimer.start();
+        // ---- W17-T5 实景：「程序选中/定位」setSelected（树内深度首个批号命中）/selectLot
+        //      （命中经 AstTree.scrollToNode 展开祖先链+滚动；未命中均静默 no-op）——选中
+        //      后上方 150ms 轮询回显同步更新；「清空」clearTrace——新开通道不走 setTrace(null)
+        //      IAE，树回占位、选择随根清空，时间线不受影响（重灌 setTrace 恢复）；「富时间线」
+        //      setTimelineItems——AstTimeline.Item 原样装载（类型/时间戳调用方携带，与文案
+        //      通道两通道混用互认）；「加载态」setLoading 手动脉冲（主区分栏整体骨架）
+        final JLabel w17Echo = lbl(" ");
+        final AstButton selBtn = new AstButton(AstMessages.get("demo.w17.trace.sel"), AstButton.Type.PRIMARY, false);
+        selBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.setSelected("RM-2610-012");   // null/空串 IAE；未命中静默 no-op
+                w17Echo.setText(AstMessages.get("demo.w17.trace.echo-sel"));
+            }
+        });
+        final AstButton locateBtn = new AstButton(AstMessages.get("demo.w17.trace.locate"));
+        locateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.selectLot("SF-2610-044");   // 展开 SF→FG 祖先链并滚动行可见
+                w17Echo.setText(AstMessages.get("demo.w17.trace.echo-locate"));
+            }
+        });
+        final AstButton clearBtn = new AstButton(AstMessages.get("demo.w17.trace.clear"));
+        final boolean[] cleared = {false};
+        clearBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                cleared[0] = !cleared[0];
+                if (cleared[0]) {
+                    view.clearTrace();   // 初态未设谱系调用幂等不炸
+                    w17Echo.setText(AstMessages.get("demo.w17.trace.echo-clear"));
+                } else {
+                    view.setTrace(buildDemoTrace());   // 清空后 setTrace 照常重建
+                    w17Echo.setText(AstMessages.get("demo.w17.trace.echo-restore"));
+                }
+                clearBtn.setText(AstMessages.get(cleared[0]
+                        ? "demo.w17.trace.restore" : "demo.w17.trace.clear"));
+            }
+        });
+        final AstButton richBtn = new AstButton(AstMessages.get("demo.w17.trace.rich"));
+        richBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.setTimelineItems(Arrays.asList(
+                        new AstTimeline.Item("09-26 09:12", AstMessages.get("demo.w17.trace.t1"), AstTimeline.Type.INFO),
+                        new AstTimeline.Item("09-28 14:30", AstMessages.get("demo.w17.trace.t2"), AstTimeline.Type.PRIMARY),
+                        new AstTimeline.Item("10-01 08:00", AstMessages.get("demo.w17.trace.t3"), AstTimeline.Type.SUCCESS)));
+                w17Echo.setText(AstMessages.get("demo.w17.trace.echo-rich"));
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.trace.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { view.setLoading(true); } },
+                        new Runnable() { public void run() { view.setLoading(false); } });
+                w17Echo.setText(AstMessages.get("demo.w17.trace.echo-loading"));
+            }
+        });
         fixed(view, 880, 560);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.trace.section"),
@@ -1311,7 +1722,8 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.trace.hint-weight"))),
                 row(null, lbl(AstMessages.get("demo.trace.hint-select"))),
                 row(AstMessages.get("demo.common.ops"),
-                        lbl(AstMessages.get("demo.trace.echo-label")), traceEcho)
+                        lbl(AstMessages.get("demo.trace.echo-label")), traceEcho),
+                row(AstMessages.get("demo.w17"), selBtn, locateBtn, clearBtn, richBtn, loadStateBtn, w17Echo)
         ));
         return p;
     }
@@ -1373,6 +1785,49 @@ public final class CompositePages {
                 shell.setCollapsed(!shell.isCollapsed());
             }
         });
+        // ---- W17-T4 实景：「动态页树」addPage/removePage——setNav 全量装配外的挂载/摘除
+        //      （父级按 id 现树定位；id 全树唯一校验，重复/未知 IAE——demo 先自查防炸）；
+        //      移除当前显示页退到父级页或首个含内容页；「页头操作区」setPageExtra——页标题
+        //      行右侧附加组件（重建后存活，null=清除）
+        final JLabel w17Echo = lbl(" ");
+        final boolean[] weekly = {false};
+        final AstButton addPageBtn = new AstButton(AstMessages.get("demo.w17.shell.add"), AstButton.Type.PRIMARY, false);
+        addPageBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (weekly[0]) {
+                    w17Echo.setText(AstMessages.get("demo.w17.shell.echo-dup"));
+                    return;   // 重复 id IAE 守卫前置自查
+                }
+                weekly[0] = true;
+                shell.addPage("prod", new AstShellPage.NavItem("prod.weekly",
+                        AstMessages.get("demo.w17.shell.page-title"), lbl(AstMessages.get("demo.w17.shell.page-content"))));
+                w17Echo.setText(AstMessages.get("demo.w17.shell.echo-add"));
+            }
+        });
+        final AstButton rmPageBtn = new AstButton(AstMessages.get("demo.w17.shell.remove"));
+        rmPageBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (!weekly[0]) {
+                    w17Echo.setText(AstMessages.get("demo.w17.shell.echo-remove-none"));
+                    return;   // 未知 id IAE 守卫前置自查
+                }
+                weekly[0] = false;
+                shell.removePage("prod.weekly");   // 摘节点及整个子树；当前页保持（非当前页不触发回调）
+                w17Echo.setText(AstMessages.get("demo.w17.shell.echo-remove"));
+            }
+        });
+        final AstButton extraBtn = new AstButton(AstMessages.get("demo.w17.shell.extra"));
+        final boolean[] extraOn = {false};
+        extraBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                extraOn[0] = !extraOn[0];
+                shell.setPageExtra("dash.overview", extraOn[0]
+                        ? new AstButton(AstMessages.get("demo.w17.shell.extra-btn"))
+                        : null);   // null = 清除附加区
+                w17Echo.setText(AstMessages.get(extraOn[0]
+                        ? "demo.w17.shell.echo-extra" : "demo.w17.shell.echo-extra-clear"));
+            }
+        });
         fixed(shell, 880, 560);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.shell.section"),
@@ -1381,7 +1836,8 @@ public final class CompositePages {
                 row(null, lbl(AstMessages.get("demo.shell.hint-collapse"))),
                 row(null, lbl(AstMessages.get("demo.shell.hint-userarea"))),
                 row(null, lblWrap(AstMessages.get("demo.shell.hint-echo"))),
-                row(AstMessages.get("demo.common.ops"), collapseBtn, pageEcho)
+                row(AstMessages.get("demo.common.ops"), collapseBtn, pageEcho),
+                row(AstMessages.get("demo.w17"), addPageBtn, rmPageBtn, extraBtn, w17Echo)
         ));
         return p;
     }
@@ -1553,6 +2009,49 @@ public final class CompositePages {
         list.setPageSize(3);
         list.setData(deviceRecordSpecs());
         final JLabel echo = lbl(AstMessages.getFmt("demo.record-list.checked-echo", 0));
+        // ---- W17-T4 实景：「点击/勾选回调」setOnRecordClick/setOnCheckedChanged——内部
+        //      MouseAdapter/ItemListener 转公开，负载为在档 RecordSpec 规范引用（程序
+        //      setRecordChecked/setAllChecked 与全选头联动逐行同样触发）；「增量增删」
+        //      addRecord/removeRecord——内存模式专用（loader 模式 ISE），removeRecord 按
+        //      引用同一性定位、未命中静默 no-op、跨页勾选集同步清出
+        final JLabel w17Echo = lbl(" ");
+        list.setOnRecordClick(new java.util.function.BiConsumer<AstRecordList.RecordSpec, java.awt.event.MouseEvent>() {
+            public void accept(AstRecordList.RecordSpec r, java.awt.event.MouseEvent e) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.record.echo-click", r.getTitle()));
+            }
+        });
+        list.setOnCheckedChanged(new java.util.function.BiConsumer<AstRecordList.RecordSpec, Boolean>() {
+            public void accept(AstRecordList.RecordSpec r, Boolean checked) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.record.echo-checked",
+                        r.getTitle(), checked));
+            }
+        });
+        final java.util.List<AstRecordList.RecordSpec> added = new ArrayList<AstRecordList.RecordSpec>();
+        final int[] recSeq = {1};
+        final AstButton addBtn = new AstButton(AstMessages.get("demo.w17.record.add"), AstButton.Type.PRIMARY, false);
+        addBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstRecordList.RecordSpec r = new AstRecordList.RecordSpec(
+                        AstMessages.getFmt("demo.w17.record.add-title", Integer.valueOf(recSeq[0]++)))
+                        .tag(AstMessages.get("demo.w17.record.add-tag"), AstTag.Type.SUCCESS)
+                        .description(AstMessages.get("demo.w17.record.add-desc"));
+                added.add(r);
+                list.addRecord(r);   // 内存模式：total 随视图重算、当前页重渲染
+                w17Echo.setText(AstMessages.getFmt("demo.w17.record.echo-add", r.getTitle()));
+            }
+        });
+        final AstButton rmBtn = new AstButton(AstMessages.get("demo.w17.record.remove"));
+        rmBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                if (added.isEmpty()) {
+                    w17Echo.setText(AstMessages.get("demo.w17.record.echo-remove-none"));
+                    return;
+                }
+                AstRecordList.RecordSpec r = added.remove(added.size() - 1);
+                list.removeRecord(r);   // 引用同一性定位（本景追加的原引用——恒命中）
+                w17Echo.setText(AstMessages.getFmt("demo.w17.record.echo-remove", r.getTitle()));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.record-list.section"),
                 row(null, lblWrap(AstMessages.get("demo.record-list.hint"))),
@@ -1567,7 +2066,8 @@ public final class CompositePages {
                             echo.setText(AstMessages.getFmt("demo.record-list.checked-echo",
                                     list.getCheckedRecords().size()));
                         } }),
-                        echo)
+                        echo),
+                row(AstMessages.get("demo.w17"), addBtn, rmBtn, w17Echo)
         ));
         return p;
     }
@@ -1576,11 +2076,13 @@ public final class CompositePages {
         p.add(caption(AstMessages.get("demo.checklistcard.section")));
         final AstChecklistCard card = new AstChecklistCard("CNC-01 班前点检 · 2026-10-10 早班");
         card.setInfo("立式加工中心 VMC-850", "CNC-01", "张三");
+        final AstChecklistCard.CheckItem iLubricate = new AstChecklistCard.CheckItem("导轨润滑").cycle("每周");
+        final AstChecklistCard.CheckItem iEstop = new AstChecklistCard.CheckItem("急停按钮").standard("按下复位有效").cycle("班前");
         card.setItems(
                 new AstChecklistCard.CheckItem("液压油位").standard("两刻度线之间").cycle("班前"),
                 new AstChecklistCard.CheckItem("气压").standard("0.5±0.05 MPa").cycle("班前"),
-                new AstChecklistCard.CheckItem("导轨润滑").cycle("每周"),
-                new AstChecklistCard.CheckItem("急停按钮").standard("按下复位有效").cycle("班前"));
+                iLubricate,
+                iEstop);
         // 实景：两项已点检正常、一项异常带备注、一项待检——提交钮因未检置灰
         card.okItem(0);
         card.abnormalItem(1);
@@ -1592,7 +2094,38 @@ public final class CompositePages {
                         r.name() + " · abnormal=" + abnormalIndexes);
             }
         });
+        // ---- W17-T3 实景：「判定回调」setOnItemChanged——程序 okItem/abnormalItem 与行内钮
+        //      点击同路统一覆盖，同值重判也通知；「回显」loadResults 按项目名恢复点检态
+        //      （未在档名跳过；submitted 拒、readOnly 不拒；状态恢复不触发判定回调）；
+        //      「只读」setReadOnly——判定/备注/提交全拒，比 submitted 更强（submitted 两态
+        //      均拒、setItems 重灌后仍持续）
+        final JLabel w17Echo = lbl(" ");
+        card.setOnItemChanged(new java.util.function.BiConsumer<AstChecklistCard.CheckItem, Boolean>() {
+            public void accept(AstChecklistCard.CheckItem it, Boolean ok) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.checklist.echo-judged",
+                        it.getName(), ok));
+            }
+        });
+        final AstButton loadBtn = new AstButton(AstMessages.get("demo.w17.checklist.load"), AstButton.Type.PRIMARY, false);
+        loadBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                java.util.Map<String, Boolean> m = new LinkedHashMap<String, Boolean>();
+                m.put(iLubricate.getName(), Boolean.TRUE);
+                m.put(iEstop.getName(), Boolean.FALSE);   // 急停复查异常——覆盖先前 ok
+                boolean ok = card.loadResults(m);
+                w17Echo.setText(AstMessages.getFmt("demo.w17.checklist.echo-load", Boolean.valueOf(ok)));
+            }
+        });
+        final AstSwitch ro = new AstSwitch();
+        ro.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                card.setReadOnly(ro.isSelected());
+                w17Echo.setText(AstMessages.get(ro.isSelected()
+                        ? "demo.w17.checklist.echo-ro-on" : "demo.w17.checklist.echo-ro-off"));
+            }
+        });
         p.add(row(null, fixed(card, 720, 320)));
+        p.add(row(AstMessages.get("demo.w17"), loadBtn, lbl(AstMessages.get("demo.w17.checklist.ro")), ro, w17Echo));
         p.add(row(null, lbl(AstMessages.get("demo.checklistcard.hint"))));
         return p;
     }
@@ -1629,8 +2162,78 @@ public final class CompositePages {
                         t1.getCode(), Integer.valueOf(next)));
             }
         });
+        // ---- W17-T5 实景：「点击回调」setOnToolClicked——整行可点（REPLACED 历史刀行也可
+        //      追溯）；「追加」addTool——尾部追加+统计头刷新（身份去重、只读态不拒——预灌口）；
+        //      「查刀」findTool——装配序首个命中，未命中 null；「换刀守卫」setReplaceGuard
+        //      ——replace 流转前收待流转刀具，false 阻断（readOnly 先拒、守卫仅在可写态被
+        //      咨询）；「只读」setReadOnly——composite 域统一模式本域首例（流转/用量拒，
+        //      setTools/addTool 预灌不拒）；「加载态」setLoading 手动脉冲（统计头不遮）
+        final JLabel w17Echo = lbl(" ");
+        view.setOnToolClicked(new java.util.function.BiConsumer<AstToolLifeView.ToolItem, java.awt.event.MouseEvent>() {
+            public void accept(AstToolLifeView.ToolItem tool, java.awt.event.MouseEvent e) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.tool.echo-click", tool.getCode()));
+            }
+        });
+        final int[] toolSeq = {5};
+        final AstButton addToolBtn = new AstButton(AstMessages.get("demo.w17.tool.add"), AstButton.Type.PRIMARY, false);
+        addToolBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstToolLifeView.ToolItem t = new AstToolLifeView.ToolItem(
+                        String.format("T%02d", toolSeq[0]++),
+                        AstMessages.get("demo.w17.tool.name"), 100, 800).station("CNC-04");
+                view.addTool(t);   // 已在面板内的实例静默丢弃（身份去重）——本景恒新实例
+                w17Echo.setText(AstMessages.getFmt("demo.w17.tool.echo-add",
+                        t.getCode(), Integer.valueOf(view.getToolCount())));
+            }
+        });
+        final AstButton findBtn = new AstButton(AstMessages.get("demo.w17.tool.find"));
+        findBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                AstToolLifeView.ToolItem f = view.findTool("T03");   // null IAE；未命中返回 null
+                w17Echo.setText(f == null
+                        ? AstMessages.get("demo.w17.tool.echo-find-none")
+                        : AstMessages.getFmt("demo.w17.tool.echo-find", f.getCode(), f.getStation()));
+            }
+        });
+        final AstSwitch guardSw = new AstSwitch();
+        guardSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                // 守卫：T03（铰刀·到期 100%）换刀需审批——false 阻断（状态/统计/回调均不动）
+                view.setReplaceGuard(guardSw.isSelected()
+                        ? new java.util.function.Predicate<AstToolLifeView.ToolItem>() {
+                            public boolean test(AstToolLifeView.ToolItem tool) {
+                                boolean allowed = !t3.getCode().equals(tool.getCode());
+                                if (!allowed) w17Echo.setText(AstMessages.getFmt(
+                                        "demo.w17.tool.echo-guard-block", tool.getCode()));
+                                return allowed;
+                            }
+                        }
+                        : null);   // null = 清除不拦截（守卫抛异常按拒处理留痕——demo 不触发）
+                w17Echo.setText(AstMessages.get(guardSw.isSelected()
+                        ? "demo.w17.tool.echo-guard-on" : "demo.w17.tool.echo-guard-off"));
+            }
+        });
+        final AstSwitch roSw = new AstSwitch();
+        roSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                view.setReadOnly(roSw.isSelected());
+                w17Echo.setText(AstMessages.get(roSw.isSelected()
+                        ? "demo.w17.tool.echo-ro-on" : "demo.w17.tool.echo-ro-off"));
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.tool.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { view.setLoading(true); } },
+                        new Runnable() { public void run() { view.setLoading(false); } });
+                w17Echo.setText(AstMessages.get("demo.w17.tool.echo-loading"));
+            }
+        });
         p.add(row(null, fixed(view, 760, 300)));
         p.add(row(AstMessages.get("demo.common.ops"), pushBtn, pushEcho));
+        p.add(row(AstMessages.get("demo.w17"), addToolBtn, findBtn,
+                lbl(AstMessages.get("demo.w17.tool.guard")), guardSw,
+                lbl(AstMessages.get("demo.w17.tool.ro")), roSw, loadStateBtn, w17Echo));
         p.add(row(null, lbl(AstMessages.get("demo.toollife.hint"))));
         return p;
     }
@@ -1677,8 +2280,37 @@ public final class CompositePages {
                         Integer.valueOf(board.getOrderCount())));
             }
         });
+        // ---- W17-T2 实景：「移除」removeOrder 按单号命中即移（行区全量重建+统计头刷新；
+        //      被移的恰是选中单时清选中）——自高向低找现存单号，板空后未命中 no-op 静默
+        //      （计数/选中/渲染均不动）；「加载态」setLoading 手动脉冲 0.9s——LIST 型骨架
+        //      只遮行区、统计头在卡外不被遮（遮卡不遮头）
+        final JLabel w17Echo = lbl(" ");
+        final AstButton removeBtn = new AstButton(AstMessages.get("demo.w17.sb.remove"), AstButton.Type.PRIMARY, false);
+        removeBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                for (int n = 99; n >= 1; n--) {
+                    String no = String.format("WO-2601-%03d", n);
+                    if (board.findOrder(no) != null) {   // 未命中返回 null（W11 读口）
+                        board.removeOrder(no);
+                        w17Echo.setText(AstMessages.getFmt("demo.w17.sb.echo-remove",
+                                no, Integer.valueOf(board.getOrderCount())));
+                        return;
+                    }
+                }
+                w17Echo.setText(AstMessages.get("demo.w17.sb.echo-empty"));   // 全空：未命中 no-op
+            }
+        });
+        final AstButton loadStateBtn = new AstButton(AstMessages.get("demo.w17.sb.loading"));
+        loadStateBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                pulseLoading(new Runnable() { public void run() { board.setLoading(true); } },
+                        new Runnable() { public void run() { board.setLoading(false); } });
+                w17Echo.setText(AstMessages.get("demo.w17.sb.echo-loading"));
+            }
+        });
         p.add(row(null, fixed(board, 880, 360)));
         p.add(row(AstMessages.get("demo.common.ops"), addBtn, addEcho));
+        p.add(row(AstMessages.get("demo.w17"), removeBtn, loadStateBtn, w17Echo));
         p.add(row(null, lbl(AstMessages.get("demo.scheduleboard.hint")), echo));
         return p;
     }
@@ -1700,10 +2332,58 @@ public final class CompositePages {
                                 + " · fail=" + failIndexes);
             }
         });
+        // ---- W17-T3 实景：「判定回调」setOnItemJudged（judge 落点：程序 pass/fail 与行内钮
+        //      同路；setResults 整态恢复不触发）；「整态灌入」setResults——判定态+让步+提交锁
+        //      三面一次落位（让步需有 FAIL、提交需全判——违者 IAE 整卡不动）；「撤销提交锁」
+        //      reopen——只撤锁不改数据（判定/让步保留，复检改判后再提交）；「只读」
+        //      setReadOnly——比 submitted 更强（reopen 不撤只读）；「改题」setTitle——补转发
+        //      ui/AstCard 运行时改题口
+        final JLabel w17Echo = lbl(" ");
+        card.setOnItemJudged(new java.util.function.BiConsumer<AstIqcCard.IqcItem, AstIqcCard.ItemResult>() {
+            public void accept(AstIqcCard.IqcItem it, AstIqcCard.ItemResult r) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.iqc.echo-judged", it.getName(), r.name()));
+            }
+        });
+        final AstButton fillBtn = new AstButton(AstMessages.get("demo.w17.iqc.fill"), AstButton.Type.PRIMARY, false);
+        fillBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 整态恢复：PASS/FAIL/UNTESTED + 让步开（有 FAIL 合法）+ 未提交——覆盖提交锁
+                card.setResults(new AstIqcCard.ItemResult[]{
+                        AstIqcCard.ItemResult.PASS, AstIqcCard.ItemResult.FAIL,
+                        AstIqcCard.ItemResult.UNTESTED}, true, false);
+                w17Echo.setText(AstMessages.get("demo.w17.iqc.echo-fill"));
+            }
+        });
+        final AstButton reopenBtn = new AstButton(AstMessages.get("demo.w17.iqc.reopen"));
+        reopenBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                boolean changed = card.reopen();   // 未提交态 no-op 返回 false
+                w17Echo.setText(AstMessages.getFmt("demo.w17.iqc.echo-reopen", Boolean.valueOf(changed)));
+            }
+        });
+        final AstButton titleBtn = new AstButton(AstMessages.get("demo.w17.iqc.title"));
+        final int[] titleSeq = {0};
+        titleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                titleSeq[0]++;
+                card.setTitle(AstMessages.getFmt("demo.iqc.title") + " #" + titleSeq[0]);   // null 归一空串
+                w17Echo.setText(AstMessages.getFmt("demo.w17.iqc.echo-title", Integer.valueOf(titleSeq[0])));
+            }
+        });
+        final AstSwitch ro = new AstSwitch();
+        ro.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                card.setReadOnly(ro.isSelected());
+                w17Echo.setText(AstMessages.get(ro.isSelected()
+                        ? "demo.w17.iqc.echo-ro-on" : "demo.w17.iqc.echo-ro-off"));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.iqc.section"),
                 row(null, lblWrap(AstMessages.get("demo.iqc.hint"))),
-                row(null, fixed(card, 560, 360))
+                row(null, fixed(card, 560, 360)),
+                row(AstMessages.get("demo.w17"), fillBtn, reopenBtn, titleBtn,
+                        lbl(AstMessages.get("demo.w17.iqc.ro")), ro, w17Echo)
         ));
         return p;
     }
@@ -1752,11 +2432,39 @@ public final class CompositePages {
                         Integer.valueOf(log.getEntryCount())));
             }
         });
+        // ---- W17-T6 实景：「班次当前用户」setCurrentUser——卡头标签即时反映 + 此后新入列
+        //      记录 from==null 时缺省填当前用户（显式 from(...) 优先不覆盖；既有记录不追溯
+        //      改写——上方「追加交接」恒显式 from，对照观察）；「待办增量」addTodo——setTodos
+        //      全量替换外（同实例重复 IAE 校验先行；程序灌入不触发 onTodoCompleted）
+        final JLabel w17Echo = lbl(" ");
+        final AstButton userBtn = new AstButton(AstMessages.get("demo.w17.handover.user"), AstButton.Type.PRIMARY, false);
+        userBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                log.setCurrentUser(AstMessages.get("demo.approval.actor-3"));   // null/空白 = 清除
+                log.addEntry(new AstHandoverLog.HandoverEntry(AstMessages.get("demo.handover.shift-3"))
+                        .toShift(AstMessages.get("demo.handover.shift-1"))
+                        .to(AstMessages.get("demo.approval.actor-1"))   // 不带 from——缺省源=当前用户
+                        .time("22:30").note(AstMessages.get("demo.w17.handover.n-user")));
+                w17Echo.setText(AstMessages.getFmt("demo.w17.handover.echo-user",
+                        log.getCurrentUser(), Integer.valueOf(log.getEntryCount())));
+            }
+        });
+        final int[] todoSeq = {1};
+        final AstButton todoBtn = new AstButton(AstMessages.get("demo.w17.handover.todo"));
+        todoBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                log.addTodo(new AstHandoverLog.TodoItem(AstMessages.getFmt(
+                        "demo.w17.handover.todo-item", Integer.valueOf(todoSeq[0]++))).carried(1));
+                w17Echo.setText(AstMessages.getFmt("demo.w17.handover.echo-todo",
+                        Integer.valueOf(log.getTodoCount())));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.handover.section"),
                 row(null, lblWrap(AstMessages.get("demo.handover.hint"))),
                 row(null, fixed(log, 640, 380)),
-                row(AstMessages.get("demo.common.ops"), addBtn, addEcho)
+                row(AstMessages.get("demo.common.ops"), addBtn, addEcho),
+                row(AstMessages.get("demo.w17"), userBtn, todoBtn, w17Echo)
         ));
         return p;
     }
@@ -1840,10 +2548,34 @@ public final class CompositePages {
                         AstMessages.getFmt("demo.approval.echo", comment));
             }
         });
+        // ---- W17-T3 实景：「追加记录」addRecord——时间线尾部追加并立即同步渲染（null IAE
+        //      与全量口同口径）；「预填意见」setComment——getComment 读口对称面，与用户键入
+        //      同路（后续同意/驳回按当前输入框值回调）
+        final JLabel w17Echo = lbl(" ");
+        final int[] recSeq = {1};
+        final AstButton addRecBtn = new AstButton(AstMessages.get("demo.w17.approval.add"), AstButton.Type.PRIMARY, false);
+        addRecBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                int n = recSeq[0]++;
+                view.addRecord(new AstApprovalView.ApprovalRecord(AstMessages.get("demo.approval.actor-2"))
+                        .action(n % 2 == 0 ? AstApprovalView.Action.SUBMITTED : AstApprovalView.Action.TRANSFERRED)
+                        .time(String.format("10-06 14:%02d", Math.min(n * 5, 59))));
+                w17Echo.setText(AstMessages.getFmt("demo.w17.approval.echo-add",
+                        Integer.valueOf(view.getRecordCount())));
+            }
+        });
+        final AstButton draftBtn = new AstButton(AstMessages.get("demo.w17.approval.draft"));
+        draftBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                view.setComment(AstMessages.get("demo.w17.approval.draft-text"));   // null 归一空串
+                w17Echo.setText(AstMessages.get("demo.w17.approval.echo-draft"));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.approval.section"),
                 row(null, lblWrap(AstMessages.get("demo.approval.hint"))),
-                row(null, fixed(view, 460, 420))
+                row(null, fixed(view, 460, 420)),
+                row(AstMessages.get("demo.w17"), addRecBtn, draftBtn, w17Echo)
         ));
         return p;
     }
@@ -1869,10 +2601,49 @@ public final class CompositePages {
                         AstMessages.getFmt("demo.desc-card.saved", newValues.size()));
             }
         });
+        // ---- W17-T3 实景：「编辑钮开关」setEditable(false) 隐藏卡头编辑钮（挡的是 UI 入口
+        //      钮，setEditing 程序状态通道仍可进编辑——语义分工写死）；「保存拦截」
+        //      setOnBeforeSave——表单结构校验通过后、值落 items 前触发，返回 false 阻止
+        //      （值不落、保持编辑态、SaveListener 不发）；demo 守卫=「位置」清空即拒
+        final String lblLoc = AstMessages.get("demo.desc-card.f-loc");
+        final JLabel w17Echo = lbl(" ");
+        final java.util.function.Predicate<Map<String, String>> guardPredicate =
+                new java.util.function.Predicate<Map<String, String>>() {
+                    public boolean test(Map<String, String> candidate) {
+                        String loc = candidate.get(lblLoc);
+                        if (loc == null || loc.trim().isEmpty()) {
+                            w17Echo.setText(AstMessages.get("demo.w17.desccard.echo-blocked"));
+                            return false;   // fail-closed：拒绝归业务自呈现（拒绝提示入回显）
+                        }
+                        return true;
+                    }
+                };
+        card.setOnBeforeSave(guardPredicate);
+        final AstSwitch btnSw = new AstSwitch();
+        btnSw.setSelected(true);
+        btnSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                card.setEditable(btnSw.isSelected());
+                w17Echo.setText(AstMessages.get(btnSw.isSelected()
+                        ? "demo.w17.desccard.echo-btn-on" : "demo.w17.desccard.echo-btn-off"));
+            }
+        });
+        final AstSwitch guardSw = new AstSwitch();
+        guardSw.setSelected(true);
+        guardSw.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent e) {
+                card.setOnBeforeSave(guardSw.isSelected() ? guardPredicate : null);   // null = 清除直通
+                w17Echo.setText(AstMessages.get(guardSw.isSelected()
+                        ? "demo.w17.desccard.echo-guard-on" : "demo.w17.desccard.echo-guard-off"));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.desc-card.section"),
                 row(null, lblWrap(AstMessages.get("demo.desc-card.hint"))),
-                row(null, fixed(card, 460, 300))
+                row(null, fixed(card, 460, 300)),
+                row(AstMessages.get("demo.w17"),
+                        lbl(AstMessages.get("demo.w17.desccard.btn")), btnSw,
+                        lbl(AstMessages.get("demo.w17.desccard.guard")), guardSw, w17Echo)
         ));
         return p;
     }
@@ -1899,6 +2670,28 @@ public final class CompositePages {
         tabbed.setTabContent(0, live);
         tabbed.setTabContent(1, row(null, lbl(AstMessages.get("demo.section-card.history-row"))));
 
+        // ---- W17-T4 实景：「页签回调」setOnTabChanged（AstTabs 三入口单点收口 (old,new)；
+        //      setTabs 装配初选为基线不触发）；「折叠回调」setOnCollapsedChanged（程序
+        //      setCollapsed 与折叠钮点击同路，仅实际翻转触发）；「改题」setTitle——补转发
+        //      ui/AstCard 运行时改题口（构造期空白题 IAE、运行时允许 null/空串）
+        final JLabel w17Echo = lbl(" ");
+        tabbed.setOnTabChanged(new java.util.function.BiConsumer<Integer, Integer>() {
+            public void accept(Integer oldIdx, Integer newIdx) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.section.echo-tab", oldIdx, newIdx));
+            }
+        });
+        stats.setOnCollapsedChanged(new Consumer<Boolean>() {
+            public void accept(Boolean collapsed) {
+                w17Echo.setText(AstMessages.getFmt("demo.w17.section.echo-collapse", collapsed));
+            }
+        });
+        final AstButton titleBtn = new AstButton(AstMessages.get("demo.w17.section.title"));
+        titleBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                tabbed.setTitle(AstMessages.get("demo.w17.section.new-title"));   // null 归一空串
+                w17Echo.setText(AstMessages.getFmt("demo.w17.section.echo-title", tabbed.getTitle()));
+            }
+        });
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.section-card.section"),
                 row(null, lblWrap(AstMessages.get("demo.section-card.hint"))),
@@ -1906,7 +2699,8 @@ public final class CompositePages {
                         fixed(tabbed, 360, 220),
                         trigger(AstMessages.get("demo.section-card.toggle-loading"), new Runnable() { public void run() {
                             tabbed.setLoading(!tabbed.isLoading());
-                        } }))
+                        } })),
+                row(AstMessages.get("demo.w17"), titleBtn, w17Echo)
         ));
         return p;
     }

@@ -94,3 +94,38 @@ RecordLoader 签名含 filterParams 第三参（`load(page, pageSize, filterPara
 ## 自检
 
 `java -ea -cp out org.swelement.composite.AstRecordList`——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/**跨页选择（集持久·翻页恢复·并集·关闭回落）/过滤参数直通与清空/内存谓词 total 重算**/双主题渲染烟雾。
+
+## 行点击/勾选回调与增量增删（W17-T4）
+
+`setOnRecordClick(BiConsumer<RecordSpec,MouseEvent>)` / `setOnCheckedChanged(BiConsumer
+<RecordSpec,Boolean>)`——内部行 MouseAdapter/ItemListener 既有形态转公开：整行可点（含
+自定义渲染器行），负载为**在档 RecordSpec 规范引用**（非拷贝；MouseEvent 为 Swing 派发
+对象不得复用改写）；勾选通道=AstCheckbox 状态实际变化（用户点击、程序
+`setRecordChecked`/`setAllChecked`、全选头联动与跨页恢复回填逐行触发）。`addRecord`
+/`removeRecord`——内存模式增量口（loader 模式与未初始化 IllegalStateException；remove 按
+**引用同一性**定位首个命中、未命中静默 no-op、跨页勾选集同步清出；页收缩回夹末页）。
+
+```java
+import org.swelement.composite.AstRecordList;
+import org.swelement.ui.AstTag;
+import java.util.ArrayList;
+import java.util.Arrays;
+
+final AstRecordList list = new AstRecordList();
+AstRecordList.RecordSpec cnc = new AstRecordList.RecordSpec("CNC-01")
+        .tag("运行中", AstTag.Type.SUCCESS);
+list.setData(new ArrayList<AstRecordList.RecordSpec>(Arrays.asList(cnc)));
+list.setOnRecordClick(new java.util.function.BiConsumer<AstRecordList.RecordSpec, java.awt.event.MouseEvent>() { public void accept(AstRecordList.RecordSpec r, java.awt.event.MouseEvent e) {
+    System.out.println(r.getTitle());   // 整行可点；事件对象不得复用改写
+} });
+list.setOnCheckedChanged(new java.util.function.BiConsumer<AstRecordList.RecordSpec, Boolean>() { public void accept(AstRecordList.RecordSpec r, Boolean checked) {
+    System.out.println(r.getTitle() + " -> " + checked);
+} });
+AstRecordList.RecordSpec agv = new AstRecordList.RecordSpec("AGV-02");
+list.addRecord(agv);
+int total = list.getPagination().getTotalCount();   // -> 2（total 随过滤视图重算）
+list.removeRecord(agv);   // 原引用命中 -> 1
+list.removeRecord(new AstRecordList.RecordSpec("AGV-02"));   // 等值新实例未命中 no-op（引用同一性）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstRecordList`

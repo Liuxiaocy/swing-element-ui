@@ -77,3 +77,33 @@ frame.setSize(1000, 640);
 
 自检：`java -ea -cp out org.swelement.composite.AstShellPage`
 （Showcase 演示：「聚合组件 → 工作台壳」，三组菜单树 + userArea + 折叠切换 + 页回显）
+
+## 动态页树与页头操作区（W17-T4）
+
+`addPage(String parentId,NavItem)`——nav 静态树外增量挂载：父级按 id 现树定位（含组节点与
+页节点；未知 IAE 附 id），id 全树唯一校验（重复 IAE），校验全过才落树（原子）；挂载后按现
+树重建菜单/图标列/页卡，**当前页保持**（仍树内则原位恢复且不触发页变化回调）。
+`removePage(String id)`——摘节点及其整个子树（页附加区注册项同步清出）；移除当前显示页
+**退到父级页或首页**（父级含内容则退父级页，父级为组节点或顶层 → 现树 DFS 首个含内容页；
+全树无页置 null；移除非当前页时当前页保持）。`setPageExtra(String id,JComponent)`——页头
+操作区写口（页标题行右侧业务自备组件；页卡装配时回挂、addPage/removePage 重建后存活；
+null=清除；组节点/未知 id IAE 附 id）。
+
+```java
+import org.swelement.composite.AstShellPage;
+import java.util.Arrays;
+import javax.swing.JLabel;
+
+AstShellPage shell = new AstShellPage();
+shell.setNav(Arrays.asList(
+        new AstShellPage.NavItem("prod", "生产", null)
+                .child(new AstShellPage.NavItem("prod.orders", "工单列表", new JLabel("工单页")))));
+shell.addPage("prod", new AstShellPage.NavItem("prod.weekly", "周报表", new JLabel("周报页")));
+shell.showPage("prod.weekly");
+String cur = shell.getCurrentPageId();   // -> "prod.weekly"
+shell.setPageExtra("prod.weekly", new javax.swing.JButton("导出"));   // 页头操作区（重建后存活）
+shell.removePage("prod.weekly");   // 摘除当前页：父级为组节点 -> 退 DFS 首个含内容页
+String fallback = shell.getCurrentPageId();   // -> "prod.orders"
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstShellPage`

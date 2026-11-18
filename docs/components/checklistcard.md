@@ -74,3 +74,41 @@ IqcCard 同口径）。
 - **无让步概念**（域差异申报——异常即报修）。
 
 自检：`java -ea -cp out org.swelement.composite.AstChecklistCard`
+
+## 判定回调/结果回显/只读模式（W17-T3）
+
+`setOnItemChanged(BiConsumer<CheckItem,Boolean>)`——判定变化公开回调（程序
+`okItem`/`abnormalItem` 与行内钮同路统一覆盖；同值重判也通知、越界拒绝不通知；
+`loadResults` 回显**不**触发）；负载为 (在档 CheckItem 规范引用, 勾选态)。
+`loadResults(Map<String,Boolean>)`——按项目名回显历史点检态：未在档名/值 null 跳过、部分
+命中合法；**submitted 拒（返回 false）、readOnly 不拒**（预灌通道）；状态恢复非判定动作。
+`setReadOnly(boolean)`——统一只读模式：判定/备注/提交全拒；**比 submitted 更强**——
+submitted 两态均拒，`setItems` 重灌复位 submitted=false 后仍持续，恢复需显式
+`setReadOnly(false)`；幂等。
+
+```java
+import org.swelement.composite.AstChecklistCard;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+final AstChecklistCard card = new AstChecklistCard("CNC-01 班前点检");
+final AstChecklistCard.CheckItem lub = new AstChecklistCard.CheckItem("导轨润滑").cycle("每周");
+card.setItems(new AstChecklistCard.CheckItem("液压油位"), lub);
+final int[] judged = {0};
+card.setOnItemChanged(new java.util.function.BiConsumer<AstChecklistCard.CheckItem, Boolean>() { public void accept(AstChecklistCard.CheckItem it, Boolean ok) {
+    judged[0]++;   // 判定动作语义（同值重判也通知）；loadResults 回显不触发
+} });
+Map<String, Boolean> m = new LinkedHashMap<String, Boolean>();
+m.put("导轨润滑", Boolean.TRUE);    // 未在档名跳过、部分命中合法
+m.put("不在档项", Boolean.FALSE);
+boolean ok = card.loadResults(m);   // -> true（readOnly 不拒——预灌通道；judged 不增）
+card.okItem(0);                     // judged[0]==1（程序与行内钮同路）
+card.setReadOnly(true);
+card.okItem(0);                     // -> false（判定写路全拒）
+card.setItems(new AstChecklistCard.CheckItem("液压油位"), lub);   // 重灌复位 submitted
+card.okItem(0);                     // -> false（readOnly 重灌后仍持续）
+card.setReadOnly(false);
+card.okItem(0);                     // -> true（恢复可写；judged[0]==2）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstChecklistCard`

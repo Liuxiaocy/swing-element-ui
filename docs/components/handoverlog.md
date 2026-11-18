@@ -63,3 +63,34 @@ log.addEntry(new AstHandoverLog.HandoverEntry("夜班 C")
         .toShift("早班 A").from("王五").to("张三").time("22:00")
         .note("夜班巡检 2 次"));   // 入列滚动到底；onConfirmed 不触发
 ```
+
+## 班次当前用户与待办增量（W17-T6）
+
+`setCurrentUser(String)`——班次级口：①卡头标签即时反映（null/空白=清除并撤标签）；②此后
+**新入列**记录的交班人缺省源——仅对入列时 `from == null` 的新 entry 缺省填当前用户（显式
+`from(...)` 优先不覆盖），**既有 entry 不追溯改写**，setEntries/addEntry 两入口统一缺省。
+`addTodo(TodoItem)`——setTodos 全量替换外的增量口（null / 与池内同实例重复 IAE——校验先行
+不动既有池；程序灌入不触发 onTodoCompleted）。
+
+```java
+import org.swelement.composite.AstHandoverLog;
+
+AstHandoverLog log = new AstHandoverLog("交接班日志");
+log.setTodos(new AstHandoverLog.TodoItem("巡检线路"), new AstHandoverLog.TodoItem("备件清点"));
+log.addTodo(new AstHandoverLog.TodoItem("备品领用").carried(1));
+int n = log.getTodoCount();   // -> 3
+log.setCurrentUser("王五");
+String u = log.getCurrentUser();   // -> "王五"
+AstHandoverLog.HandoverEntry e = new AstHandoverLog.HandoverEntry("中班")
+        .toShift("夜班").time("14:00");
+log.addEntry(e);            // 不带 from 入列
+String f = e.getFrom();     // -> "王五"（from==null 缺省源=当前用户）
+AstHandoverLog.HandoverEntry e2 = new AstHandoverLog.HandoverEntry("夜班")
+        .from("李四").toShift("早班").time("22:00");
+log.addEntry(e2);
+String f2 = e2.getFrom();   // -> "李四"（显式 from 优先不覆盖）
+log.setCurrentUser(null);
+String cleared = log.getCurrentUser();   // -> null（清除；既有记录不追溯改写）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstHandoverLog`

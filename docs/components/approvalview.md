@@ -60,3 +60,26 @@ int n = view.getRecords().size();   // → 2（防御性快照；清外部副本
 ## 自检
 
 `java -ea -cp out org.swelement.composite.AstApprovalView`——构造/ApprovalRecord IAE 与 null 归一/时间线装配/状态徽标三态与操作区显隐矩阵/驳回门禁（空意见红字不回调 → 填意见回调 → 关必填直通）/同意带意见回调/getComment 直取/业务置状态后操作区隐藏/双主题渲染烟雾。
+
+## 记录增量与意见写口（W17-T3）
+
+`addRecord(ApprovalRecord)`——`setRecords` 全量替换外的**末尾追加**，时间线立即同步渲染
+（null IAE 与全量口同口径）。`setComment(String)`——`getComment()` 读口对称面：预填默认
+意见/回显草稿（与用户键入同路，后续同意/驳回按当前输入框值回调；null 归一空串）。
+
+```java
+import org.swelement.composite.AstApprovalView;
+import org.swelement.composite.AstApprovalView.Action;
+
+AstApprovalView view = new AstApprovalView("WO-2211 报工审批");
+view.setRecords(new AstApprovalView.ApprovalRecord("张三"));
+view.addRecord(new AstApprovalView.ApprovalRecord("李四")
+        .action(Action.TRANSFERRED).time("10-06 13:05"));
+int n = view.getRecordCount();   // -> 2（时间线同步渲染）
+view.setComment("请核对工时与数量后通过");
+String draft = view.getComment();   // -> 预填草稿（后续同意/驳回按当前输入框值回调）
+view.setComment(null);
+String cleared = view.getComment(); // -> ""（null 归一空串）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstApprovalView`

@@ -106,3 +106,44 @@ master 侧程序选择两入口（`setSelectedRawRow` / `setMasterData`）在事
 
 自检：`java -ea -cp out org.swelement.composite.AstMasterDetailView`
 （Showcase 演示：「聚合组件 → 主从视图」，物料 12 行 + 描述列表联动 + 清除选择）
+
+## 选中回调与行增量（W17-T1）
+
+`setOnSelectionChanged(Consumer<Object[]> cb)`——master 选中行变化公开回调：用户点击/键盘、
+程序 `setSelectedRawRow`、数据重灌/增删行清选三路统一覆盖；**同值重选不重发**（水位去重），
+负载为选中行值数组**防御性快照**，清选（-1）收 `null`；`refreshDetail()` 强制重渲染与未选中
+行的 `updateMasterRow` 均不触发本回调；null 清除。
+
+行增量三件（**仅内存模式**——loader 模式抛 IllegalStateException）：`addMasterRow`
+（末尾追加，元素非 null 增量口径，追加触发清选）/ `updateMasterRow`（原位更新、选择保留，
+选中行详情即时重渲染）/ `removeMasterRow`（越界静默 no-op，删行清选）。`setLoading(boolean)`
+统一加载态（主区 TABLE 骨架，loader 取数期自动进出）；`refreshDetail()` 公开化强制刷新通道
+（重置同值短路键重走 renderer）。
+
+```java
+import org.swelement.composite.AstMasterDetailView;
+import org.swelement.ui.AstTableColumn;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+AstMasterDetailView view = new AstMasterDetailView();
+view.setMasterColumns(new AstTableColumn("编码", 110), new AstTableColumn("名称", 180));
+List<Object[]> rows = new ArrayList<Object[]>();
+rows.add(new Object[]{"M-001", "铝锭"});
+rows.add(new Object[]{"M-002", "轴承钢"});
+view.setMasterData(rows);
+final List<Object[]> hits = new ArrayList<Object[]>();
+view.setOnSelectionChanged(new Consumer<Object[]>() { public void accept(Object[] v) {
+    hits.add(v == null ? null : v.clone());   // 防御性快照；清选收 null
+} });
+view.setSelectedRawRow(1);   // 程序选中同样触发 -> hits[0]=[M-002, 轴承钢]
+view.addMasterRow(new Object[]{"M-003", "密封垫"});   // 追加触发清选 -> 回调收 null
+view.updateMasterRow(0, new Object[]{"M-001", "铝合金锭"});   // 原位更新（选择回调不发）
+view.removeMasterRow(9);   // 越界静默 no-op
+view.setLoading(true);     // 主区骨架（loader 取数期自动进出——同一开关）
+view.setLoading(false);
+view.refreshDetail();      // 强制重走 renderer（不触发选择回调）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstMasterDetailView`

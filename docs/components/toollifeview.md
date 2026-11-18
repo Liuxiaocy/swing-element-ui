@@ -79,3 +79,41 @@ view.setTools(t1);
 view.updateUsage(t1, 475);       // 460 → 475（92% → 95%，状态随寿命比重新派生）
 // view.updateUsage(t1, 400);    // 倒退 → IAE（防倒退口径）
 ```
+
+## 增量/查刀/点击/换刀守卫/只读/加载态（W17-T5）
+
+`addTool(ToolItem)`——尾部追加 + 统计头刷新（**身份去重**：已在面板内的实例静默丢弃；
+只读态不拒——预灌口）。`findTool(String)`——按编号查刀（装配序首个命中原引用；未命中
+null；null IAE）。`setOnToolClicked(BiConsumer<ToolItem,MouseEvent>)`——整行点击回调
+（REPLACED 历史刀行亦可追溯；事件对象不得复用改写）。`setReplaceGuard(Predicate<ToolItem>)`——
+replace 前置守卫：false 阻断（状态/统计/回调均不动），守卫抛异常按拒处理（fail-closed）；
+**readOnly 先拒，守卫仅在可写态被咨询**。`setReadOnly(boolean)`——**composite 域统一模式
+首例**（ui 域 AstRate 拒改语义同源）：流转/用量拒，`setTools`/`addTool` 预灌不拒；与
+「REPLACED 终态不可变」并存；重灌后仍持续。`setLoading(boolean)`——统一加载态（行区 LIST
+骨架，统计头不遮；纯手动开关）。
+
+```java
+import org.swelement.composite.AstToolLifeView;
+
+final AstToolLifeView view = new AstToolLifeView("一号车间 · 刀具寿命");
+final AstToolLifeView.ToolItem t03 = new AstToolLifeView.ToolItem("T03", "铰刀", 300, 300).station("CNC-01");
+view.setTools(new AstToolLifeView.ToolItem("T01", "立铣刀", 460, 500).station("CNC-01"), t03);
+view.addTool(new AstToolLifeView.ToolItem("T04", "面铣刀", 100, 800).station("CNC-04"));
+int n = view.getToolCount();   // -> 3
+view.addTool(t03);             // 同实例已在面板 -> 静默丢弃（仍 3）
+AstToolLifeView.ToolItem f = view.findTool("T03");   // -> t03 原引用；findTool("T09") -> null
+view.setOnToolClicked(new java.util.function.BiConsumer<AstToolLifeView.ToolItem, java.awt.event.MouseEvent>() { public void accept(AstToolLifeView.ToolItem t, java.awt.event.MouseEvent e) {
+    System.out.println(t.getCode());   // REPLACED 历史刀行同样可点（追溯）
+} });
+view.setReplaceGuard(new java.util.function.Predicate<AstToolLifeView.ToolItem>() { public boolean test(AstToolLifeView.ToolItem t) {
+    return !"T03".equals(t.getCode());   // T03 换刀需审批
+} });
+view.replace(t03);   // -> false（守卫阻断：状态/统计/回调均不动）
+view.setReadOnly(true);
+view.updateUsage(t03, 320);   // -> false（只读拒用量更新；流转 replace 同拒）
+view.addTool(new AstToolLifeView.ToolItem("T05", "镗刀", 10, 900));   // 预灌不拒 -> 4 刀
+view.setLoading(true);
+view.setLoading(false);
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstToolLifeView`

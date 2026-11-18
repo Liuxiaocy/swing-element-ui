@@ -2130,7 +2130,24 @@ int n = view.getRecords().size();   // → 2（防御性快照；清外部副本
 <li>时间为字符串口径（不解析/排序）；无转交按钮（TRANSFERRED 仅历史枚举）；无会签/多级编排。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstApprovalView</code>——构造/ApprovalRecord IAE 与 null 归一/时间线装配/状态徽标三态与操作区显隐矩阵/驳回门禁（空意见红字不回调 → 填意见回调 → 关必填直通）/同意带意见回调/getComment 直取/业务置状态后操作区隐藏/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstApprovalView</code>——构造/ApprovalRecord IAE 与 null 归一/时间线装配/状态徽标三态与操作区显隐矩阵/驳回门禁（空意见红字不回调 → 填意见回调 → 关必填直通）/同意带意见回调/getComment 直取/业务置状态后操作区隐藏/双主题渲染烟雾。</p>
+<h2>记录增量与意见写口（W17-T3）</h2>
+<p><code>addRecord(ApprovalRecord)</code>——<code>setRecords</code> 全量替换外的<strong>末尾追加</strong>，时间线立即同步渲染</p>
+<p>（null IAE 与全量口同口径）。<code>setComment(String)</code>——<code>getComment()</code> 读口对称面：预填默认</p>
+<p>意见/回显草稿（与用户键入同路，后续同意/驳回按当前输入框值回调；null 归一空串）。</p>
+<pre><code>import org.swelement.composite.AstApprovalView;
+import org.swelement.composite.AstApprovalView.Action;
+
+AstApprovalView view = new AstApprovalView("WO-2211 报工审批");
+view.setRecords(new AstApprovalView.ApprovalRecord("张三"));
+view.addRecord(new AstApprovalView.ApprovalRecord("李四")
+        .action(Action.TRANSFERRED).time("10-06 13:05"));
+int n = view.getRecordCount();   // -&gt; 2（时间线同步渲染）
+view.setComment("请核对工时与数量后通过");
+String draft = view.getComment();   // -&gt; 预填草稿（后续同意/驳回按当前输入框值回调）
+view.setComment(null);
+String cleared = view.getComment(); // -&gt; ""（null 归一空串）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstApprovalView</code></p></div>
 <div class="page" id="page_components_astcontextmenu"><h1>ContextMenu 右键菜单</h1>
 <p>Element 风格的右键菜单（P1-C④）：自绘条目 / 分隔线 / 禁用项 / 危险项，弹层由库内 AnimatedPopup 承载（阴影、贴边、宿主移动/滚动联动关闭免费），供批次表等业务面挂右键操作。</p>
 <h2>基本用法</h2>
@@ -2842,7 +2859,31 @@ AstBomExplorerView.BomNode sel = view.getSelected();  // 树行选择 → 节点
 <p>  自动刷新）；物料号 / 单位为业务数据不翻译。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstBomExplorerView</code></p>
 <p>（Showcase 演示：「聚合组件 → BOM 浏览器」，三层 7 节点 + 展开收起 + 自定义</p>
-<p>renderer + 重灌 BOM）</p></div>
+<p>renderer + 重灌 BOM）</p>
+<h2>选中回调与程序定位（W17-T6）</h2>
+<p><code>setOnSelect(Consumer&lt;BomNode&gt;)</code>——树选中变化公开回调：点击/键盘、程序 <code>select</code>/</p>
+<p><code>selectByMaterial</code>、<code>setBom</code> 重灌与展开清选统一覆盖（清选收 null；<strong>同节点重选不重发</strong></p>
+<p>水位去重；程序选中定位期的展开清选不产生瞬时 null——select 收口为恰一次目标节点通知）。</p>
+<p><code>select(BomNode)</code>——登记序定位 + 逐层展开祖先链 + 选中 + best-effort 滚动（null/池外</p>
+<p>未命中静默 no-op——选中与回调均不变）。<code>selectByMaterial(String)</code>——按值查找形态（DFS</p>
+<p>先序<strong>首个</strong>物料号精确匹配、区分大小写；未命中静默 no-op）。</p>
+<pre><code>import org.swelement.composite.AstBomExplorerView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+AstBomExplorerView view = new AstBomExplorerView();
+AstBomExplorerView.BomNode root = new AstBomExplorerView.BomNode("XF-300", "变速箱总成", 1, "台")
+        .child(new AstBomExplorerView.BomNode("XF-300-A", "上壳体总成", 1, "件"));
+view.setBom(root);
+final List&lt;AstBomExplorerView.BomNode&gt; hits = new ArrayList&lt;AstBomExplorerView.BomNode&gt;();
+view.setOnSelect(new Consumer&lt;AstBomExplorerView.BomNode&gt;() { public void accept(AstBomExplorerView.BomNode n) {
+    hits.add(n);   // 程序选中同样触发；清选收 null；同节点重选不重发
+} });
+view.select(root.children().get(0));   // -&gt; 选中 XF-300-A + 回调恰 1 次（原引用）
+view.selectByMaterial("XF-300-A");     // 按物料号定位（DFS 首个精确匹配）
+view.selectByMaterial("NOPE");         // 未命中静默 no-op（选中与回调均不变）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstBomExplorerView</code></p></div>
 <div class="page" id="page_components_boxplotchart"><h1>BoxPlotChart 箱线图</h1>
 <p>每类目一箱的五数统计图：须线 1px（端帽 4px）+ 箱体（Q1~Q3 系列色 alpha 0.15 填充 +</p>
 <p>2px 描边）+ 中位线 2.5px + 异常点（r=3 空心圆）；箱宽 = 类目带宽 × 0.5，值域 =</p>
@@ -4072,6 +4113,38 @@ card.submit();              // 全点检才成功；成功后锁定</code></pre>
 <li><strong>提交无二次确认</strong>（业务可自加 AstMessageBox.confirm）；</li>
 <li><strong>无让步概念</strong>（域差异申报——异常即报修）。</li>
 </ul>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstChecklistCard</code></p>
+<h2>判定回调/结果回显/只读模式（W17-T3）</h2>
+<p><code>setOnItemChanged(BiConsumer&lt;CheckItem,Boolean&gt;)</code>——判定变化公开回调（程序</p>
+<p><code>okItem</code>/<code>abnormalItem</code> 与行内钮同路统一覆盖；同值重判也通知、越界拒绝不通知；</p>
+<p><code>loadResults</code> 回显<strong>不</strong>触发）；负载为 (在档 CheckItem 规范引用, 勾选态)。</p>
+<p><code>loadResults(Map&lt;String,Boolean&gt;)</code>——按项目名回显历史点检态：未在档名/值 null 跳过、部分</p>
+<p>命中合法；<strong>submitted 拒（返回 false）、readOnly 不拒</strong>（预灌通道）；状态恢复非判定动作。</p>
+<p><code>setReadOnly(boolean)</code>——统一只读模式：判定/备注/提交全拒；<strong>比 submitted 更强</strong>——</p>
+<p>submitted 两态均拒，<code>setItems</code> 重灌复位 submitted=false 后仍持续，恢复需显式</p>
+<p><code>setReadOnly(false)</code>；幂等。</p>
+<pre><code>import org.swelement.composite.AstChecklistCard;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+final AstChecklistCard card = new AstChecklistCard("CNC-01 班前点检");
+final AstChecklistCard.CheckItem lub = new AstChecklistCard.CheckItem("导轨润滑").cycle("每周");
+card.setItems(new AstChecklistCard.CheckItem("液压油位"), lub);
+final int[] judged = {0};
+card.setOnItemChanged(new java.util.function.BiConsumer&lt;AstChecklistCard.CheckItem, Boolean&gt;() { public void accept(AstChecklistCard.CheckItem it, Boolean ok) {
+    judged[0]++;   // 判定动作语义（同值重判也通知）；loadResults 回显不触发
+} });
+Map&lt;String, Boolean&gt; m = new LinkedHashMap&lt;String, Boolean&gt;();
+m.put("导轨润滑", Boolean.TRUE);    // 未在档名跳过、部分命中合法
+m.put("不在档项", Boolean.FALSE);
+boolean ok = card.loadResults(m);   // -&gt; true（readOnly 不拒——预灌通道；judged 不增）
+card.okItem(0);                     // judged[0]==1（程序与行内钮同路）
+card.setReadOnly(true);
+card.okItem(0);                     // -&gt; false（判定写路全拒）
+card.setItems(new AstChecklistCard.CheckItem("液压油位"), lub);   // 重灌复位 submitted
+card.okItem(0);                     // -&gt; false（readOnly 重灌后仍持续）
+card.setReadOnly(false);
+card.okItem(0);                     // -&gt; true（恢复可写；judged[0]==2）</code></pre>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstChecklistCard</code></p></div>
 <div class="page" id="page_components_circularprogress"><h1>CircularProgress 环形进度</h1>
 <p>环形进度指示：确定态按 0~100 顺时针生长弧段，不确定态循环旋转。</p>
@@ -5057,7 +5130,66 @@ AstFilterBar bar = new AstFilterBar(
         new AstFilterBar.FilterFieldSpec("类型", AstFilterBar.FilterFieldSpec.Type.SELECT)
                 .options(Arrays.asList("原料", "标准件", "辅材")));
 bar.setOptions("类型", Arrays.asList("标准件", "备件"));
-// 当前值「原料」不在新集 → 回落首项「标准件」+ onParamsChanged 恰一次</code></pre></div>
+// 当前值「原料」不在新集 → 回落首项「标准件」+ onParamsChanged 恰一次</code></pre>
+<h2>筛选回填/行级操作/装载回调（W17-T2）</h2>
+<ul>
+<li><code>setFilterValues(Map&lt;String,Object&gt;)</code>——程序化回填筛选值并<strong>走与查询按钮同一链路</strong>（参数</li>
+</ul>
+<p>  快照 → 页号回 1 → 双模式重载）；未命中标签静默 no-op、缺席字段保持原值；DATE 字段收</p>
+<p>  <code>LocalDate</code> 或 <code>yyyy-MM-dd</code> 串（其余类型 IAE）；未配筛选通道 IllegalStateException。</p>
+<ul>
+<li><code>resetFilter()</code>——全字段回规格默认并经 FilterBar reset → onQuery 同语义联动。</li>
+<li><code>getFilterBar()</code>——声明式筛选条读回（本版由包私有测试钩子转正，<strong>同一字段同源实例</strong>，</li>
+</ul>
+<p>  未配返回 null）；字段值回填优先 <code>setFilterValues</code>（自带查询链路）。</p>
+<ul>
+<li><code>setOnLoaded(Runnable)</code> / <code>setOnLoadError(Consumer&lt;Throwable&gt;)</code>——loader 异步装载成功/</li>
+</ul>
+<p>  失败公开回调：<strong>仅异步装载触发</strong>（内存切片同步落表不触发；总数收缩回夹路径不触发）；失败</p>
+<p>  收原 Throwable（load 返回 null 按异常路径收 IllegalStateException）；Notification 呈现</p>
+<p>  照旧并行（旁路监听不替代呈现）。</p>
+<ul>
+<li><code>setLoading(boolean)</code>——统一加载态首落本件（table 槽 CONTENT ↔ LOADING 骨架遮罩；</li>
+</ul>
+<p>  loader 取数期自动进出，setData/setColumns 重灌兜底退出）。</p>
+<ul>
+<li><code>setRowActions(List&lt;String&gt;, BiConsumer&lt;Integer,String&gt;)</code>——行级操作扩展：每行行尾操作钮</li>
+</ul>
+<p>  （内层表子件覆盖层，钮区消费点击、其余区域穿透——行选择/双击编辑不受遮罩），回调收</p>
+<p>  <strong>数据视图行号</strong>（所见即所点：排序/漏斗/翻页下钮位恒随行重排）；与工具栏 CRUD 三通道</p>
+<p>  <strong>正交并存</strong>；再次调用整体替换；labels 非空且互不重复。</p>
+<pre><code>import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstFilterBar;
+import org.swelement.ui.AstTableColumn;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final AstCrudPage page = new AstCrudPage()
+        .setColumns(new AstTableColumn("编码", 120), new AstTableColumn("名称", 180));
+page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
+List&lt;Object[]&gt; data = new ArrayList&lt;Object[]&gt;();
+data.add(new Object[]{"M-001", "铝锭"});
+page.setData(data);
+Map&lt;String, Object&gt; v = new LinkedHashMap&lt;String, Object&gt;();
+v.put("名称", "轴承");
+page.setFilterValues(v);                            // 走查询链路：页号回 1 + 重载
+Object got = page.getFilterBar().collectParams().get("名称");   // -&gt; "轴承"
+page.resetFilter();                                 // 全字段回规格默认（FilterBar reset 同语义）
+Object back = page.getFilterBar().collectParams().get("名称");  // -&gt; null（默认空）
+page.setRowActions(java.util.Arrays.asList("详情"), new java.util.function.BiConsumer&lt;Integer, String&gt;() { public void accept(Integer row, String label) {
+    System.out.println(row + " -&gt; " + label);       // 数据视图行号（所见即所点）
+} });
+page.setOnLoaded(new Runnable() { public void run() {
+    System.out.println("loaded");                   // 仅 loader 异步装载成功触发
+} });
+page.setOnLoadError(new java.util.function.Consumer&lt;Throwable&gt;() { public void accept(Throwable t) {
+    System.out.println(t.getMessage());             // 收原 Throwable；Notification 照旧并行
+} });
+page.setLoading(true);   // table 槽骨架遮罩（loader 取数期自动进出——同一开关）
+page.setLoading(false);</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstCrudPage</code></p></div>
 <div class="page" id="page_components_datepicker"><h1>DatePicker 日期选择器</h1>
 <p>当用户需要输入日期时使用，点击触发框弹出日历卡片，支持月份切换、今日高亮、选中日期；开启区间模式后可选择一段日期范围。</p>
 <h2>基本用法</h2>
@@ -5317,7 +5449,35 @@ card.cancelEditing();   // 丢弃未保存输入回浏览态（卡头取消钮�
 <li>重复标签后写覆盖（getValues 即 map 语义）。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstDescCard</code>——构造/ItemSpec IAE/浏览态装配与取值/列数重建/编辑表单与默认值落位/保存成功路径（收值+回调+切回浏览）/校验失败留编辑态与已提交口径/修正后再保存/附加区 IAE/空态编辑守卫/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstDescCard</code>——构造/ItemSpec IAE/浏览态装配与取值/列数重建/编辑表单与默认值落位/保存成功路径（收值+回调+切回浏览）/校验失败留编辑态与已提交口径/修正后再保存/附加区 IAE/空态编辑守卫/双主题渲染烟雾。</p>
+<h2>编辑钮开关与保存拦截（W17-T3）</h2>
+<p><code>setEditable(boolean)</code>——false 隐藏卡头编辑钮（<strong>挡的是 UI 入口钮</strong>：与 <code>setEditing</code> 语义</p>
+<p>分工写死——setEditable(false) 后程序 <code>setEditing(true)</code> 仍可进入编辑，编辑态取消钮照常；</p>
+<p>仅隐藏钮不改变任何编辑/保存行为）；幂等。<code>setOnBeforeSave(Predicate&lt;Map&lt;String,String&gt;&gt;)</code>——</p>
+<p>保存前置拦截：挂 <code>setEditing(false)</code> 提交路径上，<strong>表单结构校验通过后、值落 items 前</strong>触发，</p>
+<p>收待落候选值快照（label→编辑器当前值）；返回 false 阻止（值不落、保持编辑态、SaveListener</p>
+<p>不发；拒绝提示归业务自呈现）；拦截器抛异常按拒绝处理（fail-closed）；取消编辑不经拦截；</p>
+<p>null 清除（保存直通）。</p>
+<pre><code>import org.swelement.composite.AstDescCard;
+import java.util.Map;
+
+final AstDescCard card = new AstDescCard("设备档案");
+card.setItems(new AstDescCard.ItemSpec("位置").value("一车间"));
+final int[] saved = {0};
+card.setOnSaved(new AstDescCard.SaveListener() { public void onSaved(Map&lt;String, String&gt; v) {
+    saved[0]++;
+} });
+card.setEditing(true);
+card.setOnBeforeSave(new java.util.function.Predicate&lt;Map&lt;String, String&gt;&gt;() { public boolean test(Map&lt;String, String&gt; candidate) {
+    String loc = candidate.get("位置");
+    return loc != null &amp;&amp; !loc.trim().isEmpty();   // 位置清空即拒（校验过后触发）
+} });
+card.setEditable(false);   // 隐藏编辑钮（程序 setEditing 通道不受影响）
+card.setEditable(true);
+card.setOnBeforeSave(null);   // 清除拦截 -&gt; 保存直通
+card.setEditing(false);
+int n = saved[0];   // -&gt; 1（拦截返回 false 时保持编辑态且 onSaved 不发——守卫语义）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstDescCard</code></p></div>
 <div class="page" id="page_components_descriptions"><h1>Descriptions 描述列表</h1>
 <p>批次/工单详情页高频的高密度键值对展示（P2-D）：N 列<strong>等宽网格</strong>、条目可<strong>跨列</strong></p>
 <p>（span）、<strong>边框/无边框</strong>两形态、标签<strong>三档对齐</strong>（LEFT/CENTER/RIGHT）、可选标题。</p>
@@ -7130,7 +7290,32 @@ int open = log.getOpenTodoCount();</code></pre>
 AstHandoverLog log = new AstHandoverLog("一号产线交接班");
 log.addEntry(new AstHandoverLog.HandoverEntry("夜班 C")
         .toShift("早班 A").from("王五").to("张三").time("22:00")
-        .note("夜班巡检 2 次"));   // 入列滚动到底；onConfirmed 不触发</code></pre></div>
+        .note("夜班巡检 2 次"));   // 入列滚动到底；onConfirmed 不触发</code></pre>
+<h2>班次当前用户与待办增量（W17-T6）</h2>
+<p><code>setCurrentUser(String)</code>——班次级口：①卡头标签即时反映（null/空白=清除并撤标签）；②此后</p>
+<p><strong>新入列</strong>记录的交班人缺省源——仅对入列时 <code>from == null</code> 的新 entry 缺省填当前用户（显式</p>
+<p><code>from(...)</code> 优先不覆盖），<strong>既有 entry 不追溯改写</strong>，setEntries/addEntry 两入口统一缺省。</p>
+<p><code>addTodo(TodoItem)</code>——setTodos 全量替换外的增量口（null / 与池内同实例重复 IAE——校验先行</p>
+<p>不动既有池；程序灌入不触发 onTodoCompleted）。</p>
+<pre><code>import org.swelement.composite.AstHandoverLog;
+
+AstHandoverLog log = new AstHandoverLog("交接班日志");
+log.setTodos(new AstHandoverLog.TodoItem("巡检线路"), new AstHandoverLog.TodoItem("备件清点"));
+log.addTodo(new AstHandoverLog.TodoItem("备品领用").carried(1));
+int n = log.getTodoCount();   // -&gt; 3
+log.setCurrentUser("王五");
+String u = log.getCurrentUser();   // -&gt; "王五"
+AstHandoverLog.HandoverEntry e = new AstHandoverLog.HandoverEntry("中班")
+        .toShift("夜班").time("14:00");
+log.addEntry(e);            // 不带 from 入列
+String f = e.getFrom();     // -&gt; "王五"（from==null 缺省源=当前用户）
+AstHandoverLog.HandoverEntry e2 = new AstHandoverLog.HandoverEntry("夜班")
+        .from("李四").toShift("早班").time("22:00");
+log.addEntry(e2);
+String f2 = e2.getFrom();   // -&gt; "李四"（显式 from 优先不覆盖）
+log.setCurrentUser(null);
+String cleared = log.getCurrentUser();   // -&gt; null（清除；既有记录不追溯改写）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstHandoverLog</code></p></div>
 <div class="page" id="page_components_heatmap"><h1>Heatmap 热力图</h1>
 <p>类目网格热力图：行 × 列值矩阵，<code>ColorScale</code> 连续着色（色标由调用方传入，示例采用</p>
 <p><code>LinearColorScale.blueGreenRed()</code> 三段线性预设）；<code>Double.NaN</code> 表示空格——不画、不命中、不参与极值归一。右侧垂直渐变色条图例</p>
@@ -7713,7 +7898,39 @@ if (card.submit()) {         // 全判定才 true；成功后全卡锁定（判�
 <li>无 AQL 抽样量计算（业务侧）；检验项目不可增删（重灌 <code>setItems</code> 复位判定并解除锁定）；提交无二次确认。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstIqcCard</code>——构造/IqcItem IAE/info 空字段跳行/判定与改判（越界/锁定拒绝）/建议三态实时/让步门禁（PENDING 不可开 + FAIL 可开 + 改判自动关 + 锁定拒）/提交（未判拒 → 全判成功 + 回调终值/失败索引/让步位 + 锁定全拒 + 重灌复位）/行内钮同路/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstIqcCard</code>——构造/IqcItem IAE/info 空字段跳行/判定与改判（越界/锁定拒绝）/建议三态实时/让步门禁（PENDING 不可开 + FAIL 可开 + 改判自动关 + 锁定拒）/提交（未判拒 → 全判成功 + 回调终值/失败索引/让步位 + 锁定全拒 + 重灌复位）/行内钮同路/双主题渲染烟雾。</p>
+<h2>整态灌入/撤销提交锁/判定回调/只读（W17-T3）</h2>
+<p><code>setResults(ItemResult[],boolean,boolean)</code>——判定态+让步+提交锁三面一次落位（历史检验单</p>
+<p>恢复）：<strong>在档一致性契约</strong>（长度==getItemCount、元素非 null、让步需有 FAIL 项、提交需无</p>
+<p>UNTESTED 项，违者 IAE 且整卡不动）；整态恢复<strong>覆盖提交锁</strong>（newSubmitted=false 即解锁）；</p>
+<p><strong>readOnly 不拒</strong>（预灌通道）；<strong>不触发 setOnItemJudged</strong>。<code>reopen()</code>——撤销提交单向锁：</p>
+<p>只撤锁不改数据（判定态与让步保留，judge/setConcession 恢复可用，复检改判后再 submit 重提）；</p>
+<p>未提交态 no-op 返回 false；<strong>不撤只读</strong>。<code>setOnItemJudged(BiConsumer&lt;IqcItem,ItemResult&gt;)</code>——</p>
+<p>判定回调（程序 pass/fail 与行内钮同路；setResults 整态恢复不触发）。<code>setReadOnly(boolean)</code>——</p>
+<p>统一只读（判定/让步/提交全拒；submitted 两态均拒、重灌后持续、reopen 不撤）。</p>
+<p><code>setTitle(String)</code>——补转发 ui/AstCard 运行时改题口（null 归一空串）。</p>
+<pre><code>import org.swelement.composite.AstIqcCard;
+
+final AstIqcCard card = new AstIqcCard("来料检验");
+card.setItems(new AstIqcCard.IqcItem("外观"), new AstIqcCard.IqcItem("尺寸"),
+        new AstIqcCard.IqcItem("硬度"));
+final int[] judged = {0};
+card.setOnItemJudged(new java.util.function.BiConsumer&lt;AstIqcCard.IqcItem, AstIqcCard.ItemResult&gt;() { public void accept(AstIqcCard.IqcItem it, AstIqcCard.ItemResult r) {
+    judged[0]++;   // 判定动作语义；setResults 整态恢复不触发
+} });
+card.setResults(new AstIqcCard.ItemResult[]{AstIqcCard.ItemResult.PASS,
+        AstIqcCard.ItemResult.FAIL, AstIqcCard.ItemResult.PASS}, true, true);   // 整态恢复
+card.reopen();      // -&gt; true（撤提交锁；判定/让步保留）
+card.passItem(2);   // -&gt; true（judge 恢复可用；judged[0]==1）
+card.reopen();      // -&gt; false（本就未提交——no-op）
+card.setReadOnly(true);
+card.passItem(0);   // -&gt; false（写路全拒）
+card.setResults(new AstIqcCard.ItemResult[]{AstIqcCard.ItemResult.PASS,
+        AstIqcCard.ItemResult.FAIL, AstIqcCard.ItemResult.PASS}, false, true);   // readOnly 不拒预灌
+card.reopen();      // -&gt; true（只撤锁——不撤只读）
+card.passItem(0);   // -&gt; false（readOnly 仍在）
+card.setTitle("新题");   // 补转发 AstCard 运行时改题（null 归一空串）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstIqcCard</code></p></div>
 <div class="page" id="page_components_kpiboard"><h1>KpiBoard 指标墙</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：仪表盘「一行 N 张指标卡」场景的</p>
 <p>一行级收敛——<code>KpiCardSpec</code> 声明的 KPI 指标卡 <strong>N 列栅格墙</strong>（1..6 列）。内部 =</p>
@@ -7833,7 +8050,25 @@ int n = board.getKpis().size();   // → 2（防御性快照；清外部副本�
 AstKpiBoard board = new AstKpiBoard(4);
 board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(100));
 board.updateKpi("产量", 108.5);   // 单卡推送：从当前显示值 100 滚向 108.5，他卡不动
-board.updateKpi("不存在", 1);     // 未命中静默 no-op</code></pre></div>
+board.updateKpi("不存在", 1);     // 未命中静默 no-op</code></pre>
+<h2>单卡移除与加载态（W17-T4）</h2>
+<p><code>removeKpi(String title)</code>——单卡增量移除：复用 <code>updateKpi</code> 的 title 定位通道（specs/cards</p>
+<p>装配序平行、<strong>首个命中</strong>移除），整墙重建生效（被移除卡连同监听/动画状态随卡对象丢弃）；</p>
+<p><strong>未命中（含 null）静默 no-op</strong>；实时通道不受影响。<code>setLoading(boolean)</code>——统一加载态</p>
+<p>（LIST 型骨架铺满本件；本件无 loader 通道，纯手动开关需显式 <code>setLoading(false)</code> 退出；</p>
+<p>与实时通道正交——加载期间取值照常，退出即见新值）。</p>
+<pre><code>import org.swelement.composite.AstKpiBoard;
+
+AstKpiBoard board = new AstKpiBoard(4);
+board.addKpi(new AstKpiBoard.KpiCardSpec("产量").value(12800));
+board.addKpi(new AstKpiBoard.KpiCardSpec("良率").value(99.2));
+board.addKpi(new AstKpiBoard.KpiCardSpec("不良率").value(0.74));
+board.removeKpi("良率");       // -&gt; getKpiCount()==2（首个命中移除）
+board.removeKpi("不存在");     // 未命中 no-op（仍 2 卡）
+board.removeKpi(null);         // null 同静默 no-op
+board.setLoading(true);        // 骨架铺满（需显式 setLoading(false) 退出）
+board.setLoading(false);</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstKpiBoard</code></p></div>
 <div class="page" id="page_components_linechart"><h1>LineChart 折线图</h1>
 <p>&gt; 📖 方法级 API 参考（基类全家族共用）：<a href="../api/chart.md">chart</a></p>
 <p>直线/平滑曲线/面积填充三态可叠加的折线图；空缺值（null）断线不跨连，</p>
@@ -8249,7 +8484,41 @@ view.setDetailRenderer((rawRow, values) -&gt; {        // 行值快照 → 详�
 </ul>
 <p>  可替换，业务定制经 <code>setDetailRenderer</code> / <code>setDetailPlaceholder</code> 表达。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstMasterDetailView</code></p>
-<p>（Showcase 演示：「聚合组件 → 主从视图」，物料 12 行 + 描述列表联动 + 清除选择）</p></div>
+<p>（Showcase 演示：「聚合组件 → 主从视图」，物料 12 行 + 描述列表联动 + 清除选择）</p>
+<h2>选中回调与行增量（W17-T1）</h2>
+<p><code>setOnSelectionChanged(Consumer&lt;Object[]&gt; cb)</code>——master 选中行变化公开回调：用户点击/键盘、</p>
+<p>程序 <code>setSelectedRawRow</code>、数据重灌/增删行清选三路统一覆盖；<strong>同值重选不重发</strong>（水位去重），</p>
+<p>负载为选中行值数组<strong>防御性快照</strong>，清选（-1）收 <code>null</code>；<code>refreshDetail()</code> 强制重渲染与未选中</p>
+<p>行的 <code>updateMasterRow</code> 均不触发本回调；null 清除。</p>
+<p>行增量三件（<strong>仅内存模式</strong>——loader 模式抛 IllegalStateException）：<code>addMasterRow</code></p>
+<p>（末尾追加，元素非 null 增量口径，追加触发清选）/ <code>updateMasterRow</code>（原位更新、选择保留，</p>
+<p>选中行详情即时重渲染）/ <code>removeMasterRow</code>（越界静默 no-op，删行清选）。<code>setLoading(boolean)</code></p>
+<p>统一加载态（主区 TABLE 骨架，loader 取数期自动进出）；<code>refreshDetail()</code> 公开化强制刷新通道</p>
+<p>（重置同值短路键重走 renderer）。</p>
+<pre><code>import org.swelement.composite.AstMasterDetailView;
+import org.swelement.ui.AstTableColumn;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+AstMasterDetailView view = new AstMasterDetailView();
+view.setMasterColumns(new AstTableColumn("编码", 110), new AstTableColumn("名称", 180));
+List&lt;Object[]&gt; rows = new ArrayList&lt;Object[]&gt;();
+rows.add(new Object[]{"M-001", "铝锭"});
+rows.add(new Object[]{"M-002", "轴承钢"});
+view.setMasterData(rows);
+final List&lt;Object[]&gt; hits = new ArrayList&lt;Object[]&gt;();
+view.setOnSelectionChanged(new Consumer&lt;Object[]&gt;() { public void accept(Object[] v) {
+    hits.add(v == null ? null : v.clone());   // 防御性快照；清选收 null
+} });
+view.setSelectedRawRow(1);   // 程序选中同样触发 -&gt; hits[0]=[M-002, 轴承钢]
+view.addMasterRow(new Object[]{"M-003", "密封垫"});   // 追加触发清选 -&gt; 回调收 null
+view.updateMasterRow(0, new Object[]{"M-001", "铝合金锭"});   // 原位更新（选择回调不发）
+view.removeMasterRow(9);   // 越界静默 no-op
+view.setLoading(true);     // 主区骨架（loader 取数期自动进出——同一开关）
+view.setLoading(false);
+view.refreshDetail();      // 强制重走 renderer（不触发选择回调）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstMasterDetailView</code></p></div>
 <div class="page" id="page_components_mentions"><h1>Mentions 提及输入</h1>
 <p><code>@</code> 触发弹人选列表、键盘/鼠标选择、插入提及。</p>
 <pre><code>import org.swelement.ui.AstMentions;
@@ -9707,7 +9976,36 @@ java.util.List&lt;AstRecordList.RecordSpec&gt; all = list.getCheckedRecords();  
 <li>内存模式过滤不消费 filterParams（字段异构，经 setRecordFilter 谓词自定义）。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstRecordList</code>——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/<strong>跨页选择（集持久·翻页恢复·并集·关闭回落）/过滤参数直通与清空/内存谓词 total 重算</strong>/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstRecordList</code>——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/<strong>跨页选择（集持久·翻页恢复·并集·关闭回落）/过滤参数直通与清空/内存谓词 total 重算</strong>/双主题渲染烟雾。</p>
+<h2>行点击/勾选回调与增量增删（W17-T4）</h2>
+<p><code>setOnRecordClick(BiConsumer&lt;RecordSpec,MouseEvent&gt;)</code> / `setOnCheckedChanged(BiConsumer</p>
+<p>&lt;RecordSpec,Boolean&gt;)`——内部行 MouseAdapter/ItemListener 既有形态转公开：整行可点（含</p>
+<p>自定义渲染器行），负载为<strong>在档 RecordSpec 规范引用</strong>（非拷贝；MouseEvent 为 Swing 派发</p>
+<p>对象不得复用改写）；勾选通道=AstCheckbox 状态实际变化（用户点击、程序</p>
+<p><code>setRecordChecked</code>/<code>setAllChecked</code>、全选头联动与跨页恢复回填逐行触发）。<code>addRecord</code></p>
+<p>/<code>removeRecord</code>——内存模式增量口（loader 模式与未初始化 IllegalStateException；remove 按</p>
+<p><strong>引用同一性</strong>定位首个命中、未命中静默 no-op、跨页勾选集同步清出；页收缩回夹末页）。</p>
+<pre><code>import org.swelement.composite.AstRecordList;
+import org.swelement.ui.AstTag;
+import java.util.ArrayList;
+import java.util.Arrays;
+
+final AstRecordList list = new AstRecordList();
+AstRecordList.RecordSpec cnc = new AstRecordList.RecordSpec("CNC-01")
+        .tag("运行中", AstTag.Type.SUCCESS);
+list.setData(new ArrayList&lt;AstRecordList.RecordSpec&gt;(Arrays.asList(cnc)));
+list.setOnRecordClick(new java.util.function.BiConsumer&lt;AstRecordList.RecordSpec, java.awt.event.MouseEvent&gt;() { public void accept(AstRecordList.RecordSpec r, java.awt.event.MouseEvent e) {
+    System.out.println(r.getTitle());   // 整行可点；事件对象不得复用改写
+} });
+list.setOnCheckedChanged(new java.util.function.BiConsumer&lt;AstRecordList.RecordSpec, Boolean&gt;() { public void accept(AstRecordList.RecordSpec r, Boolean checked) {
+    System.out.println(r.getTitle() + " -&gt; " + checked);
+} });
+AstRecordList.RecordSpec agv = new AstRecordList.RecordSpec("AGV-02");
+list.addRecord(agv);
+int total = list.getPagination().getTotalCount();   // -&gt; 2（total 随过滤视图重算）
+list.removeRecord(agv);   // 原引用命中 -&gt; 1
+list.removeRecord(new AstRecordList.RecordSpec("AGV-02"));   // 等值新实例未命中 no-op（引用同一性）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstRecordList</code></p></div>
 <div class="page" id="page_components_result"><h1>Result 结果页</h1>
 <p>流程收口的标准反馈页（批四十五，Element/AntD 对齐）：大状态图标（圆环字形，</p>
 <p><a href="icon.md">AstIcon</a> 复用）+ 标题 + 副标题 + 操作钮区（居中横排）。报工完成 /</p>
@@ -10248,7 +10546,23 @@ board.complete(first);              // RUNNING→DONE（完成量落满位）</c
 
 AstScheduleBoard board = new AstScheduleBoard("十月上旬 · 一车间排产", "早班", "中班", "夜班");
 board.addOrder(new AstScheduleBoard.WorkOrder("WO-2601-006", "L2 二号线", "中班", 260)
-        .product("端盖法兰"));   // 空槽入位；同格再追加则竖排堆叠</code></pre></div>
+        .product("端盖法兰"));   // 空槽入位；同格再追加则竖排堆叠</code></pre>
+<h2>移除与加载态（W17-T2）</h2>
+<p><code>removeOrder(String orderNo)</code>——按单号移除：命中即从数据源移除（行区全量重建 + 统计头刷新），</p>
+<p>被移除的恰是选中单时清除选中（setOrders 口径：不在板内即无选中）；<strong>未命中 no-op</strong>（计数/</p>
+<p>选中/渲染均不动）；null 单号 IAE（findOrder 同源守卫）。<code>setLoading(boolean)</code>——统一加载态</p>
+<p>（LIST 型骨架只遮行区，统计头在卡外不被遮；本件无 loader 通道，纯手动开关需显式退出）。</p>
+<pre><code>import org.swelement.composite.AstScheduleBoard;
+
+AstScheduleBoard board = new AstScheduleBoard("十月排产", "早班", "中班");
+board.setOrders(new AstScheduleBoard.WorkOrder("WO-001", "L1", "早班", 100),
+        new AstScheduleBoard.WorkOrder("WO-002", "L1", "中班", 200));
+board.findOrder("WO-002");       // 命中原引用 / 未命中 null（W11 读口）
+board.removeOrder("WO-002");     // -&gt; getOrderCount()==1；移除选中单即清除选中
+board.removeOrder("WO-999");     // 未命中 no-op（仍 1 单）
+board.setLoading(true);          // 行区骨架（统计头不遮；纯手动开关）
+board.setLoading(false);</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstScheduleBoard</code></p></div>
 <div class="page" id="page_components_scrollbarui"><h1>ScrollBarUI 主题化滚动条</h1>
 <p>JScrollPane 的主题化滚动条 UI 委托（B4 反馈修复 · 2026-11-02，源自 swing-project-hub 实战反馈 UP4 配方框架化）。深色主题下系统滚动条刺眼（浅灰白条）的根治方案——消费方不再需要自写约 60 行 <code>BasicScrollBarUI</code> 子类。</p>
 <ul>
@@ -10443,7 +10757,37 @@ card.setCollapsed(true);   // 动画收缩；setCollapsed(false) 动画展开</c
 <li>~~split 仅水平~~：批十四 V2 已支持垂直；页签内容不支持关闭页。</li>
 </ul>
 <h2>自检</h2>
-<p><code>java -ea -cp out org.swelement.composite.AstSectionCard</code>——构造 IAE/单内容装配/页签装配与逐页填充/三模式互斥（内容/页签/split）/选中页签/附加区/折叠（动画收缩 + 非折叠模式 IAE + 钮文案双态 + <strong>进度中值高度 + 禁动画瞬时</strong>）/加载三态卡/折叠×加载正交/split 装配与 IAE/双主题渲染烟雾。</p></div>
+<p><code>java -ea -cp out org.swelement.composite.AstSectionCard</code>——构造 IAE/单内容装配/页签装配与逐页填充/三模式互斥（内容/页签/split）/选中页签/附加区/折叠（动画收缩 + 非折叠模式 IAE + 钮文案双态 + <strong>进度中值高度 + 禁动画瞬时</strong>）/加载三态卡/折叠×加载正交/split 装配与 IAE/双主题渲染烟雾。</p>
+<h2>页签/折叠回调与运行时改题（W17-T4）</h2>
+<p><code>setOnTabChanged(BiConsumer&lt;Integer,Integer&gt;)</code>——AstTabs 三入口（点击表头/键盘方向键/程序</p>
+<p><code>setSelectedTab</code>）单点收口 (old,new)：仅实际变化触发（同页签重选 AstTabs 同序忽略）；</p>
+<p><code>setTabs</code> 装配初选第 0 页为基线<strong>不触发</strong>；回调清除期间基线仍无条件追踪（重挂后首次切换收</p>
+<p>正确 (old,new)）。<code>setOnCollapsedChanged(Consumer&lt;Boolean&gt;)</code>——程序 <code>setCollapsed</code> 与折叠钮</p>
+<p>点击同路（仅实际翻转触发；<code>setCollapsible(false)</code> 内部展开收口同样触发；回调随状态语义</p>
+<p>即时触发、视觉随动画收敛）。<code>setTitle(String)</code>——补转发 ui/AstCard 运行时改题口（构造期</p>
+<p>空白题 IAE、运行时允许 null/空串；<code>getTitle()</code> 读回同源）。</p>
+<pre><code>import org.swelement.composite.AstSectionCard;
+import java.util.ArrayList;
+import java.util.List;
+
+final AstSectionCard card = new AstSectionCard("区块卡");
+final List&lt;Integer[]&gt; tabs = new ArrayList&lt;Integer[]&gt;();
+card.setOnTabChanged(new java.util.function.BiConsumer&lt;Integer, Integer&gt;() { public void accept(Integer o, Integer n) {
+    tabs.add(new Integer[]{o, n});
+} });
+final List&lt;Boolean&gt; folds = new ArrayList&lt;Boolean&gt;();
+card.setOnCollapsedChanged(new java.util.function.Consumer&lt;Boolean&gt;() { public void accept(Boolean b) {
+    folds.add(b);
+} });
+card.setTabs("实时", "历史");   // 装配初选第 0 页为基线不触发
+card.setSelectedTab(1);          // -&gt; tabs=[(0,1)]（三入口单点收口）
+card.setSelectedTab(1);          // 同页签重选不重发
+card.setCollapsible(true);
+card.setCollapsed(true);         // -&gt; folds=[true]（仅实际翻转）
+card.setCollapsed(true);         // 同态不回调
+card.setTitle("新题");
+String t = card.getTitle();      // -&gt; "新题"（getTitle 读回同源）</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstSectionCard</code></p></div>
 <div class="page" id="page_components_segmented"><h1>Segmented 分段控制器</h1>
 <p>横向单选分段容器：选中段下沉深色底，未选中段透明，整体胶囊圆角。</p>
 <h2>基本用法</h2>
@@ -10805,7 +11149,31 @@ frame.setSize(1000, 640);</code></pre>
 <li>多标签页不做（<a href="tabs.md">AstTabs</a> 另行）。</li>
 </ul>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstShellPage</code></p>
-<p>（Showcase 演示：「聚合组件 → 工作台壳」，三组菜单树 + userArea + 折叠切换 + 页回显）</p></div>
+<p>（Showcase 演示：「聚合组件 → 工作台壳」，三组菜单树 + userArea + 折叠切换 + 页回显）</p>
+<h2>动态页树与页头操作区（W17-T4）</h2>
+<p><code>addPage(String parentId,NavItem)</code>——nav 静态树外增量挂载：父级按 id 现树定位（含组节点与</p>
+<p>页节点；未知 IAE 附 id），id 全树唯一校验（重复 IAE），校验全过才落树（原子）；挂载后按现</p>
+<p>树重建菜单/图标列/页卡，<strong>当前页保持</strong>（仍树内则原位恢复且不触发页变化回调）。</p>
+<p><code>removePage(String id)</code>——摘节点及其整个子树（页附加区注册项同步清出）；移除当前显示页</p>
+<p><strong>退到父级页或首页</strong>（父级含内容则退父级页，父级为组节点或顶层 → 现树 DFS 首个含内容页；</p>
+<p>全树无页置 null；移除非当前页时当前页保持）。<code>setPageExtra(String id,JComponent)</code>——页头</p>
+<p>操作区写口（页标题行右侧业务自备组件；页卡装配时回挂、addPage/removePage 重建后存活；</p>
+<p>null=清除；组节点/未知 id IAE 附 id）。</p>
+<pre><code>import org.swelement.composite.AstShellPage;
+import java.util.Arrays;
+import javax.swing.JLabel;
+
+AstShellPage shell = new AstShellPage();
+shell.setNav(Arrays.asList(
+        new AstShellPage.NavItem("prod", "生产", null)
+                .child(new AstShellPage.NavItem("prod.orders", "工单列表", new JLabel("工单页")))));
+shell.addPage("prod", new AstShellPage.NavItem("prod.weekly", "周报表", new JLabel("周报页")));
+shell.showPage("prod.weekly");
+String cur = shell.getCurrentPageId();   // -&gt; "prod.weekly"
+shell.setPageExtra("prod.weekly", new javax.swing.JButton("导出"));   // 页头操作区（重建后存活）
+shell.removePage("prod.weekly");   // 摘除当前页：父级为组节点 -&gt; 退 DFS 首个含内容页
+String fallback = shell.getCurrentPageId();   // -&gt; "prod.orders"</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstShellPage</code></p></div>
 <div class="page" id="page_components_skeleton"><h1>Skeleton 骨架屏</h1>
 <p>内容加载前的灰色占位块动画（AntD Skeleton 对齐）。数据未到时先渲染与真实内容布局同构的灰色块并带动画（扫光/呼吸双风格），加载完成后骨架淡出、真实内容淡入（200ms 交叉过渡），比转圈遮罩更贴近「内容在途」的感知。</p>
 <p>&gt; 批八统一（2026-10-06）：原基础件四形态（Shape，3c3c4aa）与组合层六型（Kind，批七）并行会话各自落地，本批合并为<strong>单组件八型</strong>——<code>Kind</code> 并集、双动画风格、几何 token 化（组合层口径），<code>org.swelement.composite.AstSkeleton</code> 已撤除。</p>
@@ -11136,7 +11504,46 @@ page.setSampleLabels(stamps);   // 样本号列显示时间戳（缺省数字号
 <p>  切换自动刷新（AstMessages 既有契约）。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstSpcAnalysisPage</code></p>
 <p>（Showcase 演示：「聚合组件 → SPC 分析页」，30 点含尖峰样本 + 三档样本 / 规则切换 +</p>
-<p>规格限参考线）</p></div>
+<p>规格限参考线）</p>
+<h2>增量样本/规格限清除/回调与透出/加载态（W17-T6）</h2>
+<p><code>clearSpecLimits()</code>——立项 javadoc 明文留白即补：底层 <code>AstControlChart.clearSpecLimits</code></p>
+<p>透传（能力角标随隐）+ <code>setLslUsl</code> 加挂的 USL/LSL 参考线一并撤 + 本件快照复位（能力面板</p>
+<p>Cp/Cpk 行回「未设置」，其余三项照常）；未设规格限时幂等。<code>appendSamples(double[])</code>——批量</p>
+<p>追加（逐值走底层 appendSample 单通道——滚动窗口滑出/子组静默积累等既有口径一致生效；</p>
+<p><strong>all-or-nothing</strong>：null/含非有限值整批预校验 IAE 不半灌；空数组 no-op）。</p>
+<p><code>setOnViolationClicked(BiConsumer&lt;Integer,Integer&gt;)</code>——判异清单行真实点击回调：负载为</p>
+<p>(清单行号, 违规点下标) 不可变快照（idx 与底层 getViolations 同口径——I/I-MR 模式=样本</p>
+<p>下标、X̄-R 模式=子组下标）；仅实际点击触发。<code>setOnModeChanged(IntConsumer)</code>——模式切换</p>
+<p>公开回调：分段切换与程序 <code>setShowMr</code>/<code>setSubgroupSize</code> 统一（仅实际变化触发；0=I-MR、</p>
+<p>1=X̄-R、2=I；X̄-R 样本不足回弹不触发；回调清除期间基线仍追踪）。</p>
+<p><code>isShowMr()</code>/<code>getSubgroupSize()</code>——底层状态页级透出。<code>setLoading(boolean)</code>——统一加载态</p>
+<p>（主图区 LIST 骨架，顶部分段与底部双面板不遮；纯手动开关）。</p>
+<pre><code>import org.swelement.composite.AstSpcAnalysisPage;
+import java.util.ArrayList;
+import java.util.List;
+
+AstSpcAnalysisPage page = new AstSpcAnalysisPage();
+page.setSamples(new double[]{10.02, 9.98, 10.01, 10.03, 9.99, 10.00,
+        10.02, 9.97, 10.01, 10.00, 9.99, 10.03, 10.02, 9.98, 10.01,
+        10.00, 9.99, 10.31, 10.02, 9.98});
+boolean mr = page.isShowMr();          // -&gt; false（初始 I-MR 单值模式）
+int sg = page.getSubgroupSize();       // -&gt; 0（0 = 单值 I 模式）
+final List&lt;Integer&gt; modes = new ArrayList&lt;Integer&gt;();
+page.setOnModeChanged(new java.util.function.IntConsumer() { public void accept(int m) {
+    modes.add(Integer.valueOf(m));     // 0=I-MR / 1=X̄-R / 2=I；仅实际变化触发
+} });
+page.setSubgroupSize(5);   // -&gt; modes 末位 1（X̄-R）
+page.setSubgroupSize(5);   // 同模式水位去重不重发
+page.setSubgroupSize(0);   // -&gt; modes 末位 2（回单值 I 模式）
+page.setLslUsl(9.8, 10.2);
+page.clearSpecLimits();    // 参考线撤 / 角标隐 / 面板回未设置；未设时幂等
+page.appendSamples(new double[]{10.01, 10.02, 10.01, 10.03, 10.25});   // 末点超 USL -&gt; 判异清单联动
+page.setOnViolationClicked(new java.util.function.BiConsumer&lt;Integer, Integer&gt;() { public void accept(Integer row, Integer idx) {
+    System.out.println(row + " -&gt; " + idx);   // 清单行真实点击；(行号, 违规下标) 快照
+} });
+page.setLoading(true);
+page.setLoading(false);</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstSpcAnalysisPage</code></p></div>
 <div class="page" id="page_components_split"><h1>Split 主从分栏</h1>
 <p>JSplitPane 的主题化包装：1px 分隔线（borderBase 同色同宽）、拖动实时重排、首次定尺寸</p>
 <p>时按比例落位——主从视图/编辑器分栏的规范件。</p>
@@ -12683,7 +13090,39 @@ AstToolLifeView view = new AstToolLifeView("一号车间 · 刀具寿命");
 AstToolLifeView.ToolItem t1 = new AstToolLifeView.ToolItem("T01", "φ12 立铣刀", 460, 500);
 view.setTools(t1);
 view.updateUsage(t1, 475);       // 460 → 475（92% → 95%，状态随寿命比重新派生）
-// view.updateUsage(t1, 400);    // 倒退 → IAE（防倒退口径）</code></pre></div>
+// view.updateUsage(t1, 400);    // 倒退 → IAE（防倒退口径）</code></pre>
+<h2>增量/查刀/点击/换刀守卫/只读/加载态（W17-T5）</h2>
+<p><code>addTool(ToolItem)</code>——尾部追加 + 统计头刷新（<strong>身份去重</strong>：已在面板内的实例静默丢弃；</p>
+<p>只读态不拒——预灌口）。<code>findTool(String)</code>——按编号查刀（装配序首个命中原引用；未命中</p>
+<p>null；null IAE）。<code>setOnToolClicked(BiConsumer&lt;ToolItem,MouseEvent&gt;)</code>——整行点击回调</p>
+<p>（REPLACED 历史刀行亦可追溯；事件对象不得复用改写）。<code>setReplaceGuard(Predicate&lt;ToolItem&gt;)</code>——</p>
+<p>replace 前置守卫：false 阻断（状态/统计/回调均不动），守卫抛异常按拒处理（fail-closed）；</p>
+<p><strong>readOnly 先拒，守卫仅在可写态被咨询</strong>。<code>setReadOnly(boolean)</code>——**composite 域统一模式</p>
+<p>首例**（ui 域 AstRate 拒改语义同源）：流转/用量拒，<code>setTools</code>/<code>addTool</code> 预灌不拒；与</p>
+<p>「REPLACED 终态不可变」并存；重灌后仍持续。<code>setLoading(boolean)</code>——统一加载态（行区 LIST</p>
+<p>骨架，统计头不遮；纯手动开关）。</p>
+<pre><code>import org.swelement.composite.AstToolLifeView;
+
+final AstToolLifeView view = new AstToolLifeView("一号车间 · 刀具寿命");
+final AstToolLifeView.ToolItem t03 = new AstToolLifeView.ToolItem("T03", "铰刀", 300, 300).station("CNC-01");
+view.setTools(new AstToolLifeView.ToolItem("T01", "立铣刀", 460, 500).station("CNC-01"), t03);
+view.addTool(new AstToolLifeView.ToolItem("T04", "面铣刀", 100, 800).station("CNC-04"));
+int n = view.getToolCount();   // -&gt; 3
+view.addTool(t03);             // 同实例已在面板 -&gt; 静默丢弃（仍 3）
+AstToolLifeView.ToolItem f = view.findTool("T03");   // -&gt; t03 原引用；findTool("T09") -&gt; null
+view.setOnToolClicked(new java.util.function.BiConsumer&lt;AstToolLifeView.ToolItem, java.awt.event.MouseEvent&gt;() { public void accept(AstToolLifeView.ToolItem t, java.awt.event.MouseEvent e) {
+    System.out.println(t.getCode());   // REPLACED 历史刀行同样可点（追溯）
+} });
+view.setReplaceGuard(new java.util.function.Predicate&lt;AstToolLifeView.ToolItem&gt;() { public boolean test(AstToolLifeView.ToolItem t) {
+    return !"T03".equals(t.getCode());   // T03 换刀需审批
+} });
+view.replace(t03);   // -&gt; false（守卫阻断：状态/统计/回调均不动）
+view.setReadOnly(true);
+view.updateUsage(t03, 320);   // -&gt; false（只读拒用量更新；流转 replace 同拒）
+view.addTool(new AstToolLifeView.ToolItem("T05", "镗刀", 10, 900));   // 预灌不拒 -&gt; 4 刀
+view.setLoading(true);
+view.setLoading(false);</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstToolLifeView</code></p></div>
 <div class="page" id="page_components_tooltip"><h1>Tooltip 提示</h1>
 <p>文字提示气泡：通过静态 <code>attach</code> 为任意 JComponent 绑定文案与方向 / 主题，悬停停驻</p>
 <p>300ms 后显示，移开 / 按下即隐藏。所有气泡共享一个全局弹层（避免每次 hover 创建</p>
@@ -12926,7 +13365,36 @@ TraceNode sel = view.getSelected();                    // 树内选中节点 →
 <p>  生效，已渲染节点不自动刷新）；批号 / 工序码为业务数据不翻译。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstTraceabilityView</code></p>
 <p>（Showcase 演示：「聚合组件 → 批次追溯」，三层谱系 4 节点 + 五步时间线 + 节点</p>
-<p>选择回显）</p></div>
+<p>选择回显）</p>
+<h2>程序选中/清空/富时间线/加载态（W17-T5）</h2>
+<p><code>setSelected(String lot)</code>——按批号选中树内节点（深度递归首个命中，不滚动）；<code>selectLot</code></p>
+<p>——定位+滚动形态（命中经 AstTree.scrollToNode 展开祖先链滚动行可见；无滚动容器时滚动</p>
+<p>no-op、展开仍生效）；两者未命中均<strong>静默 no-op</strong>，null/空串 IAE。<code>clearTrace()</code>——清空谱系</p>
+<p>回空态（<strong>新开通道，不走 setTrace(null) IAE</strong>：树卸载回占位、getSelected 回 null；**只清</p>
+<p>谱系——时间线不受影响**；未设谱系调用幂等；清后 setTrace 照常重建）。</p>
+<p><code>setTimelineItems(List&lt;AstTimeline.Item&gt;)</code>——富 Item 时间线重载（**类型/时间戳由调用方</p>
+<p>携带，本件不虚构**；<code>setTimeline(List)</code> 文案通道既有保留，两通道混用互认、共用同一</p>
+<p>AstTimeline 实例换装；空列表回占位；null/含 null IAE）。<code>setLoading(boolean)</code>——统一加载态</p>
+<p>（主区分栏整体 TABLE 骨架；纯手动开关）。</p>
+<pre><code>import org.swelement.composite.AstTraceabilityView;
+import org.swelement.ui.AstTimeline;
+import java.util.ArrayList;
+import java.util.List;
+
+AstTraceabilityView view = new AstTraceabilityView();
+AstTraceabilityView.TraceNode fg = new AstTraceabilityView.TraceNode("FG-2610-118", "缸体",
+        "OP60", "2026-10-01", AstTraceabilityView.Kind.PRODUCT);
+view.setTrace(fg);
+view.setSelected("FG-2610-118");   // 命中 -&gt; getSelected() 即该节点
+view.setSelected("NOPE");          // 未命中静默 no-op（选择不变）
+view.selectLot("FG-2610-118");     // 定位+滚动（祖先链展开）
+List&lt;AstTimeline.Item&gt; items = new ArrayList&lt;AstTimeline.Item&gt;();
+items.add(new AstTimeline.Item("10-01 08:00", "成品入库", AstTimeline.Type.SUCCESS));
+view.setTimelineItems(items);      // 富 Item：类型/时间戳调用方携带
+view.clearTrace();                 // 树回占位、选择回 null；时间线不受影响
+view.clearTrace();                 // 已清幂等不炸
+view.setTrace(fg);                 // 清后照常重建</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstTraceabilityView</code></p></div>
 <div class="page" id="page_components_transfer"><h1>Transfer 穿梭框</h1>
 <p>双列多选转移组件：左列为可选数据，右列为已选数据，中间「→ / ←」按钮转移勾选项，支持搜索过滤与文案自定义。</p>
 <h2>基本用法</h2>
@@ -14231,7 +14699,49 @@ int n = page.getReports().size();   // → 1（防御性快照；清外部副本
 <p>  自动刷新）；时间列格式 <code>HH:mm:ss</code>（locale 中性）。</p>
 <p>自检：<code>java -ea -cp out org.swelement.composite.AstWorkOrderReportPage</code></p>
 <p>（Showcase 演示：「聚合组件 → 工单报工台」，示例工单 WO-2026-0448 + 四工位三班组 +</p>
-<p>预置三笔报工 + listener 回显 + 清空/重设工单切未设态）</p></div></main>
+<p>预置三笔报工 + listener 回显 + 清空/重设工单切未设态）</p>
+<h2>账本删改/异步报工/只读/提交中/表单回填（W17-T5）</h2>
+<p><code>removeReport(ReportEntry)</code> / <code>updateReport(ReportEntry target, ReportEntry updated)</code>——</p>
+<p>已入列账本删改通道：按<strong>引用同一性</strong>定位首个命中（ReportEntry 不可变，故 update 收</p>
+<p>(target,updated) 引用对位），今日表对应行同步重写 + 汇总重算；未命中静默 no-op；只读态</p>
+<p>拒改。<code>setSubmitting(boolean)</code>——提交中态：报工按钮禁用防重 + 程序提交路静默拒（纯手动</p>
+<p>开关需显式退出；与「未设工单禁用」「只读禁用」<strong>并联调和</strong>——任一即禁用）。</p>
+<p><code>setOnReport(BiConsumer&lt;ReportEntry,Consumer&lt;Boolean&gt;&gt;)</code>——<strong>异步报工通道</strong>：校验/全零判断</p>
+<p>通过后收 (entry, finish)，落列/拒绝由收尾消费者负责（<code>finish.accept(true)</code> 落列清零 /</p>
+<p><code>false</code> 拒绝保留数字；收尾可任意线程调用——内部 marshal 回 EDT；重复调用忽略首个生效；</p>
+<p>异步回调自身抛异常按业务拒绝处理）；**两通道共存写死：异步配置期同步 ReportListener 挂起，</p>
+<p>null 清除后恢复**。<code>setReadOnly(boolean)</code>——统一只读：提交/删改拒，addReport/setFormValues</p>
+<p>预灌不拒（与并联禁用调和；重灌后仍持续）。<code>setFormValues(String,String,String,String,String)</code></p>
+<p>——五字段值填充（<strong>值填充≠选项列表 setter</strong>：不动 setStations/setTeams 维护的 SELECT 选项</p>
+<p>集，重设数据源时已填值保留；null 保留现值；数值串不做域校验——提交时表单规则统一把关）。</p>
+<pre><code>import org.swelement.composite.AstWorkOrderReportPage;
+import java.util.Arrays;
+
+final AstWorkOrderReportPage page = new AstWorkOrderReportPage();
+page.setWorkOrder(new AstWorkOrderReportPage.WorkOrder("WO-2026-0448", "铝合金支架", 500, 320));
+page.setStations(Arrays.asList("CNC-01", "CNC-02"));
+page.setTeams(Arrays.asList("甲班", "乙班"));
+final AstWorkOrderReportPage.ReportEntry e1 =
+        new AstWorkOrderReportPage.ReportEntry("08:15", "CNC-01", 96, 3, 1, "甲班");
+final AstWorkOrderReportPage.ReportEntry e2 =
+        new AstWorkOrderReportPage.ReportEntry("09:40", "CNC-02", 88, 2, 0, "乙班");
+page.addReport(e1);
+page.addReport(e2);
+int sum = page.getSummary().getTotal();   // -&gt; 190
+page.updateReport(e1, new AstWorkOrderReportPage.ReportEntry(
+        e1.getTime(), e1.getStation(), e1.getGood() + 10, e1.getDefect(), e1.getScrap(), e1.getTeam()));
+int good = page.getSummary().getGood();   // -&gt; 194（汇总重算；entries 换新引用）
+page.removeReport(e2);                    // -&gt; getEntryCount()==1；未命中 no-op
+page.setOnReport(new java.util.function.BiConsumer&lt;AstWorkOrderReportPage.ReportEntry, java.util.function.Consumer&lt;Boolean&gt;&gt;() { public void accept(AstWorkOrderReportPage.ReportEntry entry, java.util.function.Consumer&lt;Boolean&gt; finish) {
+    finish.accept(Boolean.TRUE);   // 收尾可任意线程（内部 marshal 回 EDT）；false=拒绝保留数字
+} });   // 异步配置期同步 ReportListener 挂起
+page.setOnReport(null);            // 清除异步 -&gt; 同步通道恢复
+page.setSubmitting(true);          // 报工按钮禁用防重（需显式退出）
+page.setSubmitting(false);
+page.setReadOnly(true);            // 提交/删改拒；addReport/setFormValues 预灌不拒
+page.setFormValues("CNC-01", "甲班", "120", "2", "0");   // 值填充不动选项列表；null 保留现值
+page.setReadOnly(false);</code></pre>
+<p>自检：<code>java -ea -cp out org.swelement.composite.AstWorkOrderReportPage</code></p></div></main>
 <script>
     function showPage(id) {
         document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));

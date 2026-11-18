@@ -106,3 +106,48 @@ clearSpecLimits 对外 API，覆盖即可）。
 自检：`java -ea -cp out org.swelement.composite.AstSpcAnalysisPage`
 （Showcase 演示：「聚合组件 → SPC 分析页」，30 点含尖峰样本 + 三档样本 / 规则切换 +
 规格限参考线）
+
+## 增量样本/规格限清除/回调与透出/加载态（W17-T6）
+
+`clearSpecLimits()`——立项 javadoc 明文留白即补：底层 `AstControlChart.clearSpecLimits`
+透传（能力角标随隐）+ `setLslUsl` 加挂的 USL/LSL 参考线一并撤 + 本件快照复位（能力面板
+Cp/Cpk 行回「未设置」，其余三项照常）；未设规格限时幂等。`appendSamples(double[])`——批量
+追加（逐值走底层 appendSample 单通道——滚动窗口滑出/子组静默积累等既有口径一致生效；
+**all-or-nothing**：null/含非有限值整批预校验 IAE 不半灌；空数组 no-op）。
+`setOnViolationClicked(BiConsumer<Integer,Integer>)`——判异清单行真实点击回调：负载为
+(清单行号, 违规点下标) 不可变快照（idx 与底层 getViolations 同口径——I/I-MR 模式=样本
+下标、X̄-R 模式=子组下标）；仅实际点击触发。`setOnModeChanged(IntConsumer)`——模式切换
+公开回调：分段切换与程序 `setShowMr`/`setSubgroupSize` 统一（仅实际变化触发；0=I-MR、
+1=X̄-R、2=I；X̄-R 样本不足回弹不触发；回调清除期间基线仍追踪）。
+`isShowMr()`/`getSubgroupSize()`——底层状态页级透出。`setLoading(boolean)`——统一加载态
+（主图区 LIST 骨架，顶部分段与底部双面板不遮；纯手动开关）。
+
+```java
+import org.swelement.composite.AstSpcAnalysisPage;
+import java.util.ArrayList;
+import java.util.List;
+
+AstSpcAnalysisPage page = new AstSpcAnalysisPage();
+page.setSamples(new double[]{10.02, 9.98, 10.01, 10.03, 9.99, 10.00,
+        10.02, 9.97, 10.01, 10.00, 9.99, 10.03, 10.02, 9.98, 10.01,
+        10.00, 9.99, 10.31, 10.02, 9.98});
+boolean mr = page.isShowMr();          // -> false（初始 I-MR 单值模式）
+int sg = page.getSubgroupSize();       // -> 0（0 = 单值 I 模式）
+final List<Integer> modes = new ArrayList<Integer>();
+page.setOnModeChanged(new java.util.function.IntConsumer() { public void accept(int m) {
+    modes.add(Integer.valueOf(m));     // 0=I-MR / 1=X̄-R / 2=I；仅实际变化触发
+} });
+page.setSubgroupSize(5);   // -> modes 末位 1（X̄-R）
+page.setSubgroupSize(5);   // 同模式水位去重不重发
+page.setSubgroupSize(0);   // -> modes 末位 2（回单值 I 模式）
+page.setLslUsl(9.8, 10.2);
+page.clearSpecLimits();    // 参考线撤 / 角标隐 / 面板回未设置；未设时幂等
+page.appendSamples(new double[]{10.01, 10.02, 10.01, 10.03, 10.25});   // 末点超 USL -> 判异清单联动
+page.setOnViolationClicked(new java.util.function.BiConsumer<Integer, Integer>() { public void accept(Integer row, Integer idx) {
+    System.out.println(row + " -> " + idx);   // 清单行真实点击；(行号, 违规下标) 快照
+} });
+page.setLoading(true);
+page.setLoading(false);
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstSpcAnalysisPage`

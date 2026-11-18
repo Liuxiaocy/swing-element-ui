@@ -102,3 +102,25 @@ AstScheduleBoard board = new AstScheduleBoard("十月上旬 · 一车间排产",
 board.addOrder(new AstScheduleBoard.WorkOrder("WO-2601-006", "L2 二号线", "中班", 260)
         .product("端盖法兰"));   // 空槽入位；同格再追加则竖排堆叠
 ```
+
+## 移除与加载态（W17-T2）
+
+`removeOrder(String orderNo)`——按单号移除：命中即从数据源移除（行区全量重建 + 统计头刷新），
+被移除的恰是选中单时清除选中（setOrders 口径：不在板内即无选中）；**未命中 no-op**（计数/
+选中/渲染均不动）；null 单号 IAE（findOrder 同源守卫）。`setLoading(boolean)`——统一加载态
+（LIST 型骨架只遮行区，统计头在卡外不被遮；本件无 loader 通道，纯手动开关需显式退出）。
+
+```java
+import org.swelement.composite.AstScheduleBoard;
+
+AstScheduleBoard board = new AstScheduleBoard("十月排产", "早班", "中班");
+board.setOrders(new AstScheduleBoard.WorkOrder("WO-001", "L1", "早班", 100),
+        new AstScheduleBoard.WorkOrder("WO-002", "L1", "中班", 200));
+board.findOrder("WO-002");       // 命中原引用 / 未命中 null（W11 读口）
+board.removeOrder("WO-002");     // -> getOrderCount()==1；移除选中单即清除选中
+board.removeOrder("WO-999");     // 未命中 no-op（仍 1 单）
+board.setLoading(true);          // 行区骨架（统计头不遮；纯手动开关）
+board.setLoading(false);
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstScheduleBoard`

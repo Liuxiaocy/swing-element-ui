@@ -115,3 +115,51 @@ int n = page.getReports().size();   // → 1（防御性快照；清外部副本
 自检：`java -ea -cp out org.swelement.composite.AstWorkOrderReportPage`
 （Showcase 演示：「聚合组件 → 工单报工台」，示例工单 WO-2026-0448 + 四工位三班组 +
 预置三笔报工 + listener 回显 + 清空/重设工单切未设态）
+
+## 账本删改/异步报工/只读/提交中/表单回填（W17-T5）
+
+`removeReport(ReportEntry)` / `updateReport(ReportEntry target, ReportEntry updated)`——
+已入列账本删改通道：按**引用同一性**定位首个命中（ReportEntry 不可变，故 update 收
+(target,updated) 引用对位），今日表对应行同步重写 + 汇总重算；未命中静默 no-op；只读态
+拒改。`setSubmitting(boolean)`——提交中态：报工按钮禁用防重 + 程序提交路静默拒（纯手动
+开关需显式退出；与「未设工单禁用」「只读禁用」**并联调和**——任一即禁用）。
+`setOnReport(BiConsumer<ReportEntry,Consumer<Boolean>>)`——**异步报工通道**：校验/全零判断
+通过后收 (entry, finish)，落列/拒绝由收尾消费者负责（`finish.accept(true)` 落列清零 /
+`false` 拒绝保留数字；收尾可任意线程调用——内部 marshal 回 EDT；重复调用忽略首个生效；
+异步回调自身抛异常按业务拒绝处理）；**两通道共存写死：异步配置期同步 ReportListener 挂起，
+null 清除后恢复**。`setReadOnly(boolean)`——统一只读：提交/删改拒，addReport/setFormValues
+预灌不拒（与并联禁用调和；重灌后仍持续）。`setFormValues(String,String,String,String,String)`
+——五字段值填充（**值填充≠选项列表 setter**：不动 setStations/setTeams 维护的 SELECT 选项
+集，重设数据源时已填值保留；null 保留现值；数值串不做域校验——提交时表单规则统一把关）。
+
+```java
+import org.swelement.composite.AstWorkOrderReportPage;
+import java.util.Arrays;
+
+final AstWorkOrderReportPage page = new AstWorkOrderReportPage();
+page.setWorkOrder(new AstWorkOrderReportPage.WorkOrder("WO-2026-0448", "铝合金支架", 500, 320));
+page.setStations(Arrays.asList("CNC-01", "CNC-02"));
+page.setTeams(Arrays.asList("甲班", "乙班"));
+final AstWorkOrderReportPage.ReportEntry e1 =
+        new AstWorkOrderReportPage.ReportEntry("08:15", "CNC-01", 96, 3, 1, "甲班");
+final AstWorkOrderReportPage.ReportEntry e2 =
+        new AstWorkOrderReportPage.ReportEntry("09:40", "CNC-02", 88, 2, 0, "乙班");
+page.addReport(e1);
+page.addReport(e2);
+int sum = page.getSummary().getTotal();   // -> 190
+page.updateReport(e1, new AstWorkOrderReportPage.ReportEntry(
+        e1.getTime(), e1.getStation(), e1.getGood() + 10, e1.getDefect(), e1.getScrap(), e1.getTeam()));
+int good = page.getSummary().getGood();   // -> 194（汇总重算；entries 换新引用）
+page.removeReport(e2);                    // -> getEntryCount()==1；未命中 no-op
+page.setOnReport(new java.util.function.BiConsumer<AstWorkOrderReportPage.ReportEntry, java.util.function.Consumer<Boolean>>() { public void accept(AstWorkOrderReportPage.ReportEntry entry, java.util.function.Consumer<Boolean> finish) {
+    finish.accept(Boolean.TRUE);   // 收尾可任意线程（内部 marshal 回 EDT）；false=拒绝保留数字
+} });   // 异步配置期同步 ReportListener 挂起
+page.setOnReport(null);            // 清除异步 -> 同步通道恢复
+page.setSubmitting(true);          // 报工按钮禁用防重（需显式退出）
+page.setSubmitting(false);
+page.setReadOnly(true);            // 提交/删改拒；addReport/setFormValues 预灌不拒
+page.setFormValues("CNC-01", "甲班", "120", "2", "0");   // 值填充不动选项列表；null 保留现值
+page.setReadOnly(false);
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstWorkOrderReportPage`

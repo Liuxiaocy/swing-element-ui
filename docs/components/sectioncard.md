@@ -73,3 +73,39 @@ setSplit 为第三内容模式（与 setContent/setTabs 互斥、后设生效）
 ## 自检
 
 `java -ea -cp out org.swelement.composite.AstSectionCard`——构造 IAE/单内容装配/页签装配与逐页填充/三模式互斥（内容/页签/split）/选中页签/附加区/折叠（动画收缩 + 非折叠模式 IAE + 钮文案双态 + **进度中值高度 + 禁动画瞬时**）/加载三态卡/折叠×加载正交/split 装配与 IAE/双主题渲染烟雾。
+
+## 页签/折叠回调与运行时改题（W17-T4）
+
+`setOnTabChanged(BiConsumer<Integer,Integer>)`——AstTabs 三入口（点击表头/键盘方向键/程序
+`setSelectedTab`）单点收口 (old,new)：仅实际变化触发（同页签重选 AstTabs 同序忽略）；
+`setTabs` 装配初选第 0 页为基线**不触发**；回调清除期间基线仍无条件追踪（重挂后首次切换收
+正确 (old,new)）。`setOnCollapsedChanged(Consumer<Boolean>)`——程序 `setCollapsed` 与折叠钮
+点击同路（仅实际翻转触发；`setCollapsible(false)` 内部展开收口同样触发；回调随状态语义
+即时触发、视觉随动画收敛）。`setTitle(String)`——补转发 ui/AstCard 运行时改题口（构造期
+空白题 IAE、运行时允许 null/空串；`getTitle()` 读回同源）。
+
+```java
+import org.swelement.composite.AstSectionCard;
+import java.util.ArrayList;
+import java.util.List;
+
+final AstSectionCard card = new AstSectionCard("区块卡");
+final List<Integer[]> tabs = new ArrayList<Integer[]>();
+card.setOnTabChanged(new java.util.function.BiConsumer<Integer, Integer>() { public void accept(Integer o, Integer n) {
+    tabs.add(new Integer[]{o, n});
+} });
+final List<Boolean> folds = new ArrayList<Boolean>();
+card.setOnCollapsedChanged(new java.util.function.Consumer<Boolean>() { public void accept(Boolean b) {
+    folds.add(b);
+} });
+card.setTabs("实时", "历史");   // 装配初选第 0 页为基线不触发
+card.setSelectedTab(1);          // -> tabs=[(0,1)]（三入口单点收口）
+card.setSelectedTab(1);          // 同页签重选不重发
+card.setCollapsible(true);
+card.setCollapsed(true);         // -> folds=[true]（仅实际翻转）
+card.setCollapsed(true);         // 同态不回调
+card.setTitle("新题");
+String t = card.getTitle();      // -> "新题"（getTitle 读回同源）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstSectionCard`

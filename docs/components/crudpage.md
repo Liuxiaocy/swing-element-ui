@@ -289,3 +289,58 @@ AstFilterBar bar = new AstFilterBar(
 bar.setOptions("类型", Arrays.asList("标准件", "备件"));
 // 当前值「原料」不在新集 → 回落首项「标准件」+ onParamsChanged 恰一次
 ```
+
+## 筛选回填/行级操作/装载回调（W17-T2）
+
+- `setFilterValues(Map<String,Object>)`——程序化回填筛选值并**走与查询按钮同一链路**（参数
+  快照 → 页号回 1 → 双模式重载）；未命中标签静默 no-op、缺席字段保持原值；DATE 字段收
+  `LocalDate` 或 `yyyy-MM-dd` 串（其余类型 IAE）；未配筛选通道 IllegalStateException。
+- `resetFilter()`——全字段回规格默认并经 FilterBar reset → onQuery 同语义联动。
+- `getFilterBar()`——声明式筛选条读回（本版由包私有测试钩子转正，**同一字段同源实例**，
+  未配返回 null）；字段值回填优先 `setFilterValues`（自带查询链路）。
+- `setOnLoaded(Runnable)` / `setOnLoadError(Consumer<Throwable>)`——loader 异步装载成功/
+  失败公开回调：**仅异步装载触发**（内存切片同步落表不触发；总数收缩回夹路径不触发）；失败
+  收原 Throwable（load 返回 null 按异常路径收 IllegalStateException）；Notification 呈现
+  照旧并行（旁路监听不替代呈现）。
+- `setLoading(boolean)`——统一加载态首落本件（table 槽 CONTENT ↔ LOADING 骨架遮罩；
+  loader 取数期自动进出，setData/setColumns 重灌兜底退出）。
+- `setRowActions(List<String>, BiConsumer<Integer,String>)`——行级操作扩展：每行行尾操作钮
+  （内层表子件覆盖层，钮区消费点击、其余区域穿透——行选择/双击编辑不受遮罩），回调收
+  **数据视图行号**（所见即所点：排序/漏斗/翻页下钮位恒随行重排）；与工具栏 CRUD 三通道
+  **正交并存**；再次调用整体替换；labels 非空且互不重复。
+
+```java
+import org.swelement.composite.AstCrudPage;
+import org.swelement.composite.AstFilterBar;
+import org.swelement.ui.AstTableColumn;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final AstCrudPage page = new AstCrudPage()
+        .setColumns(new AstTableColumn("编码", 120), new AstTableColumn("名称", 180));
+page.setFilterFields(new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT));
+List<Object[]> data = new ArrayList<Object[]>();
+data.add(new Object[]{"M-001", "铝锭"});
+page.setData(data);
+Map<String, Object> v = new LinkedHashMap<String, Object>();
+v.put("名称", "轴承");
+page.setFilterValues(v);                            // 走查询链路：页号回 1 + 重载
+Object got = page.getFilterBar().collectParams().get("名称");   // -> "轴承"
+page.resetFilter();                                 // 全字段回规格默认（FilterBar reset 同语义）
+Object back = page.getFilterBar().collectParams().get("名称");  // -> null（默认空）
+page.setRowActions(java.util.Arrays.asList("详情"), new java.util.function.BiConsumer<Integer, String>() { public void accept(Integer row, String label) {
+    System.out.println(row + " -> " + label);       // 数据视图行号（所见即所点）
+} });
+page.setOnLoaded(new Runnable() { public void run() {
+    System.out.println("loaded");                   // 仅 loader 异步装载成功触发
+} });
+page.setOnLoadError(new java.util.function.Consumer<Throwable>() { public void accept(Throwable t) {
+    System.out.println(t.getMessage());             // 收原 Throwable；Notification 照旧并行
+} });
+page.setLoading(true);   // table 槽骨架遮罩（loader 取数期自动进出——同一开关）
+page.setLoading(false);
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstCrudPage`

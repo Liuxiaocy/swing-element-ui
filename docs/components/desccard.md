@@ -66,3 +66,37 @@ AstDynamicForm.FieldSpec——校验机制不变）。
 ## 自检
 
 `java -ea -cp out org.swelement.composite.AstDescCard`——构造/ItemSpec IAE/浏览态装配与取值/列数重建/编辑表单与默认值落位/保存成功路径（收值+回调+切回浏览）/校验失败留编辑态与已提交口径/修正后再保存/附加区 IAE/空态编辑守卫/双主题渲染烟雾。
+
+## 编辑钮开关与保存拦截（W17-T3）
+
+`setEditable(boolean)`——false 隐藏卡头编辑钮（**挡的是 UI 入口钮**：与 `setEditing` 语义
+分工写死——setEditable(false) 后程序 `setEditing(true)` 仍可进入编辑，编辑态取消钮照常；
+仅隐藏钮不改变任何编辑/保存行为）；幂等。`setOnBeforeSave(Predicate<Map<String,String>>)`——
+保存前置拦截：挂 `setEditing(false)` 提交路径上，**表单结构校验通过后、值落 items 前**触发，
+收待落候选值快照（label→编辑器当前值）；返回 false 阻止（值不落、保持编辑态、SaveListener
+不发；拒绝提示归业务自呈现）；拦截器抛异常按拒绝处理（fail-closed）；取消编辑不经拦截；
+null 清除（保存直通）。
+
+```java
+import org.swelement.composite.AstDescCard;
+import java.util.Map;
+
+final AstDescCard card = new AstDescCard("设备档案");
+card.setItems(new AstDescCard.ItemSpec("位置").value("一车间"));
+final int[] saved = {0};
+card.setOnSaved(new AstDescCard.SaveListener() { public void onSaved(Map<String, String> v) {
+    saved[0]++;
+} });
+card.setEditing(true);
+card.setOnBeforeSave(new java.util.function.Predicate<Map<String, String>>() { public boolean test(Map<String, String> candidate) {
+    String loc = candidate.get("位置");
+    return loc != null && !loc.trim().isEmpty();   // 位置清空即拒（校验过后触发）
+} });
+card.setEditable(false);   // 隐藏编辑钮（程序 setEditing 通道不受影响）
+card.setEditable(true);
+card.setOnBeforeSave(null);   // 清除拦截 -> 保存直通
+card.setEditing(false);
+int n = saved[0];   // -> 1（拦截返回 false 时保持编辑态且 onSaved 不发——守卫语义）
+```
+
+自检：`java -ea -cp out org.swelement.composite.AstDescCard`
