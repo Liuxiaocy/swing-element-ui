@@ -51,6 +51,11 @@ import java.util.List;
  * split 分栏方向可水平/垂直（setSplitOrientation）；折叠态下 setLoading 仍切卡但 body
  * 整体隐藏（视觉不变）。间距全沿用 AstCard/AstTabs 自身 token，本件零裸数字。
  *
+ * <p><b>W17-T4 增补</b>：页签/折叠变化公开回调 {@link #setOnTabChanged}/
+ * {@link #setOnCollapsedChanged}（内部 AstTabs ChangeListener / setCollapsed 状态翻转
+ * 落点既有形态转公开，单槽、异常留痕）与运行时改题 {@link #setTitle}（补转发——
+ * composite 未转发 ui/AstCard 运行时改题口，{@link #getTitle} 读回同源）。</p>
+ *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstSectionCard extends AstContainerComponent {
@@ -82,6 +87,12 @@ public class AstSectionCard extends AstContainerComponent {
     private AstButton collapseBtn;
     /** 加载态。 */
     private boolean loading;
+    /** 页签切换公开回调（W17-T4 单槽；null = 未配/清除）。 */
+    private java.util.function.BiConsumer<Integer, Integer> onTabChanged;
+    /** 折叠变化公开回调（W17-T4 单槽；null = 未配/清除）。 */
+    private java.util.function.Consumer<Boolean> onCollapsedChanged;
+    /** 上次通知的页签下标（tab 回调 old 值追踪基线；setTabs 随初选复位）。 */
+    private int lastNotifiedTab;
 
     /** 三态卡键。 */
     private static final String BODY_CONTENT = "content";
@@ -154,6 +165,17 @@ public class AstSectionCard extends AstContainerComponent {
             tabs.addTab(t, host);
         }
         this.content = null;
+        lastNotifiedTab = tabs.getSelectedIndex();   // 初选第 0 页为通知基线（装配非切换）
+        tabs.addChangeListener(new ChangeListener() {
+            public void stateChanged(ChangeEvent e) {
+                if (onTabChanged == null) return;
+                int nw = tabs.getSelectedIndex();
+                if (nw == lastNotifiedTab) return;
+                int od = lastNotifiedTab;
+                lastNotifiedTab = nw;
+                notifyTabChanged(od, nw);   // W17-T4：负载 (old, new)
+            }
+        });
         applyMode();
         return this;
     }
@@ -348,6 +370,7 @@ public class AstSectionCard extends AstContainerComponent {
         if (this.collapsed == b) return;
         this.collapsed = b;
         syncCollapseButton();
+        notifyCollapsedChanged(b);               // W17-T4：折叠变化公开回调（状态语义即时）
         if (!b) bodyWrapComp.setVisible(true);   // 展开起点先复显（收起终态曾隐藏）
         Animator ch = anim.get(CHANNEL_COLLAPSE);
         if (ch != null) {
@@ -411,6 +434,74 @@ public class AstSectionCard extends AstContainerComponent {
 
     /** @return 卡标题 */
     public String getTitle() { return card.getTitle(); }
+
+    // ==================== 标题与状态回调（W17-T4） ====================
+
+    /**
+     * 运行时更新卡标题（W17-T4 补转发——composite 未转发 ui/AstCard 运行时改题口，
+     * 此前改标题只能销毁重建）：直转 {@link AstCard#setTitle}（W10-T1 既有，标题自绘
+     * 无标题子标签，null 归一空串同口径），{@link #getTitle()} 读回同源。与构造器的
+     * 非空校验不同（构造期空白题 IAE），运行时改题沿用 AstCard 口径允许 null/空串
+     * （空题即无头卡片形态）。
+     *
+     * @param t 新标题，null 归一空串
+     * @return this（链式）
+     */
+    public AstSectionCard setTitle(String t) {
+        card.setTitle(t);
+        return this;
+    }
+
+    /**
+     * 设页签切换公开回调（W17-T4，内部 AstTabs ChangeListener 既有形态转公开）：负载为
+     * <b>(old 下标, new 下标)</b>。触发通道 = AstTabs 选中变化（点击页签表头/键盘方向键/
+     * 程序 {@link #setSelectedTab} 三入口单点收口，均经 AstTabs.setSelectedIndex 派发）；
+     * 仅实际变化触发（同页签重复选中 AstTabs 同序忽略）；{@link #setTabs} 装配初选
+     * 第 0 页为基线<b>不触发</b>（装配非切换）。回调异常经 System.err 留痕不外抛
+     * （AstIqcCard 广播留痕先例）。传 {@code null} 清除回调。
+     *
+     * @param cb 页签切换回调（null = 清除）
+     */
+    public void setOnTabChanged(java.util.function.BiConsumer<Integer, Integer> cb) {
+        this.onTabChanged = cb;
+    }
+
+    /**
+     * 设折叠变化公开回调（W17-T4，挂 {@link #setCollapsed} 状态翻转落点上——程序调用与
+     * 折叠钮点击同路统一覆盖）：负载为 <b>折叠态</b>（true=已折叠）。仅实际翻转触发
+     * （同态重复设置幂等守卫不回调）；{@link #setCollapsible(false)} 内部展开收口经
+     * setCollapsed 同样触发。回调随<b>状态语义</b>即时触发（视觉随动画收敛——本件既有
+     * 口径）。回调异常经 System.err 留痕不外抛。传 {@code null} 清除回调。
+     *
+     * @param cb 折叠变化回调（null = 清除）
+     */
+    public void setOnCollapsedChanged(java.util.function.Consumer<Boolean> cb) {
+        this.onCollapsedChanged = cb;
+    }
+
+    /** 页签切换回调通知（W17-T4）：负载为 (old, new)；回调异常 System.err 留痕不外抛
+     *  （AstIqcCard 广播留痕先例）。 */
+    private void notifyTabChanged(int oldIdx, int newIdx) {
+        java.util.function.BiConsumer<Integer, Integer> cb = onTabChanged;
+        if (cb == null) return;
+        try {
+            cb.accept(oldIdx, newIdx);
+        } catch (RuntimeException e) {
+            System.err.println("[AstSectionCard] onTabChanged listener threw: " + e);
+        }
+    }
+
+    /** 折叠变化回调通知（W17-T4）：负载为折叠态；回调异常 System.err 留痕不外抛
+     *  （同 {@link #notifyTabChanged} 口径）。 */
+    private void notifyCollapsedChanged(boolean collapsedNow) {
+        java.util.function.Consumer<Boolean> cb = onCollapsedChanged;
+        if (cb == null) return;
+        try {
+            cb.accept(collapsedNow);
+        } catch (RuntimeException e) {
+            System.err.println("[AstSectionCard] onCollapsedChanged listener threw: " + e);
+        }
+    }
 
     /** 折叠进度每变一次重布局（AstCollapse 同款钩——收起态 wrap 零高不绘，钩须挂恒绘卡体）。 */
     @Override
@@ -632,6 +723,51 @@ public class AstSectionCard extends AstContainerComponent {
             threw = false;
             try { vs.setSplitOrientation(999); } catch (IllegalArgumentException e) { threw = true; }
             assert threw : "非法方向值应 IAE";
+
+            // ---- ⑧c W17-T4：setTitle 补转发 + tab/折叠公开回调 ----
+            sc.setTitle("设备总览-改");
+            assert "设备总览-改".equals(sc.getTitle()) : "setTitle 应直转 card（getTitle 读回同源）";
+            assert "".equals(sc.setTitle(null).getTitle()) : "setTitle(null) 归一空串（AstCard 同口径）";
+            sc.setTitle("设备总览");   // 还原现场
+            AstSectionCard tc17 = new AstSectionCard("页签回调");
+            final List<int[]> tabEvents = new ArrayList<int[]>();
+            tc17.setOnTabChanged(new java.util.function.BiConsumer<Integer, Integer>() {
+                public void accept(Integer oldIdx, Integer newIdx) {
+                    tabEvents.add(new int[]{oldIdx.intValue(), newIdx.intValue()});
+                }
+            });
+            tc17.setTabs("甲", "乙", "丙");
+            assert tabEvents.isEmpty() : "装配（setTabs 初选第 0 页）不得触发 tab 回调";
+            tc17.setSelectedTab(2);
+            assert tabEvents.size() == 1 && tabEvents.get(0)[0] == 0 && tabEvents.get(0)[1] == 2
+                    : "setSelectedTab(2) 应回调 (0,2)";
+            tc17.setSelectedTab(2);
+            assert tabEvents.size() == 1 : "同页签重复选中不得回调（AstTabs 同序忽略）";
+            tc17.setSelectedTab(0);
+            assert tabEvents.size() == 2 && tabEvents.get(1)[0] == 2 && tabEvents.get(1)[1] == 0
+                    : "切回页签 0 应回调 (2,0)";
+            tc17.setOnTabChanged(null);
+            tc17.setSelectedTab(1);
+            assert tabEvents.size() == 2 : "null 清除后不再回调";
+            AstSectionCard cc17 = new AstSectionCard("折叠回调");
+            cc17.setContent(new JPanel());
+            final List<Boolean> colEvents = new ArrayList<Boolean>();
+            cc17.setOnCollapsedChanged(new java.util.function.Consumer<Boolean>() {
+                public void accept(Boolean b) { colEvents.add(b); }
+            });
+            cc17.setCollapsible(true);
+            assert colEvents.isEmpty() : "开折叠模式（未翻转折叠态）不得回调";
+            cc17.setCollapsed(true);
+            assert colEvents.size() == 1 && Boolean.TRUE.equals(colEvents.get(0))
+                    : "setCollapsed(true) 应回调 true";
+            cc17.setCollapsed(true);
+            assert colEvents.size() == 1 : "同态重复设置不得回调（幂等守卫）";
+            cc17.setCollapsed(false);
+            assert colEvents.size() == 2 && Boolean.FALSE.equals(colEvents.get(1))
+                    : "setCollapsed(false) 应回调 false";
+            cc17.setOnCollapsedChanged(null);
+            cc17.setCollapsed(true);
+            assert colEvents.size() == 2 : "null 清除后不再回调";
 
             // ---- 烟雾：双主题构建 + 宽度补偿断言（审查 S4）----
             String savedTheme = ThemeManager.getCurrent().getName();

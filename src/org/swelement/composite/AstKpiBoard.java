@@ -7,11 +7,14 @@ import org.swelement.framework.AstContainerComponent;
 import org.swelement.ui.AstCard;
 import org.swelement.ui.AstEmpty;
 import org.swelement.ui.AstGrid;
+import org.swelement.ui.AstSkeleton;
 import org.swelement.ui.AstSparkline;
 import org.swelement.ui.AstStatistic;
 
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -85,6 +88,11 @@ import java.util.Locale;
  * <p><b>V1 边界（留档）</b>：无 loader 通道（内存整组 setKpis + 实时通道已覆盖刷新场景）；
  * setKpis 重建即新组件，不重放旧卡动画（spec 列为可选参数，批三评估）；同一 spec
  * 重复 addKpi 会装配等价副本（spec 无身份语义）。</p>
+ *
+ * <p><b>W17-T4 增补</b>：单卡增量移除 {@link #removeKpi(String)}（复用 {@link #updateKpi}
+ * 的 title 定位通道——首个命中移除，未命中静默 no-op）与统一加载态
+ * {@link #setLoading(boolean)}（AstRecordList/AstSectionCard 先例形态：骨架卡替代
+ * 栅格/空态铺满，动画仅加载期间运行；本件无 loader 通道，为纯手动开关）。</p>
  */
 public class AstKpiBoard extends AstContainerComponent {
 
@@ -99,6 +107,12 @@ public class AstKpiBoard extends AstContainerComponent {
     private final List<KpiCard> cards = new ArrayList<KpiCard>();
     /** 按装配序的规格快照。 */
     private final List<KpiCardSpec> specs = new ArrayList<KpiCardSpec>();
+    /** 加载态骨架（LIST 型 3 行；静态默认，动画仅加载期间运行——零空闲时钟）。 */
+    private final AstSkeleton loadingSkeleton = AstSkeleton.of(AstSkeleton.Kind.LIST, 3);
+    /** 加载态宿主（顶对齐骨架卡；加载态替代栅格/空态铺满——W17-T4 统一模式）。 */
+    private final JPanel loadingWrap;
+    /** 加载态。 */
+    private boolean loading;
 
     /**
      * 创建指标墙。
@@ -112,9 +126,15 @@ public class AstKpiBoard extends AstContainerComponent {
         }
         this.grid = new AstGrid(columns);
         this.empty = new AstEmpty();   // 默认描述 = empty.default
-        setLayout(null);               // 手动布局（grid / empty 二选一铺满）
+        JPanel lw = new JPanel(new BorderLayout());
+        lw.setOpaque(false);
+        lw.add(loadingSkeleton, BorderLayout.NORTH);   // 顶对齐：骨架高度不拉伸（SectionCard 同款）
+        this.loadingWrap = lw;
+        setLayout(null);               // 手动布局（grid / empty / loadingWrap 铺满切换）
         add(grid);
         add(empty);
+        add(lw);
+        lw.setVisible(false);
         rebuild();                     // 初态 = 0 卡空态（empty 占位、grid 隐藏）
     }
 
@@ -179,7 +199,60 @@ public class AstKpiBoard extends AstContainerComponent {
         }
     }
 
-    /** 清旧卡 → 逐规格装配 → 等高统一 → 空态/栅格可见性切换。 */
+    /**
+     * 单卡增量移除（W17-T4，{@link #setKpis} 全量替换外）：复用 {@link #updateKpi} 的
+     * title 定位通道——specs/cards 装配序平行、<b>首个命中</b>移除（重复 title 时移除
+     * 装配序首个），整墙重建生效（addKpi 同款口径，KPI 墙 N 小重建成本可忽略；被移除卡
+     * 连同其监听/动画状态随卡对象一并丢弃）。<b>未命中 title（含 null）静默 no-op</b>
+     * （updateKpi 未命中同口径，写死语义）。实时通道不受影响（tick 按当前 cards 列表）。
+     *
+     * @param title 卡片标题（{@link KpiCardSpec} 构造标题；未命中 no-op）
+     */
+    public void removeKpi(String title) {
+        if (title == null) return;
+        for (int i = 0; i < specs.size(); i++) {
+            if (title.equals(specs.get(i).title)) {
+                specs.remove(i);
+                rebuild();
+                return;
+            }
+        }
+    }
+
+    // ==================== 加载态（W17-T4 统一模式） ====================
+
+    /**
+     * 加载态开关（统一模式，AstRecordList :546 / AstSectionCard :400 先例形态）：骨架卡
+     * 替代栅格/空态铺满本件——LIST 型骨架顶对齐，动画仅加载期间运行（零空闲时钟）；
+     * 幂等（同态重复设置不动作）。加载卡为无文字纯骨架——AA 文字对不适用（块色经
+     * {@link AstSkeleton} 自身自检）。本件无 loader 通道（内存整组 setKpis + 实时通道），
+     * 加载态为<b>纯手动开关</b>：即设即生效、需显式 {@code setLoading(false)} 退出；
+     * 与实时通道正交（加载期间取值照常，退出加载态即见新值）。退出时按卡数回落栅格
+     * 或空态（与 {@link #rebuild} 同一可见性收口）。
+     *
+     * @param b true 进入加载态
+     */
+    public void setLoading(boolean b) {
+        if (this.loading == b) return;
+        this.loading = b;
+        loadingSkeleton.setAnimated(b);       // 循环随加载卡启停（离开即零帧零时钟）
+        applyZoneVisibility();
+        revalidate();
+        repaint();
+    }
+
+    /** @return 当前加载态 */
+    public boolean isLoading() { return loading; }
+
+    /** 三区可见性收口（rebuild / setLoading 共用）：加载卡优先，未加载按卡数回栅格/空态。 */
+    private void applyZoneVisibility() {
+        boolean hasCards = !cards.isEmpty();
+        grid.setVisible(!loading && hasCards);
+        empty.setVisible(!loading && !hasCards);
+        loadingWrap.setVisible(loading);
+    }
+
+    /** 清旧卡 → 逐规格装配 → 等高统一 → 栅格/空态/加载卡可见性切换。 */
     private void rebuild() {
         grid.removeAll();
         cards.clear();
@@ -189,9 +262,7 @@ public class AstKpiBoard extends AstContainerComponent {
             grid.add(card);
         }
         unifyHeights();
-        boolean hasCards = !cards.isEmpty();
-        grid.setVisible(hasCards);
-        empty.setVisible(!hasCards);
+        applyZoneVisibility();
         revalidate();
         repaint();
     }
@@ -377,11 +448,16 @@ public class AstKpiBoard extends AstContainerComponent {
             empty.setBounds(0, 0, w, h);
             empty.doLayout();
         }
+        if (loadingWrap.isVisible()) {
+            loadingWrap.setBounds(0, 0, w, h);
+            loadingWrap.doLayout();
+        }
     }
 
-    /** 首选尺寸 = 可见子件首选（栅格路径已含等高卡；空态路径 = Empty 首选）。 */
+    /** 首选尺寸 = 可见子件首选（加载态骨架卡 / 栅格路径已含等高卡 / 空态路径 = Empty 首选）。 */
     @Override
     public Dimension getPreferredSize() {
+        if (loading) return loadingWrap.getPreferredSize();
         return cards.isEmpty() ? empty.getPreferredSize() : grid.getPreferredSize();
     }
 
@@ -1074,6 +1150,67 @@ public class AstKpiBoard extends AstContainerComponent {
             render(ub); // 增量路径渲染不抛
         } finally {
             org.swelement.core.Animator.setAnimationsEnabled(prevU);
+        }
+
+        // ---- ⑬ W17-T4：removeKpi（updateKpi title 定位通道移除 + 未命中 no-op）----
+        AstKpiBoard kb4 = new AstKpiBoard(2);
+        kb4.addKpi(new KpiCardSpec("甲").value(1))
+           .addKpi(new KpiCardSpec("乙").value(2))
+           .addKpi(new KpiCardSpec("丙").value(3));
+        kb4.removeKpi("乙");
+        assert kb4.getKpiCount() == 2 : "removeKpi 命中应移除, got " + kb4.getKpiCount();
+        assert countInstances(kb4, AstCard.class) == 2 : "树内卡片应随移除重建";
+        List<KpiCardSpec> kb4snap = kb4.getKpis();
+        assert kb4snap.size() == 2 && "甲".equals(kb4snap.get(0).title) && "丙".equals(kb4snap.get(1).title)
+                : "getKpis 快照应反映移除";
+        // 未命中 no-op（含 null——updateKpi 同口径）
+        kb4.removeKpi("不存在");
+        kb4.removeKpi(null);
+        assert kb4.getKpiCount() == 2 : "未命中 removeKpi 应 no-op（计数不动）";
+        // 重复 title：首个命中移除（updateKpi 首个命中同源）
+        AstKpiBoard dup = new AstKpiBoard(1);
+        dup.addKpi(new KpiCardSpec("重").value(1)).addKpi(new KpiCardSpec("重").value(2));
+        dup.removeKpi("重");
+        assert dup.getKpiCount() == 1 && "重".equals(dup.getKpis().get(0).title)
+                : "重复 title 应移除首个命中、保留次个";
+        assert statisticOf(dup.cards.get(0)).getValue() == 2d : "保留的应是次卡（值 2）";
+        // 移除后 updateKpi 定位通道照常
+        dup.updateKpi("重", 9);
+        assert statisticOf(dup.cards.get(0)).getValue() == 9d : "removeKpi 后 updateKpi 定位通道照常";
+
+        // ---- ⑭ W17-T4：setLoading（统一模式：骨架占位、幂等、退出恢复；加载卡无文字
+        //      纯骨架——AA 文字对不适用；本件无 loader 通道，纯手动开关）----
+        AstKpiBoard lb4 = new AstKpiBoard(2);
+        lb4.addKpi(new KpiCardSpec("L1").value(1));
+        assert !lb4.isLoading() : "默认非加载态";
+        boolean prevL = org.swelement.core.Animator.isAnimationsEnabled();
+        org.swelement.core.Animator.setAnimationsEnabled(false);
+        try {
+            lb4.setLoading(true);
+            assert lb4.isLoading() : "loading 标志";
+            assert lb4.loadingWrap.isVisible() : "加载卡应可见";
+            assert !lb4.grid.isVisible() && !lb4.empty.isVisible() : "加载态内容区（栅格/空态）应隐藏";
+            lb4.setLoading(true);
+            assert lb4.loadingWrap.isVisible() && lb4.isLoading() : "重复 setLoading(true) 应幂等";
+            lb4.setLoading(false);
+            assert !lb4.isLoading() && !lb4.loadingWrap.isVisible() : "退出加载态加载卡应隐藏";
+            assert lb4.grid.isVisible() : "退出加载态栅格应恢复";
+            // 空态 × 加载互斥：清空数据后 loading 覆盖空态，退出回空态
+            lb4.setKpis(new ArrayList<KpiCardSpec>());
+            lb4.setLoading(true);
+            assert lb4.loadingWrap.isVisible() && !lb4.empty.isVisible() : "空态板上加载卡应覆盖空态";
+            lb4.setLoading(false);
+            assert lb4.empty.isVisible() && !lb4.grid.isVisible() : "清空后退出加载态应回空态";
+            lb4.setSize(lb4.getPreferredSize());
+            lb4.doLayout();
+            render(lb4);   // 空态渲染不抛
+            lb4.setLoading(true);
+            lb4.setSize(lb4.getPreferredSize());
+            lb4.doLayout();
+            render(lb4);   // 加载态渲染不抛
+        } finally {
+            lb4.setLoading(false);
+            org.swelement.core.Animator.setAnimationsEnabled(prevL);
         }
     }
 

@@ -71,6 +71,11 @@ import java.util.List;
  * 双过滤通道（setFilterParams 直通 loader / setRecordFilter 内存谓词）；getCheckedIndices 恒为
  * 页内行号口径。loader 错误经 {@link AstNotification} error 呈现（复用 crudpage.load-error-* 键）。
  *
+ * <p><b>W17-T4 增补</b>：行交互公开回调 {@link #setOnRecordClick}/{@link #setOnCheckedChanged}
+ * （内部行包装件 MouseAdapter / 行勾选框 ItemListener 既有形态转公开，单槽、异常留痕）
+ * 与内存模式增量口 {@link #addRecord}/{@link #removeRecord}（setData 全量替换外；
+ * loader 模式 ISE 守卫——AstMasterDetailView 增量口同款裁定）。</p>
+ *
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstRecordList extends AstContainerComponent {
@@ -233,6 +238,10 @@ public class AstRecordList extends AstContainerComponent {
     private boolean loading;
     /** 自定义行渲染器（null = 默认）。 */
     private RowRenderer rowRenderer;
+    /** 行点击公开回调（W17-T4 单槽；null = 未配/清除）。 */
+    private java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent> onRecordClick;
+    /** 行勾选变化公开回调（W17-T4 单槽；null = 未配/清除）。 */
+    private java.util.function.BiConsumer<RecordSpec, Boolean> onCheckedChanged;
 
     /** 三态内容卡：rows / loading / empty。 */
     private final JPanel cards = new JPanel(new CardLayout());
@@ -488,6 +497,125 @@ public class AstRecordList extends AstContainerComponent {
             if (recordFilter.test(r)) out.add(r);
         }
         return out;
+    }
+
+    // ==================== 行交互回调与内存增量口（W17-T4） ====================
+
+    /**
+     * 设行点击公开回调（W17-T4，内部行包装件 MouseAdapter 既有形态转公开）：整行可点
+     * （含自定义渲染器行——回调挂行外包装层，与 hover 高亮同层）。负载为
+     * <b>(在档 {@link RecordSpec} 规范引用, Swing 派发 {@link java.awt.event.MouseEvent}
+     * 原对象)</b>：record 非拷贝（业务以引用同一性对位在档记录）；事件对象为 Swing 派发
+     * 对象，消费方<b>不得复用或改写</b>。回调异常经 System.err 留痕不外抛（渲染状态
+     * 不受扰，AstIqcCard 广播留痕先例）。传 {@code null} 清除回调。
+     *
+     * @param cb 点击回调（null = 清除）
+     */
+    public void setOnRecordClick(java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent> cb) {
+        this.onRecordClick = cb;
+    }
+
+    /**
+     * 设行勾选变化公开回调（W17-T4，内部行勾选框 ItemListener 既有形态转公开）：负载为
+     * <b>(在档 {@link RecordSpec} 规范引用, 勾选态)</b>。触发通道 = 行勾选框 ItemEvent
+     * （AstCheckbox 仅状态<b>实际变化</b>触发——同态重复设置不回调），因此用户点击、
+     * 程序 {@link #setRecordChecked}/{@link #setAllChecked}、全选头联动（逐行级联）与
+     * 翻页跨页勾选恢复回填均逐行触发。回调异常经 System.err 留痕不外抛。传 {@code null}
+     * 清除回调。
+     *
+     * @param cb 勾选回调（null = 清除）
+     */
+    public void setOnCheckedChanged(java.util.function.BiConsumer<RecordSpec, Boolean> cb) {
+        this.onCheckedChanged = cb;
+    }
+
+    /**
+     * 内存模式增量口：末尾追加一条记录（W17-T4，{@link #setData} 全量替换外）。total 随
+     * 过滤视图重算、当前页重渲染（追加落在重渲染后的页切片位，页号保持）；经
+     * {@link #setRecordFilter} 过滤时，不匹配谓词的追加记录不入过滤视图（total 不变，
+     * 清除谓词后可见）。<b>仅内存模式可用</b>：loader 模式数据为页内切片，直改将被翻页
+     * 回填覆写——抛 IllegalStateException（AstMasterDetailView 增量口同款裁定；loader 侧
+     * 请在数据源修改后翻页/重载）。从未 setData 的未初始化件同样 ISE（内存全量不在档）。
+     *
+     * @param r 记录（非 null）
+     * @return this（链式）
+     * @throws IllegalArgumentException r 为 null
+     * @throws IllegalStateException loader 模式或未初始化（内存全量不在档）
+     */
+    public AstRecordList addRecord(RecordSpec r) {
+        requireMemoryMode("addRecord");
+        if (r == null) throw new IllegalArgumentException("record must not be null");
+        memory.add(r);
+        resyncMemoryView();
+        return this;
+    }
+
+    /**
+     * 内存模式增量口：移除一条记录（W17-T4，{@link #setData} 全量替换外）。按
+     * <b>引用同一性</b>定位首个命中（RecordSpec 无 equals 重载，List.indexOf 即恒等
+     * 语义）；跨页勾选集同步清出该记录（滞留=错值+引用泄漏，setData 清勾选同口径）。
+     * <b>未命中静默 no-op</b>（composite 增量口惯例，写死语义）；页收缩致当前页越界时
+     * 回夹末页（fetchCurrent 服务端总数收缩同款口径）。<b>仅内存模式可用</b>（裁定与
+     * 未初始化 ISE 口径见 {@link #addRecord}）。
+     *
+     * @param r 记录（非 null；未命中 no-op）
+     * @return this（链式）
+     * @throws IllegalArgumentException r 为 null
+     * @throws IllegalStateException loader 模式或未初始化（内存全量不在档）
+     */
+    public AstRecordList removeRecord(RecordSpec r) {
+        requireMemoryMode("removeRecord");
+        if (r == null) throw new IllegalArgumentException("record must not be null");
+        int i = memory.indexOf(r);
+        if (i < 0) return this;             // 未命中静默 no-op（composite 增量口惯例）
+        memory.remove(i);
+        checkedRecords.remove(r);           // 跨页集合滞留=错值+引用泄漏（审查 R3 口径）
+        resyncMemoryView();
+        return this;
+    }
+
+    /** 增量口内存模式守卫（AstMasterDetailView.requireMemoryMode 同款裁定：loader 页内
+     *  切片不可直改；未初始化（从未 setData）内存全量同样不在档）。 */
+    private void requireMemoryMode(String op) {
+        if (loader != null || memory == null) {
+            throw new IllegalStateException(op
+                    + " 仅内存模式可用（先 setData；loader 模式请在数据源侧修改后重载）");
+        }
+    }
+
+    /** 增量口后内存视图再同步：total 按过滤视图重算 + 页收缩回夹末页（触发监听渲染）/
+     *  当前页重渲染。 */
+    private void resyncMemoryView() {
+        pager.setTotal(effectiveMemory().size());
+        if (pager.getCurrentPage() > pager.getTotalPages() && pager.getTotalPages() >= 1) {
+            pager.setCurrentPage(pager.getTotalPages());   // 回夹末页（触发监听 → 渲染）
+        } else {
+            renderCurrentPage();
+        }
+    }
+
+    /** 行点击回调通知（W17-T4）：负载为 (在档规范引用, Swing 派发原事件对象)；回调异常
+     *  System.err 留痕不外抛（渲染状态不受扰，AstIqcCard 广播留痕先例）。 */
+    private void notifyRecordClick(RecordSpec r, java.awt.event.MouseEvent e) {
+        java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent> cb = onRecordClick;
+        if (cb == null) return;
+        try {
+            cb.accept(r, e);
+        } catch (RuntimeException ex) {
+            System.err.println("[AstRecordList] onRecordClick listener threw: " + ex);
+        }
+    }
+
+    /** 行勾选回调通知（W17-T4）：负载为 (在档规范引用, 勾选态)；回调异常 System.err
+     *  留痕不外抛（同 {@link #notifyRecordClick} 口径）。 */
+    private void notifyCheckedChanged(RecordSpec r, boolean checked) {
+        java.util.function.BiConsumer<RecordSpec, Boolean> cb = onCheckedChanged;
+        if (cb == null) return;
+        try {
+            cb.accept(r, checked);
+        } catch (RuntimeException ex) {
+            System.err.println("[AstRecordList] onCheckedChanged listener threw: " + ex);
+        }
     }
 
     // ==================== 跨页选择（批十一 V2） ====================
@@ -756,8 +884,9 @@ public class AstRecordList extends AstContainerComponent {
     }
 
     /** 默认五要素行装配（custom renderer 优先）。 */
-    /** 行外包装：hover 底色（fillBase）+ 鼠标进出置 hoverRow（页内行号）。 */
-    private JComponent wrapRow(final JComponent inner, final int idx) {
+    /** 行外包装：hover 底色（fillBase）+ 鼠标进出置 hoverRow（页内行号）+ 行点击公开回调
+     *  （W17-T4——回调挂包装层，自定义渲染器行同样覆盖）。 */
+    private JComponent wrapRow(final JComponent inner, final RecordSpec r, final int idx) {
         JPanel wrap = new JPanel(new BorderLayout()) {
             @Override protected void paintComponent(java.awt.Graphics g) {
                 if (highlightOnHover && hoverRow == idx) {
@@ -780,6 +909,9 @@ public class AstRecordList extends AstContainerComponent {
                     rowsPanel.repaint();
                 }
             }
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                notifyRecordClick(r, e);   // W17-T4：负载=Swing 派发原事件对象
+            }
         });
         return wrap;
     }
@@ -798,7 +930,7 @@ public class AstRecordList extends AstContainerComponent {
                 last ? BorderFactory.createEmptyBorder(0, 0, 0, 0)
                      : BorderFactory.createMatteBorder(0, 0, 1, 0, t.getBorderBase()),
                 BorderFactory.createEmptyBorder(sm, md, sm, md)));
-        return wrapRow(row, idx);
+        return wrapRow(row, r, idx);
     }
 
     /** 默认行：[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]。 */
@@ -817,6 +949,7 @@ public class AstRecordList extends AstContainerComponent {
                         else checkedRecords.remove(r);
                     }
                     syncSelectAll();
+                    notifyCheckedChanged(r, check.isSelected());   // W17-T4：勾选变化公开回调
                 }
             });
             if (pendingRestore != null && r != null && pendingRestore.contains(r)) {
@@ -1158,6 +1291,130 @@ public class AstRecordList extends AstContainerComponent {
                 : "过滤视图行序";
         setRecordFilter(null);
         assert getPagination().getTotalCount() == 3 && getRowCount() == 3 : "清空谓词恢复全量";
+
+        // ---- ⑭ W17-T4：行点击/勾选公开回调 + add/removeRecord 增量口 ----
+        //（点击钉走 dispatchEvent 直派——T2 评审 Important 先例；回调负载事件对象为
+        //  Swing 派发原对象，消费方不得复用改写）
+        List<RecordSpec> w17rows = new ArrayList<RecordSpec>();
+        w17rows.add(new RecordSpec("W17-R1"));
+        w17rows.add(new RecordSpec("W17-R2"));
+        setData(w17rows);
+        setSelectable(false);
+        final List<Object[]> clicks17 = new ArrayList<Object[]>();
+        setOnRecordClick(new java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent>() {
+            public void accept(RecordSpec r, java.awt.event.MouseEvent e) {
+                clicks17.add(new Object[]{r, e});
+            }
+        });
+        java.awt.Component rowWrap17 = rowsPanel.getComponent(0);
+        final java.awt.event.MouseEvent me17 = new java.awt.event.MouseEvent(rowWrap17,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false);
+        rowWrap17.dispatchEvent(me17);
+        assert clicks17.size() == 1 : "行点击应回调一次, got " + clicks17.size();
+        assert ((RecordSpec) clicks17.get(0)[0]).getTitle().equals("W17-R1") : "点击回调负载应为行记录";
+        assert clicks17.get(0)[1] == me17 : "点击回调应携带 Swing 派发原事件对象";
+        // 异常留痕不炸：抛异常监听器后渲染状态不受扰、重挂回调照常
+        setOnRecordClick(new java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent>() {
+            public void accept(RecordSpec r, java.awt.event.MouseEvent e) {
+                throw new RuntimeException("boom-click");
+            }
+        });
+        rowWrap17.dispatchEvent(new java.awt.event.MouseEvent(rowWrap17,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert getRowCount() == 2 : "回调异常不得扰渲染状态";
+        clicks17.clear();
+        setOnRecordClick(new java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent>() {
+            public void accept(RecordSpec r, java.awt.event.MouseEvent e) { clicks17.add(new Object[]{r}); }
+        });
+        rowWrap17.dispatchEvent(new java.awt.event.MouseEvent(rowWrap17,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert clicks17.size() == 1 : "重挂回调应生效";
+        setOnRecordClick(null);
+        rowWrap17.dispatchEvent(new java.awt.event.MouseEvent(rowWrap17,
+                java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(), 0, 5, 5, 1, false));
+        assert clicks17.size() == 1 : "null 清除后不再回调";
+
+        // 勾选回调：行勾选（程序 setSelected——ItemEvent 同源触发，⑤ 既有口径）+ 全选头逐行级联
+        setSelectable(true);
+        final List<Object[]> checks17 = new ArrayList<Object[]>();
+        setOnCheckedChanged(new java.util.function.BiConsumer<RecordSpec, Boolean>() {
+            public void accept(RecordSpec r, Boolean b) { checks17.add(new Object[]{r, b}); }
+        });
+        java.util.List<AstCheckbox> boxes17 = new ArrayList<AstCheckbox>();
+        collectCheckboxes(rowsPanel, boxes17);
+        boxes17.get(2).setSelected(true);   // 行 2 勾选（boxes17[0]=全选头）
+        assert checks17.size() == 1 && "W17-R2".equals(((RecordSpec) checks17.get(0)[0]).getTitle())
+                && Boolean.TRUE.equals(checks17.get(0)[1]) : "行勾选应回调 (记录, true)";
+        boxes17.get(2).setSelected(true);
+        assert checks17.size() == 1 : "同态重复设置不得回调（仅实际变化触发）";
+        boxes17.get(2).setSelected(false);
+        assert checks17.size() == 2 && Boolean.FALSE.equals(checks17.get(1)[1]) : "取消勾选应回调 false";
+        checks17.clear();
+        setAllChecked(true);
+        assert checks17.size() == 2 : "全选头应逐行级联回调, got " + checks17.size();
+        setOnCheckedChanged(null);
+        setCrossPageSelection(false);
+        setSelectable(false);
+
+        // add/removeRecord（内存模式增量口；loader/未初始化 ISE 守卫——MasterDetail 先例）
+        setPageSize(3);
+        List<RecordSpec> six17 = new ArrayList<RecordSpec>();
+        for (int i = 1; i <= 6; i++) six17.add(new RecordSpec("S" + i));
+        setData(six17);                      // 两页：S1..S3 / S4..S6
+        getPagination().setCurrentPage(2);
+        assert getRowCount() == 3 : "前置：页 2 三行";
+        removeRecord(getRecord(1));          // 删 S5（页内行号 1）
+        assert getPagination().getTotalCount() == 5 : "removeRecord 命中后 total 应 5";
+        assert getRowCount() == 2 && getRecord(0).getTitle().equals("S4")
+                && getRecord(1).getTitle().equals("S6") : "页 2 应收缩为 S4,S6";
+        removeRecord(new RecordSpec("S5"));  // 不同实例：RecordSpec 恒等语义
+        assert getPagination().getTotalCount() == 5 : "未命中（不同实例）应静默 no-op";
+        threw = false;
+        try { removeRecord(null); } catch (IllegalArgumentException e) { threw = true; }
+        assert threw : "removeRecord(null) 应 IAE";
+        addRecord(new RecordSpec("S7"));
+        assert getPagination().getTotalCount() == 6 : "addRecord 后 total 应 6";
+        assert getRowCount() == 3 && getRecord(2).getTitle().equals("S7") : "页 2 应为 S4,S6,S7";
+        // 页收缩回夹：逐删页 2 全部行 → 回夹末页（页 1）
+        removeRecord(getRecord(0));          // 删 S4 → 页 2 = S6,S7
+        assert getRowCount() == 2 && getPagination().getCurrentPage() == 2 : "total 5 仍两页，页号保持";
+        removeRecord(getRecord(1));          // 删 S7 → 页 2 = S6
+        assert getRowCount() == 1 : "页 2 剩 S6";
+        removeRecord(getRecord(0));          // 删 S6 → total 3 单页 → 回夹页 1
+        assert getPagination().getCurrentPage() == 1 && getRowCount() == 3
+                && getRecord(0).getTitle().equals("S1") : "页收缩应回夹末页（页 1: S1..S3）";
+        // 增量口未初始化/loader 模式 ISE 守卫（MasterDetail requireMemoryMode 先例）
+        AstRecordList fresh17 = new AstRecordList();
+        threw = false;
+        try { fresh17.addRecord(new RecordSpec("F")); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "未初始化（无 setData）addRecord 应 ISE";
+        threw = false;
+        try { fresh17.removeRecord(new RecordSpec("F")); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "未初始化 removeRecord 应 ISE";
+        setDataLoader(new RecordLoader() {
+            public RecordPage load(int page, int pageSize, java.util.Map<String, Object> filterParams) {
+                return new RecordPage(java.util.Arrays.asList(new RecordSpec("L1")), 1);
+            }
+        });
+        ms(400);
+        threw = false;
+        try { addRecord(new RecordSpec("X")); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "loader 模式 addRecord 应 ISE";
+        threw = false;
+        try { removeRecord(getRecord(0)); } catch (IllegalStateException e) { threw = true; }
+        assert threw : "loader 模式 removeRecord 应 ISE";
+        setData(six17);                      // 回内存模式
+        // 跨页勾选集随移除清理（R3 滞留泄漏口径）
+        setSelectable(true);
+        setCrossPageSelection(true);
+        getPagination().setCurrentPage(1);
+        setAllChecked(true);                 // 页 1 全选：S1..S3 落集合
+        assert getCheckedRecords().size() == 3 : "前置：3 条勾选";
+        removeRecord(six17.get(1));          // 删 S2
+        assert getCheckedRecords().size() == 2 : "移除记录应同步清出跨页勾选集";
+        setCrossPageSelection(false);
+        setSelectable(false);
+        getPagination().setCurrentPage(1);
 
         // ---- ⑧c hover 行高亮（批十四 V2）：fillBase 底 + 开关 ----
         setSelectable(false);   // ⑪ 留下的选择态先关——首子件须是行包装件而非全选头

@@ -99,6 +99,13 @@ import java.util.function.Consumer;
  * 并触发一次 onPageChanged。菜单树 V1 支持<b>两级</b>（二级以深子项忽略仍显示自身）；
  * 折叠图标列点击：叶子换页、组节点回展侧栏；页头操作区 V1 预留位不设 API；侧栏 logo 区
  * 预留不做。未知页 id {@link #showPage} 抛 IAE 附 id。</p>
+ *
+ * <p><b>W17-T4 增补</b>：nav 静态树外增量 {@link #addPage}/{@link #removePage}
+ * （setNav 全量装配外——节点挂到既有父级/按 id 摘除子树，重建走 setNav 既有装配函数；
+ * AstMenu 无条目清空 API，重建换新实例同款口径）与页头操作区转正
+ * {@link #setPageExtra}（id → 附加组件注册表，页卡装配时回挂、运行时即时换装——
+ * V1 预留位的增量兑现）。移除当前显示页<b>退到父级页或 DFS 首页</b>（javadoc 写死，
+ * 照库内导航惯例）；直内容模式下三个增量口均 IllegalStateException（无导航树）。</p>
  */
 public class AstShellPage extends AstContainerComponent {
 
@@ -201,6 +208,12 @@ public class AstShellPage extends AstContainerComponent {
     private final Map<String, int[]> menuIndex = new HashMap<String, int[]>();
     /** 图标列项（applyTheme 递归刷新）。 */
     private final List<RailIcon> railIcons = new ArrayList<RailIcon>();
+    /** nav 静态树（W17-T4：顶层列表防御性拷贝，节点对象沿用活引用口径——addPage/
+     *  removePage 外增量的源树；直内容模式 null）。 */
+    private List<NavItem> navTree;
+    /** 页附加区注册表（W17-T4：id → extra；页卡装配时回挂、setPageExtra 即时换装；
+     *  setNav 全量重装时清空——增量口存活于两次 setNav 之间）。 */
+    private final Map<String, JComponent> pageExtras = new LinkedHashMap<String, JComponent>();
 
     // ==================== 状态字段 ====================
 
@@ -320,6 +333,8 @@ public class AstShellPage extends AstContainerComponent {
         navMode = true;
         collapsed = false;
         directWrap = null;
+        navTree = new ArrayList<NavItem>(nav);   // W17-T4：增量口源树（顶层防御性拷贝）
+        pageExtras.clear();                       // 全量重装：附加区注册表随树清空（增量口存活于两次 setNav 之间）
         pages.clear();
         menuIndex.clear();
         contentStack.removeAll();
@@ -355,6 +370,7 @@ public class AstShellPage extends AstContainerComponent {
         if (c == null) throw new IllegalArgumentException("content must not be null");
         navMode = false;
         collapsed = false;
+        navTree = null;                 // 直内容模式无导航树（增量口 ISE 守卫依据）
         pages.clear();
         menuIndex.clear();
         currentPageId = null;           // 直内容模式无页语义（不触发回调）
@@ -439,6 +455,173 @@ public class AstShellPage extends AstContainerComponent {
 
     /** 当前折叠态（直内容模式恒 false）。 */
     public boolean isCollapsed() { return collapsed; }
+
+    // ==================== 动态页树与 extra 槽（W17-T4） ====================
+
+    /**
+     * nav 静态树外增量：挂一个页节点到既有父级（W17-T4，{@link #setNav} 全量装配外）。
+     * 父级按 id 在现树内定位（含组节点与页节点；页节点挂子项后该行在菜单上转为子菜单
+     * 形态——AstMenu 两级装配既有口径，父页仍注册、可 {@link #showPage} 但菜单选中联动
+     * 仅覆盖子项）。挂载后按现树重建菜单/图标列/页卡（AstMenu 无条目清空 API——setNav
+     * 重建先例）；<b>当前页保持</b>（仍在树内则原位恢复且不触发页变化回调——同页不触发
+     * 既有口径）。id 全树唯一校验同 setNav（重复 IAE 附 id）；校验全过才落树（原子）。
+     *
+     * @param parentId 父级节点 id（现树内须存在，未知 IAE 附 id）
+     * @param item     页节点（非 null 且须含内容组件——纯组节点请重建 setNav 树）
+     * @return this
+     * @throws IllegalArgumentException parentId/item 为 null、item 无内容、parentId 未知
+     *     或 item.id 与现树重复时抛出（附 id）
+     * @throws IllegalStateException 直内容模式（无导航树——先 {@link #setNav}）
+     */
+    public AstShellPage addPage(String parentId, NavItem item) {
+        if (parentId == null) throw new IllegalArgumentException("parentId must not be null");
+        if (item == null) throw new IllegalArgumentException("nav item must not be null");
+        requireNavMode("addPage");
+        if (item.content == null) {
+            throw new IllegalArgumentException("addPage 需含内容组件的页节点: " + item.id);
+        }
+        NavItem parent = findNavItemById(parentId);
+        if (parent == null) {
+            throw new IllegalArgumentException("unknown parent id: " + parentId);
+        }
+        Set<String> seen = new HashSet<String>();
+        collectIds(navTree, seen);          // 现树恒合法（setNav 校验 + 增量口维护），不会抛
+        if (!seen.add(item.id)) {
+            throw new IllegalArgumentException("duplicate nav id: " + item.id);
+        }
+        parent.children.add(item);          // 校验全过才落树（原子）
+        rebuildNavPages();
+        return this;
+    }
+
+    /**
+     * nav 静态树外增量：按 id 摘除节点及其整个子树（W17-T4，{@link #setNav} 全量装配外）。
+     * 摘除后按现树重建（同 {@link #addPage} 口径）；被摘子树的页附加区注册表项同步清出
+     * （滞留=错值+引用泄漏，setData 清勾选同口径）。<b>移除当前显示页的语义（写死——照
+     * 库内导航惯例）：退到父级页或首页</b>——被摘节点的父级含内容（父页）则退到父级页，
+     * 否则（父级为组节点或节点在顶层）退到现树 DFS 首个含内容页；全树无页则当前页置
+     * null（不触发回调）。移除非当前页时当前页保持、不触发页变化回调。
+     *
+     * @param id 页/组节点 id（现树内须存在，未知 IAE 附 id）
+     * @return this
+     * @throws IllegalArgumentException id 为 null 或未知时抛出（附 id）
+     * @throws IllegalStateException 直内容模式（无导航树——先 {@link #setNav}）
+     */
+    public AstShellPage removePage(String id) {
+        if (id == null) throw new IllegalArgumentException("page id must not be null");
+        requireNavMode("removePage");
+        List<NavItem> path = pathTo(navTree, id, new ArrayList<NavItem>());
+        if (path == null) {
+            throw new IllegalArgumentException("unknown page id: " + id);
+        }
+        NavItem victim = path.get(path.size() - 1);
+        NavItem parent = path.size() >= 2 ? path.get(path.size() - 2) : null;
+        boolean currentAffected = currentPageId != null && subtreeContainsId(victim, currentPageId);
+        (parent != null ? parent.children : navTree).remove(victim);
+        for (String subId : collectSubtreeIds(victim, new ArrayList<String>())) {
+            pageExtras.remove(subId);       // 被摘子树附加区清出（滞留=错值+引用泄漏）
+        }
+        rebuildNavPages();                  // 当前页仍在树内则原位恢复（不触发回调）
+        if (currentAffected) {
+            String fallback = parent != null && parent.content != null ? parent.id : null;
+            if (fallback == null) fallback = firstPageId(navTree);
+            if (fallback != null) showPage(fallback);   // 实际换页 → 触发一次页变化回调
+        }
+        return this;
+    }
+
+    /**
+     * 页头操作区写口（W17-T4，V1 预留位的增量兑现）：为指定页挂附加组件（页标题行右侧，
+     * 业务自备：操作钮/状态标签等）。id → 组件注册表：页卡装配时回挂（addPage/removePage
+     * 重建后存活），运行时即时换装；{@code extra == null} = 清除该页附加区
+     * （{@link #setUserArea} 同款口径）。仅已注册页（含内容组件）可寻址——组节点与未知 id
+     * 同 {@link #showPage} 口径 IAE 附 id。
+     *
+     * @param id    页 id（已注册）
+     * @param extra 附加组件，null = 清除
+     * @return this
+     * @throws IllegalArgumentException id 为 null/未知（含组节点）时抛出
+     * @throws IllegalStateException 直内容模式（无导航树——先 {@link #setNav}）
+     */
+    public AstShellPage setPageExtra(String id, JComponent extra) {
+        if (id == null) throw new IllegalArgumentException("page id must not be null");
+        requireNavMode("setPageExtra");
+        if (!pages.containsKey(id)) {
+            throw new IllegalArgumentException("unknown page id: " + id);
+        }
+        if (extra == null) {
+            pageExtras.remove(id);
+        } else {
+            pageExtras.put(id, extra);
+        }
+        pages.get(id).mountExtra();
+        revalidate();
+        repaint();
+        return this;
+    }
+
+    /** 导航树增量口菜单模式守卫（AstMasterDetailView.requireMemoryMode 先例：直内容
+     *  模式无导航树，静默吞掉增量是陷阱——ISE 显式拒）。 */
+    private void requireNavMode(String op) {
+        if (!navMode) {
+            throw new IllegalStateException(op + " 仅菜单模式可用（先 setNav；直内容模式无导航树）");
+        }
+    }
+
+    /** 按 id DFS 定位节点（现树内首个命中；未命中 null）。 */
+    private NavItem findNavItemById(String id) {
+        List<NavItem> path = pathTo(navTree, id, new ArrayList<NavItem>());
+        return path != null ? path.get(path.size() - 1) : null;
+    }
+
+    /** DFS 回溯定位 id 的根→节点路径（未命中 null；acc 为路径累积器）。 */
+    private static List<NavItem> pathTo(List<NavItem> items, String id, List<NavItem> acc) {
+        for (NavItem it : items) {
+            acc.add(it);
+            if (it.id.equals(id)) return acc;
+            List<NavItem> deep = pathTo(it.children, id, acc);
+            if (deep != null) return deep;
+            acc.remove(acc.size() - 1);
+        }
+        return null;
+    }
+
+    /** 子树内是否含指定页 id（removePage 当前页影响判定）。 */
+    private static boolean subtreeContainsId(NavItem node, String id) {
+        if (node.id.equals(id)) return true;
+        for (NavItem c : node.children) {
+            if (subtreeContainsId(c, id)) return true;
+        }
+        return false;
+    }
+
+    /** 收集子树内全部节点 id（removePage 附加区清出用）。 */
+    private static List<String> collectSubtreeIds(NavItem node, List<String> out) {
+        out.add(node.id);
+        for (NavItem c : node.children) collectSubtreeIds(c, out);
+        return out;
+    }
+
+    /** 导航树外增量后的重建：菜单/图标列/页卡按现树重装（setNav 既有装配函数复用——
+     *  AstMenu 无条目清空 API，重建换新实例同款口径）。当前页仍在树内则经 showPage 原位
+     *  恢复（同 id：changed=false，不触发页变化回调）；不在（被摘）则置 null，由
+     *  removePage 的退页口径接手。 */
+    private void rebuildNavPages() {
+        pages.clear();
+        menuIndex.clear();
+        contentStack.removeAll();
+        buildMenu(navTree);
+        buildRail(navTree);
+        registerPages(navTree, new ArrayList<NavItem>());
+        if (currentPageId != null && pages.containsKey(currentPageId)) {
+            showPage(currentPageId);        // 同页恢复：changed=false 不触发回调
+        } else {
+            currentPageId = null;
+        }
+        applyTheme();
+        revalidate();
+        repaint();
+    }
 
     // ==================== 内部装配 ====================
 
@@ -565,6 +748,8 @@ public class AstShellPage extends AstContainerComponent {
         final AstRow titleRow;
         /** 内容宿主（BorderLayout CENTER 整体承载 NavItem.content）。 */
         final JPanel contentHolder = new JPanel(new BorderLayout());
+        /** 页头附加区当前挂载件（W17-T4；null = 未挂——换装时摘除用）。 */
+        JComponent extraHost;
 
         PageCard(NavItem item, List<NavItem> path) {
             this.item = item;
@@ -579,11 +764,28 @@ public class AstShellPage extends AstContainerComponent {
             titleRow = new AstRow();   // 默认 SM gap：inline 语义
             titleLabel.setText(item.title);
             titleRow.add(titleLabel);
-            titleRow.add(elastic(), AstRow.FILL);   // 预留操作区（V1 不设 API）
+            titleRow.add(elastic(), AstRow.FILL);   // 弹性填充（操作区右推）
+            mountExtra();              // W17-T4：附加区注册表回挂（V1 预留位转正）
             header.add(titleRow);
             panel.add(header, BorderLayout.NORTH);
             contentHolder.add(item.content, BorderLayout.CENTER);
             panel.add(contentHolder, BorderLayout.CENTER);
+        }
+
+        /** 页头附加区换装（页卡装配与 {@code setPageExtra} 共用单通道）：摘旧挂、按注册
+         *  表回挂新件（titleRow 尾部自然宽——弹性填充左推，业务件自备尺寸）。 */
+        void mountExtra() {
+            if (extraHost != null) {
+                titleRow.remove(extraHost);
+                extraHost = null;
+            }
+            JComponent ex = pageExtras.get(item.id);
+            if (ex != null) {
+                titleRow.add(ex);
+                extraHost = ex;
+            }
+            titleRow.revalidate();
+            titleRow.repaint();
         }
 
         /** 主题刷新（页标题字/墨、面板底色）。 */
@@ -788,7 +990,7 @@ public class AstShellPage extends AstContainerComponent {
     /**
      * 自检：守卫 / 顶栏装配 / 菜单树→AstMenu / showPage 换页与面包屑路径 / onPageChanged /
      * 未知 id IAE / setContent 直内容互斥 / 折叠切换 / 间距 token 派生值 / 菜单真实点击接线 /
-     * 双主题对比度 / 整壳渲染烟雾（真实窗口）。
+     * 双主题对比度 / 整壳渲染烟雾（真实窗口）/ W17-T4 动态页树 add·removePage 与 extra 槽。
      */
     @Override protected void selfCheck() {
         // ---- 0. 守卫（构造参数与入参防御）----
@@ -1041,6 +1243,132 @@ public class AstShellPage extends AstContainerComponent {
             try { Thread.sleep(150); } catch (InterruptedException ignore) {}
             paintAndCheckInk(shell);
             shell.setCollapsed(false);
+
+            // ---- 13. W17-T4：动态页树 addPage/removePage + extra 槽 setPageExtra ----
+            int firedBefore13 = fired.size();
+            shell.addPage("sys", new NavItem("audit", "审计", new JLabel("审计内容"))
+                    .icon(AstIcon.Type.SETTING));
+            assert shell.pagePanelForTest("audit") != null : "addPage 后新页应注册";
+            assert "perm".equals(shell.getCurrentPageId()) && fired.size() == firedBefore13
+                    : "addPage 重建应保持当前页且不触发页变化回调";
+            shell.showPage("audit");
+            assert "audit".equals(shell.getCurrentPageId()) : "addPage 后应可 showPage";
+            assert shell.breadcrumbForTest("audit").getItems()
+                    .equals(Arrays.asList("演示控制台", "系统", "审计"))
+                    : "新页面包屑应含父级路径, got " + shell.breadcrumbForTest("audit").getItems();
+            assert shell.menuForTest().getActiveIndex() == 1
+                    && shell.menuForTest().getActiveSubIndex() == 2
+                    : "新页菜单选中应联动 (1,2), got (" + shell.menuForTest().getActiveIndex()
+                      + "," + shell.menuForTest().getActiveSubIndex() + ")";
+            firedBefore13 = fired.size();
+            // addPage 守卫
+            threw = false;
+            try { shell.addPage("ghost", new NavItem("x1", "x", new JLabel())); }
+            catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("ghost"); }
+            assert threw : "addPage 未知 parentId 应 IAE 附 id"; threw = false;
+            try { shell.addPage("sys", new NavItem("audit", "重复", new JLabel())); }
+            catch (IllegalArgumentException e) { threw = String.valueOf(e.getMessage()).contains("audit"); }
+            assert threw : "addPage 重复 id 应 IAE 附 id"; threw = false;
+            try { shell.addPage("sys", new NavItem("x2", "x", null)); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "addPage 纯组节点（无内容）应 IAE"; threw = false;
+            try { shell.addPage("sys", null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "addPage(null item) 应 IAE"; threw = false;
+            try { shell.addPage(null, new NavItem("x3", "x", new JLabel())); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "addPage(null parentId) 应 IAE";
+            // extra 槽：挂载 + 重建存活 + 清除 + 守卫
+            javax.swing.JLabel extra17 = new javax.swing.JLabel("EXTRA-17");
+            shell.setPageExtra("audit", extra17);
+            assert java.util.Arrays.asList(shell.titleRowForTest("audit").getComponents()).contains(extra17)
+                    : "extra 应挂载对应页页头标题行";
+            shell.addPage("home", new NavItem("homesub", "首页子", new JLabel("首页子内容")));
+            assert java.util.Arrays.asList(shell.titleRowForTest("audit").getComponents()).contains(extra17)
+                    : "addPage 重建后既有 extra 应存活（注册表回挂）";
+            assert shell.pagePanelForTest("homesub") != null : "挂到叶页的子项应注册为页";
+            shell.showPage("home");
+            assert "home".equals(shell.getCurrentPageId()) : "叶页加子项后父页仍应可 showPage";
+            firedBefore13 = fired.size();   // showPage(home) 已入账——此后移除非当前页不得再触发
+            shell.removePage("homesub");
+            assert shell.pagePanelForTest("homesub") == null : "removePage 后页应注销";
+            assert "home".equals(shell.getCurrentPageId()) : "移除非当前页不得换页";
+            assert fired.size() == firedBefore13 : "移除非当前页不得触发页变化回调";
+            // 移除当前页：退到父级（组无内容 → DFS 首页）
+            shell.showPage("audit");
+            firedBefore13 = fired.size();
+            shell.removePage("audit");
+            assert shell.pagePanelForTest("audit") == null : "移除当前页后应注销";
+            assert "home".equals(shell.getCurrentPageId()) : "移除当前页应退到首页（父级 sys 为组）";
+            assert fired.size() == firedBefore13 + 1 && "home".equals(fired.get(fired.size() - 1))
+                    : "退页应触发一次页变化回调";
+            threw = false;
+            try { shell.setPageExtra("audit", new javax.swing.JLabel()); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "已移除页的 extra 写口应 IAE（unknown page id）";
+            // 移除当前页：退到父级页（父级含内容）——重挂叶页子项再测父级页退路
+            shell.addPage("home", new NavItem("homesub", "首页子", new JLabel("首页子内容")));
+            shell.setPageExtra("homesub", new javax.swing.JLabel("EXTRA-SUB"));
+            shell.showPage("homesub");
+            shell.removePage("homesub");
+            assert "home".equals(shell.getCurrentPageId())
+                    : "移除当前页应退到父级页（home 含内容）";
+            assert java.util.Arrays.asList(shell.titleRowForTest("home").getComponents())
+                    .contains(extra17) == false : "home 的 extra 未设应不挂载";
+            // 移除守卫
+            threw = false;
+            try { shell.removePage("ghost"); } catch (IllegalArgumentException e) {
+                threw = String.valueOf(e.getMessage()).contains("ghost");
+            }
+            assert threw : "removePage 未知 id 应 IAE 附 id"; threw = false;
+            try { shell.removePage(null); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "removePage(null) 应 IAE";
+            // extra 守卫与清除
+            threw = false;
+            try { shell.setPageExtra("sys", new javax.swing.JLabel()); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "组节点（无内容）extra 写口应 IAE"; threw = false;
+            try { shell.setPageExtra("ghost", new javax.swing.JLabel()); }
+            catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "unknown id extra 写口应 IAE";
+            javax.swing.JLabel permExtra17 = new javax.swing.JLabel("EXTRA-PERM");
+            shell.setPageExtra("perm", permExtra17);
+            assert java.util.Arrays.asList(shell.titleRowForTest("perm").getComponents()).contains(permExtra17)
+                    : "extra 应挂 perm 页";
+            shell.setPageExtra("perm", null);
+            assert !java.util.Arrays.asList(shell.titleRowForTest("perm").getComponents()).contains(permExtra17)
+                    : "setPageExtra(null) 应清除挂载";
+            // 直内容模式 ISE 守卫（MasterDetail requireMemoryMode 先例）
+            AstShellPage bare17 = new AstShellPage();
+            threw = false;
+            try { bare17.addPage("a", new NavItem("b", "b", new JLabel())); }
+            catch (IllegalStateException e) { threw = true; }
+            assert threw : "直内容模式 addPage 应 ISE"; threw = false;
+            try { bare17.removePage("a"); } catch (IllegalStateException e) { threw = true; }
+            assert threw : "直内容模式 removePage 应 ISE"; threw = false;
+            try { bare17.setPageExtra("a", new javax.swing.JLabel()); } catch (IllegalStateException e) { threw = true; }
+            assert threw : "直内容模式 setPageExtra 应 ISE";
+            // 全移空：唯一页移除后无页（首页 fallback 落空 → currentPageId null）
+            final AstShellPage[] sp17h = {null};
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstShellPage sp = new AstShellPage();
+                sp.setNav(Arrays.asList(
+                        new NavItem("p1", "唯一", new JLabel("一")),
+                        new NavItem("grp", "组", null)
+                                .child(new NavItem("p2", "子页", new JLabel("二")))));
+                sp17h[0] = sp;
+            }});
+            final AstShellPage sp17 = sp17h[0];
+            assert "p1".equals(sp17.getCurrentPageId()) : "前提：自动落首叶 p1";
+            sp17.showPage("p2");
+            assert "p2".equals(sp17.getCurrentPageId()) : "前提：组内子页可寻址";
+            sp17.removePage("p2");
+            assert "p1".equals(sp17.getCurrentPageId())
+                    : "移除 p2 后应退到 DFS 首页（父级 grp 为组）, got " + sp17.getCurrentPageId();
+            sp17.removePage("p1");
+            assert sp17.getCurrentPageId() == null : "全部页移除后应无页, got " + sp17.getCurrentPageId();
+            threw = false;
+            try { sp17.showPage("p1"); } catch (IllegalArgumentException e) { threw = true; }
+            assert threw : "空树 showPage 应 IAE（unknown page id）";
         } catch (Throwable t) {
             err[0] = t;
         } finally {
