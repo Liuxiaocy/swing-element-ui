@@ -91,7 +91,8 @@ public class AstSectionCard extends AstContainerComponent {
     private java.util.function.BiConsumer<Integer, Integer> onTabChanged;
     /** 折叠变化公开回调（W17-T4 单槽；null = 未配/清除）。 */
     private java.util.function.Consumer<Boolean> onCollapsedChanged;
-    /** 上次通知的页签下标（tab 回调 old 值追踪基线；setTabs 随初选复位）。 */
+    /** 上次已知页签下标（tab 回调 old 值追踪基线；setTabs 随初选复位；回调清除期间
+     *  仍无条件跟随切换——W17-T4 评审修复，保证重挂后首次通知 (old,new) 不失真）。 */
     private int lastNotifiedTab;
 
     /** 三态卡键。 */
@@ -168,11 +169,12 @@ public class AstSectionCard extends AstContainerComponent {
         lastNotifiedTab = tabs.getSelectedIndex();   // 初选第 0 页为通知基线（装配非切换）
         tabs.addChangeListener(new ChangeListener() {
             public void stateChanged(ChangeEvent e) {
-                if (onTabChanged == null) return;
                 int nw = tabs.getSelectedIndex();
                 if (nw == lastNotifiedTab) return;
                 int od = lastNotifiedTab;
-                lastNotifiedTab = nw;
+                lastNotifiedTab = nw;   // 基线无条件追踪（W17-T4 评审修复：回调清除期间
+                                        // 切换不失真——重挂后首次通知 old 为最近实际选中）
+                if (onTabChanged == null) return;
                 notifyTabChanged(od, nw);   // W17-T4：负载 (old, new)
             }
         });
@@ -457,8 +459,11 @@ public class AstSectionCard extends AstContainerComponent {
      * <b>(old 下标, new 下标)</b>。触发通道 = AstTabs 选中变化（点击页签表头/键盘方向键/
      * 程序 {@link #setSelectedTab} 三入口单点收口，均经 AstTabs.setSelectedIndex 派发）；
      * 仅实际变化触发（同页签重复选中 AstTabs 同序忽略）；{@link #setTabs} 装配初选
-     * 第 0 页为基线<b>不触发</b>（装配非切换）。回调异常经 System.err 留痕不外抛
-     * （AstIqcCard 广播留痕先例）。传 {@code null} 清除回调。
+     * 第 0 页为基线<b>不触发</b>（装配非切换）。回调清除（null）期间发生的切换
+     * <b>基线仍无条件追踪</b>（不通知但 old 基线跟随）——重挂后首次切换回调收
+     * <b>(最近实际选中, 新选中)</b>，负载契约不失真（W17-T4 评审修复，钉：null→切页→
+     * 重挂→首次回调收正确 (old,new)）。回调异常经 System.err 留痕不外抛（AstIqcCard
+     * 广播留痕先例）。传 {@code null} 清除回调。
      *
      * @param cb 页签切换回调（null = 清除）
      */
@@ -749,6 +754,21 @@ public class AstSectionCard extends AstContainerComponent {
             tc17.setOnTabChanged(null);
             tc17.setSelectedTab(1);
             assert tabEvents.size() == 2 : "null 清除后不再回调";
+            // 清除→切页→重挂序列（W17-T4 评审修复钉）：基线无条件追踪——清除期间发生的
+            // 切换静默跟随基线，重挂后首次切换回调收正确 (old,new)（基线若停留旧值，
+            // 首次通知 old 失真——违反 javadoc "(old,new)" 负载契约）
+            tc17.setSelectedTab(2);             // 回调 null 期间切换（基线须静默跟随 1→2）
+            assert tabEvents.size() == 2 : "清除期间切换不得回调";
+            tc17.setOnTabChanged(new java.util.function.BiConsumer<Integer, Integer>() {
+                public void accept(Integer oldIdx, Integer newIdx) {
+                    tabEvents.add(new int[]{oldIdx.intValue(), newIdx.intValue()});
+                }
+            });
+            assert tabEvents.size() == 2 : "重挂不得触发回调";
+            tc17.setSelectedTab(1);
+            assert tabEvents.size() == 3 && tabEvents.get(2)[0] == 2 && tabEvents.get(2)[1] == 1
+                    : "重挂后首次切换应回调 (2,1), got ("
+                      + tabEvents.get(2)[0] + "," + tabEvents.get(2)[1] + ")";
             AstSectionCard cc17 = new AstSectionCard("折叠回调");
             cc17.setContent(new JPanel());
             final List<Boolean> colEvents = new ArrayList<Boolean>();
