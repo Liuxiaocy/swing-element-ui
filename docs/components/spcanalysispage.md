@@ -80,8 +80,8 @@ AstControlChart 同源）。
 AstControlChart 自身无 LSL/USL 参考线 API，但基类 `AstChart.addReferenceLine(value,
 label)` 公开继承可用（底层既有契约：组件控制线不占用户参考线 API）——`setLslUsl`
 先 `clearReferenceLines` 再加两条默认墨色虚线（色 / 虚线形态随基类 refLineInk 主题
-派生），与 CL/UCL/LCL 控制线互不干扰。重复 setLslUsl = 清旧加新（无
-clearSpecLimits 对外 API，覆盖即可）。
+派生），与 CL/UCL/LCL 控制线互不干扰。重复 setLslUsl = 清旧加新；清除走
+`clearSpecLimits()`（~~无对外 API，覆盖即可~~：W17-T6 已内建，见下节）。
 
 ## 底部双面板（联动收口）
 
@@ -97,7 +97,8 @@ clearSpecLimits 对外 API，覆盖即可）。
 
 - **无 loader / 实时通道**（留档）：`setSamples` 整批重灌，不增量追加；
 - **不透出底层 `addCustomRule`**：自定义规则归因留后续批次；
-- **无 `clearSpecLimits` 对外 API**：重复 `setLslUsl` 覆盖即可；
+- ~~无 `clearSpecLimits` 对外 API：重复 `setLslUsl` 覆盖即可~~：W17-T6 已内建
+  （`clearSpecLimits()` 透传底层 + 参考线一并撤 + 快照复位，见下节）；
 - **一页一特性**：底部不汇总多特性 / 多参数（多页并置表达）；
 - i18n 前缀 `spcpage.*`（模式 / 面板标题 / 列名 / 未设置占位 / 规则说明）；
   "USL"/"LSL"/"Nelson R#"/"MR-UCL" 为 SPC 标准记号不翻译；已渲染组件不随 locale

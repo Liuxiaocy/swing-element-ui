@@ -241,7 +241,8 @@ public class AstHandoverLog extends AstContainerComponent {
         p.add(l, BorderLayout.WEST);
         if (extra != null) {
             extra.setFont(theme().getFontBase());
-            extra.setForeground(theme().getTextSecondary());
+            // W17 终审清偿：textSecondary 在 light 卡面 3.08 不达 AA（禁用纪律见构造注释）
+            extra.setForeground(theme().getTextRegular());
             p.add(extra, BorderLayout.EAST);
         }
         p.setBorder(javax.swing.BorderFactory.createEmptyBorder(4, 0, 4, 0));
@@ -563,7 +564,8 @@ public class AstHandoverLog extends AstContainerComponent {
         if (text == null || text.isEmpty()) return;
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase());
-        l.setForeground(theme().getTextSecondary());
+        // W17 终审清偿：textSecondary 在 light 卡面 3.08 不达 AA（禁用纪律见构造注释）
+        l.setForeground(theme().getTextRegular());
         tail.add(l);
     }
 
@@ -833,6 +835,12 @@ public class AstHandoverLog extends AstContainerComponent {
                 smoke.setCurrentUser("王五");   // W17-T6：班次头标签在位（双主题 AA）
                 assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
                         "handover 当前用户标签", 4.5f);
+                // W17 终审钉：节头附注（未完成 N 项）与条目次要文本两处墨色组合清偿——
+                // 存量 textSecondary light 卡面 3.079 不达 AA，双主题钉扩展（照上方 T6 钉形态）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "handover 节头附注标签", 4.5f);
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "handover 条目次要文本", 4.5f);
                 smoke.setSize(380, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         380, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
