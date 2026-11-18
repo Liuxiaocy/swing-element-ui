@@ -341,7 +341,7 @@ public class AstCrudPage extends AstListPage {
         tableZone.removeAll();
         tableZone.add(nt, ZONE_CONTENT);
         tableZone.add(loadingCard, ZONE_LOADING);
-        applyLoadingCard();                    // 换表重灌兜底退出加载态（R1 先例——在途作废后无人复位）
+        setLoading(false);                     // 换表重灌兜底退出加载态（R1 先例——在途作废后无人复位）
         applySelectionMode();
         refreshDirtyBar();
         installRowActions();                   // W17-T2：行操作钮随换表迁移（CRUD 接线迁移同款）
@@ -2399,10 +2399,22 @@ public class AstCrudPage extends AstListPage {
         assert t2ErrSettled : "装载失败应触发 onLoadError 并退出加载态";
         assert w17Errs.get(0) == t2Boom : "onLoadError 应收原异常, got " + w17Errs.get(0);
         assert w17Loaded.get() == 1 : "失败路不得触发 onLoaded";
+        // 换表重灌兜底退出（W17-T2 评审补钉）：手动 loading 下 setColumns 重建换表 →
+        // 加载态退出 + 新表内容卡可见——setTable/setLoading javadoc 与 wireTable 落点共同承诺
+        edt(new Runnable() { public void run() {
+            lv3.setLoading(true);
+            assert lv3.loadingCard.isVisible() : "换表钉前置：手动进入加载态";
+            lv3.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+            assert !lv3.loadingCard.isVisible() : "换表重灌应兜底退出加载态";
+            assert lv3.getTable().isVisible() : "换表后新表内容卡应可见";
+            assert lv3.getTable() != null && lv3.getTable().getColumnCount() == 2 : "换表后新表应在位";
+        }});
         lvFrame.dispose();
 
         // ---- ⒂-6 W17-T2 行级操作扩展：setRowActions（行内出现操作钮 + 点击回调 (行序,label)；
-        //      排序下钮位随行——所见即所点；与固定 CRUD 工具栏通道正交并存） ----
+        //      排序下钮位随行——所见即所点；与固定 CRUD 工具栏通道正交并存；交互经原始
+        //      MouseEvent 直派（W17-T2 评审修复：doClick 绕过 AWT 命中测试）+ 覆盖层 contains
+        //      钮区外穿透钉（行选择/双击编辑不受遮罩影响——javadoc 契约的行为覆盖）） ----
         final AstCrudPage rv = new AstCrudPage();
         rv.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
         rv.setData(genRows(25));
@@ -2411,6 +2423,11 @@ public class AstCrudPage extends AstListPage {
                 new BiConsumer<Integer, String>() {
                     public void accept(Integer row, String label) { rowActionCalls.add(row + "|" + label); }
                 });
+        final List<Integer> rvEdits = new ArrayList<Integer>();
+        rv.setRowEditor(new BiConsumer<AstTable, Integer>() {
+            public void accept(AstTable t, Integer row) { rvEdits.add(row); }
+        });
+        rv.setRowSelection(SELECTION_SINGLE);
         javax.swing.JFrame rvFrame = new javax.swing.JFrame("CrudPage W17T2 rowActions SC");
         rvFrame.setDefaultCloseOperation(javax.swing.JFrame.DISPOSE_ON_CLOSE);
         rvFrame.getContentPane().setLayout(new BorderLayout());
@@ -2424,10 +2441,35 @@ public class AstCrudPage extends AstListPage {
         collectRowActionButtons(rvInner, "编辑", editBtns);
         assert editBtns.size() == 10 : "每可见行应一枚「编辑」钮, got " + editBtns.size();
         assert editBtns.get(0).isVisible() : "行内操作钮应在显示层级";
+        // 覆盖层穿透钉（contains 契约）：行 0 内「钮区外」落点的最深命中组件应为内层表自身
+        // ——若 contains 恒返 true 则命中覆盖层，行选择/双击即被遮罩静默破坏
+        final java.awt.Rectangle rvBand0 = rvInner.getCellRect(0, 0, true);
+        final int rvOutsideX = rvBand0.x + 10;
+        final int rvOutsideY = rvBand0.y + rvBand0.height / 2;
+        java.awt.Component rvHit = javax.swing.SwingUtilities.getDeepestComponentAt(rvInner, rvOutsideX, rvOutsideY);
+        assert rvHit == rvInner
+                : "钮区外落点应穿透覆盖层命中表格, got " + (rvHit == null ? "null" : rvHit.getClass().getName());
+        // 行选择仍生效（穿透行为）：原始 MouseEvent 直派行 0（钮区外落点）→ 选中行 0
+        edt(new Runnable() { public void run() {
+            long now = System.currentTimeMillis();
+            rvInner.dispatchEvent(new MouseEvent(rvInner, MouseEvent.MOUSE_PRESSED,
+                    now, MouseEvent.BUTTON1_MASK, rvOutsideX, rvOutsideY, 1, false));
+            rvInner.dispatchEvent(new MouseEvent(rvInner, MouseEvent.MOUSE_RELEASED,
+                    now, MouseEvent.BUTTON1_MASK, rvOutsideX, rvOutsideY, 1, false));
+            rvInner.dispatchEvent(new MouseEvent(rvInner, MouseEvent.MOUSE_CLICKED,
+                    now, MouseEvent.BUTTON1_MASK, rvOutsideX, rvOutsideY, 1, false));
+        }});
+        assert rv.getTable().getSelectedRow() == 0
+                : "行操作页钮区外点击应照常选中行 0, got " + rv.getTable().getSelectedRow();
+        // 双击仍生效（并存钉）：直派行 0 双击 → 行编辑器回调（与行操作钮并存，javadoc 写死）
+        edt(new Runnable() { public void run() { dispatchDoubleClick(rvInner, 0); }});
+        assert rvEdits.size() == 1 && rvEdits.get(0).intValue() == 0
+                : "行操作页双击应照常进行编辑器, got " + rvEdits;
+        // 行内钮真实点击（原始 MouseEvent 直派，落点在钮区 → 回调 (行序,label)）
         edt(new Runnable() { public void run() {
             AstButton b = rowActionButtonAt(editBtns, 1);
             assert b != null : "应定位到行 1 的「编辑」钮";
-            b.doClick();
+            dispatchClick(b);
         }});
         assert rowActionCalls.size() == 1 && "1|编辑".equals(rowActionCalls.get(0))
                 : "点击行内钮应回调 (行序,label), got " + rowActionCalls;
@@ -2440,7 +2482,7 @@ public class AstCrudPage extends AstListPage {
             collectRowActionButtons(rvInner, "下架", xiajiaBtns);
             AstButton b0 = rowActionButtonAt(xiajiaBtns, 0);
             assert b0 != null : "排序后行 0 的「下架」钮应在位";
-            b0.doClick();
+            dispatchClick(b0);
         }});
         assert "0|下架".equals(rowActionCalls.get(rowActionCalls.size() - 1))
                 : "排序后点击行内钮应回调所见行 (0,下架), got " + rowActionCalls;
@@ -2755,6 +2797,21 @@ public class AstCrudPage extends AstListPage {
         Rectangle r = inner.getCellRect(row, 0, true);
         inner.dispatchEvent(new MouseEvent(inner, MouseEvent.MOUSE_CLICKED,
                 System.currentTimeMillis(), 0, r.x + 2, r.y + r.height / 2, 2, false));
+    }
+
+    /** 原始 MouseEvent 直派点击交互组件（press→release→clicked 序列；AstButton 动作在
+     *  release 触发——AstInteractiveComponent pressStarted 语义；不经 doClick 以走真实
+     *  事件通道，W17-T2 评审修复口径）。 */
+    private static void dispatchClick(Component c) {
+        long now = System.currentTimeMillis();
+        int x = Math.max(1, c.getWidth() / 2);
+        int y = Math.max(1, c.getHeight() / 2);
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED,
+                now, MouseEvent.BUTTON1_MASK, x, y, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED,
+                now, MouseEvent.BUTTON1_MASK, x, y, 1, false));
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED,
+                now, MouseEvent.BUTTON1_MASK, x, y, 1, false));
     }
 
     private static void dispatchSingleClick(JTable inner, int row) {
