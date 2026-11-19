@@ -23,13 +23,15 @@ import java.util.regex.Pattern;
 /**
  * 文档-代码一致性自检。
  *
- * 扫描 docs/components、docs/framework、docs/api、docs/deep-dive 与 README.md（docs/superpowers 为历史过程稿，不校验），
- * 对每篇 markdown 做四件事：
+ * 扫描 docs/components、docs/framework、docs/api、docs/deep-dive、docs/tutorial、docs/community 与 README.md
+ * （docs/superpowers 为历史过程稿，不校验），对每篇 markdown 做四件事：
  *   1. 抽取 ```java 代码块。
  *      - 若是「语句型示例」（可独立复制运行，如组件文档里的用法片段）→ 收集 import 后合成包装类，
  *        用 JDK 编译器对照 out/ 真正编译，任何引用已删除类 / 签名漂移都会编译失败。
  *      - 若是「类/方法摘录」（带 class/interface/enum 声明 / @Override / 方法签名，如框架文档里的片段）→ 不编译，
  *        仅做 FQCN 存在性校验（避免把教学片段当完整代码要求编译）。
+ *      - docs/framework、docs/tutorial、docs/community 三域的块一律不编译，仅做 FQCN 存在性校验
+ *        （framework 片段依赖基类上下文无法独立编译；tutorial/community 为教学片段，比照 framework 先例——W18-T4）。
  *   2. 校验 ``` 块中 `java -cp out <类>` 命令行引用的类在 src/ 中真实存在。
  *   3. 校验 ```java 块里出现的 org.swelement.* 类型在 src/ 中真实存在（覆盖摘录型块）。
  *   4. 校验 markdown 图片/文档相对链接（![..](..)、[..](..)）指向的文件真实存在。
@@ -67,6 +69,8 @@ public class DocSnippetCheck {
         collectMd(root.resolve("docs/framework"), docs);
         collectMd(root.resolve("docs/api"), docs);
         collectMd(root.resolve("docs/deep-dive"), docs);
+        collectMd(root.resolve("docs/tutorial"), docs);
+        collectMd(root.resolve("docs/community"), docs);
         Path readme = root.resolve("README.md");
         if (Files.exists(readme)) docs.add(readme);
         if (docs.isEmpty()) {
@@ -125,7 +129,7 @@ public class DocSnippetCheck {
 
         // 2) 编译 / FQCN 校验 java 代码块
         if (!blocks.isEmpty()) {
-            boolean compile = !doc.toString().replace('\\', '/').contains("/docs/framework/");
+            boolean compile = !isFqcnOnlyDomain(doc);
             compileBlocks(root, doc, blocks, imports, outDir, genDir, compiler, compile);
         }
 
@@ -161,9 +165,15 @@ public class DocSnippetCheck {
         }
     }
 
+    /** 仅做 FQCN 存在性校验（不真编译）的文档域：framework 先例 + W18-T4 增补的 tutorial/community。 */
+    private static boolean isFqcnOnlyDomain(Path doc) {
+        String p = doc.toString().replace('\\', '/');
+        return p.contains("/docs/framework/") || p.contains("/docs/tutorial/") || p.contains("/docs/community/");
+    }
+
     private static void compileBlocks(Path root, Path doc, List<Block> blocks, Set<String> imports,
                                        Path outDir, Path genDir, JavaCompiler compiler, boolean compile) {
-        // 框架文档里的块多为依赖基类上下文的片段，无法独立编译，仅做 FQCN 存在性校验。
+        // framework 片段依赖基类上下文无法独立编译；tutorial/community 为教学片段，比照 framework 先例（W18-T4）。
         if (!compile) {
             for (Block b : blocks) checkFqcn(root, doc, b);
             return;

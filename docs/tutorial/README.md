@@ -37,7 +37,7 @@
 ## 深入阅读
 
 - [技术内幕](../deep-dive/README.md)——动画引擎 / 弹层生命周期 / 主题公式 / 性能优化
-- [组件文档](../components/README.md)——129 篇 API 参考（含可编译示例）
+- [组件文档](../components/)——129 篇 API 参考（含可编译示例）
 - [架构决策](../community/adr.md)——25 条决策记录
 
 ## 反馈

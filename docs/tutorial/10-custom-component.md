@@ -12,9 +12,10 @@
 ## 10.1 组件骨架
 
 ```java
-package org.swelement.ui;
+// 文件位于 src/org/swelement/ui/ 下（包声明从略）
 
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.core.ElementTheme;
 
 public class AstMyComponent extends AstInteractiveComponent {
 
@@ -43,7 +44,7 @@ public class AstMyComponent extends AstInteractiveComponent {
         java.awt.Graphics2D g2 = createGraphics(g);
         // 用 theme() token 绘制
         float hover = anim.getProgress("hover");
-        g2.setColor(org.swelement.core.ElementTheme.lerp(
+        g2.setColor(ElementTheme.lerp(
             theme().getFillBlank(), theme().getPrimary(), hover * 0.1f));
         g2.fillRoundRect(0, 0, getWidth()-1, getHeight()-1, 8, 8);
         g2.dispose();
