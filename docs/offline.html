@@ -28,6 +28,7 @@
     .md-table th, .md-table td { border:1px solid #45475a; padding:6px 12px; text-align:left; font-size:13px; }
     .md-table th { background:#313244; color:#89b4fa; }
     strong { color:#f9e2af; }
+    del { text-decoration:line-through; color:#a6adc8; }
     blockquote { border-left:3px solid #45475a; padding:4px 12px; margin:8px 0; color:#a6adc8; }
     </style>
 </head>
@@ -1066,8 +1067,7 @@ protected void selfCheck() {
 <h2>2. 丢帧合并：coalesce=true 的含义反转</h2>
 <p><code>Timer.setCoalesce(true)</code> 让 EDT 拥堵时积压的多次到期<strong>合并为一次投递</strong>。</p>
 <p>合并后单次 tick 必须直达最新相位——由 nanoTime 推导天然满足。若</p>
-<p>coalesce=false，低配机帧间隔 30-60ms 时会排队 3-6 条回调逐条重算**同一</p>
-<p>相位**（时间已流逝），纯浪费的 EDT 占用。旧注释「丢帧宁可后移」在帧值</p>
+<p>coalesce=false，低配机帧间隔 30-60ms 时会排队 3-6 条回调逐条重算<strong>同一相位</strong>（时间已流逝），纯浪费的 EDT 占用。旧注释「丢帧宁可后移」在帧值</p>
 <p>改为绝对时间推导后失去依据，语义反转有据可查（perf-idle ③）。</p>
 <h2>3. 空闲纪律：无动画零开销</h2>
 <ul>
@@ -1107,8 +1107,7 @@ easeInOut       对称缓入缓出（hover/focus 等状态过渡）</code></pre>
 <p>AnimationManager 的通道名是组件与其 selfCheck 之间的契约：</p>
 <p>AstCheckbox 的 <code>fill</code>/<code>check</code>、AstSwitch 的 <code>slide</code>、AstTabs 的 <code>indH</code>、</p>
 <p>AnimatedPopup 的 <code>A_HOVER</code>/<code>A_LEGEND</code>……selfCheck 直接断言通道注册数</p>
-<p>（perf2-lazy 钉）与进度值（动画终态钉）。**测试动画的正确姿势是断言</p>
-<p>通道状态而非像素**——像素受主题/抗锯齿影响，通道进度是确定性的。</p>
+<p>（perf2-lazy 钉）与进度值（动画终态钉）。<strong>测试动画的正确姿势是断言通道状态而非像素</strong>——像素受主题/抗锯齿影响，通道进度是确定性的。</p>
 <h2>7. 主题联动</h2>
 <p>动画时长全部走 token（<code>getAnimFast/Base/Slow</code> = 150/200/300ms）——</p>
 <p><code>theme()</code> 变化后新动画按新时长驱动，运行中动画不中断（时长在</p>
@@ -1141,8 +1140,7 @@ easeInOut       对称缓入缓出（hover/focus 等状态过渡）</code></pre>
 <tr><td>手工 <code>JWindow</code></td><td>每个弹层组件重复实现定位/关闭/焦点/内存泄漏防护</td></tr>
 <tr><td><code>PopupFactory</code>（中重量级）</td><td>混合模式下 popup 面板不透明，圆角外露白底</td></tr>
 </table>
-<p>AnimatedPopup 选择第四条：**组件本体挂宿主窗口的分层窗格（JLayeredPane），</p>
-<p>以 Swing 轻量组件绘制**——阴影、圆角、动画全部是库内可控的绘制问题；仅当宿主</p>
+<p>AnimatedPopup 选择第四条：<strong>组件本体挂宿主窗口的分层窗格（JLayeredPane），以 Swing 轻量组件绘制</strong>——阴影、圆角、动画全部是库内可控的绘制问题；仅当宿主</p>
 <p>窗口小到放不下弹层时，才降级为独立无框 <code>JWindow</code> 承载（<code>showExternal</code>，§5）。</p>
 <p>这一选择的代价是：弹层必须自己管理完整生命周期（挂载、定位、关闭、拆除），</p>
 <p>本文其余部分就是这条生命周期的工程化。</p>
@@ -1313,8 +1311,7 @@ public static float luminance(Color c) {
 <p>实例，按引用键控会永不命中。容量 128 完整覆盖「双主题 × 语义色 × 参照面 ×</p>
 <p>阈值」的实际组合，满载 &lt; 6KB。</p>
 <h3>2.4 绘制期断言：AA 不是文档是断言</h3>
-<p><code>assertContrast(fg, bg, where)</code> 在 <code>-ea</code> 下每次绘制生效——**对比度合规是</p>
-<p>运行时断言不是评审清单**。这也是为什么批二/批三新增的 setNodeColor /</p>
+<p><code>assertContrast(fg, bg, where)</code> 在 <code>-ea</code> 下每次绘制生效——<strong>对比度合规是运行时断言不是评审清单</strong>。这也是为什么批二/批三新增的 setNodeColor /</p>
 <p>setCellForeground 消费方色不自动派生（底色族派生、墨色族不派生）：墨色派生</p>
 <p>会让消费方「设什么色」与「显示什么色」脱钩，改为 javadoc 明示「选墨须自保</p>
 <p>对比度」+ selfCheck 里对库内语义路径全量断言。</p>
@@ -1412,9 +1409,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>渲染序，也是 <code>rawRowOf(viewIdx)</code> 的语义。坑在批二：scrollToRow 需要</p>
 <p>「目标行在第几页」，而 view 已被切片，<strong>不可反推全量序</strong>。</p>
 <p>修复：rebuildView 在切片前留档 <code>fullView</code>（筛选+排序后、切片前的序）+</p>
-<p><code>fullViewIndexOf(raw)</code>。教训浓缩成一条规则：**当一个数组被多级变换</p>
-<p>（筛选→排序→切片）逐级改写时，任何需要「回溯前级」的功能都必须在前级</p>
-<p>落点留档**，否则只能整链重放。</p>
+<p><code>fullViewIndexOf(raw)</code>。教训浓缩成一条规则：<strong>当一个数组被多级变换（筛选→排序→切片）逐级改写时，任何需要「回溯前级」的功能都必须在前级落点留档</strong>，否则只能整链重放。</p>
 <h2>4. 行底决策链与单行 memo</h2>
 <p>渲染热路径每格要问「这个格的底色/墨色是什么」。决策链（批一收敛为</p>
 <p><code>plainRowBase</code> 单点）：</p>
@@ -1426,8 +1421,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>性能关键在 memo：<code>rowBackground(viewRow)</code> 的键是</p>
 <p><code>(viewRow, selected, hover)</code> 三元组，命中直接返回缓存的 bg/ink/effBg</p>
 <p>三值；失效走 <code>invalidateRowColorMemo()</code>（refresh/applyFilter/setStripe/</p>
-<p>setHighlightOnHover 全覆盖）。**批三的墨色族与自定义行色都选择「写时</p>
-<p>invalidate」而非「把键扩展进 memo」**——键扩展会让每格比较变宽，写时</p>
+<p>setHighlightOnHover 全覆盖）。<strong>批三的墨色族与自定义行色都选择「写时 invalidate」而非「把键扩展进 memo」</strong>——键扩展会让每格比较变宽，写时</p>
 <p>失效只在写路径付出代价。</p>
 <h2>5. 竞态案例：12 处直取断言的根除</h2>
 <p>AstCrudPage selfCheck 在满载下偶发红（AstCrudPage.java 固定墙钟窗</p>
@@ -1438,8 +1432,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>2. <strong>JVM 挂起放大器</strong>：断言红时通知弹层未关 → AWT 非守护线程不退 →</p>
 <p>   全量跑 120s 超时红。修复：失败路径终局全窗清扫（main catch 块 +</p>
 <p>   selfCheck 尾部双兜底）</p>
-<p>修后同压 12/12 绿。方法论沉淀：**时序敏感断言一律「轮询条件」而非</p>
-<p>「固定 sleep」**——固定窗在负载下必然漏窗，且失败时会留下悬挂的 UI</p>
+<p>修后同压 12/12 绿。方法论沉淀：<strong>时序敏感断言一律「轮询条件」而非「固定 sleep」</strong>——固定窗在负载下必然漏窗，且失败时会留下悬挂的 UI</p>
 <p>资源放大故障。</p>
 <h2>6. 树模式与详情行：两种「行」的互斥</h2>
 <p>树模式（DFS 扁平化 + 缩进 + chevron）与 C7 详情行（行下横跨全宽的展开</p>
@@ -1554,8 +1547,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
   ② 基础包 messages.properties（zh-CN 内容，构建即含全部键）
   ③ DEFAULTS 内嵌表（代码里 HashMap 字面量，与基础包同文）
   ④ key 本身（裸键兜底）</code></pre>
-<p>四级各有存在理由：①是运行态；②是构建期完备性锚点；③保证**类路径上</p>
-<p>properties 缺失/损坏时组件仍可渲染**（消费方误删资源的兜底——教学项目</p>
+<p>四级各有存在理由：①是运行态；②是构建期完备性锚点；③保证<strong>类路径上 properties 缺失/损坏时组件仍可渲染</strong>（消费方误删资源的兜底——教学项目</p>
 <p>「缺配置文件也不出问题」的实践沉淀）；④让未知键可被肉眼发现而非静默空白。</p>
 <p><strong>缺键闸门</strong>：<code>-ea</code> 下 get 命中第④级（双缺）立即 AssertionError——缺键</p>
 <p>是「资源/类不同步或笔误」，属构建期错误而非运行期容错项。无 -ea 时才</p>
@@ -1604,8 +1596,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>尽早暴露」两个目标的分工。</p></div>
 <div class="page" id="page_deep-dive_performance"><h1>性能工程：分配归零、memo 体系与可复核基准</h1>
 <p>&gt; 本文汇总全库的性能工程实践。Swing 性能问题的表现形式几乎总是「paint 热</p>
-<p>&gt; 路径上的分配与重算」，因此这里的手段有高度一致性：**把每帧不变的东西</p>
-<p>&gt; 算一次存起来，把每帧必变的东西压到 O(1)**。所有结论有 bench（tools/</p>
+<p>&gt; 路径上的分配与重算」，因此这里的手段有高度一致性：<strong>把每帧不变的东西算一次存起来，把每帧必变的东西压到 O(1)</strong>。所有结论有 bench（tools/</p>
 <p>&gt; benchmarks/ 五份 JSON 基线）或 selfCheck 计数断言背书。</p>
 <h2>1. 三级缓存体系</h2>
 <h3>1.1 ensureContrastMemo：值键 LRU（全局）</h3>
@@ -1616,8 +1607,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <h3>1.2 行级单行 memo（AstTableCore）</h3>
 <p><code>rowBackground(viewRow)</code> 键 = (viewRow, selected, hover) 三元组，命中</p>
 <p>一次返回 bg / ink / effBg 三个派生值；<code>invalidateRowColorMemo()</code> 在</p>
-<p>refresh/filter/setStripe/自定义色写入等结构变化点显式失效。**批三墨色</p>
-<p>族与自定义行色都选「写时失效」而非「扩键」**：每格三键比较已是最小，</p>
+<p>refresh/filter/setStripe/自定义色写入等结构变化点显式失效。<strong>批三墨色族与自定义行色都选「写时失效」而非「扩键」</strong>：每格三键比较已是最小，</p>
 <p>新维度走写路径失效更便宜。</p>
 <h3>1.3 离屏缓存面（图表族）</h3>
 <p>背景网格 / 轴 / 类目带等静态图元进入离屏缓存面，键失效才重绘（AstChart</p>
@@ -1809,8 +1799,7 @@ int total = panel.getAlarmCount();</code></pre>
 <p>监听器请保持外部引用，匿名实现直接传入且无外部引用会被 GC 后静默失效）；旧单槽</p>
 <p><code>setAlarmListener</code> 已弃用（行为不变，<code>setAlarmListener(null)</code> 仍为清除）。</p>
 <h2>排序规则</h2>
-<p>add/acknowledge/remove 后自动重排：<strong>未确认在前、已确认靠后</strong>；组内**同级按</p>
-<p>时间倒序**（新在前）；跨级取等级严格序 CRITICAL &gt; WARNING &gt; INFO（最严重优先）。</p>
+<p>add/acknowledge/remove 后自动重排：<strong>未确认在前、已确认靠后</strong>；组内<strong>同级按时间倒序</strong>（新在前）；跨级取等级严格序 CRITICAL &gt; WARNING &gt; INFO（最严重优先）。</p>
 <p>已确认条目不移除，移动到确认组尾部：</p>
 <pre><code>import org.swelement.ui.AstAlarmPanel;
 
@@ -1826,8 +1815,7 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 <p>静态；已确认全部静态。无未确认 CRITICAL 时循环在周期边界平滑停止。</p>
 <p><code>swelement.animation=false</code>（或 <code>Animator.setAnimationsEnabled(false)</code>）→</p>
 <p>循环不启动，竖条静态全 alpha（无障碍/远程桌面降级口径）。呼吸节奏可配置 = V2。</p>
-<p>等级色 = 主题 info/warning/danger <strong>派生墨</strong>（`ensureContrast(token, fillBase,</p>
-<p>3.0)`，Wafer Map 类别墨同口径），双主题对行底 ≥3:1；消息文字 textPrimary</p>
+<p>等级色 = 主题 info/warning/danger <strong>派生墨</strong>（<code>ensureContrast(token, fillBase, 3.0)</code>，Wafer Map 类别墨同口径），双主题对行底 ≥3:1；消息文字 textPrimary</p>
 <p>≥4.5:1。时间戳按<strong>系统时区</strong>显示 <code>HH:mm:ss</code>。</p>
 <h2>确认交互（V1：自绘文字按钮区）</h2>
 <p>条目行右缘"确认"文字按钮区（等级派生墨实底 pill + 自动黑白文字，双主题</p>
@@ -2285,8 +2273,7 @@ ac.setSize(AstAutoComplete.SIZE_SMALL);    // 高 28</code></pre>
 <p>参与统一校验/取值/回填（W9 前未实现 provider，放进表单在取初值时抛 IAE）。</p>
 <p>值契约：<code>getFormValue()</code> = 内嵌输入框当前文本——确认候选（Enter/点击）的值即回写进文本，</p>
 <p>故<strong>选中项值与当前输入文本两态同一通道</strong>（未选中时为当前输入文本，空态 <code>""</code>，机器格式 =</p>
-<p>文本本身）；<code>setFormValue(String)</code> 经 updatingText 守卫写回文本——**程序回填不刷新候选</p>
-<p>浮层**（表单 reset 不弹建议层）。<code>setInvalid(true)</code> 委托内层 AstInput 的 invalidInk 红框；</p>
+<p>文本本身）；<code>setFormValue(String)</code> 经 updatingText 守卫写回文本——<strong>程序回填不刷新候选浮层</strong>（表单 reset 不弹建议层）。<code>setInvalid(true)</code> 委托内层 AstInput 的 invalidInk 红框；</p>
 <p><code>setEnabled</code> 覆写连动内层输入框（<code>AstForm.setFieldEnabled</code> 对本组件真正生效——W9 前只置</p>
 <p>外层 enabled 位、内层仍可编辑）。</p>
 <pre><code>import org.swelement.ui.AstAutoComplete;
@@ -2796,8 +2783,7 @@ view.setDetailRenderer(node -&gt; {                    // 可选：换装自定�
 });
 AstBomExplorerView.BomNode sel = view.getSelected();  // 树行选择 → 节点（无选择 null）</code></pre>
 <h2>树登记与映射</h2>
-<p><code>setBom</code> 以 <strong>DFS 先序</strong>登记（<a href="table.md">AstTableModel</a> 树模式 `addRow(parentRaw,</p>
-<p>...)` 父先行——child 的 parent 用登记序索引；登记序 = 先序展平序），并维护</p>
+<p><code>setBom</code> 以 <strong>DFS 先序</strong>登记（<a href="table.md">AstTableModel</a> 树模式 <code>addRow(parentRaw, ...)</code> 父先行——child 的 parent 用登记序索引；登记序 = 先序展平序），并维护</p>
 <p>raw 行号 → <code>BomNode</code> 映射表——<code>getSelected()</code> 按内层表选择（view 行号）→</p>
 <p><code>rawRowOf</code> → raw → 节点三级换算。<code>setBom</code> 重建登记 + 映射并清空选择（右侧回</p>
 <p>占位）；<code>null</code> 根 = 清空（表 0 行显空态 <a href="empty.md">AstEmpty</a> <code>bom.empty</code>）。</p>
@@ -3365,8 +3351,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
 <h2>K 线滚动窗口（W16）</h2>
-<p><code>CandleData.append(Candle)</code>——追加一根 K 线并<strong>同步追加</strong>一个自动类目名（`"K" + 追加前</p>
-<p>类目数 + 1`，1 起序）：candles 与 categories <strong>同步各 +1</strong>（每根 K 线恰对应本次新增类目，</p>
+<p><code>CandleData.append(Candle)</code>——追加一根 K 线并<strong>同步追加</strong>一个自动类目名（<code>"K" + 追加前类目数 + 1</code>，1 起序）：candles 与 categories <strong>同步各 +1</strong>（每根 K 线恰对应本次新增类目，</p>
 <p>两列表长度耦合契约），成功后通知一次（组件重绘）。<code>removeOldest()</code>——移除最旧一根 K 线</p>
 <p>并<strong>同步移除</strong>首个类目名（头部同步各 −1，<code>append</code> 的逆操作）；无 K 线时 no-op（不动、</p>
 <p>不通知）。null K 线抛 IAE。</p>
@@ -3467,8 +3452,7 @@ String t = card.getTitle();            // → "工单 WO-2609-018"</code></pre>
 <p><code>setHeader(JComponent)</code> 把标题栏区整体替换为自定义头部（占满 48px 标题栏区；内置标题文字</p>
 <p>不再绘制、<code>addHeaderAction</code> 操作区让位隐藏；头部样式由调用方自理）；<code>getHeader()</code> 读回；</p>
 <p><code>null</code> 摘除恢复默认标题栏。<code>setBodyPadding(Space)</code> / <code>setBodyPadding(Insets)</code> 正文内边距</p>
-<p>双口（档位/逐边），<code>null</code> 清除回落主题档（getSpaceGroup()）——**双 overload 下裸传 null</p>
-<p>编译歧义，须显式转型**：<code>setBodyPadding((Insets) null)</code> 或 <code>setBodyPadding((Space) null)</code></p>
+<p>双口（档位/逐边），<code>null</code> 清除回落主题档（getSpaceGroup()）——<strong>双 overload 下裸传 null 编译歧义，须显式转型</strong>：<code>setBodyPadding((Insets) null)</code> 或 <code>setBodyPadding((Space) null)</code></p>
 <p>（等效）。</p>
 <pre><code>import org.swelement.core.theme.Space;
 import org.swelement.ui.AstCard;
@@ -3644,8 +3628,7 @@ final java.util.function.Consumer&lt;Integer&gt; onSlide = new java.util.functio
 };
 carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）</code></pre>
 <h2>切换事件（W11）</h2>
-<p><code>addChangeListener(BiConsumer&lt;Integer,Integer&gt;)</code> / <code>removeChangeListener(...)</code>：**goTo 成功</p>
-<p>切换（旧张 ≠ 新张）后回调 <code>(旧张, 新张)</code>**。五路交互全经 goTo 单通道——←/→ 方向键、聚焦</p>
+<p><code>addChangeListener(BiConsumer&lt;Integer,Integer&gt;)</code> / <code>removeChangeListener(...)</code>：<strong>goTo 成功切换（旧张 ≠ 新张）后回调 <code>(旧张, 新张)</code></strong>。五路交互全经 goTo 单通道——←/→ 方向键、聚焦</p>
 <p>滚轮、自动播放走 <code>next()</code>/<code>prev()</code>（内部调 goTo），指示点点击与程序直达调 goTo——一处</p>
 <p>派发全覆盖。<strong>不派发</strong>：<code>goTo(当前张)</code>（无切换）；结构变更（<code>setSlides</code> 整体替换复位、</p>
 <p><code>removeSlide</code> 张序左移/钳制、空态）属程序性复位，索引对无「切换」语义（调用方按需在结构口</p>
@@ -4814,8 +4797,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
 };
 chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
 <h2>增量更新（W7 批次 B）</h2>
-<p>SPC 在线采样——<code>appendSample(double)</code> + 滚动窗口 <code>setMaxSamples(int)</code>；**基类</p>
-<p><code>appendData</code> 在本组件恒抛 UOE（陷阱封闭）**：</p>
+<p>SPC 在线采样——<code>appendSample(double)</code> + 滚动窗口 <code>setMaxSamples(int)</code>；<strong>基类 <code>appendData</code> 在本组件恒抛 UOE（陷阱封闭）</strong>：</p>
 <ul>
 <li><code>appendSample(double)</code>：追加单样本 + 超 <code>setMaxSamples</code> 滑出首部 + 控制限按窗口重算</li>
 </ul>
@@ -4849,8 +4831,7 @@ cc.appendSample(12.72);     // SPC 在线采样（Timer 周期推送实景见 de
 <p>能力摘要（Cp/Cpk）σ̂ 恒数据派生，MR 副图散布口径仍按窗口派生——fixed 只固定 I 图三线。</p>
 <p><code>clearControlLimitsFixed()</code>——清除恢复派生通道（未设时静默无操作，幂等）。</p>
 <p><code>addViolationListener(Consumer&lt;List&lt;Integer&gt;&gt;)</code>——判异违例索引快照监听：<code>appendSample</code>/</p>
-<p><code>setSamples</code> 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；**其余判异重算</p>
-<p>入口不派发**——派发时机钉在两个数据入口）。A5 弱引用注册——匿名 lambda 无外部引用会被</p>
+<p><code>setSamples</code> 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；<strong>其余判异重算入口不派发</strong>——派发时机钉在两个数据入口）。A5 弱引用注册——匿名 lambda 无外部引用会被</p>
 <p>GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。注销走</p>
 <p><code>removeViolationListener</code>（未注册时无操作）。</p>
 <pre><code>import org.swelement.ui.AstControlChart;
@@ -4874,8 +4855,7 @@ chart.clearControlLimitsFixed();            // 恢复派生：限随窗口重算
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstControlChart</code></p></div>
 <div class="page" id="page_components_crudpage"><h1>CrudPage 增删改查页</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：在四槽列表页 <code>AstListPage</code></p>
-<p>（布局本职：filter / toolbar / table / pagination）之上向上生长的**三通道 CRUD</p>
-<p>工作台**——表格 + 筛选 + 分页 + 增删改查场景的一行级收敛。</p>
+<p>（布局本职：filter / toolbar / table / pagination）之上向上生长的<strong>三通道 CRUD 工作台</strong>——表格 + 筛选 + 分页 + 增删改查场景的一行级收敛。</p>
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>Page</strong> 属组合层封闭后缀词表（Page / Dialog /</p>
 <p>Bar / Board / View）——四槽容器是 <code>AstListPage</code> 的本职（纯布局场景继续用它），</p>
 <p>CRUD 通道生长在子类 <code>AstCrudPage</code>。依赖方向 composite → ui/core/framework</p>
@@ -5445,7 +5425,7 @@ card.cancelEditing();   // 丢弃未保存输入回浏览态（卡头取消钮�
 <p>AstDynamicForm.FieldSpec——校验机制不变）。</p>
 <h2>边界</h2>
 <ul>
-<li>~~SELECT/DATE 编辑、取消钮~~：批十四 V2 已内建；</li>
+<li><del>SELECT/DATE 编辑、取消钮</del>：批十四 V2 已内建；</li>
 <li>重复标签后写覆盖（getValues 即 map 语义）。</li>
 </ul>
 <h2>自检</h2>
@@ -5608,8 +5588,7 @@ wall.setStatus("OVEN-02", DeviceStatus.IDLE);</code></pre>
 </table>
 <p>圆点与状态文字统一取 <code>ElementTheme.ensureContrastMemo(token, overlaySurface, 4.5f)</code></p>
 <p>对卡底派生（AstKpiBoard DeltaBadge 同策略先例——element-light 下生 token 对白底仅</p>
-<p>~2.0:1 不达 WCAG AA 4.5:1；dark 主题原值达标即原值）；<code>assertContrast</code> 断言**入</p>
-<p>绘制路径**（<code>java -ea</code> 下每次绘制校验）。</p>
+<p>~2.0:1 不达 WCAG AA 4.5:1；dark 主题原值达标即原值）；<code>assertContrast</code> 断言<strong>入绘制路径</strong>（<code>java -ea</code> 下每次绘制校验）。</p>
 <h2>卡内布局与指标滚动（读源裁定）</h2>
 <ul>
 <li><strong>单指标卡内嵌 <a href="statistic.md">AstStatistic</a></strong>：直享既有 400ms 数值滚动</li>
@@ -6021,8 +6000,7 @@ boolean opened = ddUp.isOpen();
 
 ddUp.setEnabled(false);           // 级联禁用触发按钮</code></pre>
 <h2>键盘导航（W11）</h2>
-<p>弹层展开后菜单面板取得焦点（WHEN_FOCUSED 键位，AstContextMenu 同款交互）：**↑/↓ 循环</p>
-<p>移动高亮<strong>（跳过禁用项；↑ 从首项绕到末项）、</strong>Enter 触发**高亮项动作并收起（action 为 null</p>
+<p>弹层展开后菜单面板取得焦点（WHEN_FOCUSED 键位，AstContextMenu 同款交互）：<strong>↑/↓ 循环移动高亮</strong>（跳过禁用项；↑ 从首项绕到末项）、<strong>Enter 触发</strong>高亮项动作并收起（action 为 null</p>
 <p>的占位项仅收起；<strong>禁用项不触发但仍收起</strong>）、<strong>Esc 收起</strong>。展开即首项高亮（首个可导航行——</p>
 <p>全禁用时无高亮）。触发器由内部 AstButton 承担焦点与 Space/Enter 激活（闭合态容器不参与</p>
 <p>Tab 顺序，键位不变）。</p>
@@ -6030,8 +6008,7 @@ ddUp.setEnabled(false);           // 级联禁用触发按钮</code></pre>
 <p>运行时结构四口 + 禁用启停：<code>setItems</code>（整体替换，构造器同款校验）/ <code>addItem</code>（末尾追加）/</p>
 <p><code>removeItem</code>（摘除；<strong>摘空且正展开直接收起</strong>，空菜单 <code>showDropdown</code> 抛 IAE）/ <code>setItemEnabled</code></p>
 <p>（<strong>等值替换</strong>：位次与 label/action 原样，仅换 enabled）。禁用项（<code>new Item(label, action, false)</code></p>
-<p>或运行时禁用）：**静音灰渲染（对行底 ≥4.5:1 派生）、hover/键盘高亮跳过、鼠标点击不触发不</p>
-<p>收起、Enter 不触发但仍收起**。结构变更后键盘高亮程序性复位；正展开时弹层按原锚点重装配</p>
+<p>或运行时禁用）：<strong>静音灰渲染（对行底 ≥4.5:1 派生）、hover/键盘高亮跳过、鼠标点击不触发不收起、Enter 不触发但仍收起</strong>。结构变更后键盘高亮程序性复位；正展开时弹层按原锚点重装配</p>
 <p>（重算首选尺寸 + 重新定位，不重播入场动画）。</p>
 <pre><code>import org.swelement.ui.AstDropdown;
 
@@ -6146,8 +6123,7 @@ if (form.validateForm()) {           // 校验完全复用 AstForm.validateForm
 <p>spec 列表 → <code>build()</code> → 常驻表单。</p>
 <p><strong>失败可重试</strong>（两阶段展开）：<code>build()</code> 先整体构造全部输入组件与规则</p>
 <p>（可失败段：SELECT 缺 options、defaultValue 与类型不符在此抛出），全部成功后</p>
-<p>才统一落字段（装配段无现实失败路径）。因此任一规格非法抛 IAE 时**无半构建</p>
-<p>字段残留**，且抛出前已复位为未构建态——调用方可修正规格</p>
+<p>才统一落字段（装配段无现实失败路径）。因此任一规格非法抛 IAE 时<strong>无半构建字段残留</strong>，且抛出前已复位为未构建态——调用方可修正规格</p>
 <p>（<code>clearFieldSpecs</code> / <code>addFieldSpec</code> 重新可用）后再次 <code>build()</code>。</p>
 <p>（旧行为：构建开始即冻结、失败后永久半构建——已废除。）</p>
 <pre><code>import org.swelement.ui.AstDynamicForm;
@@ -6335,8 +6311,7 @@ top.addActionListener(new java.awt.event.ActionListener() {
 layeredPane.add(top, Integer.valueOf(100));   // 悬浮层（JLayeredPane 上层）</code></pre>
 <h2>形态与定位</h2>
 <p><strong>非模态锚定件</strong>：本件只负责画与交互（首选尺寸 52×52——40px 圆底 + 四周 6px hover</p>
-<p>放大与投影余量，宿主给到首选尺寸即不会四边截断）；**角位</p>
-<p>Absolute 定位由宿主承担**——demo 给出 JLayeredPane 实例（下层滚动内容、上层</p>
+<p>放大与投影余量，宿主给到首选尺寸即不会四边截断）；<strong>角位 Absolute 定位由宿主承担</strong>——demo 给出 JLayeredPane 实例（下层滚动内容、上层</p>
 <p>角位吸附的钮，componentResized 联动重定位）。<code>setCorner</code> 是视觉语义申报。</p>
 <h2>视觉</h2>
 <p>圆底 primary → hover 向白拉 12% 加亮；图标白（对 primary 对比度走</p>
@@ -7089,11 +7064,9 @@ final java.util.function.BiConsumer&lt;Integer, Integer&gt; onTask =
 };
 gantt.addTaskClickListener(onTask);   // onTask 须保持外部引用（A5 弱引用纪律）</code></pre>
 <h2>选择 / 定位 / 时间窗（W15-T5）</h2>
-<p>选择三件：<code>setSelectedBar(int)</code> / <code>getSelectedBar()</code> / <code>clearSelection()</code>——索引为**行优先</p>
-<p>展平**（行 0 的条按行内序在前，随后行 1……空行贡献 0）；-1 = 清除（默认 -1 零变化），</p>
+<p>选择三件：<code>setSelectedBar(int)</code> / <code>getSelectedBar()</code> / <code>clearSelection()</code>——索引为<strong>行优先展平</strong>（行 0 的条按行内序在前，随后行 1……空行贡献 0）；-1 = 清除（默认 -1 零变化），</p>
 <p>其余越界/负值抛 IndexOutOfBoundsException；选中态 = 条可视矩形外扩 3px 绘 2px focusRing</p>
-<p>圆角环（对 fillBlank/fillBase ≥3:1 双主题断言）。定位两件：<code>getBarBounds(int)</code> 返回**组件</p>
-<p>坐标**可视矩形（越界条=裁剪后部分，完全越界=空矩形）；<code>scrollToBar(int)</code> 经</p>
+<p>圆角环（对 fillBlank/fillBase ≥3:1 双主题断言）。定位两件：<code>getBarBounds(int)</code> 返回<strong>组件坐标</strong>可视矩形（越界条=裁剪后部分，完全越界=空矩形）；<code>scrollToBar(int)</code> 经</p>
 <p><code>scrollRectToVisible</code> 父链寻最近视口（无视口 no-op）。<code>setTimeRange(long, long)</code> 显式时间窗</p>
 <p>——覆盖派生域且<strong>原样使用（不加 ±5% 边距）</strong>，越界条渲染裁剪 + bounds 钳制；跨</p>
 <p>setGanttData 持续；start ≥ end 抛 IAE；无清除口（重置 = 新实例或重设窗口）。</p>
@@ -7168,8 +7141,7 @@ double max = gauge.getMax();          // → 250.0
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstGauge</code></p>
 <h2>表盘尺寸与中心文案（W15-T4）</h2>
 <p><code>setGaugeSize(int, int)</code> 表盘尺寸便捷口——<strong>等效 <code>setPreferredSize(new Dimension(w, h))</code></strong></p>
-<p>直写客户属性；坑②行为修正（随 W15 CHANGELOG 声明）：<code>getPreferredSize()</code> 现在**尊重</p>
-<p><code>isPreferredSizeSet()</code> 客户属性**——原实现写死 200×180 使客户 setPreferredSize 静默失效；</p>
+<p>直写客户属性；坑②行为修正（随 W15 CHANGELOG 声明）：<code>getPreferredSize()</code> 现在<strong>尊重 <code>isPreferredSizeSet()</code> 客户属性</strong>——原实现写死 200×180 使客户 setPreferredSize 静默失效；</p>
 <p>未设置仍回退 200×180（零变化），<code>setPreferredSize(null)</code> 即天然复位口；w/h 须正否则 IAE。</p>
 <p>文案三件：<code>setDecimals(int)</code> 小数位（-1 = auto 内建口径，7/-2 抛 IAE）、<code>setUnit(String)</code></p>
 <p>单位后缀、<code>setValueFormatter(DoubleFunction&lt;String&gt;)</code> 自定义格式化（<strong>全责</strong>——设置后</p>
@@ -7527,12 +7499,10 @@ AstIcon.paintIcon(img.createGraphics(), AstIcon.Type.CHECK, Color.GREEN, 16, 0f)
 <tr><td>paintIcon</td><td>静态零实例绘制（状态图标传 null 色回落主题语义色）</td><td>Graphics2D g, Type t, Color c, int size, float spin</td><td>void</td></tr>
 </table>
 <h2>跟随主题色（W15-T3）</h2>
-<p><code>setColor(null)</code> <strong>推翻原 IAE 陷阱</strong>（行为变化，随 W15 CHANGELOG 声明）：null 表示**跟随</p>
-<p>主题**——每次绘制现取主题色（状态图标取语义 token：INFO→getInfo、SUCCESS→getSuccess、</p>
+<p><code>setColor(null)</code> <strong>推翻原 IAE 陷阱</strong>（行为变化，随 W15 CHANGELOG 声明）：null 表示<strong>跟随主题</strong>——每次绘制现取主题色（状态图标取语义 token：INFO→getInfo、SUCCESS→getSuccess、</p>
 <p>WARNING→getWarning、ERROR→getDanger；其余取 textRegular），主题切换后下次绘制自动换色；</p>
 <p><code>getColor()</code> 以 null 为「跟随」哨兵。<code>setThemeColor()</code> 具名口与 <code>setColor(null)</code> <strong>等效</strong>。</p>
-<p>注意两点：①<strong>构造器契约不变</strong>——<code>new AstIcon(type, null, size)</code> 仍抛 IAE；②**一参便捷</p>
-<p>构造器是构造时刻主题色快照、不跟随主题**（等价 <code>new AstIcon(type, 当前主题色, 16)</code>）——要</p>
+<p>注意两点：①<strong>构造器契约不变</strong>——<code>new AstIcon(type, null, size)</code> 仍抛 IAE；②<strong>一参便捷构造器是构造时刻主题色快照、不跟随主题</strong>（等价 <code>new AstIcon(type, 当前主题色, 16)</code>）——要</p>
 <p>跟随须构造后显式 <code>setThemeColor()</code> / <code>setColor(null)</code>。</p>
 <pre><code>import org.swelement.ui.AstIcon;
 import java.awt.Color;
@@ -7980,9 +7950,8 @@ board.addKpi(new AstKpiBoard.KpiCardSpec("今日产量").value(12800).unit("件"
 <p>对比度仅约 2.0:1 / 3.1:1，不满足本库最高优先级规范 WCAG 2.1 AA（≥4.5:1）。</p>
 <p>故 KpiBoard 不走 Statistic 角标，<strong>卡内自绘 delta 徽标行</strong>：</p>
 <ul>
-<li>色向仍走 token 系：`ElementTheme.ensureContrast(getSuccess()/getDanger(),</li>
+<li>色向仍走 token 系：<code>ElementTheme.ensureContrast(getSuccess()/getDanger(), overlaySurface, 4.5f)</code> 派生（与 <code>Theme.getDangerText()</code> 同一策略；dark 主题</li>
 </ul>
-<p>  overlaySurface, 4.5f)<code> 派生（与 </code>Theme.getDangerText()` 同一策略；dark 主题</p>
 <p>  原值达标时原样返回）；</p>
 <ul>
 <li>▲ / ▼ 手绘三角 + <code>%.1f%%</code> 百分数；</li>
@@ -8370,8 +8339,7 @@ md.setMarkdown(null);                        // 清空：getBlockCount()==0</cod
 <p><code>appendMarkdown(String chunk)</code> 流式追加（任意线程可调，内部落 EDT）：原文累计整体重解析、</p>
 <p>与已渲染块序列求最长稳定前缀，仅从首个差异块起截断重写——<strong>文档对象不换装</strong></p>
 <p>（<code>getStyledDocument()</code> 引用恒定），已渲染样式/链接属性保留；null/空分片 no-op；</p>
-<p><code>getMarkdown()</code> 返回累计原文。<code>addLinkListener(Consumer&lt;String&gt;)</code> 链接点击回调（收**链接</p>
-<p>文本**，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。A5 持有纪律：匿名 lambda 需保持</p>
+<p><code>getMarkdown()</code> 返回累计原文。<code>addLinkListener(Consumer&lt;String&gt;)</code> 链接点击回调（收<strong>链接文本</strong>，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。A5 持有纪律：匿名 lambda 需保持</p>
 <p>外部引用。</p>
 <pre><code>import org.swelement.ui.AstMarkdown;
 import java.util.function.Consumer;
@@ -8547,8 +8515,7 @@ new javax.swing.JPanel().add(mentions);</code></pre>
 <p>直传长期有效，A5 后无外部强引用者会在 GC 后静默失效，须改持有（其余组件旧 setter 的 legacy 槽</p>
 <p>仍为强引用，不受影响）。</p>
 <h2>Enter 提交（W11）</h2>
-<p><code>setSubmitListener(Consumer&lt;String&gt;)</code>：内层文本区 **Enter（候选弹层关闭时）或 Ctrl+Enter</p>
-<p>（恒提交，弹层开亦然）<strong> 按下即回调当前全文；</strong>Shift+Enter 插入换行不提交**（Element 惯例）；</p>
+<p><code>setSubmitListener(Consumer&lt;String&gt;)</code>：内层文本区 <strong>Enter（候选弹层关闭时）或 Ctrl+Enter（恒提交，弹层开亦然）</strong> 按下即回调当前全文；<strong>Shift+Enter 插入换行不提交</strong>（Element 惯例）；</p>
 <p><strong>@ 候选弹层开时 Enter 仍为选中候选</strong>（替换 <code>@xx</code> 为全名，既有语义优先，不提交）。</p>
 <p>独占槽语义：重复 <code>set</code> 替换先前提交监听器（含经 <code>addSubmitListener</code> 追加的），</p>
 <p><code>setSubmitListener(null)</code> 清除全部（AstScanField.setScanListener(null) 同款）；多播需求用</p>
@@ -8572,8 +8539,7 @@ m.setSubmitListener(null);       // 清除（此后 Enter 不再派发提交）<
 <ul>
 <li><code>getMentioned()</code>（既有）回<strong>名字</strong>列表；<code>getMentionedItems()</code> 回<strong>对象</strong>列表——对象通道下</li>
 </ul>
-<p>  两口径同序逐位对应（javadoc 写死），按需取用；**字符串模式（<code>setItems(String...)</code>）无对象</p>
-<p>  映射——回空列表**（探针实证；仅经对象通道载入的名字有映射，程序文本直写同跳过）；</p>
+<p>  两口径同序逐位对应（javadoc 写死），按需取用；<strong>字符串模式（<code>setItems(String...)</code>）无对象映射——回空列表</strong>（探针实证；仅经对象通道载入的名字有映射，程序文本直写同跳过）；</p>
 <ul>
 <li>重复名字保留首个对象映射（同 key 后到覆盖无意义）；</li>
 <li><code>setEnabled(boolean)</code> 覆写级联内嵌文本区（W12-T2）：<code>AstForm.setFieldEnabled</code> 对本组件真正生效。</li>
@@ -9675,8 +9641,7 @@ boolean huge = AstQrCode.canEncode(hugeText.toString());     // → false（超 
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstQrCode</code></p>
 <h2>版本容量查询（W16）</h2>
 <p><code>static requiredVersion(String content, int ecLevel)</code>——按 <code>encode</code> 同款「版本容量搜索</p>
-<p>循环」（v1..40 逐档容量拟合）返回容纳内容的<strong>最小版本</strong>（1..40），版本容量依赖**入参</p>
-<p>纠错档 + 模式**（纯数字/字母数字/字节三模式择优判据与 encode 一致）。</p>
+<p>循环」（v1..40 逐档容量拟合）返回容纳内容的<strong>最小版本</strong>（1..40），版本容量依赖<strong>入参纠错档 + 模式</strong>（纯数字/字母数字/字节三模式择优判据与 encode 一致）。</p>
 <p><strong>与 <code>canEncode</code> 的口径差</strong>：canEncode 恒以容量最宽的 L 档判定「是否存在可编码档位」，</p>
 <p>本方法以<strong>入参 EC 档</strong>精确判定——同内容两口径可不同（2953 字节 v40-L 满载：</p>
 <p><code>requiredVersion(·, 0)</code>=40 而 <code>requiredVersion(·, 1)</code>=−1、canEncode=true）。</p>
@@ -9965,21 +9930,20 @@ java.util.List&lt;AstRecordList.RecordSpec&gt; all = list.getCheckedRecords();  
 <p>RecordLoader 签名含 filterParams 第三参（<code>load(page, pageSize, filterParams)</code>，恒非 null 可为空 map）。</p>
 <h2>视觉与实现</h2>
 <ul>
-<li>默认行布局：<code>[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]</code>；标题 fontBase 加粗 textPrimary、描述 textSecondary、标签 AstTag、头像直径 = controlHeight(SMALL) 档。</li>
+<li>默认行布局：<code>[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]</code>；标题 fontBase 加粗 textPrimary、描述 textRegular（W18-T1 AA 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用）、标签 AstTag、头像直径 = controlHeight(SMALL) 档。</li>
 <li>间距全 token：行内边距 spaceSm 上下 / spaceMd 左右；行间 1px borderBase 分隔线（末行无）；分页器 SOUTH 右对齐，行区滚动（三态卡 rows/loading/empty）。</li>
 <li>空态 AstEmpty（复用既有键）；i18n 组件级仅 <code>record-list.select-all</code> 一键。</li>
 </ul>
 <h2>边界</h2>
 <ul>
-<li>~~跨页选择 / 过滤通道~~：批十一 V2 已内建（见上节）——getCheckedIndices 仍为页内行号口径；</li>
-<li>~~无 hover 行高亮~~：批十四 V2 已内建（默认开，fillBase 行底色，<code>setHighlightOnHover</code> 可关）；</li>
+<li><del>跨页选择 / 过滤通道</del>：批十一 V2 已内建（见上节）——getCheckedIndices 仍为页内行号口径；</li>
+<li><del>无 hover 行高亮</del>：批十四 V2 已内建（默认开，fillBase 行底色，<code>setHighlightOnHover</code> 可关）；</li>
 <li>内存模式过滤不消费 filterParams（字段异构，经 setRecordFilter 谓词自定义）。</li>
 </ul>
 <h2>自检</h2>
 <p><code>java -ea -cp out org.swelement.composite.AstRecordList</code>——RecordSpec 链式与 IAE/构造装配/内存分页切片（3/3/1）/五要素默认渲染（含头像 token 直径）/选择与全选反馈环回归/loader 异步回填与在途作废/异常与 null 返回路径/加载态三态卡/自定义渲染器/<strong>跨页选择（集持久·翻页恢复·并集·关闭回落）/过滤参数直通与清空/内存谓词 total 重算</strong>/双主题渲染烟雾。</p>
 <h2>行点击/勾选回调与增量增删（W17-T4）</h2>
-<p><code>setOnRecordClick(BiConsumer&lt;RecordSpec,MouseEvent&gt;)</code> / `setOnCheckedChanged(BiConsumer</p>
-<p>&lt;RecordSpec,Boolean&gt;)`——内部行 MouseAdapter/ItemListener 既有形态转公开：整行可点（含</p>
+<p><code>setOnRecordClick(BiConsumer&lt;RecordSpec,MouseEvent&gt;)</code> / <code>setOnCheckedChanged(BiConsumer&lt;RecordSpec,Boolean&gt;)</code>——内部行 MouseAdapter/ItemListener 既有形态转公开：整行可点（含</p>
 <p>自定义渲染器行），负载为<strong>在档 RecordSpec 规范引用</strong>（非拷贝；MouseEvent 为 Swing 派发</p>
 <p>对象不得复用改写）；勾选通道=AstCheckbox 状态实际变化（用户点击、程序</p>
 <p><code>setRecordChecked</code>/<code>setAllChecked</code>、全选头联动与跨页恢复回填逐行触发）。<code>addRecord</code></p>
@@ -10226,8 +10190,7 @@ sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱�
 <p>构造即订阅 <code>SankeyData.addListener</code>——数据 <code>addNode</code>/<code>addLink</code> 等变更后<strong>自动重排</strong>：</p>
 <p>惰性失效布局缓存 + <strong>单次 repaint 合并去抖</strong>（连续多变异合并为一帧重排，免调用方逐次</p>
 <p>手动 <code>refresh</code>）。<code>refresh()</code>——手动立即重排口：清布局/缎带缓存与 hover 命中态并重绘，</p>
-<p><strong>不经去抖窗口</strong>（调用后恰一次 repaint）。重排后 W6 点击/hover **命中态随新布局同步</p>
-<p>重建**（lastLayout 单点重登——点击命中测试防陈旧布局窗口）。</p>
+<p><strong>不经去抖窗口</strong>（调用后恰一次 repaint）。重排后 W6 点击/hover <strong>命中态随新布局同步重建</strong>（lastLayout 单点重登——点击命中测试防陈旧布局窗口）。</p>
 <pre><code>import org.swelement.chart.SankeyData;
 import org.swelement.ui.AstSankey;
 
@@ -10266,8 +10229,7 @@ scan.setAutoRefocus(true);                               // 提交后清空并�
 <ul>
 <li><strong>trim 后为空</strong> → 不触发监听器、不清空，danger 派生墨边框三峰脉冲反馈</li>
 </ul>
-<p>  （Animator 驱动 150ms×3 ≈ 450ms 后复位；派生墨 `ensureContrast(danger,</p>
-<p>  fillBase, 3.0)`，双主题对底 ≥3:1）；</p>
+<p>  （Animator 驱动 150ms×3 ≈ 450ms 后复位；派生墨 <code>ensureContrast(danger, fillBase, 3.0)</code>，双主题对底 ≥3:1）；</p>
 <ul>
 <li><code>addNotify</code> 时（autoRefocus）即请求内层文本域焦点——页面装配即待扫。</li>
 </ul>
@@ -10296,8 +10258,7 @@ station.addScanListener(onReport);
 JComponent target = station.getFocusTarget();   // 内层文本域（扫码枪字符落点）
 station.refocus();                              // 弹窗/按钮操作后拉回扫码框</code></pre>
 <h3>signalError 异常信号（W12-T1）</h3>
-<p><code>signalError()</code> 公开触发与空码提交同款的视觉反馈：danger 派生墨（`ensureContrast(danger,</p>
-<p>fillBase, 3.0)`，双主题对底 ≥3:1）边框三峰脉冲（Animator 驱动 150ms×3 ≈ 450ms 后自动复位）。</p>
+<p><code>signalError()</code> 公开触发与空码提交同款的视觉反馈：danger 派生墨（<code>ensureContrast(danger, fillBase, 3.0)</code>，双主题对底 ≥3:1）边框三峰脉冲（Animator 驱动 150ms×3 ≈ 450ms 后自动复位）。</p>
 <p>用于上位系统驳回条码（如批次不存在、状态不允许）时给操作员即时反馈——不影响已输入文本、</p>
 <p>不触发监听器；脉冲进行中可用既有 <code>isPulseActive()</code> 观测。</p>
 <pre><code>import org.swelement.ui.AstScanField;
@@ -10488,8 +10449,7 @@ board.complete(first);              // RUNNING→DONE（完成量落满位）</c
 <p>DONE 为终态；<strong>DELAYED 不可直接 complete</strong>（须先 resume——「延误中」是执行中断</p>
 <p>语义）。非法迁移返回 false、不回调、不变更；合法迁移触发 <code>OrderListener</code>。</p>
 <h2>进度汇报</h2>
-<p>RUNNING 态 <code>updateProgress(o, done)</code>：完成量 0..计划量（**越界抛</p>
-<p>IllegalArgumentException** 消息附值与域；负值同理）；非 RUNNING 或面板外实例</p>
+<p>RUNNING 态 <code>updateProgress(o, done)</code>：完成量 0..计划量（<strong>越界抛 IllegalArgumentException</strong> 消息附值与域；负值同理）；非 RUNNING 或面板外实例</p>
 <p>返回 false 不变更。进度非状态迁移，不触发回调。</p>
 <h2>网格语义</h2>
 <ul>
@@ -10584,8 +10544,7 @@ AstScrollBarUI.install(scroll);   // 一行安装：垂直 + 水平滑条都替�
 <h2>主题联动</h2>
 <p>不需要手工刷新——绘制时实时读取 <code>ThemeManager.getCurrent()</code>，<code>ThemeManager.setCurrent()</code> 热切后下一次重绘即生效。</p>
 <h2>全局安装（W15-T5）</h2>
-<p><code>installGlobally()</code> 置 UIManager <code>ScrollBarUI</code> 键全局替换——**只对之后新建的</p>
-<p>JScrollBar/JScrollPane 生效（既有实例不追溯）**；<code>restore()</code> 现场回退（首装记录原值，</p>
+<p><code>installGlobally()</code> 置 UIManager <code>ScrollBarUI</code> 键全局替换——<strong>只对之后新建的 JScrollBar/JScrollPane 生效（既有实例不追溯）</strong>；<code>restore()</code> 现场回退（首装记录原值，</p>
 <p>幂等重入不覆盖首次现场；未安装态 no-op；原值为缺省走 remove 而非 put null）；</p>
 <p><code>createUI(JComponent)</code> 公开工厂（UIManager 反射入口，每次调用新实例）；单实例</p>
 <p><code>install(JScrollPane)</code> 原样保留。</p>
@@ -10753,8 +10712,8 @@ card.setCollapsed(true);   // 动画收缩；setCollapsed(false) 动画展开</c
 </ul>
 <h2>边界</h2>
 <ul>
-<li>~~折叠展开动画 / split 分栏~~：批十二 V2 已内建（见上节）；</li>
-<li>~~split 仅水平~~：批十四 V2 已支持垂直；页签内容不支持关闭页。</li>
+<li><del>折叠展开动画 / split 分栏</del>：批十二 V2 已内建（见上节）；</li>
+<li><del>split 仅水平</del>：批十四 V2 已支持垂直；页签内容不支持关闭页。</li>
 </ul>
 <h2>自检</h2>
 <p><code>java -ea -cp out org.swelement.composite.AstSectionCard</code>——构造 IAE/单内容装配/页签装配与逐页填充/三模式互斥（内容/页签/split）/选中页签/附加区/折叠（动画收缩 + 非折叠模式 IAE + 钮文案双态 + <strong>进度中值高度 + 禁动画瞬时</strong>）/加载三态卡/折叠×加载正交/split 装配与 IAE/双主题渲染烟雾。</p>
@@ -10827,8 +10786,7 @@ seg.setSize(AstSegmented.SIZE_SMALL);    // 高 28（默认档 SIZE_DEFAULT 高 
 <tr><td>size</td><td>尺寸档位（高度 40 / 32 / 28）</td><td>int</td><td>SIZE_LARGE / SIZE_DEFAULT / SIZE_SMALL</td><td>SIZE_DEFAULT</td></tr>
 </table>
 <h2>运行时段变更（W10）</h2>
-<p><code>removeItem</code> / <code>clearItems</code> / <code>setItems</code> 运行时变更段序列。选中钳制（**程序性复位，</p>
-<p>不发** selection 事件——与用户选择可区分，监听方按需主动读 <code>getSelectedIndex()</code>）：</p>
+<p><code>removeItem</code> / <code>clearItems</code> / <code>setItems</code> 运行时变更段序列。选中钳制（<strong>程序性复位，不发</strong> selection 事件——与用户选择可区分，监听方按需主动读 <code>getSelectedIndex()</code>）：</p>
 <p>删选中之前的段 → 选中随位移减一；删选中本身 → 钳到剩余末位；删至空 → -1。</p>
 <p>选中底滑动带直接吸附新几何（结构复位非用户切换，不播滑动动画）。</p>
 <p><code>setItems</code> = <code>clearItems()</code> + 逐 <code>addItem(String)</code>，选中复位 -1；数组为 null 抛 IAE</p>
@@ -10978,8 +10936,7 @@ groupSelect.addOption(new AstSelect.Option("上海", "shanghai", "城市名", fa
 <p>（匹配按 <code>Object.equals</code>，null 值 null 安全匹配）。<code>getSelectedValues()</code> 读回选中值列表</p>
 <p>（选中序 = options 定义序）。单选模式下命中多项时 <code>getSelectedValue()</code> 返回首个。</p>
 <p><code>setPlaceholder(String)</code> 为单选<strong>空选择</strong>设置占位文本（textPlaceholder 墨，a11y 与显示区</p>
-<p>同源刷新），<code>getPlaceholder()</code> 读回显式值或 i18n 回落（「请选择」）。**filterable 单选下</p>
-<p>占位不可见**——显示区让位给筛选输入框（占位语义以非 filterable 单选为准）；多选模式</p>
+<p>同源刷新），<code>getPlaceholder()</code> 读回显式值或 i18n 回落（「请选择」）。<strong>filterable 单选下占位不可见</strong>——显示区让位给筛选输入框（占位语义以非 filterable 单选为准）；多选模式</p>
 <p>同样不生效（空态维持「已选 N 项」概要）。</p>
 <pre><code>import org.swelement.ui.AstSelect;
 import java.util.Arrays;
@@ -11381,9 +11338,8 @@ table.setColumnRenderer("趋势", new DefaultTableCellRenderer() {
 <h2>增量更新（W7 批次 B）</h2>
 <p>实时数据流单值追加——<code>appendValue(double)</code> + 滚动窗口 <code>setMaxPoints(int)</code>：</p>
 <ul>
-<li><code>appendValue(double)</code>：追加单值，超 <code>setMaxPoints</code> 窗口首部滑出（保尾部）；**不启 tween</li>
+<li><code>appendValue(double)</code>：追加单值，超 <code>setMaxPoints</code> 窗口首部滑出（保尾部）；<strong>不启 tween 通道</strong>（滚动本身即连续性，插值反致整线抖动——tweenFrom 清空，显示值直读新序列）；</li>
 </ul>
-<p>  通道**（滚动本身即连续性，插值反致整线抖动——tweenFrom 清空，显示值直读新序列）；</p>
 <p>  非有限值（NaN/±∞）静默跳过（<code>setValues</code> 同口径）。</p>
 <ul>
 <li><code>setMaxPoints(int)</code> / <code>getMaxPoints()</code>：滚动窗口上限（默认 200）；现有超窗部分即刻</li>
@@ -11479,11 +11435,10 @@ page.setSampleLabels(stamps);   // 样本号列显示时间戳（缺省数字号
 <p>  无逐段禁用 API，回弹即「禁用冲突项」的等效呈现，不炸）；程序路显式</p>
 <p>  <code>setSubgroupSize(2)</code> 仍合法切入（3 ≥ 2）。</p>
 <h2>规格限参考线</h2>
-<p>AstControlChart 自身无 LSL/USL 参考线 API，但基类 `AstChart.addReferenceLine(value,</p>
-<p>label)<code> 公开继承可用（底层既有契约：组件控制线不占用户参考线 API）——</code>setLslUsl`</p>
+<p>AstControlChart 自身无 LSL/USL 参考线 API，但基类 <code>AstChart.addReferenceLine(value, label)</code> 公开继承可用（底层既有契约：组件控制线不占用户参考线 API）——<code>setLslUsl</code></p>
 <p>先 <code>clearReferenceLines</code> 再加两条默认墨色虚线（色 / 虚线形态随基类 refLineInk 主题</p>
 <p>派生），与 CL/UCL/LCL 控制线互不干扰。重复 setLslUsl = 清旧加新；清除走</p>
-<p><code>clearSpecLimits()</code>（~~无对外 API，覆盖即可~~：W17-T6 已内建，见下节）。</p>
+<p><code>clearSpecLimits()</code>（<del>无对外 API，覆盖即可</del>：W17-T6 已内建，见下节）。</p>
 <h2>底部双面板（联动收口）</h2>
 <p><code>setSamples</code> / <code>setSubgroupSize</code> / <code>setShowMr</code> / <code>setViolationRules</code> / <code>setLslUsl</code> /</p>
 <p><code>setSampleLabels</code> / 模式切换<strong>全部</strong>经私有 <code>refreshPanels()</code> 单一出口重算：</p>
@@ -11496,7 +11451,7 @@ page.setSampleLabels(stamps);   // 样本号列显示时间戳（缺省数字号
 <ul>
 <li><strong>无 loader / 实时通道</strong>（留档）：<code>setSamples</code> 整批重灌，不增量追加；</li>
 <li><strong>不透出底层 <code>addCustomRule</code></strong>：自定义规则归因留后续批次；</li>
-<li>~~无 <code>clearSpecLimits</code> 对外 API：重复 <code>setLslUsl</code> 覆盖即可~~：W17-T6 已内建</li>
+<li><del>无 <code>clearSpecLimits</code> 对外 API：重复 <code>setLslUsl</code> 覆盖即可</del>：W17-T6 已内建</li>
 </ul>
 <p>  （<code>clearSpecLimits()</code> 透传底层 + 参考线一并撤 + 快照复位，见下节）；</p>
 <ul>
@@ -12116,8 +12071,7 @@ table.discardDirtyRows();                        // 或：丢弃全部未提交�
 <ul>
 <li><strong>写格</strong> <code>setValueAt(rawRow, leafCol, value)</code>：走编辑覆盖层，与用户编辑<strong>同一提交链</strong>——标脏、</li>
 </ul>
-<p>  入撤销栈（可 <code>undo</code>/<code>redo</code>）、发出编辑通知（<code>CellEditListener</code> / 列值监听）、重绘；**不写回</p>
-<p>  模型<strong>（合计按模型原值的既有口径不变）。</strong>同实效值写入、或 null 施于未编辑格：完全 no-op**（不写</p>
+<p>  入撤销栈（可 <code>undo</code>/<code>redo</code>）、发出编辑通知（<code>CellEditListener</code> / 列值监听）、重绘；<strong>不写回模型</strong>（合计按模型原值的既有口径不变）。<strong>同实效值写入、或 null 施于未编辑格：完全 no-op</strong>（不写</p>
 <p>  覆盖层、不标脏、不通知、不入撤销栈——后台同步循环反复写同值不会把整表标脏）；<code>value == null</code></p>
 <p>  = <strong>清除该格编辑</strong>（回模型原值，行内无残余编辑格时同步摘脏；该清除本身可撤销）。被筛选隐藏</p>
 <p>  的行同样可写；不受 <code>setEditable(false)</code> 门控（只读限制的是用户编辑入口）。行/列越界抛</p>
@@ -12467,8 +12421,7 @@ table.addColumnValueListener(1, (oldVal, newVal) -&gt;
 <tr><td><code>isLeaf()</code> / <code>getLeafColumns()</code> / <code>getDepth()</code> / <code>getLeafCount()</code></td><td>叶子判定 / 拍平叶子 / 层级深度 / 叶子数</td></tr>
 </table>
 <p>常量与嵌套类型：<code>AstTable.Align {LEFT, CENTER, RIGHT}</code>、<code>AstTable.Column</code>（旧版薄子类）、</p>
-<p><code>AstTableColumn.Fixed {NONE, LEFT, RIGHT}</code>、`AstTableColumn.EditorType {TEXT, NUMBER,</p>
-<p>CHECKBOX, COMBO, DATE}<code>、</code>AstTableModel.SelectionMode {SINGLE, MULTIPLE}`（门面另有</p>
+<p><code>AstTableColumn.Fixed {NONE, LEFT, RIGHT}</code>、<code>AstTableColumn.EditorType {TEXT, NUMBER, CHECKBOX, COMBO, DATE}</code>、<code>AstTableModel.SelectionMode {SINGLE, MULTIPLE}</code>（门面另有</p>
 <p><code>SELECTION_SINGLE</code> / <code>SELECTION_MULTIPLE</code> 别名）、<code>AstTableModel.SortDir {ASC, DESC, NONE}</code>、</p>
 <p><code>AstTableModel.Status {DEFAULT, SUCCESS, WARNING, DANGER, INFO}</code>。</p>
 <h2>V1 边界</h2>
@@ -12870,8 +12823,7 @@ final java.util.function.Consumer&lt;Integer&gt; onItem = new java.util.function
 timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）</code></pre>
 <h2>单项更新与清空（W15-T1）</h2>
 <p><code>setItem(int, Item)</code> 单项替换——只换槽位不整表重建（项高按 token 重算、重绘）；<code>clearItems()</code></p>
-<p>全清；<code>setItems(List)</code> 契约变化（随 W15 CHANGELOG 声明）：**原「空表 IAE」放开为等效</p>
-<p><code>clearItems()</code>（空表容空）<strong>，null / 含 null 元素仍抛 IAE，</strong>构造器仍要求非空起步**。</p>
+<p>全清；<code>setItems(List)</code> 契约变化（随 W15 CHANGELOG 声明）：<strong>原「空表 IAE」放开为等效 <code>clearItems()</code>（空表容空）</strong>，null / 含 null 元素仍抛 IAE，<strong>构造器仍要求非空起步</strong>。</p>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>setItem</td><td>单项替换（越界抛 IndexOutOfBoundsException，item 为 null 抛 IAE）</td><td>int idx, Item item</td><td>void</td></tr>
@@ -13100,8 +13052,7 @@ view.updateUsage(t1, 475);       // 460 → 475（92% → 95%，状态随寿命�
 <p>null；null IAE）。<code>setOnToolClicked(BiConsumer&lt;ToolItem,MouseEvent&gt;)</code>——整行点击回调</p>
 <p>（REPLACED 历史刀行亦可追溯；事件对象不得复用改写）。<code>setReplaceGuard(Predicate&lt;ToolItem&gt;)</code>——</p>
 <p>replace 前置守卫：false 阻断（状态/统计/回调均不动），守卫抛异常按拒处理（fail-closed）；</p>
-<p><strong>readOnly 先拒，守卫仅在可写态被咨询</strong>。<code>setReadOnly(boolean)</code>——**composite 域统一模式</p>
-<p>首例**（ui 域 AstRate 拒改语义同源）：流转/用量拒，<code>setTools</code>/<code>addTool</code> 预灌不拒；与</p>
+<p><strong>readOnly 先拒，守卫仅在可写态被咨询</strong>。<code>setReadOnly(boolean)</code>——<strong>composite 域统一模式首例</strong>（ui 域 AstRate 拒改语义同源）：流转/用量拒，<code>setTools</code>/<code>addTool</code> 预灌不拒；与</p>
 <p>「REPLACED 终态不可变」并存；重灌后仍持续。<code>setLoading(boolean)</code>——统一加载态（行区 LIST</p>
 <p>骨架，统计头不遮；纯手动开关）。</p>
 <pre><code>import org.swelement.composite.AstToolLifeView;
@@ -13373,10 +13324,7 @@ TraceNode sel = view.getSelected();                    // 树内选中节点 →
 <p><code>setSelected(String lot)</code>——按批号选中树内节点（深度递归首个命中，不滚动）；<code>selectLot</code></p>
 <p>——定位+滚动形态（命中经 AstTree.scrollToNode 展开祖先链滚动行可见；无滚动容器时滚动</p>
 <p>no-op、展开仍生效）；两者未命中均<strong>静默 no-op</strong>，null/空串 IAE。<code>clearTrace()</code>——清空谱系</p>
-<p>回空态（<strong>新开通道，不走 setTrace(null) IAE</strong>：树卸载回占位、getSelected 回 null；**只清</p>
-<p>谱系——时间线不受影响**；未设谱系调用幂等；清后 setTrace 照常重建）。</p>
-<p><code>setTimelineItems(List&lt;AstTimeline.Item&gt;)</code>——富 Item 时间线重载（**类型/时间戳由调用方</p>
-<p>携带，本件不虚构**；<code>setTimeline(List)</code> 文案通道既有保留，两通道混用互认、共用同一</p>
+<p>回空态（<strong>新开通道，不走 setTrace(null) IAE</strong>：树卸载回占位、getSelected 回 null；<strong>只清谱系——时间线不受影响</strong>；未设谱系调用幂等；清后 setTrace 照常重建）。<code>setTimelineItems(List&lt;AstTimeline.Item&gt;)</code>——富 Item 时间线重载（<strong>类型/时间戳由调用方携带，本件不虚构</strong>；<code>setTimeline(List)</code> 文案通道既有保留，两通道混用互认、共用同一</p>
 <p>AstTimeline 实例换装；空列表回占位；null/含 null IAE）。<code>setLoading(boolean)</code>——统一加载态</p>
 <p>（主区分栏整体 TABLE 骨架；纯手动开关）。</p>
 <pre><code>import org.swelement.composite.AstTraceabilityView;
@@ -13819,8 +13767,7 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 <ul>
 <li><strong>节点禁用</strong>：<code>Node.setDisabled(true)</code> 禁用节点——弹层点击与程序写入口均在选中写点单点收口</li>
 </ul>
-<p>  拒绝（不高亮、不入选）；<strong>既有选中不因禁用变更回退</strong>。已知边界：禁用节点行级**灰墨渲染</p>
-<p>  通道**属 AstTree 渲染面，本波未加（行外观不变、仅选择被拦——灰墨视觉登记长尾）。</p>
+<p>  拒绝（不高亮、不入选）；<strong>既有选中不因禁用变更回退</strong>。已知边界：禁用节点行级<strong>灰墨渲染通道</strong>属 AstTree 渲染面，本波未加（行外观不变、仅选择被拦——灰墨视觉登记长尾）。</p>
 <ul>
 <li><strong>可选谓词</strong>：<code>setNodeSelectable(Predicate&lt;Node&gt;)</code>——test 返回 false 的节点不可选（与禁用</li>
 </ul>
@@ -14167,14 +14114,12 @@ upload.clearFinished();   // 清除已完成（终态）条目</code></pre>
 <p><strong>拒绝归因</strong>：逐文件拒绝经 <code>addRejectListener(BiConsumer&lt;File, RejectReason&gt;)</code></p>
 <p>回调归因（<code>removeRejectListener</code> 注销）——<code>RejectReason.OVER_LIMIT</code>（超限拒绝，</p>
 <p><code>addFiles</code> 返回值口径不变：仍只计超限被拒数）与 <code>RejectReason.FILTERED_OUT</code></p>
-<p>（acceptFilter 滤除，「滤除忽略」口径不变）。**选择文件 / 拖入 / 编程式追加</p>
-<p>三路径同源归因**（W13-T4 三拒绝点单点汇入）。</p>
+<p>（acceptFilter 滤除，「滤除忽略」口径不变）。<strong>选择文件 / 拖入 / 编程式追加三路径同源归因</strong>（W13-T4 三拒绝点单点汇入）。</p>
 <p><strong>合成回显（收窄「不伪造条目」裁定）</strong>：<code>addUploadedItem(String name, long size)</code></p>
 <p>登记即 SUCCESS 的合成条目——<strong>回显服务端已有附件</strong>用例（如详情页打开即见历史</p>
 <p>附件）。<strong>绕过 dispatch</strong>：不触发 <code>handler.upload</code>（无传输语义）、不触发</p>
 <p><code>onChanged</code>（计数经 <code>getFileCount()</code> 等拉取口对账）；name null/空串、size 负值</p>
-<p>抛 IAE。既有「不伪造条目」裁定（<code>setFormValue</code> 边界）自此**收窄：程序回显口</p>
-<p>除外**——size 由调用方定格、「假名触发传输」的状态机破坏面不存在。</p>
+<p>抛 IAE。既有「不伪造条目」裁定（<code>setFormValue</code> 边界）自此<strong>收窄：程序回显口除外</strong>——size 由调用方定格、「假名触发传输」的状态机破坏面不存在。</p>
 <pre><code>import org.swelement.ui.AstUpload;
 import java.io.File;
 
@@ -14323,10 +14268,7 @@ waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
 <p>逐像素一致）：</p>
 <ul>
 <li><strong>同码 die</strong>（基线码 = 当前码，含双 NONE 不画）：按类别色 <strong>35% alpha 降饱和</strong>（低存在感）。</li>
-<li><strong>异码 die</strong>（基线码 ≠ 当前码，含基线 NONE/当前非 NONE 或反向）：当前类别色**全彩 +</li>
-</ul>
-<p>  2px danger 派生墨描边**（非文本 3:1，双主题达标）。</p>
-<ul>
+<li><strong>异码 die</strong>（基线码 ≠ 当前码，含基线 NONE/当前非 NONE 或反向）：当前类别色<strong>全彩 + 2px danger 派生墨描边</strong>（非文本 3:1，双主题达标）。</li>
 <li><strong>基线有 die/当前无 die</strong>（移除差异）：仅描边高亮，无填充；移除差异 die（当前无 die/</li>
 </ul>
 <p>  基线有）<strong>不响应悬停</strong>（当前无 die 可锚定，气泡不出现）。</p>
@@ -14673,8 +14615,7 @@ page.addReport(new ReportEntry("08:15:20", "CNC-01", 96, 3, 1, "甲班"));  // �
 <p>  同工位同班组连报是产线常态，避免每笔重选。</p>
 <h2>未设工单行为（裁定）</h2>
 <p>未设工单（初态或 <code>setWorkOrder(null)</code> 后）：顶部显示 <code>AstEmpty</code> 占位，报工按钮</p>
-<p><strong>禁用</strong>（<code>doClick()</code> 即拒，<code>onSubmitReport</code> 内另有判空双保险）；表单字段**保持</p>
-<p>可编辑可预填**——开班先填数、领单后一键提交的产线节奏。<code>setStations</code> /</p>
+<p><strong>禁用</strong>（<code>doClick()</code> 即拒，<code>onSubmitReport</code> 内另有判空双保险）；表单字段<strong>保持可编辑可预填</strong>——开班先填数、领单后一键提交的产线节奏。<code>setStations</code> /</p>
 <p><code>setTeams</code> 照常可用。</p>
 <h2>表单重建（读源裁定）</h2>
 <p>AstSelect 无选项重置 API、AstDynamicForm build 一次性冻结——<code>setStations</code> /</p>
@@ -14712,8 +14653,7 @@ int n = page.getReports().size();   // → 1（防御性快照；清外部副本
 <p><code>setOnReport(BiConsumer&lt;ReportEntry,Consumer&lt;Boolean&gt;&gt;)</code>——<strong>异步报工通道</strong>：校验/全零判断</p>
 <p>通过后收 (entry, finish)，落列/拒绝由收尾消费者负责（<code>finish.accept(true)</code> 落列清零 /</p>
 <p><code>false</code> 拒绝保留数字；收尾可任意线程调用——内部 marshal 回 EDT；重复调用忽略首个生效；</p>
-<p>异步回调自身抛异常按业务拒绝处理）；**两通道共存写死：异步配置期同步 ReportListener 挂起，</p>
-<p>null 清除后恢复**。<code>setReadOnly(boolean)</code>——统一只读：提交/删改拒，addReport/setFormValues</p>
+<p>异步回调自身抛异常按业务拒绝处理）；<strong>两通道共存写死：异步配置期同步 ReportListener 挂起，null 清除后恢复</strong>。<code>setReadOnly(boolean)</code>——统一只读：提交/删改拒，addReport/setFormValues</p>
 <p>预灌不拒（与并联禁用调和；重灌后仍持续）。<code>setFormValues(String,String,String,String,String)</code></p>
 <p>——五字段值填充（<strong>值填充≠选项列表 setter</strong>：不动 setStations/setTeams 维护的 SELECT 选项</p>
 <p>集，重设数据源时已填值保留；null 保留现值；数值串不做域校验——提交时表单规则统一把关）。</p>

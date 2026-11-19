@@ -14,9 +14,117 @@ def read_md(path):
         return open(fp, encoding="utf-8").read()
     return ""
 
+def _wide(ch):
+    """CJK/全角字符判定（含标点与表意文字）。"""
+    return ord(ch) >= 0x2E80
+
+def _punct(ch):
+    """全角标点/类型尖括号：拼接边界不补空格的字符（源文本此处本无空格）。"""
+    if ch == "<":
+        return True
+    o = ord(ch)
+    return 0x3000 <= o <= 0x303F or 0xFF00 <= o <= 0xFFEF or o in (0x2014, 0x2026, 0x00B7)
+
+def _need_space(a, b):
+    """拼接边界空格取舍：西文逗号分号后照源文本补空格；全角标点/尖括号边界与
+    CJK 对 CJK 不补；其余（CJK 与西文相接）按仓库行文惯例补一个空格。"""
+    if a in ",;":
+        return True
+    if _punct(a) or _punct(b):
+        return False
+    if _wide(a) and _wide(b):
+        return False
+    return True
+
+def strip_inline_marks(text):
+    """剥掉行内已配对的 **/`/~~ 标记，残余即跨行配对口径（与 inline 同序同语义）。"""
+    text = re.sub(r"\*\*(.+?)\*\*", "", text)
+    text = re.sub(r"`[^`]+`", "", text)
+    text = re.sub(r"~~(.+?)~~", "", text)
+    return text
+
+def _join_segs(left, right):
+    """跨行拼接：引用续行剥行首「>」；续行去前导空白；空格取舍见 _need_space。"""
+    right = right.lstrip()
+    if right.startswith(">"):
+        right = right[1:].lstrip()
+    left = left.rstrip()
+    if not left or not right:
+        return left + right
+    return left + (" " if _need_space(left[-1], right[0]) else "") + right
+
+def merge_group(group):
+    """归并组内跨行对：某标记残余奇数次即开/闭一个跨行对，取涉及行区间的并集逐段拼接；
+    任一标记到组尾仍未闭合（真孤例）则整组原样返回，防孤立标记吞并后文。"""
+    if len(group) < 2:
+        return group
+    open_at = {"**": -1, "`": -1}
+    spans = []
+    for k, line in enumerate(group):
+        resid = strip_inline_marks(line)
+        for mark in ("**", "`"):
+            if resid.count(mark) % 2:
+                if open_at[mark] < 0:
+                    open_at[mark] = k
+                else:
+                    spans.append((open_at[mark], k))
+                    open_at[mark] = -1
+    if not spans or open_at["**"] >= 0 or open_at["`"] >= 0:
+        return group
+    spans.sort()
+    merged = [list(spans[0])]
+    for s, e in spans[1:]:
+        if s <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    out = list(group)
+    for s, e in merged:
+        folded = out[s]
+        for k in range(s + 1, e + 1):
+            folded = _join_segs(folded, out[k])
+            out[k] = None
+        out[s] = folded
+    return [x for x in out if x is not None]
+
+def merge_crossline(lines):
+    """段内跨行归并预处理：硬换行段落里拆行的 **...** / 反引号对先拼回单行再交逐行转换，
+    消除跨行强调/行内码渲染成字面标记的泄漏。
+    组界定：空行/围栏/表格/标题行断组，列表项只可作组首；围栏内代码不参与。"""
+    out = []
+    i, n = 0, len(lines)
+    in_code = False
+    while i < n:
+        line = lines[i]
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            out.append(line)
+            i += 1
+            continue
+        st = line.strip()
+        if in_code or not st or st.startswith("|") or re.match(r"^#{1,4}\s+", line):
+            out.append(line)
+            i += 1
+            continue
+        group = [line]
+        first_is_list = bool(re.match(r"^\s*[-*]\s+", line))
+        j = i + 1
+        while j < n:
+            nxt = lines[j]
+            ns = nxt.strip()
+            if ns.startswith("```") or not ns or ns.startswith("|") \
+                    or re.match(r"^#{1,4}\s+", nxt) \
+                    or (first_is_list and re.match(r"^\s*[-*]\s+", nxt)):
+                break
+            group.append(nxt)
+            j += 1
+        out.extend(merge_group(group))
+        i = j
+    return out
+
 def md_to_html(md):
-    """极简 markdown → HTML（标题/代码块/列表/表格/粗体/行内码/链接）"""
-    lines = md.split("\n")
+    """极简 markdown → HTML（标题/代码块/列表/表格/粗体/删除线/行内码/链接）"""
+    lines = merge_crossline(md.split("\n"))
     out = []
     in_code = False
     in_list = False
@@ -30,6 +138,7 @@ def md_to_html(md):
     def inline(s):
         s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
         s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+        s = re.sub(r"~~(.+?)~~", r"<del>\1</del>", s)
         s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', s)
         return s
 
@@ -188,6 +297,7 @@ def generate():
     .md-table th, .md-table td { border:1px solid #45475a; padding:6px 12px; text-align:left; font-size:13px; }
     .md-table th { background:#313244; color:#89b4fa; }
     strong { color:#f9e2af; }
+    del { text-decoration:line-through; color:#a6adc8; }
     blockquote { border-left:3px solid #45475a; padding:4px 12px; margin:8px 0; color:#a6adc8; }
     """
 
