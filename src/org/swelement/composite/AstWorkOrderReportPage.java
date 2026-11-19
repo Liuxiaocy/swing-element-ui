@@ -812,14 +812,20 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         return new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new java.util.Date());
     }
 
-    /** 全零警告 toast 宿主：页面窗口祖先（AstCrudPage notifyUser 同口径）。 */
+    /** 全零警告 toast 宿主：页面窗口祖先（AstCrudPage notifyUser 同口径）。W18-T3
+     *  owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、System.err 留痕不炸提交链
+     *  （AstRecordList notifyLoadError 先例同款）——不回退全局门面：无活动窗口场景
+     *  {@code AstMessage.show(activeWindow()==null)} 自身抛 IAE（AstMessage :115
+     *  owner must not be null）。 */
     private void warnAllZero() {
         java.awt.Window w = SwingUtilities.getWindowAncestor(this);
         String text = AstMessages.get("woreport.warn-all-zero");
         if (w instanceof javax.swing.RootPaneContainer) {
             AstMessage.warning(w, text);
         } else {
-            AstMessage.warning(text);             // 全局门面兜底（活动窗口解析）
+            // W18-T3 owner-null 守卫：未入窗静默跳过呈现、System.err 留痕（⑷b 未入窗钉）；
+            // 不回退全局门面——无活动窗口场景其 owner==null 自身 IAE（AstMessage :115）。
+            System.err.println("[AstWorkOrderReportPage] " + text);
         }
     }
 
@@ -828,13 +834,14 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
     /** 自检入口：三区骨架/工单卡与进度/五字段与校验/全零警告/提交链路与连续报工/
      *  addReport 入列汇总/未设工单防路/渲染与对比度/i18n。W17-T5：removeReport/
      *  updateReport 增删改同步、setSubmitting 防重、setOnReport 异步通道收尾、
-     *  setReadOnly 报工拒改、setFormValues 值填充。 */
+     *  setReadOnly 报工拒改、setFormValues 值填充。W18-T3：⑷b 未入窗全零警告钉
+     *  （不抛 IAE+不入列+stderr 留痕）。 */
     public static void main(String[] args) { new AstWorkOrderReportPage().selfCheck(); }
 
     /**
      * 自检：EDT 上跑 {@code runSelfCheck}（三区骨架/工单卡与进度/五字段与校验/全零警告/
      * 提交链路与连续报工/addReport 入列汇总/渲染与对比度/i18n；W17-T5 增删改/防重/
-     * 异步通道/只读/值填充），异常聚拢为 RuntimeException 抛出。
+     * 异步通道/只读/值填充；W18-T3 ⑷b 未入窗全零警告钉），异常聚拢为 RuntimeException 抛出。
      */
     @Override
     protected void selfCheck() {
@@ -957,6 +964,34 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         tmSel = (org.swelement.ui.AstSelect) form.getField(L_TEAM);
         assert tmSel.getOptions().size() == 1 : "空班组应回单占位项";
         setTeams(java.util.Arrays.asList("甲班", "乙班"));
+
+        // ---- ⑷b W18-T3 未入窗全零警告钉（owner-null 呈现守卫）：离屏构造〔不挂窗的真实
+        //      形态；本节先于任何窗体可见，保 activeWindow()==null 前置〕提交三数字默认 0 →
+        //      全零警告路。修前病理：warnAllZero → 全局门面 AstMessage.warning(text) →
+        //      show(activeWindow()==null) → IAE（AstMessage :115 owner==null）灌回提交链。
+        //      钉：不抛异常 + 不入列 + System.err 留痕（AstRecordList.notifyLoadError 范本） ----
+        {
+            final java.io.ByteArrayOutputStream woErr = new java.io.ByteArrayOutputStream();
+            final java.io.PrintStream woPrevErr = System.err;
+            System.setErr(new java.io.PrintStream(woErr, true));
+            final AstWorkOrderReportPage offP = new AstWorkOrderReportPage();   // 未入窗真实形态
+            offP.setStations(java.util.Arrays.asList("OP10", "OP20"));
+            offP.setTeams(java.util.Arrays.asList("甲班", "乙班"));
+            ((FormValueProvider) offP.form.getField(offP.L_STATION)).setFormValue("OP10");
+            offP.setWorkOrder(new WorkOrder("WO-W18T3", "离屏样本", 100, 10));
+            RuntimeException offThrew = null;
+            try { offP.submitBtn.doClick(); }          // 三数字默认 0 → 全零警告路
+            catch (RuntimeException ex) { offThrew = ex; }
+            System.setErr(woPrevErr);
+            String woErrText = woErr.toString();
+            assert offThrew == null : "未入窗全零提交不得抛异常（呈现静默跳过）, got " + offThrew;
+            assert offP.getEntryCount() == 0 : "全零提交不应入列";
+            assert woErrText.contains("[AstWorkOrderReportPage]")
+                    && woErrText.contains(AstMessages.get("woreport.warn-all-zero"))
+                    : "未入窗全零警告应 System.err 留痕（静默跳过呈现）";
+            assert !woErrText.contains("IllegalArgumentException")
+                    : "未入窗全零警告不得抛 IAE（修前 AstMessage :115 病理）, got " + woErrText;
+        }
 
         // ---- ⑸ 提交链路：负数拒绝 → 全零警告 → 合法提交 → 连续报工 ----
         final List<ReportEntry> cbEntries = new ArrayList<ReportEntry>();

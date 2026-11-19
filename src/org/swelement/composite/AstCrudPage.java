@@ -606,6 +606,9 @@ public class AstCrudPage extends AstListPage {
                     public void onSuccess(DataLoader.PageResult result) {
                         if (isDisposed() || seq != loadSeq) return;   // A1：终局不落死页 + 在途作废
                         if (result == null) {                // 契约：null 按异常路径处理
+                            setLoading(false);               // W18-T3：null 失败路同样退出加载态
+                                                             // （收尾先行——修前缺失，与守卫分支
+                                                             // 跳过同族的骨架滞留）
                             notifyLoadError(new IllegalStateException("loader returned null PageResult"));
                             return;
                         }
@@ -627,8 +630,11 @@ public class AstCrudPage extends AstListPage {
                 new org.swelement.framework.AsyncTasks.FailureCallback() {
                     public void onFailure(Exception e) {
                         if (isDisposed() || seq != loadSeq) return;   // A1：终局/在途均不呈现
-                        notifyLoadError(e);
-                        setLoading(false);               // W17-T2：失败路同样自动退出加载态
+                        setLoading(false);               // W17-T2：失败路同样自动退出加载态；
+                                                         // W18-T3 收尾先行——不依赖呈现成败
+                                                         // （守卫分支亦必达，骨架滞留病理）
+                        notifyLoadError(e);              // W17-T2 失败呈现+回调；W18-T3 未入窗
+                                                         // 静默跳过呈现（回调照发）
                     }
                 });
     }
@@ -652,7 +658,8 @@ public class AstCrudPage extends AstListPage {
      * 装载失败回调（W17-T2；null = 清除）：挂 {@code notifyLoadError} 收口私有点——
      * {@code load} 抛异常与返回 null（按异常路径处理）两路统一，收原 Throwable
      * （null 路径收 {@code IllegalStateException}）。Notification 呈现照旧并行（本回调为
-     * 旁路监听，不替代呈现）；在途作废与终局守卫先行，被作废装载不触发。回调异常
+     * 旁路监听，不替代呈现；未入窗〔无宿主〕呈现静默跳过——System.err 留痕——而本回调
+     * 照发，W18-T3）；在途作废与终局守卫先行，被作废装载不触发。回调异常
      * System.err 留痕不炸（W17-T1 先例）。
      *
      * @param c 回调（null 清除）
@@ -750,9 +757,12 @@ public class AstCrudPage extends AstListPage {
     }
 
     /** 装载失败呈现（AstNotification error，宿主=页面窗口祖先——确定性，不依赖活动窗口
-     *  解析；页面未入窗回退全局门面；不动数据不翻页）。W17-T2：本方法为 loader 异步流程
-     *  的失败收口私有点（load 抛异常 / null PageResult 两路统一），公开 onLoadError 回调
-     *  挂此处——seq/disposed 守卫在调用点先行，被作废装载不触发。 */
+     *  解析；未入窗〔自检/无头〕无处挂载则落 stderr 不炸回调链——AstRecordList
+     *  notifyLoadError 先例同款，W18-T3；不动数据不翻页）。W17-T2：本方法为 loader 异步
+     *  流程的失败收口私有点（load 抛异常 / null PageResult 两路统一），公开 onLoadError
+     *  回调挂此处——seq/disposed 守卫在调用点先行，被作废装载不触发。<b>未入窗时呈现
+     *  静默跳过而回调照发</b>（W18-T3）：回调语义不变，仅呈现这一旁路动作在无宿主时
+     *  跳过；{@code setLoading(false)} 收尾已在调用点先行，不依赖本方法成败。 */
     private void notifyLoadError(Exception e) {
         String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
         notifyUser(AstNotification.NotificationType.ERROR,
@@ -1445,18 +1455,22 @@ public class AstCrudPage extends AstListPage {
                 });
     }
 
-    /** 通知落点：页面窗口祖先为宿主（确定性，不依赖活动窗口解析；页面未入窗/宿主异常时
-     *  回退全局门面）。 */
+    /** 通知落点：页面窗口祖先为宿主（确定性，不依赖活动窗口解析）。W18-T3 owner-null
+     *  守卫：页面未入窗（无 RootPaneContainer 宿主）时<b>静默跳过呈现</b>、System.err
+     *  留痕不炸调用链（AstRecordList.notifyLoadError 先例同款）——不再回退全局门面：
+     *  无活动窗口场景全局门面 {@code show(activeWindow()==null)} 自身抛 IAE
+     *  （AstNotification :220 owner must not be null），异常灌回回调链曾吞掉 onFailure
+     *  的 {@code setLoading(false)} 收尾（加载骨架永久滞留病理，⒂-5b 未入窗钉）。 */
     private void notifyUser(AstNotification.NotificationType type, String title, String message) {
         Window w = ownerWindow();
         if (w instanceof javax.swing.RootPaneContainer) {
             AstNotification.show(w, type, title, message);
             return;
         }
-        if (type == AstNotification.NotificationType.ERROR) AstNotification.error(title, message);
-        else if (type == AstNotification.NotificationType.SUCCESS) AstNotification.success(title, message);
-        else if (type == AstNotification.NotificationType.INFO) AstNotification.info(title, message);
-        else AstNotification.warning(title, message);
+        // W18-T3 owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、System.err 留痕
+        // （AstRecordList.notifyLoadError 先例同款）；不回退全局门面——无活动窗口场景
+        // 其 owner==null 自身 IAE（AstNotification :220）。
+        System.err.println("[AstCrudPage] " + title + ": " + message);
     }
 
     // ==================== 脏行提交通道（DirtyBar） ====================
@@ -1583,9 +1597,69 @@ public class AstCrudPage extends AstListPage {
     /**
      * 自检（java -ea）：守卫 IAE → 装配/双模式数据装载口径 → CRUD 三通道回调时序 →
      * DirtyBar 可见性接线 → 列设置面板（V2-1）→ W17-T2（筛选回填/重置/getFilterBar 转正/
-     * 加载回调与遮罩/行级操作）等分组断言（见方法体内分组注释）。
+     * 加载回调与遮罩/行级操作）→ W18-T3 未入窗失败路钉（⒂-5b：失败路无异常+回调照发+
+     * 加载态必退出+stderr 留痕）等分组断言（见方法体内分组注释）。
      */
     @Override protected void selfCheck() {
+        // ---- ⒂-5b W18-T3 未入窗失败路钉（owner-null 呈现守卫）：离屏构造〔不挂窗、不
+        //      addNotify 的真实形态〕loader 抛异常 / null PageResult 两路。修前病理：
+        //      notifyLoadError → notifyUser 全局门面回退 → AstNotification.show(owner==null)
+        //      抛 IAE（AstNotification :220）→ onFailure 的 setLoading(false) 被跳过 → 加载
+        //      骨架永久滞留 + 原异常被掩盖。钉：失败路无异常 + onLoadError 照发 + 加载态必
+        //      退出（守卫分支亦必达）+ System.err 留痕（AstRecordList.notifyLoadError 范本）。
+        //      置于自检最前：先于任何窗体可见，保 activeWindow()==null 前置（修前 IAE 复现
+        //      确定性——后半程的 host/lvFrame 窗体在场会喂活全局门面、掩掉病理） ----
+        {
+            final java.io.ByteArrayOutputStream errA = new java.io.ByteArrayOutputStream();
+            final java.io.PrintStream prevErrA = System.err;
+            System.setErr(new java.io.PrintStream(errA, true));
+            final java.util.concurrent.atomic.AtomicBoolean cbA = new java.util.concurrent.atomic.AtomicBoolean();
+            final AstCrudPage offA = new AstCrudPage();   // 未入窗真实形态
+            offA.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+            offA.setOnLoadError(new java.util.function.Consumer<Throwable>() {
+                public void accept(Throwable t) { cbA.set(true); }
+            });
+            offA.setDataLoader(new DataLoader() {
+                public PageResult load(int p, int ps, Map<String, Object> params) {
+                    throw new RuntimeException("boom（W18-T3 未入窗失败路钉）");
+                }
+            });
+            boolean offASettled = false;
+            for (int i = 0; i < 40 && !offASettled; i++) { sleep(100); offASettled = cbA.get(); }
+            System.setErr(prevErrA);
+            String errAText = errA.toString();
+            assert offASettled : "未入窗失败路应照发 onLoadError（呈现静默跳过不得炸回调链）";
+            assert !offA.loadingCard.isVisible() && offA.getTable().isVisible()
+                    : "失败路加载态必须退出（收尾不依赖呈现——守卫分支亦必达）";
+            assert errAText.contains("[AstCrudPage]")
+                    && errAText.contains(AstMessages.get("crudpage.load-error-title"))
+                    : "未入窗失败路应 System.err 留痕（静默跳过呈现）";
+            assert !errAText.contains("IllegalArgumentException")
+                    : "未入窗失败路不得抛 IAE（修前 AstNotification :220 病理）, got " + errAText;
+            // null PageResult 同构路（契约：null 按异常路径处理——修前该路无 setLoading(false)，
+            // 与 IAE 跳过同族的骨架滞留）
+            final java.io.ByteArrayOutputStream errB = new java.io.ByteArrayOutputStream();
+            System.setErr(new java.io.PrintStream(errB, true));
+            final java.util.concurrent.atomic.AtomicBoolean cbB = new java.util.concurrent.atomic.AtomicBoolean();
+            final AstCrudPage offB = new AstCrudPage();
+            offB.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+            offB.setOnLoadError(new java.util.function.Consumer<Throwable>() {
+                public void accept(Throwable t) { cbB.set(true); }
+            });
+            offB.setDataLoader(new DataLoader() {
+                public PageResult load(int p, int ps, Map<String, Object> params) { return null; }
+            });
+            boolean offBSettled = false;
+            for (int i = 0; i < 40 && !offBSettled; i++) { sleep(100); offBSettled = cbB.get(); }
+            System.setErr(prevErrA);
+            String errBText = errB.toString();
+            assert offBSettled : "null PageResult 失败路应照发 onLoadError";
+            assert !offB.loadingCard.isVisible() && offB.getTable().isVisible()
+                    : "null PageResult 失败路加载态必须退出（收尾必达）";
+            assert errBText.contains("[AstCrudPage]") : "null 失败路应 System.err 留痕";
+            assert !errBText.contains("IllegalArgumentException") : "null 失败路不得抛 IAE";
+        }
+
         // ---- ⑴ 守卫（IAE） ----
         boolean threw = false;
         try { new AstCrudPage().setColumns((AstTableColumn[]) null); } catch (IllegalArgumentException e) { threw = true; }

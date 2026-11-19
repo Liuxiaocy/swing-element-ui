@@ -385,8 +385,9 @@ public class AstMasterDetailView extends AstContainerComponent {
                     public void onSuccess(DataLoader.PageResult result) {
                         if (seq != loadSeq) return;           // 在途作废（翻页/模式切换/换列；加载态由新装载接管）
                         if (result == null) {                // 契约：null 按异常路径处理
+                            setLoading(false);               // W18-T3：收尾先行，不依赖呈现
+                                                             // 成败（守卫分支亦必达）
                             notifyLoadError(new IllegalStateException("loader returned null PageResult"));
-                            setLoading(false);
                             return;
                         }
                         List<Object[]> copy = new ArrayList<Object[]>(result.rows.size());
@@ -409,14 +410,17 @@ public class AstMasterDetailView extends AstContainerComponent {
                 new org.swelement.framework.AsyncTasks.FailureCallback() {
                     public void onFailure(Exception e) {
                         if (seq != loadSeq) return;
-                        notifyLoadError(e);
-                        setLoading(false);
+                        setLoading(false);               // W18-T3：收尾先行——失败路 loading
+                                                         // 必退出（不依赖呈现成败）
+                        notifyLoadError(e);              // W18-T3：未入窗静默跳过呈现（stderr 留痕）
                     }
                 });
     }
 
     /** 装载失败呈现（AstNotification error，宿主=组件窗口祖先——确定性，不依赖活动窗口
-     *  解析；组件未入窗回退全局门面；不动数据不翻页）。 */
+     *  解析；未入窗〔自检/无头〕无处挂载则落 stderr 不炸回调链——AstRecordList
+     *  notifyLoadError 先例同款，W18-T3；不动数据不翻页）。失败路 {@code setLoading(false)}
+     *  收尾已在调用点先行（不依赖本方法成败）。 */
     private void notifyLoadError(Exception e) {
         String detail = e.getMessage() == null || e.getMessage().isEmpty() ? e.toString() : e.getMessage();
         String title = AstMessages.get("masterview.load-error-title");
@@ -426,7 +430,11 @@ public class AstMasterDetailView extends AstContainerComponent {
             AstNotification.show(w, AstNotification.NotificationType.ERROR, title, message);
             return;
         }
-        AstNotification.error(title, message);
+        // W18-T3 owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、System.err 留痕
+        // （AstRecordList.notifyLoadError 先例同款）；不回退全局门面——无活动窗口场景
+        // AstNotification.show(owner==null) 自身 IAE（AstNotification :220），异常灌回
+        // 回调链曾吞掉 onFailure 的 setLoading(false) 收尾（骨架滞留病理，㉕b 未入窗钉）。
+        System.err.println("[AstMasterDetailView] " + title + ": " + message);
     }
 
     // ==================== 加载态（W17-T1 统一模式） ====================
@@ -685,14 +693,58 @@ public class AstMasterDetailView extends AstContainerComponent {
     // ==================== 自检（java -ea） ====================
 
     /** 自检入口。 */
-    public static void main(String[] args) { new AstMasterDetailView().selfCheck(); }
+    /** 自检入口。失败路径同样清扫顶层窗（断言红时通知弹层若在显示期，
+     *  AWT 非守护线程会挂住 JVM——全量跑「超时红」的放大器；AstCrudPage main 先例
+     *  W18-T3），扫完再抛。 */
+    public static void main(String[] args) {
+        try {
+            new AstMasterDetailView().selfCheck();
+        } catch (Throwable t) {
+            for (java.awt.Window w : java.awt.Window.getWindows()) {
+                try { w.dispose(); } catch (Throwable ignore) { }
+            }
+            throw t;
+        }
+    }
 
     /**
-     * 自检（java -ea）：守卫（列/数据/渲染器/占位 null 的 IAE）→ 构造（40/60 分栏、
-     * 初始占位、无选择）→ 主表选择联动 Detail 渲染等分组断言。
+     * 自检（java -ea）：W18-T3 未入窗失败路钉（㉕b：加载态必退出+stderr 留痕+不抛 IAE）→
+     * 守卫（列/数据/渲染器/占位 null 的 IAE）→ 构造（40/60 分栏、初始占位、无选择）→
+     * 主表选择联动 Detail 渲染等分组断言。
      */
     @Override protected void selfCheck() {
         ThemeManager.ensureDefaultTheme();
+
+        // ---- ㉕b W18-T3 未入窗失败路钉（owner-null 呈现守卫；CrudPage ⒂-5b 同款）：离屏
+        //      构造〔不挂窗的真实形态〕loader 抛异常。修前病理：notifyLoadError → 全局门面
+        //      回退 → AstNotification.show(owner==null) 抛 IAE（AstNotification :220）→
+        //      onFailure 的 setLoading(false) 被跳过 → 加载骨架永久滞留。钉：加载态必退出
+        //      （守卫分支亦必达）+ System.err 留痕 + 不抛 IAE（AstRecordList 范本同款）。
+        //      置于自检最前：先于任何窗体可见，保 activeWindow()==null 前置（修前 IAE 复现
+        //      确定性——后半程的 host/lvHost 窗体在场会喂活全局门面、掩掉病理） ----
+        {
+            final java.io.ByteArrayOutputStream mdErr = new java.io.ByteArrayOutputStream();
+            final java.io.PrintStream mdPrevErr = System.err;
+            System.setErr(new java.io.PrintStream(mdErr, true));
+            final AstMasterDetailView mdOff = new AstMasterDetailView();   // 未入窗真实形态
+            mdOff.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
+            mdOff.setMasterLoader(new DataLoader() {
+                public PageResult load(int p, int ps, Map<String, Object> filterParams) {
+                    throw new RuntimeException("boom（W18-T3 未入窗失败路钉）");
+                }
+            });
+            AstSplit mdOffSplit = findAstSplit(mdOff);
+            boolean mdOffSettled = false;
+            for (int i = 0; i < 40 && !mdOffSettled; i++) { sleepMs(100); mdOffSettled = mdOffSplit.isVisible(); }
+            System.setErr(mdPrevErr);
+            String mdErrText = mdErr.toString();
+            assert mdOffSettled : "未入窗失败路加载态必须退出（收尾不依赖呈现——守卫分支亦必达）";
+            assert mdErrText.contains("[AstMasterDetailView]")
+                    && mdErrText.contains(AstMessages.get("masterview.load-error-title"))
+                    : "未入窗失败路应 System.err 留痕（静默跳过呈现）";
+            assert !mdErrText.contains("IllegalArgumentException")
+                    : "未入窗失败路不得抛 IAE（修前 AstNotification :220 病理）, got " + mdErrText;
+        }
 
         // ---- ⑴ 守卫（IAE） ----
         boolean threw = false;
