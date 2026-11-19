@@ -789,8 +789,10 @@ public class AstChecklistCard extends AstContainerComponent {
         CheckItem w17i0 = new CheckItem("油位");
         w17.setItems(w17i0, new CheckItem("气压"));
         final List<String> w17Changes = new ArrayList<String>();
+        final List<CheckItem> w17Payloads = new ArrayList<CheckItem>();   // W18-T5 身份断言捕获
         w17.setOnItemChanged(new java.util.function.BiConsumer<CheckItem, Boolean>() {
             public void accept(CheckItem it, Boolean ok) {
+                w17Payloads.add(it);
                 w17Changes.add(it.getName() + "=" + ok);
             }
         });
@@ -799,6 +801,10 @@ public class AstChecklistCard extends AstContainerComponent {
                 : "check 改值 → 回调 (item,勾选态), got " + w17Changes;
         assert w17Changes.get(0).startsWith("油位=") && w17.getItemResult(0) == ItemResult.OK
                 : "回调负载 item 应为在档规范引用";
+        // W18-T5 身份断言（名称串断言偏弱——名称相同的不同实例也能骗过）：负载须为在档
+        // CheckItem 同一引用（javadoc「业务以引用同一性对位在档项」承诺的行为面）
+        assert w17Payloads.get(0) == w17i0
+                : "回调负载 item 应为在档项同一引用（非同名牌拷贝）, got " + w17Payloads.get(0);
         w17.abnormalItem(0);
         assert w17Changes.equals(Arrays.asList("油位=true", "油位=false"))
                 : "abnormalItem → 回调 false, got " + w17Changes;
@@ -818,6 +824,11 @@ public class AstChecklistCard extends AstContainerComponent {
         AstChecklistCard ro = new AstChecklistCard("只读点检");
         ro.setItems(new CheckItem("a"), new CheckItem("b"));
         ro.setReadOnly(true);
+        // W18-T5 幂等钉：同态重复设置不动作（javadoc 写死——重渲染会整体换新 itemsPanel 子件）
+        java.awt.Component t5HeadBefore = ro.itemsPanel.getComponent(0);
+        ro.setReadOnly(true);
+        assert ro.itemsPanel.getComponent(0) == t5HeadBefore
+                : "setReadOnly 同态重复应幂等不动作（不重渲染）";
         assert !ro.okItem(0) && !ro.abnormalItem(1) : "readOnly 未提交态拒改判";
         assert !ro.setAbnormalNote(0, "x") : "readOnly 拒备注";
         assert !ro.submit() : "readOnly 拒提交";
@@ -852,10 +863,12 @@ public class AstChecklistCard extends AstContainerComponent {
         saved.put("油位", Boolean.TRUE);
         saved.put("气压", Boolean.FALSE);
         saved.put("不在档项", Boolean.TRUE);
+        saved.put("温度", null);   // W18-T5 值 null 跳过钉：在档名 + null 值 → 保持 UNCHECKED
         assert lr.loadResults(saved) : "loadResults 生效";
         assert lr.getItemResult(0) == ItemResult.OK : "按名回显 true→OK";
         assert lr.getItemResult(1) == ItemResult.ABNORMAL : "按名回显 false→ABNORMAL";
-        assert lr.getItemResult(2) == ItemResult.UNCHECKED : "未映射项保持 UNCHECKED";
+        assert lr.getItemResult(2) == ItemResult.UNCHECKED
+                : "在档名值 null 应跳过保持 UNCHECKED（值 null 跳过口径）";
         assert lr.suggestResult() == CheckResult.PENDING : "回显后仍有未检项 → PENDING（建议实时）";
         final int[] lrCalls = {0};
         lr.setOnItemChanged(new java.util.function.BiConsumer<CheckItem, Boolean>() {

@@ -227,7 +227,8 @@ public class AstScheduleBoard extends AstContainerComponent {
         sp.getViewport().setOpaque(false);
         // W17-T2 加载态：行区二态卡（CONTENT = 滚动行区 / LOADING = 骨架遮罩卡）
         loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
-        JPanel loadingCard = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0, 24));
+        JPanel loadingCard = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 0,
+                theme().getSpaceMd()));   // W18-T5：硬编码 24 → 主题间距 token（对齐 AstCrudPage 同款加载卡）
         loadingCard.setOpaque(false);
         loadingCard.add(loadingSkeleton);
         dataZone.setOpaque(false);
@@ -996,6 +997,11 @@ public class AstScheduleBoard extends AstContainerComponent {
         assert t2Loading.isVisible() && !t2Content.isVisible() : "重复 setLoading(true) 应幂等";
         rb2.setLoading(false);
         assert !t2Loading.isVisible() && t2Content.isVisible() : "退出加载态行区应恢复";
+        // W18-T5 loadingCard vgap 主题化钉：硬编码 24 清偿为 theme().getSpaceMd()（对齐
+        // AstCrudPage 同款加载卡 :215——间隔随主题规格而非写死像素）
+        java.awt.FlowLayout t3Fl = (java.awt.FlowLayout) rb2.loadingSkeleton.getParent().getLayout();
+        assert t3Fl.getVgap() == theme().getSpaceMd()
+                : "loadingCard vgap 应随主题 spaceMd（对齐 CrudPage 同款卡）, got " + t3Fl.getVgap();
         t2f.dispose();
 
         // ---- ⑧ 空态 + 双主题烟雾 ----

@@ -830,6 +830,11 @@ public class AstCrudPage extends AstListPage {
      * <b>未命中标签静默 no-op</b>（composite 增量口惯例，越界跳过同款）；映射中缺席的字段
      * 保持原值不动（整条回默认请用 {@link #resetFilter()}）。
      *
+     * <p><b>部分失败语义（写死）</b>：逐条写入按映射迭代序执行——<b>靠后条目抛
+     * IllegalArgumentException 时（DATE 值类型非法），靠前条目已写入的字段值保持不动
+     * （不回滚），且查询链路（快照/页 1/重载）不执行</b>——本调用要么整体走完查询链路、
+     * 要么停在异常点，不存在「半写入又触发重载」的中间态（⒂-4b 行为钉）。</p>
+     *
      * <p><b>挂点申报（读源裁定）</b>：标签 → 控件定位经 FilterBar 既有装配契约
      * （「标签：」行单元 + 控件同容器，与 {@link AstFilterBar#collectParams} 的键寻址同源；
      * 布局内幕依赖与 {@link AstTable} 内层表 BFS {@code findInnerTable} 同款读源取舍——
@@ -837,7 +842,8 @@ public class AstCrudPage extends AstListPage {
      *
      * @param values 标签 → 值（非 null；空 Map 为无害 no-op——仍走一次查询链路）
      * @return this（链式）
-     * @throws IllegalArgumentException values 为 null；DATE 值类型非法
+     * @throws IllegalArgumentException values 为 null；DATE 值类型非法（抛出时靠前条目
+     *         已写入、查询链未走——见上文部分失败语义）
      * @throws IllegalStateException 未配声明式筛选通道（先 {@link #setFilterFields}）
      */
     public AstCrudPage setFilterValues(Map<String, Object> values) {
@@ -2409,6 +2415,74 @@ public class AstCrudPage extends AstListPage {
         try { new AstCrudPage().resetFilter(); } catch (IllegalStateException e) { t2threw = true; }
         assert t2threw : "未配筛选通道 resetFilter 应 ISE（先 setFilterFields）";
 
+        // ---- ⒂-4b W18-T5 setFilterValues SELECT/DATE/Number 路径钉（⒂-4 只钉 TEXT 路径——
+        //      其余控件类型路径补齐）+ 部分失败语义钉（javadoc 写死口径的行为覆盖）----
+        AstCrudPage gp3 = new AstCrudPage();
+        gp3.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
+        gp3.setData(genRows(25));
+        gp3.setFilterFields(
+                new AstFilterBar.FilterFieldSpec("名称", AstFilterBar.FilterFieldSpec.Type.TEXT),
+                new AstFilterBar.FilterFieldSpec("工序", AstFilterBar.FilterFieldSpec.Type.SELECT)
+                        .options(java.util.Arrays.asList("OP10", "OP20")),
+                new AstFilterBar.FilterFieldSpec("数量", AstFilterBar.FilterFieldSpec.Type.NUMBER),
+                new AstFilterBar.FilterFieldSpec("日期", AstFilterBar.FilterFieldSpec.Type.DATE));
+        org.swelement.ui.AstInput gp3Name = (org.swelement.ui.AstInput) gp3.filterControlOf("名称");
+        org.swelement.ui.AstSelect gp3Op = (org.swelement.ui.AstSelect) gp3.filterControlOf("工序");
+        org.swelement.ui.AstInput gp3Qty = (org.swelement.ui.AstInput) gp3.filterControlOf("数量");
+        AstDatePicker gp3Date = (AstDatePicker) gp3.filterControlOf("日期");
+        assert gp3Name != null && gp3Op != null && gp3Qty != null && gp3Date != null
+                : "四类型字段控件应全部定位（SELECT/DATE/Number 路径钉前置）";
+        // SELECT 路径：值落选中项
+        java.util.Map<String, Object> selMap = new LinkedHashMap<String, Object>();
+        selMap.put("工序", "OP20");
+        gp3.setFilterValues(selMap);
+        assert "OP20".equals(gp3Op.getSelectedValue())
+                : "SELECT 路径应回填选中项, got " + gp3Op.getSelectedValue();
+        assert "OP20".equals(gp3.currentFilterParams().get("工序"))
+                : "SELECT 回填应入快照（查询链联动）";
+        assert gp3.getPagination().getCurrentPage() == 1 : "SELECT 回填页号应回 1（查询链）";
+        // Number 路径：数值规范化落框（18.0 → "18"，与内存过滤数值包含同式）
+        java.util.Map<String, Object> numMap = new LinkedHashMap<String, Object>();
+        numMap.put("数量", Double.valueOf(18.0d));
+        gp3.setFilterValues(numMap);
+        assert "18".equals(gp3Qty.getText())
+                : "Number 路径应数值规范化落框（18.0→\"18\"）, got " + gp3Qty.getText();
+        Object qtySnap = gp3.currentFilterParams().get("数量");
+        assert qtySnap instanceof Double && ((Double) qtySnap).doubleValue() == 18.0d
+                : "Number 回填应入快照（FilterBar NUMBER 收集口径可解析落 Double）, got " + qtySnap;
+        // DATE 路径：yyyy-MM-dd 串与 LocalDate 两式均落
+        java.util.Map<String, Object> dateMap = new LinkedHashMap<String, Object>();
+        dateMap.put("日期", "2026-01-15");
+        gp3.setFilterValues(dateMap);
+        assert java.time.LocalDate.of(2026, 1, 15).equals(gp3Date.getDate())
+                : "DATE 串路径应落 yyyy-MM-dd, got " + gp3Date.getDate();
+        java.util.Map<String, Object> dateMap2 = new LinkedHashMap<String, Object>();
+        dateMap2.put("日期", java.time.LocalDate.of(2026, 2, 20));
+        gp3.setFilterValues(dateMap2);
+        assert java.time.LocalDate.of(2026, 2, 20).equals(gp3Date.getDate())
+                : "DATE LocalDate 路径应原样落, got " + gp3Date.getDate();
+        // DATE 非法串 → IllegalArgumentException 附标签与值
+        t2threw = false;
+        try {
+            java.util.Map<String, Object> badDate = new LinkedHashMap<String, Object>();
+            badDate.put("日期", "not-a-date");
+            gp3.setFilterValues(badDate);
+        } catch (IllegalArgumentException e) { t2threw = true; }
+        assert t2threw : "DATE 非法串应 IAE";
+        // 部分失败语义（javadoc 写死）：靠后条目 IAE 时靠前字段已写入、查询链未走
+        java.util.Map<String, Object> beforeBad = gp3.currentFilterParams();
+        gp3Name.setText("");
+        java.util.Map<String, Object> partial = new LinkedHashMap<String, Object>();
+        partial.put("名称", "行2");          // 靠前条目（TEXT，合法）
+        partial.put("日期", "bad-date");     // 靠后条目（DATE，非法 → IAE）
+        boolean partialThrew = false;
+        try { gp3.setFilterValues(partial); } catch (IllegalArgumentException e) { partialThrew = true; }
+        assert partialThrew : "部分失败：靠后 DATE 非法仍应 IAE";
+        assert "行2".equals(gp3Name.getText())
+                : "部分失败：靠前条目应已写入, got " + gp3Name.getText();
+        assert gp3.currentFilterParams().equals(beforeBad)
+                : "部分失败：查询链未走（快照应不动）, got " + gp3.currentFilterParams();
+
         // ---- ⒂-5 W17-T2 加载态：setOnLoaded/setOnLoadError（loader 异步流程挂点）+
         //      setLoading（统一模式首落 CrudPage：取数期自动进入、回填成功/失败自动退出、
         //      手动开关幂等。加载卡无文字纯骨架——AA 文字对不适用，块色经 AstSkeleton 自身自检） ----
@@ -2484,6 +2558,78 @@ public class AstCrudPage extends AstListPage {
             assert lv3.getTable() != null && lv3.getTable().getColumnCount() == 2 : "换表后新表应在位";
         }});
         lvFrame.dispose();
+
+        // ---- ⒂-5c W18-T5 回夹/作废 onLoaded 双钉（setOnLoaded javadoc 写死两路的专钉：
+        //      ⒂-5 只钉成功恰一次/失败不触发——回夹路与在途作废路补齐；离屏构造同 ⒂-5b）----
+        // 回夹钉：总数收缩回夹末页时本请求不触发 onLoaded，由回夹发起的新装载恰收口一次
+        final java.util.concurrent.atomic.AtomicInteger reclipLoaded =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger reclipCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final AstCrudPage rp5 = new AstCrudPage();
+        rp5.setColumns(new AstTableColumn("名称", 120));
+        rp5.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                int n = reclipCalls.incrementAndGet();
+                List<Object[]> rows = new ArrayList<Object[]>();
+                rows.add(new Object[]{ "RC" + p });
+                return new PageResult(rows, n <= 2 ? 20 : 5);   // 前两载 20 条（2 页）→ 收缩 5 条（1 页）
+            }
+        });
+        rp5.setOnLoaded(new Runnable() { public void run() { reclipLoaded.incrementAndGet(); } });
+        awaitCell(rp5, "RC1", "回夹钉前置：首载");
+        assert reclipLoaded.get() == 1 : "回夹钉前置：首载 onLoaded 恰一次, got " + reclipLoaded.get();
+        rp5.getPagination().setCurrentPage(2);
+        awaitCell(rp5, "RC2", "回夹钉前置：第 2 页");
+        assert reclipLoaded.get() == 2 : "回夹钉前置：翻页 onLoaded 再一次, got " + reclipLoaded.get();
+        final int loadedBeforeReclip = reclipLoaded.get();
+        rp5.reload();   // 前置：页 2 + 总数收缩 5 → 2 > 1 页 → 回夹触发新装载
+        awaitCell(rp5, "RC1", "回夹后应落第 1 页内容");
+        assert rp5.getPagination().getCurrentPage() == 1 : "回夹应落页 1";
+        assert reclipLoaded.get() == loadedBeforeReclip + 1
+                : "回夹路径本请求不触发 onLoaded（新装载恰收口一次）, delta="
+                  + (reclipLoaded.get() - loadedBeforeReclip);
+        // 作废钉：在途装载被新装载作废后不得落表、不得触发 onLoaded（守卫先行）
+        final java.util.concurrent.atomic.AtomicInteger staleLoaded =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger staleCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.CountDownLatch staleGate = new java.util.concurrent.CountDownLatch(1);
+        final AstCrudPage sp5 = new AstCrudPage();
+        sp5.setColumns(new AstTableColumn("名称", 120));
+        sp5.setDataLoader(new DataLoader() {
+            public PageResult load(int p, int ps, Map<String, Object> params) {
+                boolean first = staleCalls.incrementAndGet() == 1;
+                if (first) {
+                    try { staleGate.await(5, TimeUnit.SECONDS); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                }
+                List<Object[]> rows = new ArrayList<Object[]>();
+                rows.add(new Object[]{ first ? "STALE" : "FRESH" });
+                return new PageResult(rows, 10);
+            }
+        });
+        sp5.setOnLoaded(new Runnable() { public void run() { staleLoaded.incrementAndGet(); } });
+        boolean staleStarted = false;
+        for (int i = 0; i < 40 && !staleStarted; i++) {
+            staleStarted = staleCalls.get() == 1;
+            if (!staleStarted) sleep(100);
+        }
+        assert staleStarted : "作废钉前置：首载应已发起";
+        sp5.reload();   // 作废在途旧载（cancel + 世代号）→ 新载 FRESH 落表
+        boolean freshShown = false;
+        for (int i = 0; i < 40 && !freshShown; i++) {
+            sleep(100);
+            try { freshShown = "FRESH".equals(String.valueOf(sp5.getTable().getValueAt(0, 0))); }
+            catch (RuntimeException transientEmpty) { /* 轮询窗口 */ }
+        }
+        assert freshShown : "作废钉前置：新装载应落表";
+        staleGate.countDown();   // 放行被作废旧载——守卫先行则不落表不触发
+        sleep(400);
+        assert "FRESH".equals(String.valueOf(sp5.getTable().getValueAt(0, 0)))
+                : "被作废装载不得落表";
+        assert staleLoaded.get() == 1
+                : "被作废装载不得触发 onLoaded（守卫先行）, got " + staleLoaded.get();
 
         // ---- ⒂-6 W17-T2 行级操作扩展：setRowActions（行内出现操作钮 + 点击回调 (行序,label)；
         //      排序下钮位随行——所见即所点；与固定 CRUD 工具栏通道正交并存；交互经原始

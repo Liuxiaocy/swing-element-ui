@@ -690,6 +690,16 @@ public class AstApprovalView extends AstContainerComponent {
                 && "ok".equals(inc.getRecords().get(1).getComment())
                 : "addRecord 追加在尾（getRecords 读回）";
         assert findDescendant(inc, AstTimeline.class) != null : "addRecord 渲染同步（时间线重建在卡内）";
+        // W18-T5 渲染内容钉：时间线自 setRecords 起常在（!= null 恒过偏弱）——末项实际
+        // 渲染内容应在时间线可寻（AstTimeline 自绘 title=actor+动作、description=comment，
+        // findLabelByText 口径适配为时间线条目读回）
+        AstTimeline incTl = findDescendant(inc, AstTimeline.class);
+        assert incTl.getItemCount() == 2
+                : "addRecord 时间线条目应随记录同步, got " + incTl.getItemCount();
+        AstTimeline.Item incLast = incTl.getItems().get(1);
+        assert incLast.title.contains("乙") && "ok".equals(incLast.description)
+                : "addRecord 末项实际渲染内容应在时间线可寻, got title=" + incLast.title
+                  + " desc=" + incLast.description;
         threw = false;
         try { inc.addRecord(null); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "addRecord(null) 应 IAE（与 setRecords 同口径）";

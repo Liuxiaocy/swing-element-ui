@@ -1314,6 +1314,31 @@ public class AstShellPage extends AstContainerComponent {
                     : "移除当前页应退到父级页（home 含内容）";
             assert java.util.Arrays.asList(shell.titleRowForTest("home").getComponents())
                     .contains(extra17) == false : "home 的 extra 未设应不挂载";
+            // 移除当前页：深子树退页（W18-T5）——当前页在被摘组节点（sys）的隔代子项
+            // （perm 的子页 permsub，隔代深度的子树内页）：subtreeContainsId 递归口径 +
+            // 退 DFS 首页 + 一次回调（摘祖组而非当前页本身）
+            shell.addPage("perm", new NavItem("permsub", "权限子", new JLabel("权限子内容")));
+            shell.showPage("permsub");
+            assert "permsub".equals(shell.getCurrentPageId()) : "深子树钉前置：孙页应可 show";
+            firedBefore13 = fired.size();
+            shell.removePage("sys");
+            assert shell.pagePanelForTest("perm") == null && shell.pagePanelForTest("permsub") == null
+                    : "摘祖组应注销整棵子树（sys 下 perm 与隔代子项 permsub）";
+            assert "home".equals(shell.getCurrentPageId())
+                    : "当前页在被摘组节点隔代子项深处应退 DFS 首页（subtreeContainsId 递归）, got "
+                      + shell.getCurrentPageId();
+            assert fired.size() == firedBefore13 + 1 && "home".equals(fired.get(fired.size() - 1))
+                    : "深子树退页应触发一次页变化回调";
+            // 自检现场恢复（本钉摘掉 perm 后，后续 extra 守卫钉需要 perm/sys 在档）：
+            // addPage/removePage 会原地改 NavItem 树（nav 列表指向的节点已被摘除），
+            // 复用旧 nav 列表 setNav 恢复不回 perm——须按原结构重建全新 NavItem 树
+            shell.setNav(java.util.Arrays.asList(
+                    new NavItem("home", "首页", new JLabel("首页内容")).icon(AstIcon.Type.SETTING),
+                    new NavItem("sys", "系统", null).icon(AstIcon.Type.SETTING)
+                            .child(new NavItem("perm", "权限", new JLabel("权限内容")))
+                            .child(new NavItem("log", "日志", new JLabel("日志内容"))),
+                    new NavItem("about", "关于", new JLabel("关于内容"))));
+            assert shell.pagePanelForTest("perm") != null : "setNav 恢复后 perm 应在档";
             // 移除守卫
             threw = false;
             try { shell.removePage("ghost"); } catch (IllegalArgumentException e) {

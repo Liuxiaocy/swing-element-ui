@@ -885,11 +885,19 @@ public class AstIqcCard extends AstContainerComponent {
         IqcItem cbItem0 = new IqcItem("外观");
         cb.setItems(cbItem0, new IqcItem("外径"));
         final List<String> judgings = new ArrayList<String>();
+        final List<IqcItem> judgedPayloads = new ArrayList<IqcItem>();   // W18-T5 身份断言捕获
         cb.setOnItemJudged(new java.util.function.BiConsumer<IqcItem, ItemResult>() {
-            public void accept(IqcItem it, ItemResult r) { judgings.add(it.getName() + "=" + r); }
+            public void accept(IqcItem it, ItemResult r) {
+                judgedPayloads.add(it);
+                judgings.add(it.getName() + "=" + r);
+            }
         });
         cb.passItem(0);
         assert judgings.equals(Arrays.asList("外观=PASS")) : "passItem → 回调, got " + judgings;
+        // W18-T5 身份断言（名称串断言偏弱——同名牌不同实例也能骗过）：负载须为在档
+        // IqcItem 同一引用（与 ChecklistCard「引用同一性对位」同口径）
+        assert judgedPayloads.get(0) == cbItem0
+                : "判定回调负载 item 应为在档项同一引用（非同名牌拷贝）, got " + judgedPayloads.get(0);
         cb.failItem(0);
         assert judgings.equals(Arrays.asList("外观=PASS", "外观=FAIL")) : "failItem → 回调";
         cb.failItem(0);
@@ -914,6 +922,11 @@ public class AstIqcCard extends AstContainerComponent {
         // readOnly：未提交态拒改（判定/让步/提交全拒 + 钮禁用）
         w17.setItems(new IqcItem("a"), new IqcItem("b"));
         w17.setReadOnly(true);
+        // W18-T5 幂等钉：同态重复设置不动作（javadoc 写死——重渲染会整体换新 itemsPanel 子件）
+        java.awt.Component t5IqcHeadBefore = w17.itemsPanel.getComponent(0);
+        w17.setReadOnly(true);
+        assert w17.itemsPanel.getComponent(0) == t5IqcHeadBefore
+                : "setReadOnly 同态重复应幂等不动作（不重渲染）";
         assert !w17.passItem(0) && !w17.failItem(1) : "readOnly 未提交态拒判定";
         assert !w17.setConcession(true) : "readOnly 拒让步";
         assert !w17.submit() : "readOnly 拒提交";

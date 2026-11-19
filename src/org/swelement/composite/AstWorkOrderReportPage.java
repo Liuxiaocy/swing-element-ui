@@ -1102,6 +1102,13 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
                 Theme t = ThemeManager.getCurrent();
                 assertContrast(t.getTextPrimary(), t.getFillBlank(), tn + " woreport 主文本", 4.5f);
                 assertContrast(t.getTextRegular(), t.getFillBlank(), tn + " woreport 正文", 4.5f);
+                // W18-T5 disabled 墨双主题化：只读/提交中禁用钮渲染口径（textRegular 墨对
+                // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源）随 ⑻ 循环
+                // 双主题覆盖（原构造期单主题断言移入本循环，旧注「随 ⑻ 循环一致」名实相符）
+                assertContrast(t.getTextRegular(), t.getFillBase(),
+                        tn + " woreport disabled ink on fillBase", 4.5f);
+                assertContrast(t.getTextRegular(), t.getFillBlank(),
+                        tn + " woreport disabled ink on fillBlank", 4.5f);
             }
         } finally {
             ThemeManager.setCurrent(saved);
@@ -1126,14 +1133,21 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         t5p.addReport(t5r1);
         t5p.addReport(t5r2);
         assert t5p.getEntryCount() == 2 && t5p.table.getRowCount() == 2 : "前置：两笔入列";
-        ReportEntry t5r1u = new ReportEntry("08:00:00", "OP10", 15, 1, 0, "甲班");
+        ReportEntry t5r1u = new ReportEntry("08:00:00", "OP10", 15, 4, 2, "乙班");   // W18-T5：3-5 列改新值（原与原值相同掩盖漂移）
         t5p.updateReport(t5r1, t5r1u);
         assert t5p.getReports().get(0) == t5r1u && t5p.getEntryCount() == 2
                 : "updateReport 应原位换新引用";
         assert ((Integer) t5p.table.getValueAt(0, 2)).intValue() == 15 : "table 行应同步新值";
         assert "OP10".equals(t5p.table.getValueAt(0, 1)) : "table 行其余列不动";
-        assert t5p.getSummary().getGood() == 35 && t5p.getSummary().getDefect() == 3
-                && t5p.getSummary().getTotal() == 39 : "汇总应重算（15+20/1+2/39）";
+        // W18-T5 列 3-5 断言（updated 条目 3-5 列改新值——原条目与原值相同掩盖漂移）
+        assert ((Integer) t5p.table.getValueAt(0, 3)).intValue() == 4
+                : "updateReport 列 3 defect 应同步新值, got " + t5p.table.getValueAt(0, 3);
+        assert ((Integer) t5p.table.getValueAt(0, 4)).intValue() == 2
+                : "updateReport 列 4 scrap 应同步新值, got " + t5p.table.getValueAt(0, 4);
+        assert "乙班".equals(t5p.table.getValueAt(0, 5))
+                : "updateReport 列 5 team 应同步新值, got " + t5p.table.getValueAt(0, 5);
+        assert t5p.getSummary().getGood() == 35 && t5p.getSummary().getDefect() == 6
+                && t5p.getSummary().getTotal() == 44 : "汇总应重算（good 15+20/defect 4+2/total 44）";
         assert t5p.sumGood.getDisplayed() == 35d : "汇总行 Statistic 应刷新";
         threw = false;
         try { t5p.updateReport(null, t5r1u); } catch (IllegalArgumentException e) { threw = true; }
@@ -1271,12 +1285,8 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         t5ro.removeReport(roR5);
         assert t5ro.getEntryCount() == 1 : "退出只读删改应恢复";
         // 禁用文字组合 AA（submitting/readOnly 禁用钮渲染口径 = textRegular 墨对
-        // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源；此处钉本页
-        // 容器底组合，双主题覆盖随 ⑻ 既有循环一致）
-        assertContrast(ThemeManager.getCurrent().getTextRegular(),
-                ThemeManager.getCurrent().getFillBase(), "woreport disabled ink on fillBase");
-        assertContrast(ThemeManager.getCurrent().getTextRegular(),
-                ThemeManager.getCurrent().getFillBlank(), "woreport disabled ink on fillBlank");
+        // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源）：W18-T5 双主题化
+        // 断言已移入 ⑻ 双主题循环（原此处单主题执行、注释「随 ⑻ 循环一致」高估——名实相符）
         // setFormValues：值填充≠setStations/setTeams 选项列表（不重建表单/不动选项；null=保留现值）
         AstWorkOrderReportPage t5fv = new AstWorkOrderReportPage();
         t5fv.setStations(java.util.Arrays.asList("OP10", "OP20", "OP30"));

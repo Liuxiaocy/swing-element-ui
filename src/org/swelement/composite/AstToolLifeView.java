@@ -952,9 +952,8 @@ public class AstToolLifeView extends AstContainerComponent {
         try { t5lg.paint(lgG5); } finally { lgG5.dispose(); }
         t5lg.setLoading(false);
         // 禁用文字组合 AA（readOnly 禁用钮渲染口径 = textRegular 墨对 fillBase(钮底)/
-        // fillBlank(plain 底)——AstButton 禁用渲染分支同源，双主题覆盖随 ④ 既有循环一致）
-        assertContrast(theme().getTextRegular(), theme().getFillBase(), "toollife disabled ink on fillBase");
-        assertContrast(theme().getTextRegular(), theme().getFillBlank(), "toollife disabled ink on fillBlank");
+        // fillBlank(plain 底)——AstButton 禁用渲染分支同源）：W18-T5 双主题化断言已移入
+        // ④ 双主题循环（原此处单主题执行、注释「随循环一致」高估——名实相符）
 
         // ---- ④ 空态 + 双主题烟雾 ----
         view.setTools();
@@ -973,6 +972,13 @@ public class AstToolLifeView extends AstContainerComponent {
                 // light 卡面 3.08 不达 AA 禁用——textRegular 双主题达标）
                 assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
                         "toollife 次级文字墨色", 4.5f);
+                // W18-T5 disabled 墨双主题化：只读/加载态禁用钮渲染口径（textRegular 墨对
+                // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源）随 ④ 循环
+                // 双主题覆盖（原构造期单主题断言移入本循环，旧注「随循环一致」名实相符）
+                assertContrast(theme().getTextRegular(), theme().getFillBase(),
+                        tn + " toollife disabled ink on fillBase", 4.5f);
+                assertContrast(theme().getTextRegular(), theme().getFillBlank(),
+                        tn + " toollife disabled ink on fillBlank", 4.5f);
                 smoke.setSize(560, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
