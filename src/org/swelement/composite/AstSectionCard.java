@@ -92,7 +92,11 @@ public class AstSectionCard extends AstContainerComponent {
     /** 折叠变化公开回调（W17-T4 单槽；null = 未配/清除）。 */
     private java.util.function.Consumer<Boolean> onCollapsedChanged;
     /** 上次已知页签下标（tab 回调 old 值追踪基线；setTabs 随初选复位；回调清除期间
-     *  仍无条件跟随切换——W17-T4 评审修复，保证重挂后首次通知 (old,new) 不失真）。 */
+     *  仍无条件跟随切换——W17-T4 评审修复，保证重挂后首次通知 (old,new) 不失真）。
+     *  留痕（W18-T6）：AstTabs 有 {@code removeTab(int)} 但本类从不调用（无页签删除
+     *  通道）；现状 removeTab 对选中平移（含同索引接管）派发选中变化、对关闭选中之后
+     *  的标签不派发（选中号未变，基线仍指同一标签，语义成立）。未来若接入删除通道或
+     *  AstTabs 删除通知语义变动，本基线与回调 old 值的失真面需复核。 */
     private int lastNotifiedTab;
 
     /** 三态卡键。 */

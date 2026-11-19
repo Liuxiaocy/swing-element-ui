@@ -508,6 +508,11 @@ public class AstRecordList extends AstContainerComponent {
      * 原对象)</b>：record 非拷贝（业务以引用同一性对位在档记录）；事件对象为 Swing 派发
      * 对象，消费方<b>不得复用或改写</b>。回调异常经 System.err 留痕不外抛（渲染状态
      * 不受扰，AstIqcCard 广播留痕先例）。传 {@code null} 清除回调。
+     * <p><b>按键口径（W18-T6 裁定落地，写死现状）</b>：行包装层 {@code mouseClicked}
+     * 直派本回调——<b>任意鼠标按键（含右键/中键）均算行点击</b>，修饰符不过滤（回调
+     * 不做 button/modifier 检查）；负载即 Swing 派发原事件，需过滤的消费方（如仅左键）
+     * 可自行检查 {@link java.awt.event.MouseEvent#getButton()} 与修饰符位。未来内置
+     * 按键/修饰符过滤属行为变化，不在现状申报内。</p>
      *
      * @param cb 点击回调（null = 清除）
      */
@@ -883,7 +888,6 @@ public class AstRecordList extends AstContainerComponent {
         return p;
     }
 
-    /** 默认五要素行装配（custom renderer 优先）。 */
     /** 行外包装：hover 底色（fillBase）+ 鼠标进出置 hoverRow（页内行号）+ 行点击公开回调
      *  （W17-T4——回调挂包装层，自定义渲染器行同样覆盖）。 */
     private JComponent wrapRow(final JComponent inner, final RecordSpec r, final int idx) {

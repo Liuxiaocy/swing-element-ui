@@ -81,7 +81,8 @@ AstControlChart 自身无 LSL/USL 参考线 API，但基类 `AstChart.addReferen
 label)` 公开继承可用（底层既有契约：组件控制线不占用户参考线 API）——`setLslUsl`
 先 `clearReferenceLines` 再加两条默认墨色虚线（色 / 虚线形态随基类 refLineInk 主题
 派生），与 CL/UCL/LCL 控制线互不干扰。重复 setLslUsl = 清旧加新；清除走
-`clearSpecLimits()`（~~无对外 API，覆盖即可~~：W17-T6 已内建，见下节）。
+`clearSpecLimits()`（~~无对外 API，覆盖即可~~：W17-T6 已内建，详见下文「增量样本/
+规格限清除/回调与透出/加载态（W17-T6）」节）。
 
 ## 底部双面板（联动收口）
 

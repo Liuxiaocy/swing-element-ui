@@ -269,7 +269,12 @@ public class AstMasterDetailView extends AstContainerComponent {
      * 内存模式增量口：原位更新一行（W17-T1）。行值经防御性拷贝替换数据快照该行，表格走
      * {@link AstTable#setValueAt} 逐格程序写入（<b>选择保留</b>、不整表重建）；随后数据
      * 版本自增并联动刷新——更新的是当前选中行时，右侧详情立即按新值重渲染（更新其他行时
-     * 版本自增使选中行详情幂等重渲染一次，内容不变）。<b>越界静默 no-op</b>（composite
+     * 版本自增使选中行详情幂等重渲染一次，内容不变）。写入顺序为<b>镜像先于表格
+     * setValueAt</b>（与 {@link #addMasterRow}/{@link #removeMasterRow} 的先表后镜像相反，
+     * 系有意）：行值先经全量预验证（null / 行宽 / 元素非 null + 越界预判），后续
+     * {@link AstTable#setValueAt} 不可能再抛合同异常——镜像已写而表格未写的分歧窗口
+     * 不可达，两侧恒同步落定（add/remove 侧靠表校验先行保镜像不动，同一原子性目标、
+     * 各自顺序依据不同）。<b>越界静默 no-op</b>（composite
      * 增量口惯例，{@link AstCrudPage#removeMemoryRows} 越界跳过同款）；行值非法抛
      * IllegalArgumentException——实参契约与数据状态无关，先校验后越界判定。
      * <b>仅内存模式可用</b>（loader 模式 ISE，裁定见 {@link #addMasterRow}）。
@@ -555,8 +560,10 @@ public class AstMasterDetailView extends AstContainerComponent {
      * 值数组<b>防御性快照</b>（每次通知独立拷贝，与 {@link #getSelectedRowValues()} 同物；
      * W16 终审 M-1 可变负载快照先例）；清选（-1）收 {@code null}。回调异常经 System.err
      * 留痕不外抛，选择与渲染联动不受扰（W13-T1 广播留痕先例）。仅<b>选中行号变化</b>才
-     * 通知——{@link #refreshDetail()} 强制重渲染、行值原位更新（{@link #updateMasterRow}
-     * 未选中行）不触发本回调。传 {@code null} 清除回调（AstFilterBar.setOnQuery 同款）。
+     * 通知——水位按行号去重，任何行号未变的选中保持均不触发本回调：{@link #refreshDetail()}
+     * 强制重渲染、{@link #updateMasterRow} 行值原位更新均不重发（<b>含当前选中行被
+     * updateMasterRow 原位更新</b>——行号未变即不重发，详情重渲染照常、选择回调不发）。
+     * 传 {@code null} 清除回调（AstFilterBar.setOnQuery 同款）。
      *
      * @param cb 选择回调（null = 清除）
      */

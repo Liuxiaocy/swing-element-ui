@@ -479,7 +479,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         int i = entries.indexOf(e);
         if (i < 0) return;                    // 未命中静默 no-op（composite 增量口惯例）
         entries.remove(i);
-        table.removeRows(i);                  // 入列序 = 表行序（addReport/addReport 通道同源）
+        table.removeRows(i);                  // 入列序 = 表行序（addReport 单一入列通道——entries/表同尾追加；updateReport 原位重写不改序）
         applySummary();
     }
 

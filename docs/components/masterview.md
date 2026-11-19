@@ -96,8 +96,9 @@ master 侧程序选择两入口（`setSelectedRawRow` / `setMasterData`）在事
 
 ## V1 边界
 
-- **master 数据 V1 内存全量**（留档）：`setMasterData` 一次性灌入，无 loader /
-  分页通道（批三评估——CrudPage 的 DataLoader 双模式为主从视图的既定先例）；
+- **master 数据：V1 为内存全量；V2-3 起增 loader 双模式（见下文 W17-T1 节），仍无
+  分页通道**（留档）：`setMasterData` 一次性灌入（内存模式），loader 模式分页取数
+  （批三评估——CrudPage 的 DataLoader 双模式为主从视图的既定先例）；
 - 行宽须匹配当前列数（先 `setMasterColumns` 再 `setMasterData`；占位表单列）；
 - `setMasterColumns` 重建后既有行数据与选择不迁移（列结构已变），需重新灌数据；
 - master 表单选（SINGLE）——多选主从（聚合详情）V1 不做；
@@ -111,8 +112,10 @@ master 侧程序选择两入口（`setSelectedRawRow` / `setMasterData`）在事
 
 `setOnSelectionChanged(Consumer<Object[]> cb)`——master 选中行变化公开回调：用户点击/键盘、
 程序 `setSelectedRawRow`、数据重灌/增删行清选三路统一覆盖；**同值重选不重发**（水位去重），
-负载为选中行值数组**防御性快照**，清选（-1）收 `null`；`refreshDetail()` 强制重渲染与未选中
-行的 `updateMasterRow` 均不触发本回调；null 清除。
+负载为选中行值数组**防御性快照**，清选（-1）收 `null`；仅选中行号变化才通知——水位按
+行号去重，`refreshDetail()` 强制重渲染与 `updateMasterRow` 行值原位更新均不触发本回调
+（**含当前选中行被 `updateMasterRow` 原位更新**——行号未变即不重发，详情重渲染照常、
+选择回调不发）；null 清除。
 
 行增量三件（**仅内存模式**——loader 模式抛 IllegalStateException）：`addMasterRow`
 （末尾追加，元素非 null 增量口径，追加触发清选）/ `updateMasterRow`（原位更新、选择保留，

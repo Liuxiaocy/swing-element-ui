@@ -307,7 +307,11 @@ public class AstDescCard extends AstContainerComponent {
     /** 提交：校验 → 前置拦截 → 收值落 items → 重建浏览态 → 回调。失败返回 false（错误行
      *  自带呈现）。W17-T3：表单校验通过后、落值前过 {@link #onBeforeSave} 业务口——收待落
      *  候选值快照，false 拒（值不落、保持编辑态、onSaved 不发）；拦截器抛异常按拒处理并
-     *  System.err 留痕（fail-closed——不可疑存脏值）。 */
+     *  System.err 留痕（fail-closed——不可疑存脏值）。W18-T6 注记：候选快照与落值两循环
+     *  的编辑器类型白名单一致（FormValueProvider / AstInput），但白名单外类型（第三种
+     *  编辑器）两路行为<b>分歧</b>——候选快照记 {@code ""}、落值静默跳过（该条旧值保留）。
+     *  当前编辑器集合内无此类型（推测性分歧，无实害）；未来增编辑器类型须同步扩两处
+     *  instanceof 判定。 */
     private boolean commitEdit() {
         AstDynamicForm form = currentForm();
         if (form == null) return true;

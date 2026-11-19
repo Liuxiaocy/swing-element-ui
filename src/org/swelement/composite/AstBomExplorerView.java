@@ -911,7 +911,10 @@ public class AstBomExplorerView extends AstContainerComponent {
     }
 
     /** 在内层表指定行派发真实鼠标按下/释放/点击（BasicTableUI 选择路径；
-     *  modifier 须带 BUTTON1 位——0 位派发会被 UI 的左键守卫忽略，非真实左键）。 */
+     *  modifier 须带 BUTTON1 位——0 位派发会被 UI 的左键守卫忽略，非真实左键）。
+     *  默认 {@code xOffset=2}：行首带树展开指示器的行会命中指示器区=收展切换而非纯选行
+     *  （见三参重载注）——选行落点请用三参重载调大 {@code xOffset} 规避
+     *  （W17-T6 用户点击钉 {@code x=100} 先例）。 */
     private static void clickRow(JTable inner, int row) {
         clickRow(inner, row, 2);
     }
