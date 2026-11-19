@@ -81,7 +81,7 @@ RecordLoader 签名含 filterParams 第三参（`load(page, pageSize, filterPara
 
 ## 视觉与实现
 
-- 默认行布局：`[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]`；标题 fontBase 加粗 textPrimary、描述 textSecondary、标签 AstTag、头像直径 = controlHeight(SMALL) 档。
+- 默认行布局：`[checkbox?] [avatar?] [标题+标签 / 描述×n] ←拉伸→ [extra] [actions]`；标题 fontBase 加粗 textPrimary、描述 textRegular（W18-T1 AA 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用）、标签 AstTag、头像直径 = controlHeight(SMALL) 档。
 - 间距全 token：行内边距 spaceSm 上下 / spaceMd 左右；行间 1px borderBase 分隔线（末行无）；分页器 SOUTH 右对齐，行区滚动（三态卡 rows/loading/empty）。
 - 空态 AstEmpty（复用既有键）；i18n 组件级仅 `record-list.select-all` 一键。
 

@@ -408,7 +408,8 @@ public class AstApprovalView extends AstContainerComponent {
         p.setOpaque(false);
         JLabel label = new JLabel(AstMessages.get("approval.comment-label"));
         label.setFont(theme().getFontBase());
-        label.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        label.setForeground(theme().getTextRegular());
         p.add(label, BorderLayout.NORTH);
         p.add(area, BorderLayout.CENTER);
         errorLabel = new JLabel(" ");
@@ -708,6 +709,10 @@ public class AstApprovalView extends AstContainerComponent {
                 AstApprovalView smoke = new AstApprovalView("烟雾");
                 smoke.setRecords(new ApprovalRecord("甲").action(Action.SUBMITTED).time("t1"),
                         new ApprovalRecord("乙").action(Action.APPROVED).time("t2").comment("ok"));
+                // W18-T1 清偿钉：审批意见输入行标签墨色（textSecondary light 卡面 3.08
+                // 不达 AA 禁用——textRegular 双主题达标）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "approval 审批意见标签墨色", 4.5f);
                 smoke.setSize(360, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         360, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

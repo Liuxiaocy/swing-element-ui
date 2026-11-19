@@ -185,7 +185,8 @@ public class AstIqcCard extends AstContainerComponent {
         verdictTag = new AstTag(verdictText(Verdict.PENDING), AstTag.Type.WARNING, false);
         left.add(verdictTag);
         untestedLabel.setFont(theme().getFontBase());
-        untestedLabel.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        untestedLabel.setForeground(theme().getTextRegular());
         left.add(untestedLabel);
         bar.add(left, BorderLayout.CENTER);
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -563,7 +564,8 @@ public class AstIqcCard extends AstContainerComponent {
     private JLabel headLabel(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase().deriveFont(java.awt.Font.BOLD));
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        l.setForeground(theme().getTextRegular());
         return l;
     }
 
@@ -597,7 +599,9 @@ public class AstIqcCard extends AstContainerComponent {
         if (text == null || text.isEmpty()) return;
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase());
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        // （一处墨色服务规格/方法两视觉行）
+        l.setForeground(theme().getTextRegular());
         p.add(l);
     }
 
@@ -954,6 +958,10 @@ public class AstIqcCard extends AstContainerComponent {
                 smoke.setItems(new IqcItem("i1").spec("s1"), new IqcItem("i2"));
                 smoke.setResults(new ItemResult[]{ItemResult.FAIL, ItemResult.PASS}, true, true);
                 smoke.setReadOnly(true);   // W17-T3：整态灌入+只读态烟雾（禁用渲染随 AstButton 既有 AA 口径）
+                // W18-T1 清偿钉：未判提示/表头/项目次要信息墨色（textSecondary light 卡面
+                // 3.08 不达 AA 禁用——textRegular 双主题达标）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "iqc 次级文字墨色", 4.5f);
                 smoke.setSize(380, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         380, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

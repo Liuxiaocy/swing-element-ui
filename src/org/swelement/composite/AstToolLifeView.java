@@ -227,7 +227,9 @@ public class AstToolLifeView extends AstContainerComponent {
         JPanel body = new JPanel(new BorderLayout(0, 8));
         body.setOpaque(false);
         summaryLabel.setFont(theme().getFontBase());
-        summaryLabel.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        // （light 6.11 / dark 9.99 双达标，AstHandoverLog 先例同款）
+        summaryLabel.setForeground(theme().getTextRegular());
         body.add(summaryLabel, BorderLayout.NORTH);
         rowsPanel.setLayout(new javax.swing.BoxLayout(rowsPanel, javax.swing.BoxLayout.Y_AXIS));
         rowsPanel.setOpaque(false);
@@ -557,8 +559,11 @@ public class AstToolLifeView extends AstContainerComponent {
         JLabel code = new JLabel(t.code + (t.name == null || t.name.isEmpty() ? "" : " " + t.name)
                 + (t.station == null || t.station.isEmpty() ? "" : " · " + t.station));
         code.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+        // W18-T1 清偿：REPLACED 刀编码的淡化语义层级改由 textRegular 承担（textSecondary
+        // 在 light 卡面 3.08 不达 AA 禁用；清偿优先于淡化美学——AA 最高规则，HandoverLog
+        // 先例已接受的同款取舍；REPLACED 与在役行的区分仍由状态 tag + 行尾按钮有无保持）
         code.setForeground(t.status == ToolStatus.REPLACED
-                ? theme().getTextSecondary() : theme().getTextPrimary());
+                ? theme().getTextRegular() : theme().getTextPrimary());
         head.add(code);
         row.add(head, BorderLayout.CENTER);
         JPanel tail = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -591,7 +596,8 @@ public class AstToolLifeView extends AstContainerComponent {
     private JLabel infoLabel(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase());
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        l.setForeground(theme().getTextRegular());
         return l;
     }
 
@@ -963,6 +969,10 @@ public class AstToolLifeView extends AstContainerComponent {
                         new ToolItem("T01", "立铣刀", 450, 500).station("CNC-01"),
                         new ToolItem("T02", "钻头", 100, 500));
                 smoke.replace(smoke.tools.get(1));
+                // W18-T1 清偿钉：摘要行/REPLACED 刀编码/行尾次要信息墨色（textSecondary
+                // light 卡面 3.08 不达 AA 禁用——textRegular 双主题达标）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "toollife 次级文字墨色", 4.5f);
                 smoke.setSize(560, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

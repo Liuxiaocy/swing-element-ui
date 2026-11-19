@@ -215,7 +215,9 @@ public class AstScheduleBoard extends AstContainerComponent {
         JPanel body = new JPanel(new BorderLayout(0, 8));
         body.setOpaque(false);
         summaryLabel.setFont(theme().getFontBase());
-        summaryLabel.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        // （light 6.11 / dark 9.99 双达标，AstHandoverLog 先例同款）
+        summaryLabel.setForeground(theme().getTextRegular());
         body.add(summaryLabel, BorderLayout.NORTH);
         rowsPanel.setLayout(new javax.swing.BoxLayout(rowsPanel, javax.swing.BoxLayout.Y_AXIS));
         rowsPanel.setOpaque(false);
@@ -567,7 +569,8 @@ public class AstScheduleBoard extends AstContainerComponent {
     private JComponent headCell(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase().deriveFont(Font.BOLD));
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        l.setForeground(theme().getTextRegular());
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
         p.add(l, BorderLayout.WEST);
@@ -595,7 +598,8 @@ public class AstScheduleBoard extends AstContainerComponent {
         lineHead.add(name);
         JLabel load = new JLabel(AstMessages.getFmt("scheduleboard.line-load", cnt, planned));
         load.setFont(theme().getFontBase());
-        load.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        load.setForeground(theme().getTextRegular());
         lineHead.add(load);
         row.add(lineHead);
         // 槽位格
@@ -623,8 +627,10 @@ public class AstScheduleBoard extends AstContainerComponent {
     private JComponent emptySlotCell() {
         JLabel l = new JLabel("—");
         l.setFont(theme().getFontBase());
+        // 主路径 textPlaceholder（装饰字形占位语义，N3 挂长尾不动）；仅 fallback 分支
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
         l.setForeground(theme().getTextPlaceholder() != null
-                ? theme().getTextPlaceholder() : theme().getTextSecondary());
+                ? theme().getTextPlaceholder() : theme().getTextRegular());
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
         p.add(l, BorderLayout.CENTER);
@@ -642,8 +648,11 @@ public class AstScheduleBoard extends AstContainerComponent {
         head.add(new AstTag(statusText(o.status), statusTagType(o.status), false), BorderLayout.WEST);
         JLabel no = new JLabel(o.orderNo);
         no.setFont(theme().getFontBase().deriveFont(Font.BOLD));
+        // W18-T1 清偿：DONE 单号的淡化语义层级改由 textRegular 承担（textSecondary 在
+        // light 卡面 3.08 不达 AA 禁用；清偿优先于淡化美学——AA 最高规则，HandoverLog
+        // 先例已接受的同款取舍，dark 侧视觉重量略增亦然）
         no.setForeground(o.status == OrderStatus.DONE
-                ? theme().getTextSecondary() : theme().getTextPrimary());
+                ? theme().getTextRegular() : theme().getTextPrimary());
         head.add(no, BorderLayout.CENTER);
         cardPanel.add(head, BorderLayout.NORTH);
         // 中：产品 · 数量/计划量
@@ -654,8 +663,9 @@ public class AstScheduleBoard extends AstContainerComponent {
         desc.append(AstMessages.getFmt("scheduleboard.qty-fmt", o.doneQty, o.plannedQty));
         JLabel descL = new JLabel(desc.toString());
         descL.setFont(theme().getFontBase());
-        descL.setForeground(o.status == OrderStatus.DONE
-                ? theme().getTextSecondary() : theme().getTextSecondary());
+        // W18-T1 清偿：死三元两支同为 textSecondary，归一单值；light 卡面 3.08 不达 AA
+        // 禁用 → textRegular（DONE 行淡化层级同 DONE 单号取舍——textRegular 承担）
+        descL.setForeground(theme().getTextRegular());
         mid.add(descL, BorderLayout.CENTER);
         cardPanel.add(mid, BorderLayout.CENTER);
         // 尾：进度条（仅 RUNNING）
@@ -1001,6 +1011,10 @@ public class AstScheduleBoard extends AstContainerComponent {
                         new WorkOrder("WO-S1", "L1", "早班", 100).product("P1"),
                         new WorkOrder("WO-S2", "L1", "中班", 50));
                 smoke.start(smoke.getOrdersByStatus(OrderStatus.PLANNED).get(0));
+                // W18-T1 清偿钉：摘要/列头/行负载/空槽 fallback/DONE 单号/产品数量行墨色
+                // （textSecondary light 卡面 3.08 不达 AA 禁用——textRegular 双主题达标）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "scheduleboard 次级文字墨色", 4.5f);
                 smoke.setSize(420, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         420, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

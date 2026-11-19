@@ -185,7 +185,8 @@ public class AstChecklistCard extends AstContainerComponent {
         resultTag = new AstTag(resultText(CheckResult.PENDING), AstTag.Type.WARNING, false);
         left.add(resultTag);
         uncheckedLabel.setFont(theme().getFontBase());
-        uncheckedLabel.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        uncheckedLabel.setForeground(theme().getTextRegular());
         left.add(uncheckedLabel);
         bar.add(left, BorderLayout.CENTER);
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -510,7 +511,8 @@ public class AstChecklistCard extends AstContainerComponent {
     private JLabel headLabel(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase().deriveFont(java.awt.Font.BOLD));
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        l.setForeground(theme().getTextRegular());
         return l;
     }
 
@@ -553,7 +555,9 @@ public class AstChecklistCard extends AstContainerComponent {
         if (text == null || text.isEmpty()) return;
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase());
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        // （一处墨色服务基准/周期两视觉行）
+        l.setForeground(theme().getTextRegular());
         p.add(l);
     }
 
@@ -885,6 +889,10 @@ public class AstChecklistCard extends AstContainerComponent {
                 smoke.abnormalItem(1);
                 smoke.setAbnormalNote(1, "表压偏低");
                 smoke.setReadOnly(true);   // W17-T3：只读态烟雾（钮禁用渲染随 AstButton 既有 AA 口径）
+                // W18-T1 清偿钉：未检提示/表头/项目次要信息墨色（textSecondary light 卡面
+                // 3.08 不达 AA 禁用——textRegular 双主题达标）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "checklist 次级文字墨色", 4.5f);
                 smoke.setSize(420, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         420, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

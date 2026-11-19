@@ -991,7 +991,8 @@ public class AstRecordList extends AstContainerComponent {
             if (line == null || line.isEmpty()) continue;
             JLabel d = new JLabel(line);
             d.setFont(t.getFontBase());
-            d.setForeground(t.getTextSecondary());
+            // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+            d.setForeground(t.getTextRegular());
             textCol.add(d);
         }
         lead.add(textCol, BorderLayout.CENTER);
@@ -1449,6 +1450,10 @@ public class AstRecordList extends AstContainerComponent {
                 smoke.setData(java.util.Arrays.asList(
                         new RecordSpec("A").tag("T", AstTag.Type.SUCCESS).description("d"),
                         new RecordSpec("B").avatar('B')));
+                // W18-T1 清偿钉：逐行描述行墨色（textSecondary light 卡面 3.08 不达 AA
+                // 禁用——textRegular 双主题达标；theme() 动态取当前主题，循环内安全）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "recordlist 描述行墨色", 4.5f);
                 smoke.setSize(400, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         400, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

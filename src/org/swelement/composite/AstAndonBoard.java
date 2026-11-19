@@ -158,7 +158,9 @@ public class AstAndonBoard extends AstContainerComponent {
         JPanel body = new JPanel(new BorderLayout(0, 8));
         body.setOpaque(false);
         summaryLabel.setFont(theme().getFontBase());
-        summaryLabel.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        // （light 6.11 / dark 9.99 双达标，AstHandoverLog 先例同款）
+        summaryLabel.setForeground(theme().getTextRegular());
         body.add(summaryLabel, BorderLayout.NORTH);
         rowsPanel.setLayout(new javax.swing.BoxLayout(rowsPanel, javax.swing.BoxLayout.Y_AXIS));
         rowsPanel.setOpaque(false);
@@ -472,7 +474,8 @@ public class AstAndonBoard extends AstContainerComponent {
     private JLabel infoLabel(String text) {
         JLabel l = new JLabel(text);
         l.setFont(theme().getFontBase());
-        l.setForeground(theme().getTextSecondary());
+        // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
+        l.setForeground(theme().getTextRegular());
         return l;
     }
 
@@ -715,6 +718,10 @@ public class AstAndonBoard extends AstContainerComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 AstAndonBoard smoke = new AstAndonBoard("烟雾");
                 smoke.setCalls(new AndonCall(CallType.EQUIPMENT, "T1").description("d"));
+                // W18-T1 清偿钉：摘要行/行内次要信息墨色（textSecondary light 卡面 3.08
+                // 不达 AA 禁用——textRegular 双主题达标）
+                assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
+                        "andon 次级文字墨色", 4.5f);
                 smoke.setSize(360, 260);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         360, 260, java.awt.image.BufferedImage.TYPE_INT_ARGB);
