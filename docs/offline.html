@@ -227,7 +227,7 @@
 <h2>深入阅读</h2>
 <ul>
 <li><a href="../deep-dive/README.md">技术内幕</a>——动画引擎 / 弹层生命周期 / 主题公式 / 性能优化</li>
-<li><a href="../components/README.md">组件文档</a>——129 篇 API 参考（含可编译示例）</li>
+<li><a href="../components/">组件文档</a>——129 篇 API 参考（含可编译示例）</li>
 <li><a href="../community/adr.md">架构决策</a>——25 条决策记录</li>
 </ul>
 <h2>反馈</h2>
@@ -848,9 +848,10 @@ sw.setSelected(true);</code></pre>
 </ul>
 <p>---</p>
 <h2>10.1 组件骨架</h2>
-<pre><code>package org.swelement.ui;
+<pre><code>// 文件位于 src/org/swelement/ui/ 下（包声明从略）
 
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.core.ElementTheme;
 
 public class AstMyComponent extends AstInteractiveComponent {
 
@@ -879,7 +880,7 @@ public class AstMyComponent extends AstInteractiveComponent {
         java.awt.Graphics2D g2 = createGraphics(g);
         // 用 theme() token 绘制
         float hover = anim.getProgress("hover");
-        g2.setColor(org.swelement.core.ElementTheme.lerp(
+        g2.setColor(ElementTheme.lerp(
             theme().getFillBlank(), theme().getPrimary(), hover * 0.1f));
         g2.fillRoundRect(0, 0, getWidth()-1, getHeight()-1, 8, 8);
         g2.dispose();
@@ -8441,9 +8442,9 @@ view.setDetailRenderer((rawRow, values) -&gt; {        // 行值快照 → 详�
 <p>（同值 / 无变化）下行为一致。</p>
 <h2>V1 边界</h2>
 <ul>
-<li><strong>master 数据 V1 内存全量</strong>（留档）：<code>setMasterData</code> 一次性灌入，无 loader /</li>
+<li><strong>master 数据：V1 为内存全量；V2-3 起增 loader 双模式（见下文 W17-T1 节），仍无分页通道</strong>（留档）：<code>setMasterData</code> 一次性灌入（内存模式），loader 模式分页取数</li>
 </ul>
-<p>  分页通道（批三评估——CrudPage 的 DataLoader 双模式为主从视图的既定先例）；</p>
+<p>  （批三评估——CrudPage 的 DataLoader 双模式为主从视图的既定先例）；</p>
 <ul>
 <li>行宽须匹配当前列数（先 <code>setMasterColumns</code> 再 <code>setMasterData</code>；占位表单列）；</li>
 <li><code>setMasterColumns</code> 重建后既有行数据与选择不迁移（列结构已变），需重新灌数据；</li>
@@ -8456,8 +8457,10 @@ view.setDetailRenderer((rawRow, values) -&gt; {        // 行值快照 → 详�
 <h2>选中回调与行增量（W17-T1）</h2>
 <p><code>setOnSelectionChanged(Consumer&lt;Object[]&gt; cb)</code>——master 选中行变化公开回调：用户点击/键盘、</p>
 <p>程序 <code>setSelectedRawRow</code>、数据重灌/增删行清选三路统一覆盖；<strong>同值重选不重发</strong>（水位去重），</p>
-<p>负载为选中行值数组<strong>防御性快照</strong>，清选（-1）收 <code>null</code>；<code>refreshDetail()</code> 强制重渲染与未选中</p>
-<p>行的 <code>updateMasterRow</code> 均不触发本回调；null 清除。</p>
+<p>负载为选中行值数组<strong>防御性快照</strong>，清选（-1）收 <code>null</code>；仅选中行号变化才通知——水位按</p>
+<p>行号去重，<code>refreshDetail()</code> 强制重渲染与 <code>updateMasterRow</code> 行值原位更新均不触发本回调</p>
+<p>（<strong>含当前选中行被 <code>updateMasterRow</code> 原位更新</strong>——行号未变即不重发，详情重渲染照常、</p>
+<p>选择回调不发）；null 清除。</p>
 <p>行增量三件（<strong>仅内存模式</strong>——loader 模式抛 IllegalStateException）：<code>addMasterRow</code></p>
 <p>（末尾追加，元素非 null 增量口径，追加触发清选）/ <code>updateMasterRow</code>（原位更新、选择保留，</p>
 <p>选中行详情即时重渲染）/ <code>removeMasterRow</code>（越界静默 no-op，删行清选）。<code>setLoading(boolean)</code></p>
@@ -11438,7 +11441,8 @@ page.setSampleLabels(stamps);   // 样本号列显示时间戳（缺省数字号
 <p>AstControlChart 自身无 LSL/USL 参考线 API，但基类 <code>AstChart.addReferenceLine(value, label)</code> 公开继承可用（底层既有契约：组件控制线不占用户参考线 API）——<code>setLslUsl</code></p>
 <p>先 <code>clearReferenceLines</code> 再加两条默认墨色虚线（色 / 虚线形态随基类 refLineInk 主题</p>
 <p>派生），与 CL/UCL/LCL 控制线互不干扰。重复 setLslUsl = 清旧加新；清除走</p>
-<p><code>clearSpecLimits()</code>（<del>无对外 API，覆盖即可</del>：W17-T6 已内建，见下节）。</p>
+<p><code>clearSpecLimits()</code>（<del>无对外 API，覆盖即可</del>：W17-T6 已内建，详见下文「增量样本/</p>
+<p>规格限清除/回调与透出/加载态（W17-T6）」节）。</p>
 <h2>底部双面板（联动收口）</h2>
 <p><code>setSamples</code> / <code>setSubgroupSize</code> / <code>setShowMr</code> / <code>setViolationRules</code> / <code>setLslUsl</code> /</p>
 <p><code>setSampleLabels</code> / 模式切换<strong>全部</strong>经私有 <code>refreshPanels()</code> 单一出口重算：</p>
