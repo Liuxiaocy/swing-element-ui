@@ -174,7 +174,8 @@ public class AstButton extends AstInteractiveComponent {
      * @param plain 是否为朴素样式
      */
     public AstButton(String text, Type type, boolean plain) {
-        this(text, type == null ? Type.DEFAULT : type, false, true);
+        // 2026-11-27 缺陷修复：此前此处把 plain 写死成 false 转调——朴素参数被静默丢弃
+        this(text, type == null ? Type.DEFAULT : type, plain, true);
     }
 
     private AstButton(String text, Type type, boolean plain, boolean byEnum) {
@@ -681,11 +682,87 @@ public class AstButton extends AstInteractiveComponent {
     /**
      * 焦点描边 ink（S-3 焦点可见性）：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11
      * 非文字对比度——生 primary 对白底仅 2.78:1，不达标）。
-     * <p>推广 AstInput 家族「聚焦时描边变 primary 派生」范式：聚焦按钮在原有边框之上
-     * 加 2px 本墨描边（text 型按钮无底/无边框，描边即唯一焦点载体）。</p>
+     * <p>推广 AstInput 家族「聚焦时描边变 primary 派生」范式：聚焦按钮的既有 1px 描边按
+     * focus 进度插值为聚焦墨（宽度不变，2026-11-27 起不再叠加更粗的描边；墨色按变体选定、
+     * hover/按下期间恒定，见 {@link #focusRingInk()}）；text/link 型无底/无边框，聚焦时的
+     * 1px 本墨描边即唯一焦点载体。</p>
      */
     private Color focusInk() {
         return ElementTheme.ensureContrastMemo(theme().getPrimary(), theme().getFillBlank(), 3.0f);
+    }
+
+    /**
+     * 聚焦描边墨——按按钮变体（类型 × 朴素 × 主题）选定，hover / 按下期间恒定（2026-11-27 评审发现补充）。
+     * <p>聚焦改为「既有描边变色」后，聚焦是否可见取决于「聚焦前后边框颜色的差」：亮度对比度（WCAG
+     * 比值）衡量不了等亮异色（默认按钮灰边变蓝边肉眼清楚，对比值仅 1.03），故以 RGB 颜色距离为判据。
+     * 若按动画中的当前底色实时选墨，聚焦环颜色还会随 hover / 按下跳变。</p>
+     * <ul>
+     *   <li>DEFAULT：恒取 {@link #focusInk()}——与输入框家族一致的 primary 派生墨（灰边 → 蓝边）；</li>
+     *   <li>其余类型：在候选 focusInk → defaultInk → textPrimary → controlBorder → WHITE 中，取对页面底
+     *       ≥3:1（白环贴白页面等于没有）且对「常态 / hover / 按下三态的未聚焦描边色」<b>最小颜色距离
+     *       最大</b>者——聚焦前后在每一状态下都明显可辨。实心按钮的描边本就与底同色，朴素彩色按钮的
+     *       描边常态为类型色、hover / 按下转深色变体（暗色主题下转白），故落点随主题与类型不同
+     *       （浅色主题：主要〔蓝〕按钮取 textPrimary 深色外框，其余彩色按钮取 focusInk 品牌蓝；
+     *       暗色主题：实心取白色外框，朴素主要取 controlBorder 中性灰，其余朴素取 focusInk）。</li>
+     * </ul>
+     * <p>已知取舍：判据只看「与未聚焦描边的颜色差」，不以底色为准。暗色主题下朴素主要按钮的灰色聚焦环
+     * 在 hover / 按下时与深色底相近（环与底融为一体），但未聚焦时的 hover 边框是白色、二者差别明显；
+     * 键盘聚焦（未 hover）场景下该环最清晰。加载态朴素按钮的描边恒为类型色（不随 hover 变），该色
+     * 即 {@code variantEdge(0,0)}、已在判定集内。</p>
+     *
+     * @return 聚焦描边墨（对页面底 ≥3:1；三态下与未聚焦描边颜色距离最大）
+     */
+    private Color focusRingInk() {
+        if (type == DEFAULT) return focusInk();
+        Color page = theme().getFillBlank();
+        Color[] edges = {variantEdge(0f, 0f), variantEdge(1f, 0f), variantEdge(1f, 1f)};
+        Color[] cands = {focusInk(), defaultInk(), theme().getTextPrimary(), theme().getControlBorder(), Color.WHITE};
+        Color best = null;
+        double bestWorst = -1.0;
+        for (Color c : cands) {
+            if (ElementTheme.contrastRatio(c, page) < 3.0f) continue;
+            double worst = Double.MAX_VALUE;
+            for (Color e : edges) worst = Math.min(worst, rgbDistance(c, e));
+            if (worst > bestWorst) { bestWorst = worst; best = c; }
+        }
+        return best != null ? best : focusInk();
+    }
+
+    /**
+     * 本变体在给定 hover / active 进度下<b>未聚焦时</b>的描边色（与 {@link #paintComponent} 常态启用
+     * 分支同式）——供聚焦墨按三态描边色做可辨性判定。
+     * <p>口径限于常态启用分支：加载态朴素按钮的描边恒为类型色（不随 hover / 按下变化），与此处
+     * hover / active &gt; 0 时的取值不同——但该色等于 {@code variantEdge(0, 0)}，已在判定集内。</p>
+     *
+     * @param hover   hover 进度 [0,1]
+     * @param active  按下进度 [0,1]
+     * @return 该进度下的未聚焦描边色
+     */
+    private Color variantEdge(float hover, float active) {
+        if (type == DEFAULT) {
+            return lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
+        }
+        if (plain) {
+            return lerp(borderColor(type), plainFg(type), Math.max(hover, active));
+        }
+        return variantBg(hover, active);   // 实心按钮：描边与底同色
+    }
+
+    /**
+     * 本变体在给定 hover / active 进度下的底色（与 {@link #paintComponent} 常态启用分支同式：
+     * 朴素态走 plainBg 系，其余走 baseBg→hoverBg→activeBg 插值）——实心按钮的描边与底同色，
+     * {@link #variantEdge} 据此给出实心变体的未聚焦描边色。
+     *
+     * @param hover   hover 进度 [0,1]
+     * @param active  按下进度 [0,1]
+     * @return 该进度下的底色
+     */
+    private Color variantBg(float hover, float active) {
+        if (plain) {
+            Color bg = lerp(plainBg(type), plainHoverBg(type), hover);
+            return lerp(bg, plainActiveBg(type), active);
+        }
+        return lerp(lerp(baseBg(type), hoverBg(type), hover), activeBg(type), active);
     }
 
     /**
@@ -887,6 +964,9 @@ public class AstButton extends AstInteractiveComponent {
             if (plain && type == DEFAULT) {
                 border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
             }
+            if (!plain && type == DEFAULT) {   // 加载态与常态分支同口径（2026-11-27）
+                border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
+            }
             bg = new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 200);
             fg = new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 230);
         } else if (!isEnabled()) {
@@ -912,7 +992,22 @@ public class AstButton extends AstInteractiveComponent {
             if (plain && type == DEFAULT) {
                 border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
             }
+            // DEFAULT 非朴素 hover/按下边框变色（2026-11-27 用户实测缺陷修复）：原边框色为常量
+            // controlBorder（hover 只变底色与文字）。与朴素态同式：controlBorder→primaryBorderTint
+            // 随 hover 插值（Element 默认按钮 hover 边框变主色淡染）。注：淡染色对底的对比低于静态
+            // 描边（Element 同款观感）——N15 修的是「常态下描边与底同色不可见」，静态描边仍 ≥3:1；
+            // hover 态另有淡染底与文字标识按钮。
+            if (!plain && type == DEFAULT) {
+                border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
+            }
         }
+
+        // 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）：原实现在原 1px 描边之上叠加一条 1.5px
+        // 内缩描边——左/上缘 2px、右/下缘 3px（不对称），点击/聚焦瞬间边框变粗。改为既有 1px 描边
+        // 按 focus 进度插值到聚焦墨（宽度不变；墨色按变体选定、hover/按下期间恒定，见 focusRingInk）；
+        // text/link 型平时无边框可变色，聚焦时另画 1px 焦点描边作为唯一焦点载体。禁用态豁免。
+        float fp = isEnabled() ? focusProgress() : 0f;
+        if (fp > 0f && !link && !textStyle) border = lerp(border, focusRingInk(), fp);
 
         float arc = borderArc();
         Shape shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, arc, arc);
@@ -927,13 +1022,12 @@ public class AstButton extends AstInteractiveComponent {
             g2.setStroke(new BasicStroke(1f));
             g2.draw(shape);
         }
-        // S-3 焦点可见性：聚焦时 1.5px primary 派生描边（仅描边变色，不画外环；禁用态豁免）。
-        // 终审修复：描边路径内缩 0.75px（同 AstSwitch 式）——2px stroke 直接画外缘 shape 时
-        // 外半 1px 超出组件被裁，观感只剩 1px；内缩后整条描边完整落在组件内。
-        if (isEnabled() && focusProgress() > 0.01f) {
+        // S-3 焦点可见性：text/link 型聚焦时 1px primary 派生描边（与外缘 shape 同一条像素居中线，
+        // 恰落满 1 列；禁用态豁免）。
+        if (isEnabled() && focusProgress() > 0.01f && (textStyle || link)) {
             g2.setColor(focusInk());
-            g2.setStroke(new BasicStroke(1.5f));
-            g2.draw(new RoundRectangle2D.Float(0.75f, 0.75f, getWidth() - 2.5f, getHeight() - 2.5f, arc, arc));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(shape);
         }
 
         g2.setColor(fg);
@@ -1073,6 +1167,150 @@ public class AstButton extends AstInteractiveComponent {
                 && Type.PRIMARY.ordinal() == PRIMARY && Type.SUCCESS.ordinal() == SUCCESS
                 && Type.WARNING.ordinal() == WARNING && Type.DANGER.ordinal() == DANGER
                 && Type.INFO.ordinal() == INFO : "Type 枚举序数须与旧 int 常量一致";
+
+        // ---- 枚举构造函数须尊重朴素参数（2026-11-27 评审发现的既有缺陷）----
+        // AstButton(String, Type, boolean)（javadoc 标「推荐入口」）此前把 plain 写死成 false 转调——
+        // 传 true 的调用方（增删改页删除钮、点检/质检卡行内按钮的非选中态、演示页朴素行）实际全
+        // 渲染成实心，与 deprecated int 构造「两通道行为逐位一致」的声明相悖。
+        {
+            AstButton enumPlain = new AstButton("朴素", AstButton.Type.PRIMARY, true);
+            AstButton intPlain = new AstButton("朴素", AstButton.PRIMARY, true);
+            AstButton enumSolid = new AstButton("实心", AstButton.Type.PRIMARY, false);
+            assert enumPlain.isPlain() : "枚举构造 plain=true 应回读为朴素样式";
+            enumPlain.setSize(enumPlain.getPreferredSize());
+            intPlain.setSize(intPlain.getPreferredSize());
+            enumSolid.setSize(enumSolid.getPreferredSize());
+            int my = enumPlain.getHeight() / 2;
+            assert paintPixelAt(enumPlain, 3, my) == paintPixelAt(intPlain, 3, my)
+                    : "枚举 / int 两构造通道的朴素按钮底色应逐位一致";
+            assert (paintPixelAt(enumPlain, 3, my) & 0xFFFFFF) != (paintPixelAt(enumSolid, 3, my) & 0xFFFFFF)
+                    : "朴素与实心按钮底色应有别";
+            assert !enumSolid.isPlain() && new AstButton("x", (AstButton.Type) null, true).getType() == AstButton.DEFAULT
+                    : "plain=false 与类型 null 归 DEFAULT 的既有行为不变";
+        }
+
+        // ---- 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前聚焦在原 1px 描边之上叠加一条 1.5px 内缩描边——左/上缘 2px、右/下缘 3px（左右不对称），
+        // 点击/聚焦瞬间边框变粗。契约：带边框按钮聚焦态四边各恰 1 列边框墨、四边同色，
+        // 内侧紧邻像素为同一底色（宽度与未聚焦态相同，仅颜色插值到 focusInk）。
+        for (AstButton.Type bt : new AstButton.Type[]{AstButton.Type.DEFAULT, AstButton.Type.PRIMARY}) {
+            for (boolean plain : new boolean[]{false, true}) {
+                AstButton fb = new AstButton("聚焦", bt, plain);
+                fb.setSize(fb.getPreferredSize());
+                fb.anim.setProgress("focus", 1f);
+                int w = fb.getWidth(), h = fb.getHeight(), mx = w / 2, my = h / 2;
+                int L = paintPixelAt(fb, 0, my), R = paintPixelAt(fb, w - 1, my);
+                int T = paintPixelAt(fb, mx, 0), B = paintPixelAt(fb, mx, h - 1);
+                int Lin = paintPixelAt(fb, 1, my), Rin = paintPixelAt(fb, w - 2, my);
+                int Tin = paintPixelAt(fb, mx, 1), Bin = paintPixelAt(fb, mx, h - 2);
+                fb.anim.setProgress("focus", 0f);
+                String where = bt + " plain=" + plain;
+                assert L == R && R == T && T == B
+                        : where + " 聚焦描边四边中点应同色（1px 单线）: L=" + Integer.toHexString(L)
+                          + " R=" + Integer.toHexString(R) + " T=" + Integer.toHexString(T)
+                          + " B=" + Integer.toHexString(B);
+                assert Lin == Rin && Rin == Tin && Tin == Bin
+                        : where + " 聚焦描边应保持 1px（四边内侧紧邻像素应为同一底色）: L=" + Integer.toHexString(Lin)
+                          + " R=" + Integer.toHexString(Rin) + " T=" + Integer.toHexString(Tin)
+                          + " B=" + Integer.toHexString(Bin);
+                assert (L & 0xFFFFFF) != (Lin & 0xFFFFFF) : where + " 边框墨应区别于底色";
+            }
+        }
+
+        // ---- DEFAULT 按钮 hover/按下边框变色（2026-11-27 用户实测缺陷修复）----
+        // 修复前非朴素 DEFAULT 按钮边框色为常量 controlBorder（hover 只变底色与文字，边框不变）。
+        // 契约：hover 态边框色区别于静态 controlBorder，且与朴素 DEFAULT 按钮 hover 边框同色
+        // （同走 controlBorder→primaryBorderTint 插值——Element 默认按钮 hover 边框变主色淡染）。
+        {
+            AstButton dh = new AstButton("悬停", AstButton.DEFAULT, false);
+            AstButton dp = new AstButton("悬停", AstButton.DEFAULT, true);
+            dh.setSize(dh.getPreferredSize());
+            dp.setSize(dp.getPreferredSize());
+            Color restEdge = new Color(paintPixelAt(dh, 0, dh.getHeight() / 2), true);
+            dh.anim.setProgress("hover", 1f);
+            dp.anim.setProgress("hover", 1f);
+            Color hoverEdge = new Color(paintPixelAt(dh, 0, dh.getHeight() / 2), true);
+            Color plainHoverEdge = new Color(paintPixelAt(dp, 0, dp.getHeight() / 2), true);
+            dh.anim.setProgress("hover", 0f);
+            dp.anim.setProgress("hover", 0f);
+            assert !hoverEdge.equals(restEdge) && !hoverEdge.equals(theme().getControlBorder())
+                    : "DEFAULT 按钮 hover 边框应变色: rest=" + restEdge + " hover=" + hoverEdge;
+            assert hoverEdge.equals(plainHoverEdge)
+                    : "DEFAULT 按钮 hover 边框应与朴素态同色: " + hoverEdge + " vs " + plainHoverEdge;
+        }
+
+        // ---- 加载态同口径（评审发现补充）：加载中的 DEFAULT 非朴素按钮 hover 边框同样变色 ----
+        // 首版只在常态分支补了插值，加载分支里朴素 DEFAULT 有、非朴素没有。
+        {
+            AstButton dl = new AstButton("加载", AstButton.DEFAULT, false);
+            AstButton dpl = new AstButton("加载", AstButton.DEFAULT, true);
+            dl.setLoading(true);
+            dpl.setLoading(true);
+            dl.setSize(dl.getPreferredSize());
+            dpl.setSize(dpl.getPreferredSize());
+            dl.anim.setProgress("hover", 1f);
+            dpl.anim.setProgress("hover", 1f);
+            Color loadHoverEdge = new Color(paintPixelAt(dl, 0, dl.getHeight() / 2), true);
+            Color loadPlainHoverEdge = new Color(paintPixelAt(dpl, 0, dpl.getHeight() / 2), true);
+            dl.anim.setProgress("hover", 0f);
+            dpl.anim.setProgress("hover", 0f);
+            dl.setLoading(false);
+            dpl.setLoading(false);
+            assert !loadHoverEdge.equals(theme().getControlBorder())
+                    : "加载态 DEFAULT 按钮 hover 边框应变色, got " + loadHoverEdge;
+            assert loadHoverEdge.equals(loadPlainHoverEdge)
+                    : "加载态 DEFAULT 按钮 hover 边框应与朴素态同色: " + loadHoverEdge + " vs " + loadPlainHoverEdge;
+        }
+
+        // ---- 聚焦描边墨：按变体选定、hover/按下期间恒定、聚焦前后同态可辨（评审发现补充）----
+        // 聚焦改为「既有描边变色」后，实心类型按钮的静态描边色 = 底色：同族主色墨落在实底上不可辨
+        //（dark 下恰等于底色）。首版补丁按动画中的当前底色实时选墨，聚焦环颜色会随 hover/按下跳变；
+        // 次版只看「对底色 / 页面的亮度对比」，朴素彩色按钮的聚焦环与未聚焦边框几乎同色（暗色主题下
+        // 朴素主要按钮聚焦前后像素一致）——灰边变蓝边肉眼清楚但亮度对比仅 1.03，可见性应看颜色差。
+        // 契约（明暗双主题 × 全部类型 × 朴素与否）：
+        // ① 常态 / hover / 按下三态下聚焦描边同色（恒定）；
+        // ② 每一状态下聚焦描边与「同一状态的未聚焦描边」颜色距离 ≥ 60（RGB 欧氏距离，满值 441）
+        //    ——确有聚焦反馈，且 hover / 按下时也不被边框色吞没；
+        // ③ 聚焦描边对页面底 ≥3:1（白环贴白页面等于没有）。
+        String savedFocusInkTheme = theme().getName();
+        try {
+            for (String tn : new String[]{"element-light", "element-dark"}) {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                Color page = theme().getFillBlank();
+                for (AstButton.Type bt : AstButton.Type.values()) {
+                    for (int plainI = 0; plainI < 2; plainI++) {
+                        boolean plain = plainI == 1;
+                        AstButton sf = new AstButton("聚焦", bt, plain);
+                        sf.setSize(sf.getPreferredSize());
+                        int my = sf.getHeight() / 2;
+                        Color[] edge = new Color[3], unfocused = new Color[3];
+                        for (int st = 0; st < 3; st++) {   // 0 常态 / 1 hover / 2 按下（hover+active）
+                            float hover = st >= 1 ? 1f : 0f, active = st == 2 ? 1f : 0f;
+                            sf.anim.setProgress("hover", hover);
+                            sf.anim.setProgress("active", active);
+                            unfocused[st] = new Color(paintPixelAt(sf, 0, my), true);   // 同一状态下的未聚焦描边
+                            sf.anim.setProgress("focus", 1f);
+                            edge[st] = new Color(paintPixelAt(sf, 0, my), true);
+                            sf.anim.setProgress("focus", 0f);
+                        }
+                        sf.anim.setProgress("hover", 0f);
+                        sf.anim.setProgress("active", 0f);
+                        String where = tn + " " + bt + " plain=" + plain;
+                        assert edge[0].equals(edge[1]) && edge[1].equals(edge[2])
+                                : where + " 聚焦描边应在常态/hover/按下三态保持同色: " + java.util.Arrays.toString(edge);
+                        String[] stateName = {"常态", "hover", "按下"};
+                        for (int st = 0; st < 3; st++)
+                            assert rgbDistance(edge[st], unfocused[st]) >= 60.0
+                                    : where + " " + stateName[st] + "下聚焦描边应与未聚焦描边可辨（颜色距离 ≥ 60）: 聚焦="
+                                      + edge[st] + " 未聚焦=" + unfocused[st];
+                        assert ElementTheme.contrastRatio(edge[0], page) >= 3.0f
+                                : where + " 聚焦描边对页面底应可辨（≥3:1）: edge=" + edge[0] + " page=" + page;
+                    }
+                }
+            }
+        } finally {
+            org.swelement.core.theme.ThemeManager.setCurrent(savedFocusInkTheme);
+        }
         assert Size.LARGE.ordinal() == SIZE_LARGE && Size.DEFAULT.ordinal() == SIZE_DEFAULT
                 && Size.SMALL.ordinal() == SIZE_SMALL : "Size 枚举序数须与旧 int 常量一致";
         assert IconSide.LEFT.ordinal() == ICON_LEFT && IconSide.RIGHT.ordinal() == ICON_RIGHT
@@ -1557,6 +1795,24 @@ public class AstButton extends AstInteractiveComponent {
         Graphics2D g = img.createGraphics();
         try { c.paint(g); } finally { g.dispose(); }
         return img;
+    }
+
+    /** 离屏绘制组件并读取指定像素（自检辅助：按组件当前动画进度整绘，返回 ARGB）。 */
+    private static int paintPixelAt(javax.swing.JComponent c, int x, int y) {
+        return paintToImageBt(c).getRGB(x, y);
+    }
+
+    /**
+     * 两色的 RGB 欧氏距离（满值 441）——「肉眼是否可辨」的判据。亮度对比度（WCAG 比值）衡量不了
+     * 等亮异色：灰边 #8F9196 变蓝边 #3D96F2 对比值仅 1.03，但颜色距离 123、肉眼清楚。
+     *
+     * @param a 颜色甲
+     * @param b 颜色乙
+     * @return RGB 欧氏距离
+     */
+    private static double rgbDistance(Color a, Color b) {
+        int dr = a.getRed() - b.getRed(), dg = a.getGreen() - b.getGreen(), db = a.getBlue() - b.getBlue();
+        return Math.sqrt(dr * (double) dr + dg * (double) dg + db * (double) db);
     }
 
     /**

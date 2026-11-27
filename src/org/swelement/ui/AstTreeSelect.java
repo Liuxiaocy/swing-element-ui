@@ -64,15 +64,17 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>继承 {@link AstInteractiveComponent}，实现 FormValueProvider/FormInvalidMarker 表单接口
  *       （getFormValue = getSelectedPath，setFormValue = setSelectedPath）</li>
- *   <li>触发框 AstSelect 同款输入框外观：fillBlank 底 + borderBase 圆角边框（展开时 2px 焦点
+ *   <li>触发框 AstSelect 同款输入框外观：fillBlank 底 + borderBase 圆角边框（展开时 1px 焦点
  *       描边）+ 右侧旋转 caret + 占位符 textPlaceholder 色；hover 且有选中时手绘 × 淡入，点击清空</li>
  *   <li>弹层 {@link AnimatedPopup}：与触发框同宽，高度按树 preferred 高（限高 10 行×档位行高 超出滚动）；
  *       选中节点 / Esc / 点击弹层外部自动关闭（Esc 与外部点击由 AnimatedPopup 全局通道处理；
  *       多选点击为翻转语义、弹层保持打开——W12-T4）</li>
  *   <li>多选（W12-T4）：选中存储 = 集合（单选为 size ≤ 1 收敛形态零破坏）；触发框 AstTag
- *       标签流（点 × 移除）；回调 = {@link #addNodesSelectionListener} 集合快照（仅多选触发），
+ *       标签流（点 × 移除；放不下时尾部收成「+N」折叠标签，不越出边框/caret——完整名单见
+ *       tooltip 与弹层树）；回调 = {@link #addNodesSelectionListener} 集合快照（仅多选触发），
  *       单选路径回调通道不变；Node.disabled / {@link #setNodeSelectable(Predicate)} 在选中
- *       写点单点收口拒绝（不高亮、不入选、已选中不回退）</li>
+ *       写点单点收口拒绝（不入选、已选中不回退），且这类不可选节点在弹层树里静音渲染、
+ *       不参与 hover 高亮、点击无动作（展开钮照常）</li>
  *   <li>Node → {@link AstTree.TreeNode} 转换：视图节点 userObject 回挂 Node 模型实例，
  *       选中路径按 label 从根逐级匹配（"/" 分隔）</li>
  *   <li>筛选：键入 → 深度优先剪枝（子树无匹配即剪）→ 匹配节点的祖先保留且全展开 →
@@ -103,13 +105,23 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         /** 禁用标志（W12-T4，Cascader Option.setDisabled 就地置位先例）：禁用节点不可选
          *  （{@code AstTreeSelect} 选中写点单点收口拒绝）；既有选中不因禁用变更回退。 */
         private boolean disabled;
+        /** 所属组件的弱引用（装载时回挂；禁用标志变更时刷新弹层树的静音渲染）。用弱引用：模型树
+         *  可比组件长寿，强回挂会让一棵长期持有的节点树把最后一次装载它的组件连窗口一起钉住。 */
+        java.lang.ref.WeakReference<AstTreeSelect> ownerView;
 
         /**
-         * 置位/撤销禁用（W12-T4）：禁用节点在弹层与程序写入口均不可选中（不高亮、不入选）。
+         * 置位/撤销禁用（W12-T4）：禁用节点在弹层与程序写入口均不可选中（不入选、已选中不回退）；
+         * 弹层树里该行静音渲染、不参与 hover 高亮、点击无动作。运行时切换即时生效并刷新弹层
+         * （须在 EDT 调用——刷新会重估弹层树的 hover 状态）。
          *
          * @param d true 禁用
          */
-        public void setDisabled(boolean d) { this.disabled = d; }
+        public void setDisabled(boolean d) {
+            if (this.disabled == d) return;
+            this.disabled = d;
+            AstTreeSelect owner = ownerView == null ? null : ownerView.get();
+            if (owner != null) owner.repaintTreeView();
+        }
 
         /**
          * @return 是否禁用（禁用节点不可选）
@@ -208,6 +220,9 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     private static final int[] TIER_TAG = {AstTag.SIZE_DEFAULT, AstTag.SIZE_SMALL, AstTag.SIZE_SMALL};
     private static final AstTag.Type TAG_TYPE = AstTag.Type.INFO;
     private static final AstTag.Effect TAG_EFFECT = AstTag.Effect.LIGHT;
+    /** 「+N」折叠标签（2026-11-27）：标签放不下时收在尾部的汇总标签，恒为标签容器末位子件；
+     *  显隐/文案/位置由标签布局按可用宽决定；不计入 {@link #tags()}（业务与自检取到的仍是已选标签）。 */
+    private final AstTag moreTag = createMoreTag();
 
     private boolean popupShown;
     private boolean invalid;
@@ -304,12 +319,15 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             public void addLayoutComponent(String name, Component comp) { }
             /** 空实现（无形参约束）。 */
             public void removeLayoutComponent(Component comp) { }
-            /** 首选尺寸 = 标签流宽 + 内边距（高度取最高标签 + 内边距）。 */
+            /** 首选尺寸 = 标签流宽 + 内边距（高度取最高标签 + 内边距）；「+N」折叠标签不计入
+             *  （仅在放不下时出现，不应撑大首选宽）。 */
             public Dimension preferredLayoutSize(Container parent) {
                 Insets in = parent.getInsets();
                 int w = in.left + in.right, h = in.top + in.bottom;
                 for (int i = 0; i < parent.getComponentCount(); i++) {
-                    Dimension d = parent.getComponent(i).getPreferredSize();
+                    Component c = parent.getComponent(i);
+                    if (c == moreTag) continue;
+                    Dimension d = c.getPreferredSize();
                     w += d.width + (i > 0 ? TAG_GAP : 0);
                     h = Math.max(h, d.height + in.top + in.bottom);
                 }
@@ -321,19 +339,57 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
                 return new Dimension(in.left + in.right, in.top + in.bottom);
             }
             /**
-             * 单行从左排布、整体垂直居中（档位高度恒定，不换行——超宽标签流由触发框裁剪，
-             * 完整内容经 tooltip 可见）。
+             * 单行从左排布、整体垂直居中（档位高度恒定，不换行）。
+             * <p>溢出收成「+N」（2026-11-27 用户实测缺陷修复）：修复前完全不看可用宽，放不下的标签一直
+             * 铺到组件最外缘、画在右边框线上（最右标签突破输入框右侧）。现按内容区可用宽
+             * （组件宽 − 左右内边距，已让开边框与右侧 caret）整标签排布——首个放不下的标签起全部
+             * 隐藏，尾部放「+N」汇总（N = 隐藏数）；「+N」也放不下时逐个让出末位已放标签；
+             * 全部放得下时「+N」隐藏。</p>
              */
             public void layoutContainer(Container parent) {
                 Insets in = parent.getInsets();
-                int x = in.left;
-                for (int i = 0; i < parent.getComponentCount(); i++) {
-                    Component c = parent.getComponent(i);
+                int avail = Math.max(0, parent.getWidth() - in.left - in.right);   // 内容区可用宽
+                int left = in.left, right = in.left + avail;
+                Component[] cs = parent.getComponents();
+                // 已选标签数：末位的 moreTag 不计入
+                int n = cs.length - (cs.length > 0 && cs[cs.length - 1] == moreTag ? 1 : 0);
+                int x = left, i = 0;
+                for (; i < n; i++) {                       // 已选标签：整标签放得下才放
+                    Component c = cs[i];
                     Dimension d = c.getPreferredSize();
-                    int y = in.top + Math.max(0, (parent.getHeight() - in.top - in.bottom - d.height) / 2);
-                    c.setBounds(x, y, d.width, d.height);
+                    if (x + d.width > right) break;
+                    c.setVisible(true);
+                    c.setBounds(x, rowTop(parent, in, d.height), d.width, d.height);
                     x += d.width + TAG_GAP;
                 }
+                int hidden = n - i;
+                for (int j = i; j < n; j++) cs[j].setVisible(false);   // 放不下：自此全部收起
+                if (hidden == 0) {
+                    moreTag.setVisible(false);
+                    return;
+                }
+                // 「+N」：先排到末位已放标签之后；放不下则逐个让出已放标签（隐藏数随之增加）
+                moreTag.setText(AstMessages.getFmt("select.moreTags", Integer.valueOf(hidden)));
+                int mx = i == 0 ? left : cs[i - 1].getX() + cs[i - 1].getWidth() + TAG_GAP;
+                while (i > 0 && mx + moreTag.getPreferredSize().width > right) {
+                    i--;
+                    cs[i].setVisible(false);
+                    hidden++;
+                    mx = cs[i].getX();
+                    moreTag.setText(AstMessages.getFmt("select.moreTags", Integer.valueOf(hidden)));
+                }
+                Dimension md = moreTag.getPreferredSize();
+                if (mx + md.width > right) {               // 一个标签都不留仍放不下（触发框极窄）：整体不显示
+                    moreTag.setVisible(false);
+                    return;
+                }
+                moreTag.setVisible(true);
+                moreTag.setBounds(mx, rowTop(parent, in, md.height), md.width, md.height);
+            }
+
+            /** 标签在容器内的 y：于上下内边距之间垂直居中。 */
+            private int rowTop(Container parent, Insets in, int tagH) {
+                return in.top + Math.max(0, (parent.getHeight() - in.top - in.bottom - tagH) / 2);
             }
         });
         tagsPanel.setBorder(new EmptyBorder(2, theme().getSpaceMd(), 2, ICON_RESERVE));
@@ -388,7 +444,7 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         if (root == null) throw new IllegalArgumentException("root must not be null");
         modelRoot = root;
         masterByNode.clear();
-        masterRoot = convert(root, masterByNode);
+        masterRoot = convert(root, masterByNode, new java.lang.ref.WeakReference<AstTreeSelect>(this));
         // 选中闭环：实例仍在树中则保留（并同步视图选中标记），否则清空（多选按实例逐个保留）
         selectedNodes.retainAll(masterByNode.keySet());
         filterText = "";
@@ -398,6 +454,15 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             tree = new AstTree(viewRoot != null ? viewRoot : masterRoot);
             tree.setCheckable(false);   // 单选模式（spec：节点选中→关闭弹层；多选为翻转语义不关）
             tree.setSize(tier);
+            // 行级禁用（2026-11-27 用户实测缺陷修复）：不可选节点（disabled / 可选谓词拒）在弹层里
+            // 静音渲染、不参与 hover 高亮、点击标签区无动作（展开钮照常可点）——此前模型→视图转换
+            // 不传禁用态，禁用行与普通行无异，用户看不出哪项不可选。谓词按 userObject 动态求值：
+            // setNodeSelectable / Node.setDisabled 的运行时变更即时生效（筛选副本同样回挂 userObject）。
+            tree.setRowDisabledPredicate(new java.util.function.Predicate<AstTree.TreeNode>() {
+                public boolean test(AstTree.TreeNode tn) {
+                    return tn.userObject instanceof Node && !isNodeSelectable((Node) tn.userObject);
+                }
+            });
             tree.setNodeClickListener(tn -> {
                 Node n = (tn.userObject instanceof Node) ? (Node) tn.userObject : null;
                 if (n == null) return;
@@ -535,7 +600,15 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
      *
      * @param p 可选谓词（null = 全部可选）
      */
-    public void setNodeSelectable(java.util.function.Predicate<Node> p) { this.nodeSelectable = p; }
+    public void setNodeSelectable(java.util.function.Predicate<Node> p) {
+        this.nodeSelectable = p;
+        repaintTreeView();   // 弹层树的行级禁用标记按谓词动态求值——变更后静音渲染即时跟进
+    }
+
+    /** 刷新弹层树（可选谓词 / 节点禁用标志运行时变更后：静音渲染即时跟进，正被 hover 的行若已不可选则收回高亮；树未创建时无操作）。 */
+    private void repaintTreeView() {
+        if (tree != null) tree.refreshRowDisabled();
+    }
 
     /**
      * @return 当前可选谓词（未设置为 null）
@@ -729,6 +802,7 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         if (tree != null) tree.setEnabled(enabled);
         if (searchField != null) searchField.setEnabled(enabled);
         for (AstTag t : tags()) t.setEnabled(enabled);   // W12-T4：多选标签灰化联动（AstSelect :486 同口径）
+        moreTag.setEnabled(enabled);
         updateClear();
     }
 
@@ -824,12 +898,21 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         for (AstTree.TreeNode c : n.getChildren()) clearSelectedRecursive(c);
     }
 
-    /** Node → TreeNode 转换（视图节点 userObject 回挂 Node 实例，选中/点击回溯用）。 */
-    private AstTree.TreeNode convert(Node n, Map<Node, AstTree.TreeNode> registry) {
+    /**
+     * Node → TreeNode 转换（视图节点 userObject 回挂 Node 实例，选中/点击回溯用）。
+     *
+     * @param n        模型节点
+     * @param registry Node → 视图节点登记表
+     * @param owner    本次装载的组件弱引用（整棵树共用一个——禁用标志运行时变更时据此刷新弹层树）
+     * @return 视图节点
+     */
+    private AstTree.TreeNode convert(Node n, Map<Node, AstTree.TreeNode> registry,
+                                     java.lang.ref.WeakReference<AstTreeSelect> owner) {
         AstTree.TreeNode tn = new AstTree.TreeNode(n.label);
         tn.userObject = n;
+        n.ownerView = owner;
         registry.put(n, tn);
-        for (Node c : n.children) tn.addChild(convert(c, registry));
+        for (Node c : n.children) tn.addChild(convert(c, registry, owner));
         return tn;
     }
 
@@ -1194,9 +1277,30 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         if (!multiple) return;
         tagsPanel.removeAll();
         for (Node n : selectedNodes) tagsPanel.add(createTag(n));
+        moreTag.setSize(TIER_TAG[tier]);   // 档位联动（随标签一并重建）
+        tagsPanel.add(moreTag);            // 恒为末位子件
         tagsPanel.revalidate();
         tagsPanel.repaint();
     }
+
+    /**
+     * 构造「+N」折叠标签（AstSelect createMoreTag 兄弟形态）：INFO·LIGHT、不带 ×、初始隐藏。
+     * 档位尺寸由 {@link #rebuildTags()} 随标签一并设置（本方法自字段初始化期调用，早于 tier 初始化，
+     * 此处不读档位）。点击事件上溯标签容器 → 展开/收起弹层（弹层树里可见并管理全部已选）。
+     *
+     * @return 折叠标签
+     */
+    private AstTag createMoreTag() {
+        AstTag tag = new AstTag("", TAG_TYPE, false);
+        tag.setEffect(TAG_EFFECT);
+        tag.setVisible(false);
+        return tag;
+    }
+
+    /**
+     * @return 「+N」折叠标签（仅溢出时可见；自检渲染钉用）
+     */
+    AstTag moreTag() { return moreTag; }
 
     /**
      * 构造多选已选节点的标签（AstSelect createTag 兄弟形态）：AstTag 可关闭 +
@@ -1222,7 +1326,7 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     List<AstTag> tags() {
         List<AstTag> out = new ArrayList<AstTag>();
         for (Component c : tagsPanel.getComponents()) {
-            if (c instanceof AstTag) out.add((AstTag) c);
+            if (c instanceof AstTag && c != moreTag) out.add((AstTag) c);   // 折叠标签不计入
         }
         return out;
     }
@@ -1281,7 +1385,9 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
         g2.fill(shape);
         g2.setColor(border);
-        g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
+        // 高亮只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现展开时切 2px，
+        // 展开/聚焦瞬间边框变粗。高亮态仅靠描边色（controlBorder→borderInk）表达。
+        g2.setStroke(new BasicStroke(1f));
         g2.draw(shape);
 
         // 文本：已选路径 textRegular（AA 断言）；占位符 textPlaceholder（提示文字豁免，AstInput 同口径）。
@@ -1381,6 +1487,28 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
      */
     @Override
     protected void selfCheck() {
+        // ---- 高亮只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前展开态描边切到 2px（输入家族同族缺陷）。契约：展开态左缘中点处恰 1 列边框墨、
+        // 第 2 列即底色（宽度与收起态相同，仅颜色 controlBorder→borderInk）。
+        {
+            AstTreeSelect.Node hr = new AstTreeSelect.Node("根");
+            hr.addChild(new AstTreeSelect.Node("甲"));
+            AstTreeSelect hh = new AstTreeSelect(hr);
+            hh.setSize(hh.getPreferredSize());
+            hh.popupShown = true;
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                    hh.getWidth(), hh.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = img.createGraphics();
+            try { hh.paint(g2); } finally { g2.dispose(); }
+            hh.popupShown = false;
+            int y = hh.getHeight() / 2;
+            int edge = img.getRGB(0, y), inner = img.getRGB(1, y), inner2 = img.getRGB(2, y);
+            assert (edge & 0xFFFFFF) != theme().getFillBlank().getRGB()
+                    : "展开态左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+            assert inner == theme().getFillBlank().getRGB() && inner2 == inner
+                    : "展开描边应保持 1px（第 2 列起应为底色）, got " + Integer.toHexString(inner)
+                      + " / " + Integer.toHexString(inner2);
+        }
         // ---- ① null 参数 IAE ----
         boolean threw = false;
         try { new AstTreeSelect(null); } catch (IllegalArgumentException e) { threw = true; }
@@ -2096,6 +2224,92 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             dup.setSelected(dupB);
             assert dup.getSelected() == dupB : "前提：重名兄弟切换身份确实变化";
             assert dupFired.isEmpty() : "重名兄弟切换路径串相等不应触发（原体判等口径）, got " + dupFired;
+        }
+
+        // ==================== 2026-11-27 用户实测缺陷修复：不可选行的可见提示 + 多选标签溢出不越界 ====================
+        {
+            Node fxRoot = new Node("华东区");
+            Node fxSh = new Node("上海");
+            Node fxPd = new Node("浦东");
+            Node fxXh = new Node("徐汇");
+            Node fxHz = new Node("杭州");
+            Node fxNj = new Node("南京");
+            Node fxSz = new Node("苏州");
+            Node fxWx = new Node("无锡");
+            fxXh.setDisabled(true);
+            fxSh.addChild(fxPd);
+            fxSh.addChild(fxXh);
+            fxRoot.addChild(fxSh);
+            fxRoot.addChild(fxHz);
+            fxRoot.addChild(fxNj);
+            fxRoot.addChild(fxSz);
+            fxRoot.addChild(fxWx);
+
+            // ---- ⓵ 不可选节点（disabled / 可选谓词拒）在弹层树里是行级禁用行 ----
+            // 修复前模型→视图转换不传禁用态：徐汇/根节点在弹层里与普通行无异（常规墨色、照常 hover
+            // 变底色），只在点击监听里被事后拒绝——用户看不出哪项不可选。
+            AstTreeSelect fd = new AstTreeSelect(fxRoot);
+            fd.setMultiple(true);
+            fd.setNodeSelectable(new java.util.function.Predicate<Node>() {
+                public boolean test(Node n) { return n != fxRoot; }   // 根节点经可选谓词拒绝
+            });
+            AstTree ftree = fd.treeView();
+            assert ftree != null && ftree.isRowDisabled(fd.masterByNode.get(fxXh)) : "disabled 节点应为行级禁用行";
+            assert ftree.isRowDisabled(fd.masterByNode.get(fxRoot)) : "可选谓词拒绝的节点应为行级禁用行";
+            assert !ftree.isRowDisabled(fd.masterByNode.get(fxPd)) && !ftree.isRowDisabled(fd.masterByNode.get(fxWx))
+                    : "可选节点不应被标记为禁用行";
+            // 动态求值：谓词与 disabled 标志的运行时变更即时反映（非转换期快照）
+            fd.setNodeSelectable(null);
+            assert !ftree.isRowDisabled(fd.masterByNode.get(fxRoot)) && ftree.isRowDisabled(fd.masterByNode.get(fxXh))
+                    : "清除谓词后仅 disabled 节点保持禁用行";
+            fxHz.setDisabled(true);
+            assert ftree.isRowDisabled(fd.masterByNode.get(fxHz)) : "运行时 setDisabled(true) 应即时反映为禁用行";
+            fxHz.setDisabled(false);
+            assert !ftree.isRowDisabled(fd.masterByNode.get(fxHz)) : "运行时 setDisabled(false) 应即时解除";
+
+            // ---- ⓶ 多选标签溢出不越界：尾部收成「+N」 ----
+            // 修复前标签单行布局完全不看可用宽：放不下的标签一直铺到组件最外缘、画在右边框线上
+            //（最右标签突破输入框右侧）。契约：任意可见标签右缘 ≤ 内容区右界（组件宽 − 右内边距，
+            // 即让开右边框与 caret）；放不下的尾部收成「+N」（N = 隐藏标签数）；完整名单仍在 tooltip；
+            // 宽度足够时全部可见、无 +N。
+            AstTreeSelect fo = new AstTreeSelect(fxRoot);
+            fo.setMultiple(true);
+            fo.setSelectedNodes(java.util.Arrays.asList(fxPd, fxXh, fxHz, fxNj, fxSz, fxWx));   // 徐汇禁用 → 被剔除
+            assert fo.tags().size() == 5 : "前提：5 个可选节点入选（禁用的徐汇被剔除）, got " + fo.tags().size();
+            Dimension foPref = fo.getPreferredSize();
+            fo.setSize(200, foPref.height);      // 窄触发框：放不下全部标签（有露出、有折叠）
+            fo.doLayout();
+            fo.tagsPanel.doLayout();
+            Insets fin = fo.tagsPanel.getInsets();
+            int rightBound = fo.tagsPanel.getWidth() - fin.right;
+            int shown = 0, hidden = 0;
+            for (AstTag t : fo.tags()) {
+                if (t.isVisible()) {
+                    shown++;
+                    assert t.getX() >= fin.left && t.getX() + t.getWidth() <= rightBound
+                            : "可见标签不得越出内容区（边框/caret 之前）: '" + t.getText() + "' x=" + t.getX()
+                              + " right=" + (t.getX() + t.getWidth()) + " bound=" + rightBound;
+                } else {
+                    hidden++;
+                }
+            }
+            assert hidden > 0 && shown < 5 : "窄触发框下放不下的标签应收起, shown=" + shown;
+            AstTag more = fo.moreTag();
+            assert more.isVisible() && more.getX() + more.getWidth() <= rightBound
+                    : "+N 折叠标签应可见且不越界: visible=" + more.isVisible();
+            assert more.getText().equals(AstMessages.getFmt("select.moreTags", Integer.valueOf(hidden)))
+                    : "+N 的 N 应等于隐藏标签数: text=" + more.getText() + " hidden=" + hidden;
+            String foTip = String.valueOf(fo.getToolTipText());
+            for (AstTag t : fo.tags()) assert foTip.contains(t.getText()) : "tooltip 应仍含全部已选: " + foTip;
+            // 宽度足够（按标签实际首选宽累加——离屏未入窗时关闭钮尚未创建，组件首选宽会低估）：
+            // 全部可见、无 +N
+            int needW = fin.left + fin.right + TAG_GAP * (fo.tags().size() - 1);
+            for (AstTag t : fo.tags()) needW += t.getPreferredSize().width;
+            fo.setSize(needW + 40, foPref.height);
+            fo.doLayout();
+            fo.tagsPanel.doLayout();
+            for (AstTag t : fo.tags()) assert t.isVisible() : "宽度足够时标签应全部可见: " + t.getText();
+            assert !fo.moreTag().isVisible() : "无溢出时不应出现 +N";
         }
 
         System.out.println("AstTreeSelect self-check OK");

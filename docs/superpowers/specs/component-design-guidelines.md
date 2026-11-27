@@ -165,6 +165,27 @@ private final Animator hoverAnim = new Animator(200, Easing::easeInOut, v -> { h
 - 内边距按尺寸档位变化，禁止硬编码固定宽高
 - circle 模式返回正方形
 
+### 4.3 描边像素居中（2026-11-27 增，AstTag 修复先例）
+
+- 抗锯齿画笔下画 1px 描边，形状必须取 .5 偏移：`RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, arc, arc)` + `BasicStroke(1f)`。
+- 整像素坐标（`Graphics.drawRoundRect(0, 0, w - 1, h - 1, …)`）会让描边骑在像素边界上：左/上边缘一半落在组件外（单列半浓）、右/下摊成两列且末行/列半透明——四边不均匀。
+- 把 `Arc2D` 用 `Path2D.append(arc, true)` 接进同一路径时注意：**`Arc2D` 的路径迭代自止角向起角遍历**（与 start→extent 的角度方向相反），连接线会先落到弧的另一端——首版撤销图标因此多出一条竖弦和一条斜线、丢掉底横杆。需要与前后线段相接时把弧**单独成一笔**（几何与遍历方向无关），接点处两段切线共线即无缝。
+
+### 4.4 焦点/高亮只变色不变宽（2026-11-27 增，输入家族修复先例）
+
+- 输入家族（Input/TextArea/FloatField/Select/Cascader/TreeSelect）聚焦或展开时描边宽度**恒 1px**，仅颜色自 controlBorder 插值到 focusInk；不叠加更粗的描边或半透明光环——线宽突变会让控件在点击瞬间「变粗」。
+- text/link 型按钮平时无边框，聚焦时另画的 1px 焦点描边是其唯一焦点载体（与外缘形状同一条像素居中线）。
+
+### 4.5 文字带 ≥ 字体行高（2026-11-27 增，AstInput 修复先例）
+
+- 内嵌文本组件只在「边框 insets 之外的文字带」内绘制，且自带上沿起排：文字带高 = 组件高 − 上下 insets，必须 ≥ `getFontMetrics(字体).getHeight()`，否则下伸部（g/j/p/q/y）被带底裁掉。
+- 上下 insets 由档位高度与字体行高派生（余量均分即垂直居中，`AstInput.textBandInsets` 先例），**不得写死像素值**——字体随主题/平台变化时定值必然失配；主题切换须重算。
+
+### 4.6 文档监听里不可读光标位置（2026-11-27 增，AstMentions 修复先例）
+
+- `AbstractDocument` 按「后注册先通知」派发 DocumentListener：组件自己的监听器**先于** Swing 的 caret 处理器被调用，此时 `getCaretPosition()` 仍是编辑前的值——直接读会每次按键慢一拍。
+- 在 `insertUpdate` / `removeUpdate` 里需要光标时用事件推导：插入后 = `offset + length`，删除后 = `offset`；该回调内触发的任何连带重算同样不得回读 caret。只走 `setText` 的自检测不到这条路径，须按「只改文档 → 事后移 caret」复现真实键入时序。
+
 ## 5. 自检规范
 
 ### 5.1 必须包含 selfCheck

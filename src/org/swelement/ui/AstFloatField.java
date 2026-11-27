@@ -540,7 +540,7 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
 
     /**
      * 焦点描边 ink：primary 派生到对白底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>2px 描边是焦点状态图形载体；底面为 fillBlank。
+     * <p>1px 描边（宽度不变、仅变色）是焦点状态图形载体；底面为 fillBlank。
      * 禁用描边 borderBase 豁免（WCAG 不要求禁用控件）。</p>
      */
     private Color focusInk() {
@@ -596,17 +596,12 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(placeholder, textLeftX(), labelBaselineY());
 
-            // 边框：错误红描边；禁用 borderBase；否则 base→primary 随焦点
+            // 边框：错误红描边；禁用 borderBase；否则 base→primary 随焦点。
+            // 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现获焦时切 2px
+            // 并叠 4px α50 光环，点击/聚焦瞬间边框变粗。焦点态仅靠描边色表达。
             g2.setColor(borderColor());
-            g2.setStroke(new BasicStroke(focused && error == null ? 2f : 1f));
+            g2.setStroke(new BasicStroke(1f));
             g2.draw(shape);
-            if (focused && error == null) {
-                // 焦点淡环（primary 半透明外圈，AstInput 同款）
-                Color pr = theme().getPrimary();
-                g2.setColor(new Color(pr.getRed(), pr.getGreen(), pr.getBlue(), 50));
-                g2.setStroke(new BasicStroke(4f));
-                g2.draw(shape);
-            }
 
             // 错误文字（底部红字，位于边框下方错误行内）
             if (error != null) {
@@ -643,6 +638,28 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
      */
     @Override
     protected void selfCheck() {
+        // ---- 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前获焦时描边切到 2px 并叠 4px α50 光环（AstInput 同族缺陷）——点击/聚焦瞬间边框变粗。
+        // 契约：聚焦态左缘中点处恰 1 列边框墨、第 2 列即底色（宽度与未聚焦态相同，仅颜色变 focusInk）。
+        {
+            AstFloatField ff = new AstFloatField("聚焦");
+            ff.setSize(ff.getPreferredSize());
+            ff.hovering = false;
+            ff.focused = true;
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                    ff.getWidth(), ff.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = img.createGraphics();
+            try { ff.paint(g2); } finally { g2.dispose(); }
+            int my = ff.tierHeight() / 2;
+            int edge = img.getRGB(0, my), inner = img.getRGB(1, my);
+            ff.focused = false;
+            Color fbg = theme().getFillBlank();
+            assert (edge & 0xFFFFFF) != fbg.getRGB()
+                    : "聚焦态左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+            assert inner == fbg.getRGB()
+                    : "聚焦描边应保持 1px（第 2 列应为底色）, got " + Integer.toHexString(inner)
+                      + " bg=" + Integer.toHexString(fbg.getRGB());
+        }
         // ---- 组①：API 契约 ----
         AstFloatField f = new AstFloatField("用户名");
         assert f.getPlaceholder().equals("用户名") : "getPlaceholder 应回读";

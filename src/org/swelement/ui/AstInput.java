@@ -91,9 +91,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
-    private static final int[] TIER_VPAD = {10, 8, 6};
     // 间距 S1：左右内边距三档统一 md=16（getSpaceMd()，语义 element——原 {16,12,10} 收编 12 系）；
-    // 纵向 VPAD 不动（红线：不撑高档位高）。
+    // 纵向内边距不再用定值：由档位高度与字体行高派生（见 textBandInsets，档位高 40/32/28 不变）。
     /** 各档清空按钮尺寸（评审批 D S-14 热区：清空钮统一 20×20 命中区，
      *  原 {18,16,14} small 档仅 14px 低于热区下限；三档统一与 AstSelect 清空 × 同口径）。 */
     private static final int[] TIER_CLEAR = {20, 20, 20};
@@ -204,7 +203,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         this.password = (type == PASSWORD);
         setLayout(new BorderLayout());
         field = password ? createPasswordField() : createTextField();
-        // A1：外层退出 Tab 停靠——焦点直达内层 field（光晕本由内层焦点事件驱动）。
+        // A1：外层退出 Tab 停靠——焦点直达内层 field（聚焦描边变色本由内层焦点事件驱动）。
         // 须在 field 赋值后调用（时序约束）：JDK8 Component.setFocusable 由 true 转 false 时会查询
         // isFocusOwner()，本类已覆写为转发内层，field 未赋值即 NPE。
         setFocusable(false);
@@ -357,19 +356,29 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
-     * 上/下内边距（px）：直取桌面档位 {@link #TIER_VPAD}。
+     * 文字带上下内边距（px）：由档位高度与档位字体行高派生（2026-11-27 缺陷修复——原为定值
+     * {10,8,6}，DEFAULT/SMALL 档留给文字的带仅 16px，小于微软雅黑 14px 的行高 19px，
+     * g/j/p/q/y 的下伸部被带底裁掉）。内层 JTextField 自带上沿起排、且只在内边距盒内绘制：
+     * 文字带 = 档位高 − 上下内边距，取「带 = 字体行高」则不可能裁字；余量在档位高度内上下
+     * 均分（奇数余量归下）即垂直居中。
      *
      * @param t 尺寸档位
-     * @return 上/下内边距（像素）
+     * @return {@code {上内边距, 下内边距}}（单位 px）
      */
-    private int vpad(int t) {
-        return TIER_VPAD[t];
+    private int[] textBandInsets(int t) {
+        int spare = Math.max(0, tierHeight(t) - getFontMetrics(tierFont(t)).getHeight());
+        return new int[] {spare / 2, spare - spare / 2};
+    }
+
+    /** 内层文本框空边距：上下取 {@link #textBandInsets}，左 = spaceMd、右 = 8（清空钮左留白）。 */
+    private void applyFieldInsets() {
+        int[] v = textBandInsets(tier);
+        field.setBorder(BorderFactory.createEmptyBorder(v[0], theme().getSpaceMd(), v[1], 8));
     }
 
     private void applyTier() {
         field.setFont(tierFont(tier));
-        int v = vpad(tier);
-        field.setBorder(BorderFactory.createEmptyBorder(v, theme().getSpaceMd(), v, 8)); // S1：左内距 12 系→md=16（token 源）
+        applyFieldInsets();
         clearBtn.setButtonSize(TIER_CLEAR[tier]);
         if (counterLabel != null) counterLabel.setFont(tierFont(tier));
         if (west != null) relayoutWest();
@@ -391,7 +400,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /**
      * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28 不压缩）。
      * <p>输入家族高度是固定档位（自绘边框与文字按档位垂直居中），父容器高度不足或
-     * 新增组件时布局管理器按最小尺寸挤压 —— 默认最小高由内部布局推导（实测 35，
+     * 新增组件时布局管理器按最小尺寸挤压 —— 修复前默认最小高由内部布局推导（当时实测 35，
      * 与 32 档不一致且仍可被压得更小），会把组件压出档位。这里钉住高度 = 首选高度。</p>
      *
      * @return 最小尺寸（宽度随内部布局可压缩，高度恒为首选高度）
@@ -433,6 +442,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         if (prefixIcon != null) prefixIcon.setColor(iconInk());
         if (suffixIcon != null) suffixIcon.setColor(iconInk());
         applyAddonInsets();   // 主题字体/尺码 token 变化 → addon 宽度重算
+        // 主题字体变化 → 行高变化 → 文字带内边距随行高重算（内边距自 tierFont 度量派生，
+        // 须与内层文本框实际字体一致——字体一并跟随主题刷新）
+        field.setFont(tierFont(tier));
+        applyFieldInsets();
     }
 
     /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。
@@ -946,7 +959,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /**
      * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加）；
+     * <p>1px 描边（宽度与未聚焦态相同）即焦点状态的图形载体；
      * 底色 hover 时 lerp(fillBlank→fillBase)，对照面取最不利 fillBase。
      * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
      *
@@ -977,8 +990,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /**
      * 自绘输入框底板：圆角填充 + 边框（borderBase→focusInk 随 focus/hover 插值，
-     * disabled/invalid 各有专属色），focus 态叠 4px primary 半透明光环。
-     * 前后置 addon 块在底板填充之后、边框描边之前绘制（边框/焦点环压住色块边缘）。
+     * disabled/invalid 各有专属色），描边宽度恒 1px（聚焦仅变色）。
+     * 前后置 addon 块在底板填充之后、边框描边之前绘制（边框压住色块边缘）。
      */
     @Override
     protected void paintComponent(Graphics g) {
@@ -997,14 +1010,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         paintAddon(g2, true);
         paintAddon(g2, false);
         g2.setColor(border);
-        g2.setStroke(new BasicStroke(focus > 0 ? 2f : 1f));
+        // 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现在 focus 进度 > 0 时
+        // 切到 2px 并叠 4px α50 光环，点击/聚焦瞬间边框变粗。焦点态仅靠描边色（→ focusInk）表达。
+        g2.setStroke(new BasicStroke(1f));
         g2.draw(shape);
-        if (focus > 0) {
-            Color primary = theme().getPrimary();
-            g2.setColor(new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), Math.round(50 * focus)));
-            g2.setStroke(new BasicStroke(4f));
-            g2.draw(shape);
-        }
         g2.dispose();
     }
 
@@ -1206,6 +1215,55 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                       + " y(btn)=" + bt.getY() + " y(sel)=" + se.getY();
         }
 
+        // ---- 文字带不裁下伸部（2026-11-27 用户实测缺陷修复）----
+        // 内层 JTextField 的文字带 = field 高 − 上下空边距，且自带上沿起排（基线 = 带顶 + ascent）。
+        // 修复前 TIER_VPAD 为定值 {10,8,6}：DEFAULT/SMALL 档留给文字的带仅 16px，小于微软雅黑 14px
+        // 的行高 19px —— g/j/p/q/y 的下伸部被带底裁掉 1 行（LARGE 档 20px 带装 22px 行高同样不足）。
+        // 契约（与字体无关的确定性口径）：文字带 = min(字体行高, 档位高)（带 = 行高即不可能裁字），
+        // 余量全部落在上下内边距并均分（带在档位高度内垂直居中）。
+        for (int t = 0; t < 3; t++) {
+            AstInput ti = new AstInput("带高");
+            ti.setSize(t);
+            ti.setText("中文 gjpqy 测试 Tg");
+            Dimension ps = ti.getPreferredSize();
+            ti.setSize(Math.max(ps.width, 200), ps.height);
+            ti.doLayout();
+            Insets bi = ti.field.getInsets();
+            int band = ti.field.getHeight() - bi.top - bi.bottom;
+            int lineH = ti.field.getFontMetrics(ti.field.getFont()).getHeight();
+            int expectBand = Math.min(lineH, tierHeight(t));
+            assert band == expectBand
+                    : "档位(" + t + ") 文字带 " + band + "px 应 = min(字体行高, 档位高) " + expectBand + "px（带 < 行高则下伸部被裁）";
+            assert bi.top + bi.bottom == tierHeight(t) - expectBand
+                    : "档位(" + t + ") 上下内边距之和应 = 档位高 − 文字带, top=" + bi.top + " bottom=" + bi.bottom;
+            assert Math.abs(bi.top - bi.bottom) <= 1
+                    : "档位(" + t + ") 文字带应垂直居中: insets top=" + bi.top + " bottom=" + bi.bottom;
+        }
+
+        // ---- 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前 focus 进度 > 0 即把描边切到 2px 并叠 4px α50 光环（内缘再占 2px）——点击/聚焦瞬间
+        // 边框变粗。契约：任意 focus 进度下，左缘中点处恰 1 列边框墨、第 2 列即底色（宽度与
+        // 未聚焦态相同，仅颜色自 controlBorder 插值到 focusInk）。
+        {
+            AstInput fi = new AstInput("聚焦");
+            fi.setSize(260, 32);
+            Color bg = theme().getFillBlank();
+            for (float fp : new float[]{0.05f, 0.5f, 1f}) {
+                fi.anim.setProgress("focus", fp);
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                        fi.getWidth(), fi.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = img.createGraphics();
+                try { fi.paint(g2); } finally { g2.dispose(); }
+                int edge = img.getRGB(0, 16), inner = img.getRGB(1, 16);
+                assert (edge & 0xFFFFFF) != bg.getRGB()
+                        : "focus=" + fp + " 左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+                assert inner == bg.getRGB()
+                        : "focus=" + fp + " 聚焦描边应保持 1px（第 2 列应为底色）, got " + Integer.toHexString(inner)
+                          + " bg=" + Integer.toHexString(bg.getRGB());
+            }
+            fi.anim.setProgress("focus", 0f);
+        }
+
         // 密码模式：默认掩码，眼睛切换明文/掩码
         AstInput pw = new AstInput("请输入密码", AstInput.PASSWORD);
         pw.setText("secret123");
@@ -1333,7 +1391,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "input counter");
 
         // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边 + invalid 描边（对绘制实际使用的色断言）----
-        // 2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加，不作断言对象）；
+        // 1px 描边（宽度与未聚焦态相同）即焦点状态的图形载体；
         // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
         // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedInputBorderTheme = theme().getName();

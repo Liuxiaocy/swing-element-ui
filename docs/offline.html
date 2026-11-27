@@ -3081,6 +3081,20 @@ AstButton plainDanger = new AstButton("朴素 危险", AstButton.DANGER, true);
 
 // 朴素信息按钮
 AstButton plainInfo = new AstButton("朴素 信息", AstButton.INFO, true);</code></pre>
+<h2>焦点态</h2>
+<p>聚焦时描边<strong>只变色、不变宽</strong>（恒 1px，不叠加更粗的描边或光环）。聚焦墨按「类型 × 朴素 × 主题」一次</p>
+<p>选定，hover / 按下期间不变：</p>
+<ul>
+<li>默认按钮：主色派生墨（灰边变蓝边，与输入框家族的聚焦描边一致）</li>
+<li>其余类型：取「常态 / hover / 按下三态下，聚焦前后边框颜色差都最明显」且对页面底可辨的颜色——</li>
+</ul>
+<p>  实心按钮的描边本就与底同色、朴素彩色按钮的描边 hover 时转深色变体，聚焦环须在每种状态下都</p>
+<p>  与当时的边框明显不同。浅色主题：主要按钮为深色外框、成功 / 警告 / 危险 / 信息按钮为品牌蓝；</p>
+<p>  暗色主题：实心按钮为白色外框、朴素主要按钮为中性灰、其余朴素按钮为品牌蓝</p>
+<ul>
+<li>文字按钮与链接按钮平时无边框，聚焦时另画 1px 焦点描边（唯一焦点载体）</li>
+<li>禁用态不画聚焦描边</li>
+</ul>
 <h2>禁用状态</h2>
 <p>禁用状态的按钮。</p>
 <p>!<a href="../screenshots/button-disabled.png">禁用状态</a></p>
@@ -8504,7 +8518,12 @@ mentions.addMentionListener(onMention);
 new javax.swing.JPanel().add(mentions);</code></pre>
 <h2>交互</h2>
 <ul>
-<li>键入 <code>@</code> 后紧跟文字 → 实时过滤候选（contains，大小写不敏感）</li>
+<li>键入 <code>@</code> 后紧跟文字 → 弹出候选并<strong>实时过滤</strong>（每敲一个字符立即生效）：匹配口径为</li>
+</ul>
+<p>  「候选名<strong>包含</strong> @ 之后的查询词」，大小写不敏感——如候选 <code>张三</code> 键入 <code>@张</code> 命中、</p>
+<p>  键入 <code>@zs</code> / <code>@zhangsan</code> <strong>不命中</strong>（不含拼音匹配）</p>
+<ul>
+<li>查询词无任何命中 → 弹层自动收起；退格回到有命中的查询词 → 弹层重新弹出</li>
 <li>↑/↓ 移动 / Enter 选中 / Esc 关闭 / 鼠标点击同径</li>
 <li>选中后替换 <code>@xx</code> 为 <code>@全名 </code>（含尾空格）</li>
 </ul>
@@ -8545,6 +8564,10 @@ m.setSubmitListener(null);       // 清除（此后 Enter 不再派发提交）<
 <p>  两口径同序逐位对应（javadoc 写死），按需取用；<strong>字符串模式（<code>setItems(String...)</code>）无对象映射——回空列表</strong>（探针实证；仅经对象通道载入的名字有映射，程序文本直写同跳过）；</p>
 <ul>
 <li>重复名字保留首个对象映射（同 key 后到覆盖无意义）；</li>
+<li>与远程检索通道（下节）<strong>可并用</strong>：对象通道注册的「名字→对象」映射在检索回填前后保持不变，</li>
+</ul>
+<p>  候选池即使是名册的子集，<code>getMentionedItems()</code> 仍按名册回对象本体；</p>
+<ul>
 <li><code>setEnabled(boolean)</code> 覆写级联内嵌文本区（W12-T2）：<code>AstForm.setFieldEnabled</code> 对本组件真正生效。</li>
 </ul>
 <pre><code>import org.swelement.ui.AstMentions;
@@ -8564,20 +8587,45 @@ m.setEnabled(false);                        // 级联内嵌文本区</code></pre
 <p><code>setSearchListener(BiConsumer&lt;String, Consumer&lt;List&lt;String&gt;&gt;&gt;)</code>（独占槽语义）：文本变化</p>
 <p>（键入与程序 <code>setText</code> 皆触发，EDT 上回调）即以 <strong>(当前全文, 候选回填 sink)</strong> 调用——通讯录</p>
 <p>人数很多时的远程检索通道。业务侧拿全文自行提取/发起检索，完成后（<strong>任意线程、任意时机</strong>）</p>
-<p>调 <code>sink.accept(候选名单)</code> 回填候选并重算触发态。</p>
+<p>调 <code>sink.accept(候选池)</code> 回填。</p>
+<p><strong>怎么用（一句话）：监听只负责回「候选池」，<code>@</code> 之后的过滤由组件自己完成。</strong></p>
 <ul>
-<li>sink 回填等价 <code>setItems(String...)</code>（字符串模式——远程检索回名字）；null 项宽容忽略；</li>
+<li>回填后组件按光标处 <code>@</code> 之后的查询词，对候选池做与本地名单相同的「包含」过滤并开/收弹层——</li>
+</ul>
+<p>  所以监听里<strong>不要</strong>再拿含 <code>@</code> 的全文去筛名单：<code>"@陈"</code> 不是任何名字的子串，筛出来是空表，</p>
+<p>  回填空表等于清空候选，此后 <code>@</code> 再无任何反应；</p>
+<ul>
+<li>回填只替换候选池；null 项宽容忽略；对象通道（<code>setItems(List, Function)</code>）注册的名册不变，</li>
+</ul>
+<p>  候选池可以是名册的任意子集（远端某一轮只回部分人），对象提及依旧有效，<strong>此前已提及的名字也不会因当前池变小而消失</strong>（可提及名单在回填间只增不减；显式 <code>setItems</code> 时才重建）；</p>
+<ul>
 <li>sink 回填<strong>不回环</strong>再派本监听（一次输入恰一次回调）；</li>
 <li>独占槽：重复 set 替换先前监听器；<code>setSearchListener(null)</code> 清除。</li>
 </ul>
 <pre><code>import org.swelement.ui.AstMentions;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 AstMentions m = new AstMentions();
-m.setSearchListener((text, sink) -&gt; {
-    // 后台检索后任意线程回填（演示同步返回）
-    sink.accept(Arrays.asList("陈志强", "林晓芸"));
+m.setSearchListener(new BiConsumer&lt;String, Consumer&lt;List&lt;String&gt;&gt;&gt;() {
+    @Override public void accept(String text, Consumer&lt;List&lt;String&gt;&gt; sink) {
+        // 取正在键入的 @ 查询词（末尾最近的 @ 之后、无空白的片段）；未处于 @ 触发中 = 空串
+        int i = text.length() - 1;
+        while (i &gt;= 0 &amp;&amp; !Character.isWhitespace(text.charAt(i)) &amp;&amp; text.charAt(i) != '@') i--;
+        String q = i &gt;= 0 &amp;&amp; text.charAt(i) == '@' ? text.substring(i + 1) : "";
+        // 演示：按查询词从本地通讯录回「候选池」（真实场景替换为远程查询，结果经 sink 回填即可）。
+        // 空查询回全量；@ 之后的过滤由组件完成。
+        List&lt;String&gt; pool = new ArrayList&lt;String&gt;();
+        for (String name : new String[]{"陈志强", "林晓芸", "赵国栋"}) {
+            if (q.isEmpty() || name.toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT))) pool.add(name);
+        }
+        sink.accept(pool);
+    }
 });
+// 聚焦内层文本区后：键入 @ → 弹出全部候选；键入 @陈 → 过滤到「陈志强」；Enter 选中 → 文本变为 "@陈志强 "
 m.setSearchListener(null);   // 清除</code></pre>
 <h2>方法</h2>
 <table class="md-table">
@@ -8588,7 +8636,7 @@ m.setSearchListener(null);   // 清除</code></pre>
 <tr><td><code>getMentioned()</code></td><td>当前已提及<strong>名字</strong>名单</td></tr>
 <tr><td><code>getMentionedItems()</code></td><td>当前已提及<strong>对象</strong>列表（W12-T2）：对象通道下与 getMentioned() 同序逐位对应；字符串模式（setItems(String...)）无对象映射——回<strong>空列表</strong></td></tr>
 <tr><td><code>setEnabled(boolean)</code></td><td>启用 / 禁用（W12-T2 覆写级联内嵌文本区——AstForm.setFieldEnabled 真正生效）</td></tr>
-<tr><td><code>setSearchListener(BiConsumer&amp;lt;String, Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt;&amp;gt;)</code></td><td>远程检索监听（W12-T2，独占槽）：文本变化回调 (全文, sink)，sink 任意线程回填候选名单（不回环）；null 清除</td></tr>
+<tr><td><code>setSearchListener(BiConsumer&amp;lt;String, Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt;&amp;gt;)</code></td><td>远程检索监听（W12-T2，独占槽）：文本变化回调 (全文, sink)，sink 任意线程回填<strong>候选池</strong>（组件自行按 @ 查询词过滤；不回环；对象名册不变——回填候选池的子集/全量均不影响对象提及）；null 清除</td></tr>
 <tr><td><code>addMentionListener(Consumer&lt;List&lt;String&gt;&gt;)</code></td><td>注册提及变更监听（A5 真追加弱引用多播，注册序触发；null 抛 IAE——A5 前为覆盖式单槽强持、null 清除）</td></tr>
 <tr><td><code>removeMentionListener(Consumer&lt;List&lt;String&gt;&gt;)</code></td><td>注销提及变更监听（A5；null/未注册无操作）</td></tr>
 <tr><td><code>setSubmitListener(Consumer&lt;String&gt;)</code></td><td>设置提交监听（W11，独占槽——重复 set 替换、null 清除）：Enter（弹层关）/ Ctrl+Enter 提交当前全文</td></tr>
@@ -12666,7 +12714,7 @@ AstTag.Type t = tag.getType();        // → DANGER</code></pre>
 <tr><td>close</td><td>关闭标记</td><td>Runnable onClosed</td><td>void</td></tr>
 </table></div>
 <div class="page" id="page_components_textarea"><h1>TextArea 多行文本输入框</h1>
-<p>多行文本输入组件：透明滚动面板包裹 JTextArea（自动换行、按词折行），复用输入框家族的边框 / 聚焦光晕 / 占位符视觉语言。</p>
+<p>多行文本输入组件：透明滚动面板包裹 JTextArea（自动换行、按词折行），复用输入框家族的边框 / 聚焦描边 / 占位符视觉语言。</p>
 <h2>基本用法</h2>
 <p>指定占位符、显示行数与列数。</p>
 <pre><code>import org.swelement.ui.AstTextArea;
@@ -12675,7 +12723,7 @@ AstTextArea memo = new AstTextArea("请输入备注信息", 3, 20);
 memo.setText("第一行内容");
 String text = memo.getText();</code></pre>
 <h2>占位符与自动换行</h2>
-<p>无文本且未聚焦时在左上角显示占位符（顶对齐），输入内容后消失；内嵌 JTextArea 开启 <code>lineWrap</code> + <code>wrapStyleWord</code>，长文本按词折行。聚焦时边框变主题色并带 4px 外发光，hover 时背景过渡；最小高度钉在首选高度，父容器空间不足时不会被压成单行残条。</p>
+<p>无文本且未聚焦时在左上角显示占位符（顶对齐），输入内容后消失；内嵌 JTextArea 开启 <code>lineWrap</code> + <code>wrapStyleWord</code>，长文本按词折行。聚焦时边框变主题色（描边宽度不变，恒 1px——仅变色），hover 时背景过渡；最小高度钉在首选高度，父容器空间不足时不会被压成单行残条。</p>
 <pre><code>AstTextArea desc = new AstTextArea("请输入详细描述", 5, 30);
 desc.setText("设备异常描述……");
 String value = desc.getFormValue();   // 等同 getText()，含换行</code></pre>
@@ -13764,6 +13812,8 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 <p><code>setMultiple(true)</code> 开启多选：弹层树点击为<strong>翻转</strong>语义（选中⇄取消，弹层保持打开），触发框</p>
 <p>渲染已选标签（AstTag 可关闭，点 × 移除该选中）；单选行为零变化。模式切换最小破坏：</p>
 <p>单→多保留当前选中为集合唯一元素，多→单保留首个选中、其余丢弃，切换本身不触发任何回调。</p>
+<p>标签单行不换行，按触发框内容区宽度排布：<strong>放不下的尾部收成「+N」折叠标签</strong>（N = 隐藏数，</p>
+<p>不越出边框与右侧箭头；完整名单见触发框 tooltip 与弹层树），宽度足够时全部显示。</p>
 <ul>
 <li><strong>集合写读</strong>：<code>setSelectedNodes(Collection&lt;Node&gt;)</code> 按节点实例替换选中集（null / 空集合清空；</li>
 </ul>
@@ -13771,12 +13821,14 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 <ul>
 <li><strong>节点禁用</strong>：<code>Node.setDisabled(true)</code> 禁用节点——弹层点击与程序写入口均在选中写点单点收口</li>
 </ul>
-<p>  拒绝（不高亮、不入选）；<strong>既有选中不因禁用变更回退</strong>。已知边界：禁用节点行级<strong>灰墨渲染通道</strong>属 AstTree 渲染面，本波未加（行外观不变、仅选择被拦——灰墨视觉登记长尾）。</p>
+<p>  拒绝（不入选）；<strong>既有选中不因禁用变更回退</strong>。弹层树里该行<strong>静音显示</strong>（标签用占位灰、</p>
+<p>  不参与 hover 高亮、点击标签区无动作；展开钮照常可点——禁用的分支节点其子级可能可选；</p>
+<p>  键盘导航绕开：↑↓ 跳过、→ 落到首个可选子节点、← 回到最近的可选祖先），运行时切换即时刷新。</p>
 <ul>
 <li><strong>可选谓词</strong>：<code>setNodeSelectable(Predicate&lt;Node&gt;)</code>——test 返回 false 的节点不可选（与禁用</li>
 </ul>
-<p>  叠加判定，任一拒绝即不可选）；谓词/禁用变更<strong>不回退</strong>既有选中，仅新写入口被拒；</p>
-<p>  <code>getNodeSelectable()</code> 读回（未设置为 null）。</p>
+<p>  叠加判定，任一拒绝即不可选），在弹层树里同样静音显示；谓词/禁用变更<strong>不回退</strong>既有选中，</p>
+<p>  仅新写入口被拒；<code>getNodeSelectable()</code> 读回（未设置为 null）。</p>
 <ul>
 <li><strong>集合回调</strong>：<code>addNodesSelectionListener(Consumer&lt;List&lt;Node&gt;&gt;)</code>（A5 弱引用多播）——集合</li>
 </ul>
@@ -13796,7 +13848,7 @@ AstTreeSelect.Node east = new AstTreeSelect.Node("华东区");
 AstTreeSelect.Node sh = new AstTreeSelect.Node("上海");
 AstTreeSelect.Node pudong = new AstTreeSelect.Node("浦东");
 AstTreeSelect.Node xuhui = new AstTreeSelect.Node("徐汇");
-xuhui.setDisabled(true);                      // 禁用：不可选（选择被拦；灰墨渲染登记长尾）
+xuhui.setDisabled(true);                      // 禁用：不可选（弹层里静音显示、点击无动作）
 sh.addChild(pudong);
 sh.addChild(xuhui);
 east.addChild(sh);
@@ -13866,7 +13918,7 @@ String form = ts.getFormValue();               // 多选 = 各选中路径逗号
 <tr><td>label</td><td>节点显示文本（构造必填，null 抛 IAE）</td><td>String</td></tr>
 <tr><td>children</td><td>子节点列表（可后续 addChild 追加）</td><td>List&amp;lt;Node&amp;gt;</td></tr>
 <tr><td>data</td><td>自由业务载荷（组件不解释）</td><td>Object</td></tr>
-<tr><td>disabled</td><td>禁用标志（W12-T4）：setDisabled(true) 禁用节点不可选（弹层点击与程序写入口单点收口拒绝）；既有选中不因禁用变更回退；行级灰墨渲染通道属 AstTree 渲染面，登记长尾</td><td>setDisabled(boolean) / isDisabled()</td></tr>
+<tr><td>disabled</td><td>禁用标志（W12-T4）：setDisabled(true) 禁用节点不可选（弹层点击与程序写入口单点收口拒绝）；既有选中不因禁用变更回退；弹层树里该行静音显示（无 hover 高亮、点击无动作），运行时切换即时刷新</td><td>setDisabled(boolean) / isDisabled()</td></tr>
 <tr><td>addChild</td><td>追加子节点（null 抛 IAE）</td><td>void</td></tr>
 <tr><td>hasChildren</td><td>是否有子节点</td><td>boolean</td></tr>
 </table></div>

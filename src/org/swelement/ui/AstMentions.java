@@ -49,6 +49,9 @@ public class AstMentions extends AstAbstractComponent {
     private final List<String> items = new ArrayList<String>();
     /** W12-T2：对象载荨旁路存储（名字 → 对象本体；字符串模式恒为空）。 */
     private final LinkedHashMap<String, Object> itemObjects = new LinkedHashMap<String, Object>();
+    /** 可被识别为提及的名字全集（名单序，2026-11-27）：显式 setItems 时重建；sink 回填时只增不减——
+     *  候选池可以是它的子集，已提及名单始终按本集合解析（updateMentions）。 */
+    private final LinkedHashSet<String> mentionable = new LinkedHashSet<String>();
     /** 文本输入区。 */
     private final JTextArea textArea = new JTextArea(3, 24);
     /** 弹层。 */
@@ -77,6 +80,8 @@ public class AstMentions extends AstAbstractComponent {
     private final Set<String> mentioned = new LinkedHashSet<String>();
     /** W12-T2：搜索监听（独占槽语义，null = 未设）——输入变化即回调（当前全文 + 候选回填 sink）。 */
     private BiConsumer<String, Consumer<List<String>>> searchListener;
+    /** search 派发期间透传的编辑后光标（文档监听回调内同步回填的重算沿用；非派发期 = -1，见 fireSearch(int)）。 */
+    private int searchDispatchCaret = -1;
     /** W12-T2：search sink（候选名单回填口——可从任意线程调用，内部编排至 EDT；复用单实例防逐次新建）。 */
     private final Consumer<List<String>> searchSink = new Consumer<List<String>>() {
         public void accept(List<String> names) { applySearchResults(names); }
@@ -95,10 +100,18 @@ public class AstMentions extends AstAbstractComponent {
             /** 外部关闭。 */
             public void run() { closePopup(); }
         });
+        // 文档监听路径的光标位置由事件推导（见 onTextChanged(int) 说明）：AbstractDocument 后注册先通知，
+        // 这里被调用时 caret 仍是编辑前的值，不可直接读 getCaretPosition()
         textArea.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { if (!suppressDoc) onTextChanged(); }
-            @Override public void removeUpdate(DocumentEvent e) { if (!suppressDoc) onTextChanged(); }
-            @Override public void changedUpdate(DocumentEvent e) { if (!suppressDoc) onTextChanged(); }
+            @Override public void insertUpdate(DocumentEvent e) {
+                if (!suppressDoc) onTextChanged(e.getOffset() + e.getLength());   // 插入后光标 = 插入点 + 长度
+            }
+            @Override public void removeUpdate(DocumentEvent e) {
+                if (!suppressDoc) onTextChanged(e.getOffset());                   // 删除后光标 = 删除点
+            }
+            @Override public void changedUpdate(DocumentEvent e) {
+                if (!suppressDoc) onTextChanged();                                // 属性变更：光标不动
+            }
         });
         installKeyBindings();
     }
@@ -147,17 +160,21 @@ public class AstMentions extends AstAbstractComponent {
     }
 
     /**
-     * 设置候选列表。字符串模式——对象旁路映射清空。
+     * 设置候选列表。字符串模式——对象旁路映射清空；可提及名单随之重建。
+     * 先校验后落库：含 null 元素抛 IAE 时既有候选零污染。
      *
      * @param names 候选（null 元素 IAE）
      */
     public void setItems(String... names) {
-        items.clear();
+        // 先校验后落库（与对象重载同口径）：含 null 抛 IAE 时既有候选零污染
         for (String n : names) {
             if (n == null) throw new IllegalArgumentException("item must not be null");
-            items.add(n);
         }
+        items.clear();
+        for (String n : names) items.add(n);
         itemObjects.clear();
+        mentionable.clear();
+        mentionable.addAll(items);
     }
 
     /**
@@ -189,6 +206,8 @@ public class AstMentions extends AstAbstractComponent {
         items.addAll(names);
         itemObjects.clear();
         itemObjects.putAll(map);
+        mentionable.clear();
+        mentionable.addAll(names);
     }
 
     /**
@@ -226,10 +245,15 @@ public class AstMentions extends AstAbstractComponent {
      * 设置搜索监听（W12-T2，独占槽语义）：文本变化（键入与程序 {@link #setText} 皆触发，
      * EDT 上回调）即以 <b>（当前全文, 候选回填 sink）</b> 调用——通讯录人数很多时的远程
      * 检索通道（API 完整性审计 P1 对应 search 事件）：业务侧拿全文自行提取/发起检索，
-     * 完成后（任意线程、任意时机）调 {@code sink.accept(候选名单)} 回填候选并重算触发态。
+     * 完成后（任意线程、任意时机）调 {@code sink.accept(候选池)} 回填候选并重算触发态。
      * <ul>
-     *   <li>sink 回填等价 {@link #setItems(String...)}（字符串模式——远程检索回名字）；
-     *       null 项宽容忽略（远程回包不完全受信，与 setItems 直设的 IAE 严格口区分）；</li>
+     *   <li>监听只需回填<b>候选池</b>：回填后组件自行按光标处 {@code @} 之后的查询词做
+     *       contains 过滤（与本地名单同一口径）——不必（也不应）拿含 {@code @} 的全文去筛名单；</li>
+     *   <li>sink 回填只替换<b>候选池</b>（名单）；null 项宽容忽略（与 setItems 直设的 IAE 严格口区分）；
+     *       <b>对象名册不变</b>——经对象通道 {@link #setItems(List, Function)} 注册的「名字→对象」
+     *       映射在回填前后保持不变；<b>可提及名单只增不减</b>——候选池可以是它的任意子集
+     *       （远端某一轮只回部分人），{@link #getMentioned()} / {@link #getMentionedItems()} 始终按
+     *       可提及名单解析，此前已提及的名字不会因当前池变小而丢失；</li>
      *   <li>sink 回填<b>不回环</b>再派本监听（一次输入恰一次回调）；回填时若 `@` 触发态
      *       仍激活则按新名单重算过滤视图并开/收弹层；</li>
      *   <li>独占槽：重复 set 替换先前监听器；{@code setSearchListener(null)} 清除
@@ -240,13 +264,6 @@ public class AstMentions extends AstAbstractComponent {
      */
     public void setSearchListener(BiConsumer<String, Consumer<List<String>>> l) {
         searchListener = l;
-    }
-
-    /** search 派发（输入变化；EDT）：负载 = 当前全文 + 复用 sink（回填口见 {@link #setSearchListener}）。 */
-    private void fireSearch() {
-        BiConsumer<String, Consumer<List<String>>> l = searchListener;
-        if (l == null) return;
-        l.accept(textArea.getText(), searchSink);
     }
 
     /**
@@ -264,8 +281,15 @@ public class AstMentions extends AstAbstractComponent {
                 if (n != null) clean.add(n);
             }
         }
-        setItems(clean.toArray(new String[0]));
-        refreshTriggerState();
+        // 回填只替换候选池（items），不触碰对象名册（itemObjects，2026-11-27 缺陷修复）：原走
+        // setItems(String...) 会清空名册——挂了搜索监听的对象候选回填一次后「对象提及」永久失效。
+        // 候选池可以是名册的任意子集（远端某一轮只回部分人）：可提及名单（mentionable）只增不减，
+        // getMentioned()/getMentionedItems() 始终按它解析——此前已提及的名字不会因当前池变小而丢失。
+        items.clear();
+        items.addAll(clean);
+        mentionable.addAll(clean);
+        // 同步回填（文档监听回调内，caret 仍未更新）沿用触发本次编辑的光标；异步回填取当时真实 caret
+        refreshTriggerState(searchDispatchCaret >= 0 ? searchDispatchCaret : textArea.getCaretPosition());
     }
 
     /**
@@ -361,22 +385,59 @@ public class AstMentions extends AstAbstractComponent {
         } finally {
             suppressDoc = false;
         }
-        onTextChanged();   // suppress 后手动触发一次
+        onTextChanged();   // suppress 后手动触发一次（程序写入口：caret 已先行落位）
     }
 
-    /** 文本变更 → 检测 @ 触发 + search 派发（W12-T2：触发态重算与 search 派发拆分——sink 回填复用前者防回环）。 */
+    /** 文本变更 → 检测 @ 触发 + search 派发（光标取当前 caret：程序写入口 / 属性变更路径）。 */
     private void onTextChanged() {
-        refreshTriggerState();
-        fireSearch();
+        onTextChanged(textArea.getCaretPosition());
     }
 
-    /** 触发态重算（@ 检测 / 过滤视图 / 弹层开关 / 提及集合——不含 search 派发）：onTextChanged 与 sink 回填共用。 */
-    private void refreshTriggerState() {
+    /**
+     * 文本变更 → 检测 @ 触发 + search 派发，光标位置由调用方给定。
+     * <p><b>文档监听路径必须用事件推导的光标</b>（2026-11-27 用户实测缺陷修复）：
+     * {@code AbstractDocument} 按「后注册先通知」派发，本类监听器先于 Swing 的 caret
+     * 处理器被调用——此时 {@code getCaretPosition()} 仍是编辑前的值。修复前直接读它，
+     * 每次按键都用「新文本 + 上一次光标」判定触发：敲 {@code @} 不弹层、敲 {@code @张}
+     * 弹出全量（不过滤）。编辑总发生在光标处（键入/粘贴/退格/删除/选区替换），故
+     * 插入后光标 = offset + length、删除后光标 = offset。</p>
+     *
+     * @param caret 编辑后的光标位置（文档偏移）
+     */
+    private void onTextChanged(int caret) {
+        refreshTriggerState(caret);
+        fireSearch(caret);
+    }
+
+    /**
+     * search 派发期间透传的「编辑后光标」（{@link #searchDispatchCaret}）：文档监听回调内监听器
+     * 若同步调 sink，回填重算须沿用本次编辑推导出的光标（同一线程、同一次回调内 caret 仍未更新）。
+     *
+     * @param caret 触发本次派发的编辑后光标位置
+     */
+    private void fireSearch(int caret) {
+        BiConsumer<String, Consumer<List<String>>> l = searchListener;
+        if (l == null) return;
+        searchDispatchCaret = caret;
+        try {
+            l.accept(textArea.getText(), searchSink);
+        } finally {
+            searchDispatchCaret = -1;   // 异步回填（invokeLater 落地）时已复位 → 重算取当时真实 caret
+        }
+    }
+
+    /**
+     * 触发态重算（@ 检测 / 过滤视图 / 弹层开关 / 提及集合——不含 search 派发）：
+     * onTextChanged 与 sink 回填共用。
+     *
+     * @param caret 光标位置（越界按文本长度钳制）
+     */
+    private void refreshTriggerState(int caret) {
         String text = textArea.getText();
-        int caret = Math.min(textArea.getCaretPosition(), text.length());
+        caret = Math.min(caret, text.length());
         triggerStart = detectTrigger(text, caret);
         if (triggerStart >= 0) {
-            String query = text.substring(triggerStart + 1, caret).toLowerCase(Locale.ROOT);
+            String query = text.substring(triggerStart + 1, Math.max(caret, triggerStart + 1)).toLowerCase(Locale.ROOT);
             rebuildView(query);
             if (!view.isEmpty()) showPopup();
             else closePopup();
@@ -483,11 +544,11 @@ public class AstMentions extends AstAbstractComponent {
         updateMentions();
     }
 
-    /** 扫描全文更新已提及集合 + 回调。 */
+    /** 扫描全文更新已提及集合 + 回调（按「可提及名单」解析——含此前回填过、当前不在候选池里的名字）。 */
     private void updateMentions() {
         mentioned.clear();
         String text = textArea.getText();
-        for (String item : items) {
+        for (String item : mentionable) {
             if (text.contains("@" + item)) mentioned.add(item);
         }
         for (Consumer<List<String>> l : mentionListeners.snapshot()) l.accept(new ArrayList<String>(mentioned));   // A5 多播（每监听独立拷贝，防交叉篡改）
@@ -543,6 +604,133 @@ public class AstMentions extends AstAbstractComponent {
         // @ 后跟空格 → 无触发
         m.setText("@ 张三");
         assert m.triggerStart < 0 : "@ 后跟空格不应触发";
+
+        // ---- 真实键入时序（2026-11-27 用户实测缺陷修复）----
+        // AbstractDocument 按「后注册先通知」派发：本类文档监听先于 Swing 的 caret 处理器被调用，
+        // 此时文本已更新而 caret 仍停在编辑前。修复前直接读 getCaretPosition()，每次按键都用
+        // 「新文本 + 上一次光标」判定触发：敲 @ 不弹、敲 @张 弹全量（不过滤）。上面的钉全走 setText
+        //（先设光标再手动触发）测不到该路径；这里逐字符「只改文档 → 事后移 caret」复现真实时序。
+        try {
+            AstMentions mt = new AstMentions();
+            mt.setItems("张三", "李四", "王五", "赵六");
+            javax.swing.text.Document doc = mt.textArea.getDocument();
+            doc.insertString(0, "@", null);
+            mt.textArea.setCaretPosition(1);   // 键入 @
+            assert mt.triggerStart == 0 && mt.view.size() == 4 && mt.open
+                    : "键入 @ 应立即触发并弹出全部候选: triggerStart=" + mt.triggerStart
+                      + " view=" + mt.view + " open=" + mt.open;
+            doc.insertString(1, "张", null);
+            mt.textArea.setCaretPosition(2);   // 键入 张
+            assert mt.view.size() == 1 && "张三".equals(mt.view.get(0))
+                    : "键入 @张 应实时过滤到 [张三], got " + mt.view;
+            doc.insertString(2, "四", null);
+            mt.textArea.setCaretPosition(3);   // 键入 四 → 无匹配
+            assert mt.view.isEmpty() && !mt.open
+                    : "键入 @张四 无匹配应收起弹层: view=" + mt.view + " open=" + mt.open;
+            doc.remove(2, 1);
+            mt.textArea.setCaretPosition(2);   // 退格（removeUpdate 路径）
+            assert mt.view.size() == 1 && "张三".equals(mt.view.get(0)) && mt.open
+                    : "退格后应恢复过滤并重新弹出: view=" + mt.view + " open=" + mt.open;
+        } catch (javax.swing.text.BadLocationException e) {
+            throw new RuntimeException(e);
+        }
+
+        // ---- 搜索回填保留对象映射 + 子集候选池不丢提及（2026-11-27 缺陷修复，评审发现补充）----
+        // 修复前 sink 回填走 setItems(String...) 会清空「名字→对象」映射——挂了搜索监听的对象候选
+        // 回填一次后对象提及即失效（getMentionedItems() 恒空）；且已提及名单原只扫当前候选池，
+        // 远端回子集（如按 @ 查询词筛过的名单）时早前的提及会从 getMentioned()/getMentionedItems()
+        // 与回调里凭空消失（演示页回显每敲一个查询字符就闪空）。
+        // 契约：对象名册在回填前后不变；可提及名单在回填间只增不减——候选池可以是名册的任意子集，
+        // 此前已提及的名字不丢，之后回全量时对象仍按名册解析。
+        // 整个场景在 EDT 上跑：真实键入即如此，sink 同步落地、结果确定（自主线程改文本再等 EDT
+        // 回填会与 EDT 并发写同一份状态——数据竞争下的绿是碰巧）。
+        final Throwable[] rosterErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    try {
+                        AstMentions mo = new AstMentions();
+                        final List<Object> staffObjs = new ArrayList<Object>();
+                        staffObjs.add(new Object());
+                        staffObjs.add(new Object());
+                        mo.setItems(staffObjs, new java.util.function.Function<Object, String>() {
+                            public String apply(Object o) { return "名字" + staffObjs.indexOf(o); }
+                        });
+                        final int[] calls = {0};
+                        mo.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<List<String>>>() {
+                            public void accept(String text, java.util.function.Consumer<List<String>> sink) {
+                                // 第 1 轮：远端只回了一个人（名册子集）；此后回全量
+                                java.util.List<String> pool = new ArrayList<String>();
+                                pool.add("名字1");
+                                if (calls[0]++ >= 1) pool.add(0, "名字0");
+                                sink.accept(pool);
+                            }
+                        });
+                        mo.setText("@名字0 @名字1");        // search → sink 同步回填（子集）→ 重算触发态
+                        assert mo.items.size() == 1 && "名字1".equals(mo.items.get(0))
+                                : "回填名单应生效, items=" + mo.items;
+                        // 候选池为子集期间：此前已提及的「名字0」不在当前池里，也必须保留
+                        List<String> mentionedDuringSubset = mo.getMentioned();
+                        assert mentionedDuringSubset.size() == 2 && mentionedDuringSubset.contains("名字0")
+                                && mentionedDuringSubset.contains("名字1")
+                                : "候选池为子集期间此前的提及不应丢失, got " + mentionedDuringSubset;
+                        List<Object> objsDuringSubset = mo.getMentionedItems();
+                        assert objsDuringSubset.size() == 2 && objsDuringSubset.get(0) == staffObjs.get(0)
+                                && objsDuringSubset.get(1) == staffObjs.get(1)
+                                : "候选池为子集期间对象提及不应丢失, got " + objsDuringSubset;
+                        assert mo.triggerStart == 5 && mo.view.size() == 1 && "名字1".equals(mo.view.get(0))
+                                : "回填后 @ 触发态应保持: triggerStart=" + mo.triggerStart + " view=" + mo.view;
+                        mo.selectActive();                 // 选中末尾的 @名字1 → 此后回填回到全量名单
+                        assert mo.items.size() == 2 : "选中后回填应回到全量名单, items=" + mo.items;
+                        assert mo.getMentioned().size() == 2 : "选中后两人均应在已提及名单, got " + mo.getMentioned();
+                        List<Object> mentionedObjs = mo.getMentionedItems();
+                        assert mentionedObjs.size() == 2 && mentionedObjs.get(0) == staffObjs.get(0)
+                                && mentionedObjs.get(1) == staffObjs.get(1)
+                                : "候选池经历子集回填后对象提及应仍按名册回对象本体, got " + mentionedObjs;
+                    } catch (Throwable t) {
+                        rosterErr[0] = t;
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            rosterErr[0] = t;
+        }
+        if (rosterErr[0] != null) throw new RuntimeException(rosterErr[0]);
+
+        // ---- 搜索监听同步回填 × 真实键入时序（2026-11-27 缺陷修复）----
+        // search 监听在文档监听回调内被调用：其间 sink 若同步回填（EDT 上直接落地）会再算一次
+        // 触发态——若那一次仍读 getCaretPosition()，此刻 caret 还是编辑前的值，刚打开的弹层会被
+        // 立即关掉（键入 @ 无反应）。契约：同步回填的重算沿用触发本次编辑的光标，弹层保持打开。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    AstMentions ms = new AstMentions();
+                    ms.setItems("张三", "李四", "王五", "赵六");
+                    ms.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<List<String>>>() {
+                        public void accept(String text, java.util.function.Consumer<List<String>> sink) {
+                            sink.accept(java.util.Arrays.asList("张三", "李四", "王五", "赵六"));   // 同步回填
+                        }
+                    });
+                    try {
+                        javax.swing.text.Document doc = ms.textArea.getDocument();
+                        doc.insertString(0, "@", null);          // EDT：文档监听 → search 监听 → sink 同步回填
+                        ms.textArea.setCaretPosition(1);
+                        assert ms.triggerStart == 0 && ms.open && ms.view.size() == 4
+                                : "同步回填后键入 @ 的弹层应保持打开: triggerStart=" + ms.triggerStart
+                                  + " view=" + ms.view + " open=" + ms.open;
+                        doc.insertString(1, "李", null);
+                        ms.textArea.setCaretPosition(2);
+                        assert ms.triggerStart == 0 && ms.open && ms.view.size() == 1 && "李四".equals(ms.view.get(0))
+                                : "同步回填后键入 @李 应过滤到 [李四] 且弹层保持打开: triggerStart=" + ms.triggerStart
+                                  + " view=" + ms.view + " open=" + ms.open;
+                    } catch (javax.swing.text.BadLocationException e) {
+                        throw new RuntimeException(e);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
 
         // ---- A5：特例钉——伪 add 修复为真追加（无 legacy 双轨，旧名即新语义）----
         AstMentions ma5 = new AstMentions();
@@ -737,6 +925,16 @@ public class AstMentions extends AstAbstractComponent {
             assert searchGot.size() == 1 : "T2 sink 回填不应回环再派 search, got " + searchGot;
             // null 项宽容忽略（远程回包不完全受信）——回填后按新名单过滤
             sinks.get(0).accept(java.util.Arrays.asList("赵六", null));
+            // 先等 EDT 把本次回填整个跑完、再改文本：此前紧接着 setText，主线程改文档/重算视图与 EDT 上
+            // 的回填写同一份文档和候选表并发——是本自检长期间歇性 ConcurrentModificationException / NPE
+            // 噪音的来源（2026-11-27 定位消除）。用 invokeAndWait 空任务作 FIFO 屏障：EDT 队列先进先出，
+            // 它必排在回填任务之后执行，返回时回填已整体落地（条件轮询则在候选表写完、触发态重算完成
+            // 之前就可能返回，仍留竞争窗口）。
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() { /* FIFO 屏障 */ } });
+            } catch (Exception e) {
+                throw new RuntimeException("T2 sink 回填屏障等待失败", e);
+            }
             ms.setText("呼叫 @赵");
             AwaitUtil.edtAwait(() -> ms.view.size() == 1 && "赵六".equals(ms.view.get(0)),
                     3000, "T2 sink null 项应忽略且名单已替换");

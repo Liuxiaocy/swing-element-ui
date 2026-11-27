@@ -876,7 +876,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /**
      * 触发框（评审中-9）：AstSelect 同款输入框外观——fillBlank 底 + borderBase 1px 边框
-     * （open 时焦点语言 2px 描边）+ 右侧矢量 caret 图标 + 占位符 textPlaceholder 色。
+     * （open 时描边变 borderInk，恒 1px）+ 右侧矢量 caret 图标 + 占位符 textPlaceholder 色。
      * 替代旧 AstButton 按钮外观与文本 "▾"（同表单与 AstSelect 风格断裂、Dropdown 已改
      * 矢量 caret 而本组件漏改）。
      */
@@ -910,7 +910,7 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
             boolean highlighted = open;
-            // AstSelect 同款边框语言：默认 controlBorder（Wave3 ⑥ N1 派生墨）、展开 borderInk（焦点/展开 2px）、禁用 borderLight
+            // AstSelect 同款边框语言：默认 controlBorder（Wave3 ⑥ N1 派生墨）、展开 borderInk（焦点/展开，恒 1px 仅变色）、禁用 borderLight
             Color border = isEnabled() ? (highlighted ? borderInk() : theme().getControlBorder())
                                        : theme().getBorderLight();
             if (invalid) border = invalidInk();
@@ -920,7 +920,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
             g2.fill(shape);
             g2.setColor(border);
-            g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
+            // 高亮只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现展开时切 2px，
+            // 展开/聚焦瞬间边框变粗。高亮态仅靠描边色（controlBorder→borderInk）表达。
+            g2.setStroke(new BasicStroke(1f));
             g2.draw(shape);
             // 文本：占位符 textPlaceholder（提示文字豁免对比度断言，AstInput 同口径）；
             // 已选路径 textRegular（AstSelect 单选显示同语言）；
@@ -1438,6 +1440,29 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     protected void selfCheck() {
+        // ---- 高亮只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前展开态描边切到 2px（输入家族同族缺陷）。契约：展开态左缘中点处恰 1 列边框墨、
+        // 第 2 列即底色（宽度与收起态相同，仅颜色 controlBorder→borderInk）。
+        {
+            java.util.List<Option> copts = new java.util.ArrayList<Option>();
+            copts.add(new Option("甲"));
+            AstCascader hc = new AstCascader(copts, 1);
+            hc.setSize(hc.getPreferredSize());
+            hc.doLayout();   // 边框由内层触发器子组件绘制——离屏整绘前须布局出子组件 bounds
+            hc.open = true;
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                    hc.getWidth(), hc.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = img.createGraphics();
+            try { hc.paint(g2); } finally { g2.dispose(); }
+            hc.open = false;
+            int y = hc.getHeight() / 2;
+            int edge = img.getRGB(0, y), inner = img.getRGB(1, y), inner2 = img.getRGB(2, y);
+            assert (edge & 0xFFFFFF) != theme().getFillBlank().getRGB()
+                    : "展开态左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+            assert inner == theme().getFillBlank().getRGB() && inner2 == inner
+                    : "展开描边应保持 1px（第 2 列起应为底色）, got " + Integer.toHexString(inner)
+                      + " / " + Integer.toHexString(inner2);
+        }
         // S-12 行高统一：级联选项行 = 32（原 42），与 Select 选项同档；文字居中公式不变
         assert ROW_H == 32 : "级联选项行高应为 32, got " + ROW_H;
         // Constructor null guards
