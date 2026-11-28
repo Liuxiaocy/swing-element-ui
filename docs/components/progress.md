@@ -80,3 +80,9 @@ bar.setColorStops(stops);                     // 渐变优先级最高（stops >
 bar.setColorStops(null);                      // 逐级 null 清除回落
 bar.setColor(null);
 bar.setFormat(null);
+
+## 颜色（2026-11-28 提亮裁定）
+
+填充条 = **primary 原色**，轨道 = `getProgressTrack()`（light #EBEEF5 / dark #414243 浅灰底槽）；
+fill-vs-track 契约 ≥2:1（「进度填充对轨道」豁免，guidelines §1.5）。极端自定义主题（原色对轨道
+<2:1）自动派生兜底。`colorStops`/`barColor` 显式覆盖仍优先生效。

@@ -1702,10 +1702,12 @@ public final class PrintUtil {
                     bg = theme.getFillBlank();
                     fg = ElementTheme.ensureContrast(theme.getTextSecondary(), theme.getFillBlank(), 4.5f);
                 } else if (type == PRIMARY) {
-                    bg = ElementTheme.ensureContrast(theme.getPrimary(), Color.WHITE, 4.5f);
+                    // 2026-11-28 提亮裁定（评审 Important-4：本处为全库最后一处白字压暗派生）：
+                    // primary 原色 + 白字（实心填充白字豁免），hover 提亮 0.2 / 按下压暗 0.78（AstButton 同口径）
+                    bg = theme.getPrimary();
                     fg = Color.WHITE;
                     if (m.isPressed()) bg = ElementTheme.darken(bg, 0.78f);
-                    else if (m.isRollover()) bg = ElementTheme.darken(bg, 0.88f);
+                    else if (m.isRollover()) bg = ElementTheme.lighten(bg, 0.2f);
                 } else {
                     bg = theme.getFillBlank();
                     if (m.isPressed()) bg = theme.isDark()

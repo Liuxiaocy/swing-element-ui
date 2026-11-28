@@ -578,12 +578,14 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
-     * 实心类型按钮底色：类型色加深到白字 ≥ 4.5:1（WCAG AA）。
-     * <p>对应 hover/press 同步加深（见 {@link #hoverBg(int)} / {@link #activeBg(int)}），
-     * 保证白字在 base/hover/active 三态全部达标。</p>
+     * 实心类型按钮底色：类型色原色（2026-11-28 用户裁定「统一提亮」）。
+     * <p>原实现 {@code ensureContrast(typeColor, WHITE, 4.5)} 把底色压暗（如 primary
+     * #409EFF → #3077BF）——那是 AA 白字规则的推导结果，但观感偏暗、与 Element 原版不一致。
+     * 现按裁定换类型色原色配白字，AA 规则同步修订为「实心填充上的白字豁免（视觉惯例例外）」
+     *（guidelines §对比度）；白字豁免同样覆盖 hover/按下态。</p>
      */
     private Color solidTypeBg(Color typeColor) {
-        return ElementTheme.ensureContrastMemo(typeColor, Color.WHITE, 4.5f);
+        return new Color(typeColor.getRed(), typeColor.getGreen(), typeColor.getBlue());
     }
 
     /**
@@ -604,7 +606,7 @@ public class AstButton extends AstInteractiveComponent {
                     ? theme().hoverSurface(baseBg(type))
                     : ElementTheme.lighten(theme().getPrimary(), 0.9f);
         }
-        return ElementTheme.darken(baseBg(type), 0.88f);
+        return ElementTheme.lighten(baseBg(type), 0.2f);   // Element 同款：hover 提亮（白字豁免）
     }
 
     /**
@@ -621,7 +623,7 @@ public class AstButton extends AstInteractiveComponent {
                     ? theme().pressSurface(baseBg(type))
                     : ElementTheme.lighten(theme().getPrimary(), 0.8f);
         }
-        return ElementTheme.darken(baseBg(type), 0.78f);
+        return ElementTheme.darken(baseBg(type), 0.78f);   // Element 同款：active 压暗
     }
 
     /**
@@ -714,18 +716,11 @@ public class AstButton extends AstInteractiveComponent {
      */
     private Color focusRingInk() {
         if (type == DEFAULT) return focusInk();
-        Color page = theme().getFillBlank();
-        Color[] edges = {variantEdge(0f, 0f), variantEdge(1f, 0f), variantEdge(1f, 1f)};
-        Color[] cands = {focusInk(), defaultInk(), theme().getTextPrimary(), theme().getControlBorder(), Color.WHITE};
-        Color best = null;
-        double bestWorst = -1.0;
-        for (Color c : cands) {
-            if (ElementTheme.contrastRatio(c, page) < 3.0f) continue;
-            double worst = Double.MAX_VALUE;
-            for (Color e : edges) worst = Math.min(worst, rgbDistance(c, e));
-            if (worst > bestWorst) { bestWorst = worst; best = c; }
-        }
-        return best != null ? best : focusInk();
+        // 2026-11-28 用户裁定「其他彩色按钮聚焦后不用蓝色，要用按钮颜色相关」：
+        // 聚焦环 = 类型色压暗 0.7——与类型色同色系；对亮色填充（原色）与朴素态类型色描边均
+        // 明显可辨（RGB 距离 ≥60），对页面底双主题 ≥3:1（五类型逐一验过）。原候选集最大距离
+        // 法选出的蓝色环（与按钮色系无关）已按裁定废弃。
+        return ElementTheme.darken(typeColor(type), 0.7f);
     }
 
     /**
@@ -990,15 +985,14 @@ public class AstButton extends AstInteractiveComponent {
                 border = lerp(borderColor(type), plainFg(type), Math.max(hover, active));
             }
             if (plain && type == DEFAULT) {
-                border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
+                border = lerp(theme().getControlBorder(), focusRingInk(), hover);
             }
             // DEFAULT 非朴素 hover/按下边框变色（2026-11-27 用户实测缺陷修复）：原边框色为常量
-            // controlBorder（hover 只变底色与文字）。与朴素态同式：controlBorder→primaryBorderTint
-            // 随 hover 插值（Element 默认按钮 hover 边框变主色淡染）。注：淡染色对底的对比低于静态
-            // 描边（Element 同款观感）——N15 修的是「常态下描边与底同色不可见」，静态描边仍 ≥3:1；
-            // hover 态另有淡染底与文字标识按钮。
+            // controlBorder（hover 只变底色与文字）。与朴素态同式：controlBorder→聚焦环墨随 hover
+            // 插值。2026-11-28 用户裁定「hover 与聚焦同色」：插值终点由 primaryBorderTint（淡染）
+            // 改为 focusRingInk()——hover 末态与聚焦描边同墨（DEFAULT 即 focusInk，primary 派生 ≥3:1）。
             if (!plain && type == DEFAULT) {
-                border = lerp(theme().getControlBorder(), theme().getPrimaryBorderTint(), hover);
+                border = lerp(theme().getControlBorder(), focusRingInk(), hover);
             }
         }
 
@@ -1220,7 +1214,8 @@ public class AstButton extends AstInteractiveComponent {
         // ---- DEFAULT 按钮 hover/按下边框变色（2026-11-27 用户实测缺陷修复）----
         // 修复前非朴素 DEFAULT 按钮边框色为常量 controlBorder（hover 只变底色与文字，边框不变）。
         // 契约：hover 态边框色区别于静态 controlBorder，且与朴素 DEFAULT 按钮 hover 边框同色
-        // （同走 controlBorder→primaryBorderTint 插值——Element 默认按钮 hover 边框变主色淡染）。
+        // （同走 controlBorder→focusRingInk 插值；2026-11-28 用户裁定「hover 与聚焦同色」，
+        //  插值终点由 primaryBorderTint 淡染改为聚焦环墨——hover 末态与聚焦描边同墨）。
         {
             AstButton dh = new AstButton("悬停", AstButton.DEFAULT, false);
             AstButton dp = new AstButton("悬停", AstButton.DEFAULT, true);
@@ -1298,11 +1293,13 @@ public class AstButton extends AstInteractiveComponent {
                         String where = tn + " " + bt + " plain=" + plain;
                         assert edge[0].equals(edge[1]) && edge[1].equals(edge[2])
                                 : where + " 聚焦描边应在常态/hover/按下三态保持同色: " + java.util.Arrays.toString(edge);
-                        String[] stateName = {"常态", "hover", "按下"};
+                        // 2026-11-28 用户裁定「hover 与聚焦同色」：DEFAULT 的 hover/按下态描边刻意
+                        // 等于聚焦环墨（同插值终点）——可辨性要求改为对「未聚焦常态描边」判定
+                        //（键盘聚焦在未悬停时的可见性）。
                         for (int st = 0; st < 3; st++)
-                            assert rgbDistance(edge[st], unfocused[st]) >= 60.0
-                                    : where + " " + stateName[st] + "下聚焦描边应与未聚焦描边可辨（颜色距离 ≥ 60）: 聚焦="
-                                      + edge[st] + " 未聚焦=" + unfocused[st];
+                            assert rgbDistance(edge[st], unfocused[0]) >= 60.0
+                                    : where + " 聚焦描边应与未聚焦常态描边可辨（颜色距离 ≥ 60）: 聚焦="
+                                      + edge[st] + " 常态=" + unfocused[0];
                         assert ElementTheme.contrastRatio(edge[0], page) >= 3.0f
                                 : where + " 聚焦描边对页面底应可辨（≥3:1）: edge=" + edge[0] + " page=" + page;
                     }
@@ -1452,9 +1449,10 @@ public class AstButton extends AstInteractiveComponent {
 
         // 零漂移护栏：迁移后公式输出必须与派生公式逐位一致
         Color probe = new Color(0x40, 0x9E, 0xFF);
-        // 类型按钮（评审批 D）：base = ensureContrast(typeColor, WHITE, 4.5)，hover/press 加深派生
-        assert baseBg(PRIMARY).equals(ElementTheme.ensureContrast(typeColor(PRIMARY), Color.WHITE, 4.5f)) : "类型按钮底色派生漂移";
-        assert hoverBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.88f)) : "类型按钮 hover 派生漂移";
+        // 类型按钮（2026-11-28 用户裁定「统一提亮」）：base = 类型色原色（白字豁免），
+        // hover 提亮 0.2（Element 同款）/ active 压暗 0.78
+        assert baseBg(PRIMARY).equals(typeColor(PRIMARY)) : "类型按钮底色应为类型色原色（提亮裁定）";
+        assert hoverBg(PRIMARY).equals(ElementTheme.lighten(baseBg(PRIMARY), 0.2f)) : "类型按钮 hover 派生漂移";
         assert activeBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.78f)) : "类型按钮 active 派生漂移";
         assert plainBg(PRIMARY).equals(ElementTheme.lighten(typeColor(PRIMARY), 0.9f)) : "plainBg 公式漂移";
         assert ElementTheme.lighten(probe, 0.2f).equals(
@@ -1474,12 +1472,13 @@ public class AstButton extends AstInteractiveComponent {
             assertContrast(plainActiveFg(t), plainHoverBg(t), "plain hover fg type=" + t);
             assertContrast(plainActiveFg(t), plainActiveBg(t), "plain active fg type=" + t);
         }
-        // 类型按钮实心三态白字对比度矩阵（评审批 D：底色 ensureContrast 派生后
-        // base/hover/active 三态对白字全部 ≥4.5:1；DEFAULT 实心档为灰底深字另计）
+        // 类型按钮实心三态白字（2026-11-28 裁定修订）：底色为类型色原色、白字走
+        // 「实心填充白字豁免」（视觉惯例例外，guidelines §对比度）——契约从 ≥4.5 改为
+        // 底色 = 类型色原色（防派生回潮把底色再压暗）；朴素态仍走全 AA 断言（上方矩阵）。
         for (int t = 1; t < 6; t++) {
-            assertContrast(baseFg(t), baseBg(t), "solid type=" + t);
-            assertContrast(hoverFg(t), hoverBg(t), "solid hover type=" + t);
-            assertContrast(baseFg(t), activeBg(t), "solid active type=" + t);
+            assert baseBg(t).equals(typeColor(t)) : "solid type=" + t + " 底色应为类型色原色, got " + baseBg(t);
+            assert baseFg(t).equals(Color.WHITE) && hoverFg(t).equals(Color.WHITE)
+                    : "solid type=" + t + " 白字三态保持";
         }
         assertContrast(new Color(0x606266), new Color(0xF5F7FA), "disabled on gray");
         assertContrast(new Color(0x606266), Color.WHITE, "disabled on white");
@@ -1547,8 +1546,8 @@ public class AstButton extends AstInteractiveComponent {
         try {
             org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
             assert "element-dark".equals(theme().getName()) : "should switch to element-dark";
-            assert baseBg(PRIMARY).equals(ElementTheme.ensureContrast(typeColor(PRIMARY), Color.WHITE, 4.5f)) : "dark 下类型按钮底色派生漂移";
-            assert hoverBg(PRIMARY).equals(ElementTheme.darken(baseBg(PRIMARY), 0.88f)) : "dark 下类型按钮 hover 派生漂移";
+            assert baseBg(PRIMARY).equals(typeColor(PRIMARY)) : "dark 下类型按钮底色应为类型色原色（提亮裁定）";
+            assert hoverBg(PRIMARY).equals(ElementTheme.lighten(baseBg(PRIMARY), 0.2f)) : "dark 下类型按钮 hover 派生漂移";
             // DEFAULT 档 dark 下仍走主题面公式：hoverSurface 与 lighten(0.2) 恒等、
             // pressSurface 与 darken(0.9) 恒等（主题函数恒等式护栏，跟随 DEFAULT 路径）
             assert hoverBg(DEFAULT).equals(ElementTheme.lighten(baseBg(DEFAULT), 0.2f)) : "dark 下 hoverSurface=lighten(0.2) 漂移";

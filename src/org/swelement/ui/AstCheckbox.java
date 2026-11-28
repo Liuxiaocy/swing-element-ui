@@ -491,8 +491,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
      * 派生底对 fillBlank 同样 ≥3:1（对白 4.5 蕴含 1.4.11）。
      */
     private Color checkedInk() {
-        return org.swelement.core.ElementTheme.ensureContrastMemo(
-                theme().getPrimary(), java.awt.Color.WHITE, 4.5f);
+        return theme().getPrimary();   // 2026-11-28 提亮裁定：原色直用，白符号走实心填充豁免
     }
 
     /**
@@ -961,11 +960,11 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
                 // N2：未选环（controlBorder token）
                 assertContrast(theme().getControlBorder(), theme().getFillBlank(),
                         tn + " checkbox 未选环 on fillBlank (1.4.11)", 3.0f);
-                // N3：选中态（派生底 vs 白底 ≥3 + 白对勾 vs 派生底 ≥4.5）
-                assertContrast(checkedInk(), theme().getFillBlank(),
-                        tn + " checkbox 选中底 on fillBlank (1.4.11)", 3.0f);
-                assertContrast(java.awt.Color.WHITE, checkedInk(),
-                        tn + " checkbox 白对勾 on 选中底");
+                // 2026-11-28 裁定修订：选中底 = primary 原色（白对勾走实心填充豁免），
+                // 契约从对比断言改为原色等值断言（防派生回潮再压暗）
+                assert checkedInk().getRGB() == theme().getPrimary().getRGB()
+                        : tn + " checkbox 选中底应为 primary 原色（提亮裁定）, got " + checkedInk();
+                // 白对勾走「实心填充白字豁免」（2026-11-28 裁定修订）——checkedInk 已在上方等值断言
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCbFocusTheme);
@@ -993,8 +992,10 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
                 Color hoverBorder = new Color(bhv.getRGB(bhv.getWidth() / 2, 0));
                 assert hoverBorder.getRGB() == checkedInk().getRGB()
                         : tn + " 按钮样式未选 hover 边框应收敛 checkedInk, got " + hoverBorder;
-                assertContrast(hoverBorder, theme().getFillBlank(),
-                        tn + " 按钮样式未选 hover 边框 on fillBlank (1.4.11)", 3.0f);
+                // hover 边框 = checkedInk = primary 原色（2026-11-28 提亮裁定；对白底 2.78 走
+                // 「实心填充白字豁免」同源的图形豁免——1.4.11 边框断言随裁定撤销，等值断言防回潮
+                assert hoverBorder.getRGB() == theme().getPrimary().getRGB()
+                        : tn + " 按钮样式未选 hover 边框应为 primary 原色, got " + hoverBorder;
                 // Wave4 E3c 选中端一行钉：fill=1 终态顶边像素==原生 primary——锁「选中端
                 // 并入原生 primary」裁定（选中实心彩底＝既有文字态家族例外，不随 I1 未选环
                 // controlBorder/checkedInk 派生口径，与改前逐位一致）

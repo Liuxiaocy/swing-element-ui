@@ -7,6 +7,7 @@ import org.swelement.core.PopupPositioner;
 import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
@@ -319,14 +320,22 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }
         });
         MouseAdapter m = new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { hovering = true;  anim.goTo("hover", 1f); updateClear(); }
-            public void mouseExited(MouseEvent e)  { hovering = false; anim.goTo("hover", 0f); updateClear(); }
+            public void mouseEntered(MouseEvent e) { setHovering(true); }
+            public void mouseExited(MouseEvent e)  { setHovering(false); }
             public void mousePressed(MouseEvent e) { field.requestFocusInWindow(); }   // A1：点击装饰区即进入输入
         };
         hoverKeeper = m;
         field.addMouseListener(m);   // field 铺满面板，鼠标事件落在 field 上
         addMouseListener(m);
-        east.addMouseListener(m);    // 鼠标从 field 移入 east（清空按钮区）时保持 hovering，× 不淡出
+        east.addMouseListener(m);
+        // 叶子悬停接力（HoverRelay）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给祖先——
+        // 清空钮 / 眼睛钮 / 前后缀图标 / 插槽组件各自是独立叶子，光标移到它们上时上面的三处监听
+        // 一片 EXITED 都收不到后续 ENTERED，hovering 被 field 的 EXITED 清掉：未聚焦时清空钮在
+        // 光标底下淡出失效（2026-11-28 用户实测）。接力把任意子孙叶子的悬停进出交回本组件。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { setHovering(true); }
+            @Override public void descendantExited()  { setHovering(false); }
+        });
 
         // 最大长度过滤器（始终安装，运行时读取 maxLength 字段；0 表示不限制）
         installMaxLengthFilter();
@@ -957,6 +966,13 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         clearBtn.setInteractive(isEnabled() && anim.getProgress("clear") > 0.5f);
     }
 
+    /** 悬停进出单一出口（自有监听与叶子接力 HoverRelay 共用）：驱动 hover 描边动画并刷新清空钮显隐。 */
+    private void setHovering(boolean h) {
+        hovering = h;
+        anim.goTo("hover", h ? 1f : 0f);
+        updateClear();
+    }
+
     /**
      * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
      * <p>1px 描边（宽度与未聚焦态相同）即焦点状态的图形载体；
@@ -1262,6 +1278,61 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                           + " bg=" + Integer.toHexString(bg.getRGB());
             }
             fi.anim.setProgress("focus", 0f);
+        }
+
+        // ---- 叶子悬停接力：清空钮移入即消失（2026-11-28 用户实测缺陷修复）----
+        // JDK 8 轻量派发器把 MOUSE_EXITED 只发给上一个叶子、MOUSE_ENTERED 只发给新叶子，祖先不收
+        // （Container.retargetMouseEnterExit）：光标自 field 移到 clearBtn 时 field 收 EXITED
+        //（hovering=false → 清空钮淡出并失效），clearBtn 收 ENTERED 但无人向输入框转交——未聚焦时
+        // 按钮在光标底下消失。契约：按真实派发语义（仅旧叶子 EXITED + 新叶子 ENTERED，祖先零事件）
+        // 光标移到清空钮/眼睛钮/后缀图标/插槽组件上，hovering 保持、清空钮保持可见可交互；
+        // 真正离开整只输入框（清空钮 EXITED 且无后继 ENTERED）才淡出。
+        {
+            final AstInput hr = new AstInput("接力");
+            hr.setText("abc");
+            final AstInput hpw = new AstInput("密码", AstInput.PASSWORD);
+            hpw.setText("x");
+            final AstInput hsf = new AstInput("图标");
+            hsf.setText("x");
+            hsf.setSuffixIcon(AstIcon.SETTING);
+            final JButton slot = new JButton("插槽");
+            final AstInput hsc = new AstInput("插槽");
+            hsc.setText("x");
+            hsc.setSuffixComponent(slot);
+            final Throwable[] relayErr = {null};
+            Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性（HoverFadeBehavior 自检同法）
+            try {
+                SwingUtilities.invokeAndWait(() -> {
+                    for (AstInput t : new AstInput[]{hr, hpw, hsf, hsc}) { t.setSize(260, 32); t.doLayout(); t.east.doLayout(); }
+                    long now = System.currentTimeMillis();
+                    hr.field.dispatchEvent(new java.awt.event.MouseEvent(hr.field, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 10, 10, 0, false));
+                    assert hr.hovering && hr.clearBtn.isInteractive() : "悬停 field 后清空钮应可见可交互";
+                    // 真实派发：旧叶子（field）收 EXITED、新叶子（清空钮）收 ENTERED，输入框自身零事件
+                    hr.field.dispatchEvent(new java.awt.event.MouseEvent(hr.field, java.awt.event.MouseEvent.MOUSE_EXITED, now, 0, 10, 10, 0, false));
+                    hr.clearBtn.dispatchEvent(new java.awt.event.MouseEvent(hr.clearBtn, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hr.hovering : "光标移到清空钮上应保持悬停";
+                    assert hr.clearBtn.isInteractive() && hr.clearBtn.contains(1, 1)
+                            && hr.anim.getProgress("clear") > 0.99f
+                            : "光标移到清空钮上按钮应保持可见可交互, alpha=" + hr.anim.getProgress("clear");
+                    // 真正离开：清空钮收 EXITED 且无后继 ENTERED
+                    hr.clearBtn.dispatchEvent(new java.awt.event.MouseEvent(hr.clearBtn, java.awt.event.MouseEvent.MOUSE_EXITED, now, 0, 1, 1, 0, false));
+                    assert !hr.hovering && !hr.clearBtn.isInteractive() : "离开整只输入框后清空钮应淡出";
+                    // 同族叶子：眼睛钮 / 后缀图标 / 用户插槽组件
+                    hpw.eyeBtn.dispatchEvent(new java.awt.event.MouseEvent(hpw.eyeBtn, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hpw.hovering : "光标在眼睛钮上应保持悬停";
+                    java.awt.Component icon = hsf.east.getComponentCount() > 1 ? hsf.east.getComponent(0) : null;
+                    for (java.awt.Component c : hsf.east.getComponents()) if (c instanceof AstIcon) icon = c;
+                    assert icon != null : "后缀图标应是 east 的子组件";
+                    hsf.dispatchEvent(new java.awt.event.MouseEvent(hsf, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    hsf.dispatchEvent(new java.awt.event.MouseEvent(hsf, java.awt.event.MouseEvent.MOUSE_EXITED, now, 0, 1, 1, 0, false));
+                    icon.dispatchEvent(new java.awt.event.MouseEvent(icon, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hsf.hovering : "光标在后缀图标上应保持悬停";
+                    slot.dispatchEvent(new java.awt.event.MouseEvent(slot, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hsc.hovering : "光标在插槽组件上应保持悬停";
+                });
+            } catch (Throwable t) { relayErr[0] = t; }
+            finally { Animator.setAnimationsEnabled(true); }
+            if (relayErr[0] != null) throw new RuntimeException(relayErr[0]);
         }
 
         // 密码模式：默认掩码，眼睛切换明文/掩码

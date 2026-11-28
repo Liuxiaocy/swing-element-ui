@@ -554,7 +554,9 @@ public class AstCalendar extends AstInteractiveComponent {
                 // 原 info 灰 2px 边框与全库「选中=primary 系」语言冲突）
                 bg = endpointBg();
                 fg = Color.WHITE;
-                assertContrast(fg, bg, "AstCalendar selected day");
+                // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）——等值断言防派生回潮
+                assert bg.getRGB() == theme().getPrimary().getRGB()
+                        : "AstCalendar 选中日底应为 primary 原色, got " + bg;
             } else if (isHover) { bg = theme().getFillBase(); fg = theme().getTextPrimary(); }
             else if (!inMonth) { fg = theme().getTextPlaceholder(); }
             else { fg = theme().getTextPrimary(); }
@@ -737,7 +739,8 @@ public class AstCalendar extends AstInteractiveComponent {
      * （与 {@link AstDatePicker#endpointBg} 同式同语言——「选中=primary 实心系」；
      * 原选中日为 info 灰 2px 边框，与全库「选中=primary 系」语言冲突且比今日格更不起眼）。
      */
-    Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    /** 端点底色：primary 原色（2026-11-28 提亮裁定；白字走实心填充豁免）。 */
+    Color endpointBg() { return theme().getPrimary(); }
 
     /** 今日格文字墨（S-13 统一）：今日改 primary 描边圆框（非文字图形豁免），
      * 数字用 primary 派生到对面板底 fillBlank ≥ 4.5:1（与 {@link AstDatePicker#todayInk} 同式；
@@ -948,7 +951,7 @@ public class AstCalendar extends AstInteractiveComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(todayInk(), theme().getFillBlank(), tn + " AstCalendar 今日格文字 on fillBlank");
-                assertContrast(Color.WHITE, endpointBg(), tn + " AstCalendar 选中日白字 on endpointBg");
+                // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）；endpointBg 等值断言见绘制处
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCalTheme);

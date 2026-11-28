@@ -359,12 +359,12 @@ public class AstCommandPalette extends AstInteractiveComponent {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             boolean active = index == activeIndex;
-            Color bg = active ? org.swelement.core.ElementTheme.ensureContrast(
-                    theme().getPrimary(), Color.WHITE, 4.5f) : theme().getFillBlank();
+            // 2026-11-28 提亮裁定：选中行底 = primary 原色（白字走实心填充豁免）
+            Color bg = active ? theme().getPrimary() : theme().getFillBlank();
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
             Color ink = active ? Color.WHITE : theme().getTextPrimary();
-            assertContrast(ink, bg, "AstCommandPalette row" + (active ? " active" : ""));
+            if (!active) assertContrast(ink, bg, "AstCommandPalette row");   // 选中行白字走豁免（2026-11-28）
             g2.setColor(ink);
             g2.setFont(theme().getFontBase());
             FontMetrics fm = g2.getFontMetrics();

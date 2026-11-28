@@ -950,7 +950,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     }
                     g2.setColor(pillBg);
                     g2.fillRoundRect(x, pillY, pw, pillH, pillH, pillH);
-                    assertContrast(Color.WHITE, pillBg, "AstCascader multiple tag text");
+                    // 白字豁免（2026-11-28 裁定修订）：等值断言
+                    assert pillBg.getRGB() == theme().getPrimary().getRGB()
+                            : "AstCascader pill 底应为主色原色, got " + pillBg;
                     g2.setColor(Color.WHITE);
                     g2.drawString(lb, x + TAG_PAD_X, baseY);
                     x += pw + TAG_GAP;
@@ -1285,15 +1287,27 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             // 行底 = 主题 fillBlank（light #FFFFFF 零变化；dark 下不再白底浅字）
             Color bg = theme().getFillBlank();
             Color textColor = theme().getTextPrimary();
+            boolean rowCheckable = multiple && (checkStrictly || !option.hasChildren());
+            boolean leafChecked = rowCheckable && checkedLeaves.contains(option);
             if (option.disabled) {
                 // W12-T3 禁用行：不可选不高亮——无 hover 淡染、无选中底，文字走禁用墨
                 //（AstSelect.OptionRow 同语言：light 历史值 #C0C4CC 零变化 / dark 派生 ≥4.5；
                 //  禁用态豁免对比度断言，兄弟组件同口径）
                 textColor = disabledInk();
+            } else if (leafChecked) {
+                // 多选已勾选行（2026-11-28 排查发现）：原走 selected 分支画实心 selectedBg 底——
+                // 勾选框底色同为 selectedBg，勾选框在行底上不可见（只剩一枚白勾悬着）。改主色淡染底
+                //（与 hover 同款 α18 合成）+ textPrimary 文字 + selectedBg 勾选框，勾选状态由框承载。
+                Color p = theme().getPrimary();
+                bg = org.swelement.core.ElementTheme.composite(
+                        new Color(p.getRed(), p.getGreen(), p.getBlue(), 18), theme().getFillBlank());
+                assertContrast(theme().getTextPrimary(), bg, "AstCascader multiple checked row");
             } else if (selected) {
                 bg = selectedBg();
                 textColor = Color.WHITE;
-                assertContrast(Color.WHITE, bg, "AstCascader selected row");
+                // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）——等值断言防派生回潮
+                assert bg.getRGB() == theme().getPrimary().getRGB()
+                        : "AstCascader 选中底应为主色原色, got " + bg;
             } else if (hover > 0.01f) {
                 int a = Math.round(18 * hover);
                 Color p = theme().getPrimary();
@@ -1319,15 +1333,16 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             int textX = theme().getSpaceMd();
             // B2：多选叶级行首自绘勾选框（AstCheckbox 同款 14px 视觉语言）；
             // W12-T3 checkStrictly：父级行同样可勾（任意级可选——勾选框随行渲染）
-            boolean rowCheckable = multiple && (checkStrictly || !option.hasChildren());
-            boolean leafChecked = rowCheckable && checkedLeaves.contains(option);
+            //（rowCheckable / leafChecked 在底色分支前已算——见上）
             if (rowCheckable) {
                 int cbY = (getHeight() - CB_SIZE) / 2;
                 if (leafChecked) {
                     Color cbFill = selectedBg();
                     g2.setColor(cbFill);
                     g2.fillRoundRect(textX, cbY, CB_SIZE, CB_SIZE, 4, 4);
-                    assertContrast(Color.WHITE, cbFill, "AstCascader multiple checkbox fill");
+                    // 白勾豁免（2026-11-28 裁定修订）：等值断言
+                    assert cbFill.getRGB() == theme().getPrimary().getRGB()
+                            : "AstCascader 勾选框底应为主色原色, got " + cbFill;
                     g2.setColor(Color.WHITE);
                     g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     int l = textX + 3, m = textX + CB_SIZE / 2 - 1, r = textX + CB_SIZE - 3;
@@ -1396,12 +1411,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     // ==================== 颜色派生（包私有：自检用同一公式断言，避免绘制与断言两套算法漂移）====================
 
     /**
-     * 选中行底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1（AstPagination activeFill 同式）。
-     * <p>原实现选中行直接主色底配白字：2.78:1（light/dark），
-     * 全不达 AA —— 列表选中行不是按钮实心，不适用 guidelines 的"实心按钮白字"例外。
-     * 派生底保留主色相（#409EFF→#3077BF、#0A84FF→#0974DF），视觉变化仅色值微调。</p>
+     * 选中行底色：主色原色（2026-11-28 用户裁定「统一提亮」，AstButton solidTypeBg 同步）。
+     * <p>原实现沿"远离白字"方向加深到 ≥4.5:1（#409EFF→#3077BF）已随「实心填充白字豁免」
+     * 规则修订废弃（选中行实心底 + 白字同属该例外）；白字在原色上走豁免。</p>
      */
-    Color selectedBg() { return ElementTheme.ensureContrastMemo(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color selectedBg() { return theme().getPrimary(); }
 
     /**
      * hover 末态墨：主色对"满 hover 淡染合成面"（α18 主色叠 fillBlank 行底，light ≈ #F2F8FF）派生到 ≥ 4.5:1。
@@ -1682,7 +1696,10 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, selectedBg(), tn + " Cascader 选中行白字 on 选中底");
+                // 2026-11-28 裁定修订：选中底 = 主色原色（白字走「实心填充白字豁免」），
+                // 契约从 ≥4.5 对比断言改为原色等值断言（防派生回潮再压暗）
+                assert selectedBg().getRGB() == theme().getPrimary().getRGB()
+                        : tn + " Cascader 选中底应为主色原色（提亮裁定）, got " + selectedBg();
                 assertContrast(hoverInk(), theme().getFillBlank(), tn + " Cascader hover 末态墨 on fillBlank 行底");
                 // Wave3 ⑥ N1：默认描边（controlBorder token，1.4.11 ≥3:1）
                 assertContrast(theme().getControlBorder(), theme().getFillBlank(),
@@ -1792,6 +1809,37 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                         : "勾选应触发监听器（完整路径）, got " + multiLast;
                 assert "广东/广州/天河区".equals(mc.getFormValue())
                         : "multiple getFormValue=路径 / 拼接, got " + mc.getFormValue();
+                // ---- 多选已勾选行的勾选框可见性（2026-11-28 排查发现）----
+                // 修复前已勾选行走 selected 分支画实心 selectedBg 行底，勾选框底色同为 selectedBg——
+                // 勾选框在行底上不可见。契约：已勾选行底 = 主色淡染（α18 合成 fillBlank），
+                // 勾选框底 = selectedBg 且与行底色差大（可见），白勾仍在框内。
+                {
+                    mrow2.setBounds(0, 0, COL_W, ROW_H);
+                    java.awt.image.BufferedImage rimg = new java.awt.image.BufferedImage(
+                            COL_W, ROW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D rg = rimg.createGraphics();
+                    try { mrow2.paint(rg); } finally { rg.dispose(); }
+                    Color pr = theme().getPrimary();
+                    Color expectBg = org.swelement.core.ElementTheme.composite(
+                            new Color(pr.getRed(), pr.getGreen(), pr.getBlue(), 18), theme().getFillBlank());
+                    int bgPx = rimg.getRGB(COL_W - 12, ROW_H / 2) & 0xFFFFFF;
+                    int cbX = theme().getSpaceMd() + 2, cbY = (ROW_H - CB_SIZE) / 2 + 2;
+                    int cbPx = rimg.getRGB(cbX, cbY) & 0xFFFFFF;
+                    Color sBg = mc.selectedBg();
+                    int dBg = Math.abs(((bgPx >> 16) & 0xFF) - expectBg.getRed())
+                            + Math.abs(((bgPx >> 8) & 0xFF) - expectBg.getGreen())
+                            + Math.abs((bgPx & 0xFF) - expectBg.getBlue());
+                    int dBox = Math.abs(((cbPx >> 16) & 0xFF) - (sBg.getRed() & 0xFF))
+                            + Math.abs(((cbPx >> 8) & 0xFF) - sBg.getGreen())
+                            + Math.abs((cbPx & 0xFF) - sBg.getBlue());
+                    int dContrast = Math.abs(((cbPx >> 16) & 0xFF) - ((bgPx >> 16) & 0xFF))
+                            + Math.abs(((cbPx >> 8) & 0xFF) - ((bgPx >> 8) & 0xFF))
+                            + Math.abs((cbPx & 0xFF) - (bgPx & 0xFF));
+                    assert dBg <= 6 : "已勾选行底应为主色淡染, got #" + Integer.toHexString(bgPx)
+                            + " expect " + expectBg;
+                    assert dBox <= 6 : "勾选框底应为 selectedBg, got #" + Integer.toHexString(cbPx);
+                    assert dContrast > 60 : "勾选框应明显区别于行底（可见）: 色差=" + dContrast;
+                }
                 // 点击 越秀区（叶）→ 第二条路径
                 Component mrow3 = findChildByName(mc.popup, "AstCascader$CascaderRow", 5);
                 clickRow(mrow3);
@@ -1873,7 +1921,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, mc.selectedBg(), tn + " Cascader 多选 pill 白字 on pill 底");
+                // 2026-11-28 裁定修订：pill 底 = 主色原色（白字豁免），等值断言防派生回潮
+                assert mc.selectedBg().getRGB() == mc.theme().getPrimary().getRGB()
+                        : tn + " Cascader pill 底应为主色原色（提亮裁定）, got " + mc.selectedBg();
                 assertContrast(mc.checkboxInk(), theme().getFillBlank(),
                         tn + " Cascader 勾选框边界墨 on fillBlank", 3.0f);
             }

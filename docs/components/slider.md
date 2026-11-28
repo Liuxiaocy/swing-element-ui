@@ -85,3 +85,8 @@ boolean adjusting = slider.getValueIsAdjusting();   // 仅鼠标拖拽中为 tru
 
 - **方向键盘**：←/→ ±1·step、↑/↓ 与 PgUp/PgDn ±10·step（↑=增；W13-T2 起 step 为 `setStep` 步进单元，默认 1）、Home/End 到最小/最大值；越界钳制不环绕。
 - **滚轮**：聚焦时每档 ±step（W13-T2 起随 `setStep` 联动——step 默认 1 时与旧版 ±1 逐位一致；`setWheelEnabled(false)` 关闭；未聚焦不响应）。
+
+## 颜色（2026-11-28 提亮裁定）
+
+已选轨道 = **primary 原色**，未选轨道 = `getProgressTrack()`（light #EBEEF5 / dark #414243）；
+fill-vs-track 契约 ≥2:1（「进度填充对轨道」豁免，guidelines §1.5）。滑块白点/描边派生不变。

@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
@@ -224,16 +225,28 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
              *
              * @param e 鼠标事件（未使用）
              */
-            public void mouseEntered(MouseEvent e) { anim.goTo("hover", 1f); }
+            public void mouseEntered(MouseEvent e) { setHovering(true); }
             /**
              * hover 退出：hover 边框动画淡出。
              *
              * @param e 鼠标事件（未使用）
              */
-            public void mouseExited(MouseEvent e)  { anim.goTo("hover", 0f); }
+            public void mouseExited(MouseEvent e)  { setHovering(false); }
         };
         addMouseListener(m);
         scroll.addMouseListener(m);
+        // 叶子悬停接力（HoverRelay）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给祖先——
+        // 光标落在文本区上时叶子是内层 area（带鼠标监听），外层与 scroll 只收到它前一个叶子的
+        // EXITED、收不到后续 ENTERED，hover 描边在文本区上从不出现（2026-11-28 排查发现）。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { setHovering(true); }
+            @Override public void descendantExited()  { setHovering(false); }
+        });
+    }
+
+    /** 悬停进出单一出口（自有监听与叶子接力共用）：驱动 hover 描边动画。 */
+    private void setHovering(boolean h) {
+        anim.goTo("hover", h ? 1f : 0f);
     }
 
     /**
@@ -694,6 +707,27 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
             } catch (Throwable t) { ta2Err[0] = t; }
         }}); } catch (Throwable t) { ta2Err[0] = t; }
         if (ta2Err[0] != null) throw new RuntimeException(ta2Err[0]);
+
+        // ---- 叶子悬停接力（2026-11-28）：光标落在文本区上 hover 描边不得消失 ----
+        // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：监听挂在外层与 scroll 上时，光标进入
+        // 内层 area 即 EXITED（hover→0），hover 描边在文本区上从不出现。按真实派发语义（外层 EXITED
+        // + area ENTERED）验证 hover 进度保持 1；area EXITED 且无后继进入回落为 0。
+        {
+            AstTextArea rt = new AstTextArea("接力", 3, 12);
+            org.swelement.core.Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性
+            try {
+                long ht = System.currentTimeMillis();
+                rt.dispatchEvent(new java.awt.event.MouseEvent(rt, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 2, 2, 0, false));
+                assert rt.anim.getProgress("hover") == 1f : "悬停外框应淡入 hover";
+                rt.dispatchEvent(new java.awt.event.MouseEvent(rt, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 2, 2, 0, false));
+                rt.area.dispatchEvent(new java.awt.event.MouseEvent(rt.area, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+                assert rt.anim.getProgress("hover") == 1f
+                        : "光标落在文本区上应保持 hover, progress=" + rt.anim.getProgress("hover");
+                rt.area.dispatchEvent(new java.awt.event.MouseEvent(rt.area, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+                assert rt.anim.getProgress("hover") == 0f
+                        : "离开文本域后 hover 应回落, progress=" + rt.anim.getProgress("hover");
+            } finally { org.swelement.core.Animator.setAnimationsEnabled(true); }
+        }
 
         // ---- A1（2026-11-08）：焦点直达内层 + hasFocus 镜像 + Tab 停靠（T1 同配方直连）----
         final Throwable[] taA1Err = {null};

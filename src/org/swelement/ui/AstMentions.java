@@ -8,10 +8,12 @@ import org.swelement.framework.util.AwaitUtil;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.BadLocationException;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -82,6 +84,8 @@ public class AstMentions extends AstAbstractComponent {
     private BiConsumer<String, Consumer<List<String>>> searchListener;
     /** search 派发期间透传的编辑后光标（文档监听回调内同步回填的重算沿用；非派发期 = -1，见 fireSearch(int)）。 */
     private int searchDispatchCaret = -1;
+    /** 候选弹层锚点所用光标（触发态重算记录的编辑后光标；-1 = 未记录，锚点取当前 caret）。 */
+    private int popupCaret = -1;
     /** W12-T2：search sink（候选名单回填口——可从任意线程调用，内部编排至 EDT；复用单实例防逐次新建）。 */
     private final Consumer<List<String>> searchSink = new Consumer<List<String>>() {
         public void accept(List<String> names) { applySearchResults(names); }
@@ -437,6 +441,7 @@ public class AstMentions extends AstAbstractComponent {
         caret = Math.min(caret, text.length());
         triggerStart = detectTrigger(text, caret);
         if (triggerStart >= 0) {
+            popupCaret = caret;   // 弹层锚点用本次编辑后的光标（回调内 getCaretPosition 仍是旧值）
             String query = text.substring(triggerStart + 1, Math.max(caret, triggerStart + 1)).toLowerCase(Locale.ROOT);
             rebuildView(query);
             if (!view.isEmpty()) showPopup();
@@ -458,11 +463,16 @@ public class AstMentions extends AstAbstractComponent {
         return at;
     }
 
-    /** 重建过滤视图（contains 匹配，大小写不敏感）。 */
+    /**
+     * 重建过滤视图（2026-11-28 用户裁定：支持拼音匹配）。
+     * <p>口径：文字包含（原口径零变化）+ 拼音匹配（查询为纯 ASCII 字母时：全拼前缀/包含、
+     * 首字母缩写——"zhangsan"/"zs" 均命中「张三」，{@link org.swelement.framework.util.PinyinTable}）。
+     * Unihan 内置表缺位的环境（自定义裁剪打包）自动降级为纯文字匹配。</p>
+     */
     private void rebuildView(String query) {
         view.clear();
         for (String item : items) {
-            if (query.isEmpty() || item.toLowerCase(Locale.ROOT).contains(query)) {
+            if (query.isEmpty() || org.swelement.framework.util.PinyinTable.matches(item, query)) {
                 view.add(item);
             }
         }
@@ -479,12 +489,73 @@ public class AstMentions extends AstAbstractComponent {
         cc.removeAll();
         cc.setLayout(new BorderLayout());
         cc.add(buildListPanel(), BorderLayout.CENTER);
+        // 候选层贴近输入位置（2026-11-28 用户实测缺陷修复）：原锚在组件底部
+        //（popup.show(this, 0, getHeight())），输入区很高且光标在上方行时弹层与输入位置相距数百像素。
+        // 现锚在光标所在行下缘、随光标 x；已展开时随每次输入重锚（跟随光标，不重播入场动画）。
+        Point anchor = popupAnchor();
         if (!open) {
             open = true;
-            popup.show(this, 0, getHeight());
+            popup.show(this, anchor.x, anchor.y);
         } else {
-            popup.relayout();
+            popup.setAnchor(anchor.x, anchor.y);
         }
+    }
+
+    /**
+     * 弹层锚点（弹层可见内容区左上角，本组件坐标系）：光标所在行的下缘、光标 x
+     *（Element el-mentions 同位）。水平夹在组件内；垂直夹在文本区可视范围内；屏幕下方放不下
+     * 整层时翻到光标行上方（上缘 = 光标行上缘）。光标位置取触发时的编辑后光标
+     *（{@link #popupCaret}——文档监听回调里 caret 尚未更新）；取不到行矩形时退回组件底部左缘。
+     *
+     * @return 锚点（本组件坐标系）
+     */
+    private Point popupAnchor() {
+        int len = textArea.getDocument().getLength();
+        int dot = popupCaret >= 0 && popupCaret <= len ? popupCaret : Math.min(textArea.getCaretPosition(), len);
+        Dimension size = popup.measuredPreferredSize();   // 入场动画期内容被隐藏，须按 relayout 同口径测量
+        int contentW = Math.max(1, size.width - 2 * AnimatedPopup.shadowPad());
+        int contentH = Math.max(1, size.height - 2 * AnimatedPopup.shadowPad());
+        int x = 0;
+        int y = getHeight();
+        int lineH = 0;
+        Rectangle2D line = null;
+        try { line = textArea.modelToView(dot); } catch (BadLocationException e) { /* 越界：退回组件底部 */ }
+        if (line != null) {
+            Point under = SwingUtilities.convertPoint(textArea, (int) Math.floor(line.getX()),
+                    (int) Math.ceil(line.getY() + line.getHeight()), this);
+            lineH = (int) Math.ceil(line.getHeight());
+            x = Math.max(0, Math.min(under.x, Math.max(0, getWidth() - contentW)));
+            y = Math.max(0, under.y);
+            // 夹在文本区可视范围内（光标行滚出视口时不把弹层挂到看不见的地方）
+            if (textArea.getParent() instanceof javax.swing.JViewport) {
+                Rectangle vis = SwingUtilities.convertRectangle(textArea.getParent(),
+                        new Rectangle(0, 0, textArea.getParent().getWidth(), textArea.getParent().getHeight()), this);
+                if (vis.height > lineH) y = Math.max(vis.y, Math.min(y, vis.y + vis.height));
+            }
+        }
+        // 屏幕下方放不下整层：翻到光标行上方（上方至少放得下才翻）
+        if (line != null && isShowing()) {
+            Rectangle screen = AnimatedPopup.screenBoundsFor(this);
+            int topOnScreen = getLocationOnScreen().y + y;
+            if (topOnScreen + contentH > screen.y + screen.height && topOnScreen - lineH - contentH >= screen.y) {
+                y = y - lineH - contentH;
+            }
+        }
+        return new Point(x, y);
+    }
+
+    /** 自检辅助：光标所在行在本组件坐标系的矩形（modelToView → 组件坐标）。 */
+    Rectangle caretLineRect() {
+        try {
+            return SwingUtilities.convertRectangle(textArea,
+                    textArea.modelToView(textArea.getCaretPosition()).getBounds(), this);
+        } catch (javax.swing.text.BadLocationException e) { throw new RuntimeException(e); }
+    }
+
+    /** 自检辅助：弹层可见内容区左上角（弹层 bounds 去阴影外扩）在本组件坐标系的位置。 */
+    Point popupContentOrigin() {
+        return SwingUtilities.convertPoint(popup.getParent(), popup.getX() + AnimatedPopup.shadowPad(),
+                popup.getY() + AnimatedPopup.shadowPad(), this);
     }
 
     /** 关闭弹层。 */
@@ -848,6 +919,101 @@ public class AstMentions extends AstAbstractComponent {
             }});
         } catch (Throwable t) { t3Err[0] = t; }
         if (t3Err[0] != null) throw new RuntimeException(t3Err[0]);
+
+        // ---- 候选弹层贴近光标行（2026-11-28 用户实测缺陷修复）----
+        // 修复前弹层锚在组件底部（popup.show(this, 0, getHeight())）：输入区很高且光标在上方行时，
+        // 候选层与输入位置相距数百像素。契约：① 弹层上缘 = 光标所在行的下缘（±1px）、左缘随光标 x
+        //（夹在组件内）；② 继续输入时弹层跟随光标重锚；③ 屏幕下方放不下时翻到光标行上方且不越屏。
+        // 真窗（坐标换算依赖层级）+ 真实插入路径（DocumentListener → showPopup）；独立块 + finally 收窗。
+        final Throwable[] anchorErr = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (GraphicsEnvironment.isHeadless()) return;
+                javax.swing.JFrame f = null;
+                try {
+                    AstMentions am = new AstMentions();
+                    am.setItems("张三", "李四", "王五", "赵六", "钱七", "孙八");   // 6 行 × 28px
+                    f = new javax.swing.JFrame("AstMentions anchor SC");
+                    f.setLocation(60, 60);
+                    f.getContentPane().setLayout(new java.awt.FlowLayout());
+                    f.getContentPane().add(am);
+                    am.setPreferredSize(new Dimension(420, 400));   // 高输入区：组件底部距首行约 380px
+                    f.setSize(600, 560);
+                    f.setVisible(true);
+                    am.textArea.setCaretPosition(0);
+                    am.textArea.replaceSelection("@");   // 真实插入路径：DocumentListener → showPopup
+                    assert am.open : "锚点钉前置：@ 应触发弹层";
+                    Rectangle line1 = am.caretLineRect();
+                    Point c1 = am.popupContentOrigin();
+                    assert Math.abs(c1.y - (line1.y + line1.height)) <= 1
+                            : "① 弹层上缘应贴光标行下缘: popupTop=" + c1.y + " lineBottom=" + (line1.y + line1.height);
+                    assert c1.x >= 0 && c1.x <= am.getWidth() : "① 弹层左缘应在组件内: " + c1.x;
+                    int x1 = c1.x;
+                    // ② 继续输入：弹层跟随光标重锚（左缘随光标右移，仍贴光标行下缘）
+                    am.textArea.replaceSelection("张");
+                    assert am.open : "② 输入查询后弹层应保持展开";
+                    Rectangle line2 = am.caretLineRect();
+                    Point c2 = am.popupContentOrigin();
+                    assert c2.x > x1 && Math.abs(c2.x - line2.x) <= 1 && Math.abs(c2.y - (line2.y + line2.height)) <= 1
+                            : "② 弹层应跟随光标重锚: x " + x1 + " → " + c2.x + " caretX=" + line2.x
+                              + " popupTop=" + c2.y + " lineBottom=" + (line2.y + line2.height);
+                    // ③ 屏幕下方放不下：翻到光标行上方，整层不越屏
+                    am.setText("");
+                    Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+                    f.setLocation(screen.x + 60, screen.y + screen.height - 150);   // 首行贴近屏幕下缘
+                    am.textArea.setCaretPosition(0);
+                    am.textArea.replaceSelection("@");
+                    assert am.open : "③ 前置：屏幕下缘处 @ 应触发弹层";
+                    Rectangle line3 = am.caretLineRect();
+                    Point c3 = am.popupContentOrigin();
+                    int contentH = am.popup.getHeight() - 2 * AnimatedPopup.shadowPad();
+                    assert c3.y + contentH <= line3.y + 1
+                            : "③ 下方放不下时弹层应翻到光标行上方: popupBottom=" + (c3.y + contentH)
+                              + " lineTop=" + line3.y;
+                    int popupTopOnScreen = am.getLocationOnScreen().y + c3.y;
+                    assert popupTopOnScreen >= screen.y && am.getLocationOnScreen().y + c3.y + contentH <= screen.y + screen.height
+                            : "③ 翻转后弹层应完整落在屏幕内: top=" + popupTopOnScreen + " screen=" + screen;
+                } finally {
+                    if (f != null) f.dispose();
+                }
+            }});
+        } catch (Throwable t) { anchorErr[0] = t; }
+        if (anchorErr[0] != null) throw new RuntimeException(anchorErr[0]);
+
+        // ---- 拼音匹配（2026-11-28 用户裁定）：@ 后输入拼音/首字母缩写可过滤候选 ----
+        // 契约：纯 ASCII 字母查询走 拼音全拼 + 首字母缩写 双口径（PinyinTable/Unihan 内置表）；
+        // 汉字查询仍走文字包含（原口径零变化）。离屏即可驱动（rebuildView 是纯函数路径）。
+        final Throwable[] pyErr = {null};
+        try {
+            AstMentions pm = new AstMentions();
+            pm.setItems("张三", "李四", "王五");
+            java.lang.reflect.Method rv = AstMentions.class.getDeclaredMethod("rebuildView", String.class);
+            rv.setAccessible(true);
+            java.lang.reflect.Field vf = AstMentions.class.getDeclaredField("view");
+            vf.setAccessible(true);
+            java.util.List<?> v1 = (java.util.List<?>) vf.get(pm);
+            rv.invoke(pm, "zs");
+            assert v1.size() == 1 && "张三".equals(v1.get(0))
+                    : "拼音缩写 zs 应命中 张三, got " + v1;
+            rv.invoke(pm, "zhangsan");
+            assert v1.size() == 1 && "张三".equals(v1.get(0))
+                    : "全拼 zhangsan 应命中 张三, got " + v1;
+            rv.invoke(pm, "lisi");
+            assert v1.size() == 1 && "李四".equals(v1.get(0))
+                    : "全拼 lisi 应命中 李四, got " + v1;
+            rv.invoke(pm, "wu");
+            assert v1.size() == 1 && "王五".equals(v1.get(0))
+                    : "单字拼音 wu 应命中 王五, got " + v1;
+            rv.invoke(pm, "LS");
+            assert v1.size() == 1 && "李四".equals(v1.get(0))
+                    : "缩写大小写不敏感, got " + v1;
+            rv.invoke(pm, "张");
+            assert v1.size() == 1 && "张三".equals(v1.get(0))
+                    : "汉字查询仍走文字包含（原口径）, got " + v1;
+            rv.invoke(pm, "zzz");
+            assert v1.isEmpty() : "无匹配拼音应空视图, got " + v1;
+        } catch (Throwable t) { pyErr[0] = t; }
+        if (pyErr[0] != null) throw new RuntimeException(pyErr[0]);
 
         // ---- W12-T2（2026-11-15）钉：对象载荨 + setEnabled 级联 + setSearchListener ----
 

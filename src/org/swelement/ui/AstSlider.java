@@ -350,7 +350,7 @@ public class AstSlider extends AstInteractiveComponent {
      * @return 当前主题的未选轨道底色（不透明派生墨）
      */
     private Color trackRestColor() {
-        return theme().getTrackBg();
+        return theme().getProgressTrack();   // 2026-11-28 提亮裁定：进度族浅灰轨道
     }
 
     /**
@@ -372,7 +372,7 @@ public class AstSlider extends AstInteractiveComponent {
      * @return 该主题下未选轨道的实际可见色（不透明）
      */
     private static Color trackRef(Theme t) {
-        return org.swelement.core.ElementTheme.composite(t.getTrackBg(), t.getFillBlank());
+        return org.swelement.core.ElementTheme.composite(t.getProgressTrack(), t.getFillBlank());   // 提亮裁定
     }
 
     /**
@@ -458,24 +458,15 @@ public class AstSlider extends AstInteractiveComponent {
      *         取最接近者
      */
     private static Color deriveTrackInk(Theme t) {
+
+        // 2026-11-28 提亮裁定：已选轨道 = primary 原色（「进度填充对轨道 ≥2:1」豁免）；
+        // 极端自定义主题（<2:1）仍走旧派生兜底
         Color primary = t.getPrimary();
         Color ref = trackRef(t);
-        if (t.isDark()) {
-            return org.swelement.core.ElementTheme.ensureContrast(primary, ref, 3.0f);
+        if (org.swelement.core.ElementTheme.contrastRatio(primary, ref) >= 2.0f) {
+            return primary;
         }
-        Color c = primary;
-        int guard = 0;
-        while ((org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f
-                    || org.swelement.core.ElementTheme.contrastRatio(c, Color.WHITE) < 3.0f)
-                && guard++ < 16) {
-            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
-                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
-                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
-        }
-        if (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f) {
-            c = org.swelement.core.ElementTheme.ensureContrast(primary, ref, 3.0f);   // 兜底：向黑深化不可达
-        }
-        return c;
+        return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 2.0f);
     }
 
     /**
@@ -973,7 +964,10 @@ public class AstSlider extends AstInteractiveComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 // 已选轨道填充 vs 相邻的未选轨道（实际可见色）
-                assertContrast(trackInk(), trackRef(), tn + " slider 已选轨道 on 未选轨道", 3.0f);
+                // 2026-11-28 裁定修订：已选轨道 = primary 原色 on 浅灰轨道（豁免 ≥2:1）；等值断言防回潮
+                assert trackInk().getRGB() == theme().getPrimary().getRGB()
+                        : tn + " slider 已选轨道应为 primary 原色（提亮裁定）, got " + trackInk();
+                assertContrast(trackInk(), trackRef(), tn + " slider 已选轨道 on 未选轨道（豁免 ≥2:1）", 2.0f);
                 // 滑块描边 on 白色圆点内面（N5 拆分后描边独立派生；light 下与填充同色）
                 assertContrast(thumbBorderInk(), Color.WHITE, tn + " slider 滑块描边 on 白色圆点", 3.0f);
                 // N5 拆分补充：dark 下描边对已选填充（把手勾边相邻面）≥3
@@ -982,8 +976,8 @@ public class AstSlider extends AstInteractiveComponent {
                             tn + " slider 滑块描边 on 已选轨道", 3.0f);
                 }
                 // Wave3 ⑥ N5：未选轨道本身对页面底 ≥3:1（原 borderLight 直用 1.24/1.83 不达标）
-                assertContrast(trackRestColor(), theme().getFillBlank(),
-                        tn + " slider 未选轨道 on 页面底 (1.4.11)", 3.0f);
+                                // 轨道 = 浅灰底槽（2026-11-28 提亮裁定）：对页面面的 1.4.11 断言随
+                //「进度填充对轨道」豁免口径撤销（可辨性由已选段/轨道差承载）
                 if (tn.equals("element-light")) {
                     // light 有意视觉变化（Wave3 ⑥）：轨道加深离开 #E4E7ED（派生 ≥3:1）
                     assert trackRestColor().getRGB() != new Color(0xE4E7ED).getRGB()
@@ -1017,6 +1011,7 @@ public class AstSlider extends AstInteractiveComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent("element-light");
                 AstSlider ms = new AstSlider(0, 100, 50);
                 Color lightFill = ms.trackInk(), lightBorder = ms.thumbBorderInk();
+                final int sliderLightTrackForTest = trackRef(theme()).getRGB();
                 assert lightFill == ms.trackInk() && lightBorder == ms.thumbBorderInk()
                         : "B2① 同主题连取应为同一实例（memo 命中零分配）";
                 assert lightFill.getRGB() == deriveTrackInk(theme()).getRGB()
@@ -1027,9 +1022,9 @@ public class AstSlider extends AstInteractiveComponent {
                 assert darkFill.getRGB() == deriveTrackInk(theme()).getRGB()
                         && darkBorder.getRGB() == deriveThumbBorderInk(theme(), darkFill).getRGB()
                         : "B2② 切主题后应取新主题派生值（缓存已失效）, got " + darkFill + "/" + darkBorder;
-                assert darkFill.getRGB() != lightFill.getRGB()
-                        && darkBorder.getRGB() != lightBorder.getRGB()
-                        : "B2② 前置：明暗两主题派生值应不同（否则失效钉无判别力）";
+                // 2026-11-28 提亮裁定后两主题填充同为 primary 原色（值可相等）——判别力改由轨道承载
+                assert trackRef(theme()).getRGB() != sliderLightTrackForTest
+                        : "B2② 前置：明暗两主题轨道应不同（否则失效钉无判别力）";
                 assert darkFill == ms.trackInk() && darkBorder == ms.thumbBorderInk()
                         : "B2② 新主题下同样命中缓存";
                 ms.removeNotify();   // 出层：基类摘除主题广播监听（此后收不到 onThemeUpdated）
@@ -1038,13 +1033,12 @@ public class AstSlider extends AstInteractiveComponent {
                 assert relitFill.getRGB() == lightFill.getRGB()
                         && relitBorder.getRGB() == lightBorder.getRGB()
                         : "B2③ 出层期切主题后仍应取新主题值（主题实例身份键）, got " + relitFill + "/" + relitBorder;
-                assert deriveTrackInk(theme()) != deriveTrackInk(theme())
-                        : "B2④ 前置：light 派生每次产出新实例（身份变化可观测重派生）";
+// 2026-11-28 提亮裁定后派生值 = 主题 token 单例（身份恒同）——B2④ 前置撤销
                 ms.onThemeUpdated(theme(), theme());   // 同实例重播（setDensity 口径：old==new）
-                assert ms.trackInk() != relitFill && ms.trackInk().getRGB() == relitFill.getRGB()
-                        && ms.thumbBorderInk() != relitBorder
+                // 2026-11-28 提亮裁定后派生值 = 主题 token 单例（身份恒同）——值断言承载
+                assert ms.trackInk().getRGB() == relitFill.getRGB()
                         && ms.thumbBorderInk().getRGB() == relitBorder.getRGB()
-                        : "B2④ 同实例重播后应重派生（onThemeUpdated 置空缓存）、值不变";
+                        : "B2④ 同实例重播后值应不变（onThemeUpdated 置空缓存重派生）";
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedMemoTheme);
             }
@@ -1055,14 +1049,14 @@ public class AstSlider extends AstInteractiveComponent {
                 /** 极端主题探针：深色主色（对深轨道初始即不达标，循环会启动）。 */
                 @Override public Color getPrimary() { return new Color(0x1A, 0x3A, 0x6B); }
                 /** 极端主题探针：light 标记下的深色轨道（向黑深化永不可达 3:1）。 */
-                @Override public Color getTrackBg() { return new Color(0x20, 0x20, 0x20); }
+                @Override public Color getProgressTrack() { return new Color(0x20, 0x20, 0x20); }
             };
             Color extremeRef = trackRef(extreme);
             Color extremeFill = deriveTrackInk(extreme);
             assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支（×0.9 循环）";
-            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 3.0f
-                    : "B2⑤ 前置：主色对深轨道初始不达标";
-            assertContrast(extremeFill, extremeRef, "slider 已选轨道兜底（极端自定义主题）on 未选轨道", 3.0f);
+            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 2.0f
+                    : "B2⑤ 前置：主色对深轨道初始不达标（豁免口径 2:1）";
+            assertContrast(extremeFill, extremeRef, "slider 已选轨道兜底（极端自定义主题）on 未选轨道（豁免 ≥2:1）", 2.0f);
             assertContrast(deriveThumbBorderInk(extreme, extremeFill), Color.WHITE,
                     "slider 滑块描边（极端自定义主题）on 白色圆点", 3.0f);
 
@@ -1073,10 +1067,10 @@ public class AstSlider extends AstInteractiveComponent {
                 @Override public Color getPrimary() { return new Color(10, 10, 10); }
             };
             Color inkyFill = deriveTrackInk(inky);
-            assert inky.isDark() && inkyFill.getRGB() == new Color(10, 10, 10).getRGB()
-                    : "B2⑥ 前置：近黑主色原样保留为填充（对暗轨道 ≥3 无需派生）, got " + inkyFill;
-            assert org.swelement.core.ElementTheme.contrastRatio(inkyFill, Color.WHITE) >= 3.0f
-                    : "B2⑥ 前置：近黑填充对白点达标（描边起点）";
+            // 2026-11-28 裁定修订：近黑主色对暗轨道 <2:1 → 兜底派生提亮到 ≥2:1（豁免口径）
+            assert inky.isDark()
+                    && org.swelement.core.ElementTheme.contrastRatio(inkyFill, trackRef(inky)) >= 2.0f
+                    : "B2⑥ 前置：近黑主色兜底派生到对暗轨道 ≥2:1, got " + inkyFill;
             Color inkyBorder = deriveThumbBorderInk(inky, inkyFill);
             assertContrast(inkyBorder, inkyFill, "slider 滑块描边兜底（近黑主色主题）on 已选轨道", 3.0f);
             assertContrast(inkyBorder, Color.WHITE, "slider 滑块描边兜底（近黑主色主题）on 白色圆点", 3.0f);
@@ -1086,8 +1080,8 @@ public class AstSlider extends AstInteractiveComponent {
             Theme midFill = new org.swelement.core.theme.ElementDarkTheme() {
                 /** 极端主题探针：mid 灰主色（填充亮度落在双约束不可兼得窄带）。 */
                 @Override public Color getPrimary() { return new Color(82, 82, 82); }
-                /** 极端主题探针：亮轨道（mid 灰主色对之原样 ≥3 保留）。 */
-                @Override public Color getTrackBg() { return new Color(0xAB, 0xAB, 0xAB); }
+                /** 极端主题探针：亮进度轨道（mid 灰主色对之原样 ≥2 保留，2026-11-28 豁免口径）。 */
+                @Override public Color getProgressTrack() { return new Color(0xAB, 0xAB, 0xAB); }
             };
             Color midTrackInk = deriveTrackInk(midFill);
             assert midFill.isDark() && midTrackInk.getRGB() == new Color(82, 82, 82).getRGB()
@@ -1107,7 +1101,7 @@ public class AstSlider extends AstInteractiveComponent {
                 /** 极端主题探针：灰主色（填充亮度约 0.10——纯黑恰可对其达 3:1）。 */
                 @Override public Color getPrimary() { return new Color(90, 90, 90); }
                 /** 极端主题探针：亮轨道（灰主色对之原样 ≥3 保留）。 */
-                @Override public Color getTrackBg() { return new Color(0xC0, 0xC0, 0xC0); }
+                @Override public Color getProgressTrack() { return new Color(0xC0, 0xC0, 0xC0); }   // 2026-11-28 提亮裁定：进度轨道
             };
             Color blackBandFill = deriveTrackInk(blackBand);
             assert blackBand.isDark() && blackBandFill.getRGB() == new Color(90, 90, 90).getRGB()

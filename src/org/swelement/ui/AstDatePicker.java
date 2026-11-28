@@ -6,6 +6,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 
@@ -146,11 +147,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         AnimatedPopup.registerGlobal(popup, AnimatedPopup.PopupLayer.POPUP);
         this.invoker.addActionListener(new ActionListener() { public void actionPerformed(ActionEvent e) { toggle(); }});
         // 触发框 hover：描边淡入淡出到 primary 派生墨 ≥3:1（"boxHover" 通道，Wave3 ⑥）。
-        // 监听器只装在 invoker 上：invoker 铺满整个组件（BorderLayout.CENTER），
-        // 若同时挂在 this 上，指针「父→子」移动会先收到 mouseExited 再收到 mouseEntered 造成闪烁。
-        this.invoker.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { boxHover(true); }
-            @Override public void mouseExited(MouseEvent e)  { boxHover(false); }
+        // 叶子悬停接力（HoverRelay，2026-11-28）挂在 this 上：JDK 只把 enter/exit 发给光标下最深的
+        // 叶子、不发给祖先——触发器（AstButton，或 setEditable(true) 后替换上的 AstInput 及其内层
+        // 文本域）才是叶子。监听原只装在按钮触发器上，切到可编辑模式后监听留在已摘下的组件上，
+        // 外框 hover 描边永不出现；接力对两种触发器一视同仁。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { boxHover(true); }
+            @Override public void descendantExited()  { boxHover(false); }
         });
         setLayout(new BorderLayout());
         add(invoker, BorderLayout.CENTER);
@@ -1451,7 +1454,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.setColor(endpointBg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(Color.WHITE);
-                        AstDatePicker.this.assertContrast(Color.WHITE, endpointBg, "AstDatePicker range endpoint");
+                        // 2026-11-28 裁定修订：端点底 = primary 原色（白字豁免），等值断言防派生回潮
+                        assert endpointBg.getRGB() == theme().getPrimary().getRGB()
+                                : "AstDatePicker 端点底应为 primary 原色, got " + endpointBg;
                     } else if (inBand) {
                         // 区间内部：浅 PRIMARY 底纹 + TEXT_PRIMARY（做 AA 断言，底纹近白应满足）
                         g2.setColor(bandTint);
@@ -1659,7 +1664,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     g2.setColor(ep);
                     g2.fill(new RoundRectangle2D.Float(cx + 2, cy + 2, cellW - 4, cellH - 4, 4, 4));
                     ink = Color.WHITE;
-                    AstDatePicker.this.assertContrast(Color.WHITE, ep, "AstDatePicker 粒度选中格白字");
+                    assert ep.getRGB() == theme().getPrimary().getRGB() : "粒度选中格底应为主色原色, got " + ep;   // 白字豁免（2026-11-28）
                 } else {
                     g2.setColor(bg);
                     g2.fill(new RoundRectangle2D.Float(cx + 2, cy + 2, cellW - 4, cellH - 4, 4, 4));
@@ -1897,7 +1902,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.setColor(ep);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         ink = Color.WHITE;
-                        AstDatePicker.this.assertContrast(Color.WHITE, ep, "AstDatePicker 周选中格白字");
+                        assert ep.getRGB() == theme().getPrimary().getRGB() : "周选中格底应为主色原色, got " + ep;   // 白字豁免（2026-11-28）
                     } else if (isHovered) {
                         Color hvTint = lerp(bg, AstDatePicker.this.theme().getFillBase(), hoverP);
                         g2.setColor(hvTint);
@@ -2057,7 +2062,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
      * 原实现端点实心主色底配白字仅 2.78:1（light/dark），
      * 且注释声明"跳过对比度断言"——日期选中格非按钮实心，不适用 guidelines 的实心按钮白字例外。</p>
      */
-    Color endpointBg() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    /** 端点底色：primary 原色（2026-11-28 提亮裁定；白字走实心填充豁免）。 */
+    Color endpointBg() { return theme().getPrimary(); }
 
     /**
      * 今日格文字墨：主色对面板底 fillBlank 派生到 ≥ 4.5:1（light 与旧白底一致）。
@@ -2164,7 +2170,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         }
                     }
                     assert whiteInk : "单值选中格内应存在白色数字笔画";
-                    AstDatePicker.this.assertContrast(Color.WHITE, selExpected, "单值选中格白字 on endpointBg");
+                    // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）；endpointBg 等值断言见上方
                     // 内容完整可见（2026-09-13）：底部「点击今天: YYYY-MM-DD」文字（含 ascent/descent）
                     // 必须带 padding 完整落在面板内 —— 此前面板首选高未计入底部栏完整高度，
                     // 文字基线正好压在面板底边，下半被裁（只见上半截）。
@@ -2640,7 +2646,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, endpointBg(), tn + " AstDatePicker 端点白字 on 端点底");
+                // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）；endpointBg 等值断言见绘制处
                 assertContrast(todayInk(), theme().getFillBlank(), tn + " AstDatePicker 今日格文字 on fillBlank 底");
                 // Wave3 ⑥ N1：日历面板外框描边（controlBorder token，1.4.11 ≥3:1）
                 assertContrast(theme().getControlBorder(), theme().getFillBlank(),
@@ -3384,6 +3390,30 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             assert ed.editorField.isEditable() : "内层文本域可编辑";
             assert java.util.Arrays.asList(ed.getComponents()).contains(ed.editor)
                     : "可编辑态编辑框替换触发框按钮挂载";
+            // ---- 叶子悬停接力（2026-11-28）：两种触发器下外框 hover 描边都要跟手 ----
+            // hover 监听原只装在按钮触发器上：切到可编辑模式后监听留在已摘下的组件上，外框 hover
+            // 描边永不出现。按真实派发语义（编辑框内层文本域 ENTERED）验证 boxHover 进度到 1；
+            // 文本域 EXITED 且无后继进入回落为 0。按钮触发器（AstDatePicker ed2）同口径复验。
+            {
+                org.swelement.core.Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性
+                try {
+                    long ht = System.currentTimeMillis();
+                    javax.swing.text.JTextComponent ef = ed.editorField;
+                    assert ed.anim.getProgress(AstDatePicker.BOX_HOVER) == 0f : "未悬停 boxHover 应为 0";
+                    ef.dispatchEvent(new java.awt.event.MouseEvent(ef, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+                    assert ed.anim.getProgress(AstDatePicker.BOX_HOVER) == 1f
+                            : "可编辑模式光标在编辑框上外框应 hover, progress=" + ed.anim.getProgress(AstDatePicker.BOX_HOVER);
+                    ef.dispatchEvent(new java.awt.event.MouseEvent(ef, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+                    assert ed.anim.getProgress(AstDatePicker.BOX_HOVER) == 0f
+                            : "离开编辑框后 boxHover 应回落, progress=" + ed.anim.getProgress(AstDatePicker.BOX_HOVER);
+                    AstDatePicker bd = new AstDatePicker();
+                    bd.invoker.dispatchEvent(new java.awt.event.MouseEvent(bd.invoker, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+                    assert bd.anim.getProgress(AstDatePicker.BOX_HOVER) == 1f
+                            : "按钮触发器上外框应 hover, progress=" + bd.anim.getProgress(AstDatePicker.BOX_HOVER);
+                    bd.invoker.dispatchEvent(new java.awt.event.MouseEvent(bd.invoker, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+                    assert bd.anim.getProgress(AstDatePicker.BOX_HOVER) == 0f : "离开按钮触发器后 boxHover 应回落";
+                } finally { org.swelement.core.Animator.setAnimationsEnabled(true); }
+            }
             ed.editorField.setText("2026-08-15");
             ed.editorField.postActionEvent();   // JTextField 原生 action 通道（W3-3 action 直驱同口径）
             assert LocalDate.of(2026, 8, 15).equals(ed.getDate())

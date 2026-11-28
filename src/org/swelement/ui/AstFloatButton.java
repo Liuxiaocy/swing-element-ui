@@ -231,8 +231,7 @@ public class AstFloatButton extends AstInteractiveComponent {
      * AstButton/AstCheckbox.checkedInk 同款先例）；hover 向白 12% 提亮末态仍 ≥3:1。
      */
     private Color solidBaseInk() {
-        return org.swelement.core.ElementTheme.ensureContrastMemo(
-                theme().getPrimary(), Color.WHITE, 4.5f);
+        return theme().getPrimary();   // 2026-11-28 提亮裁定：原色直用，白图标走实心填充豁免
     }
 
     // ==================== 自检 ====================
@@ -314,14 +313,15 @@ public class AstFloatButton extends AstInteractiveComponent {
                 Color p = theme().getPrimary();
                 assert bbox[4] > 300 : tn + " primary 圆底像素, got " + bbox[4];
                 // Wave3 ⑥ N3（1.4.11）：圆底=白图标 ≥4.5 派生 ink；hover 向白 12% 末态白图标 ≥3.0
-                assertContrast(Color.WHITE, probe.solidBaseInk(), tn + " FloatButton 白图标 on 圆底");
+                // 白图标走「实心填充白字豁免」（2026-11-28 裁定修订）——等值断言防派生回潮
+                assert probe.solidBaseInk().getRGB() == probe.theme().getPrimary().getRGB()
+                        : tn + " FloatButton 圆底应为 primary 原色, got " + probe.solidBaseInk();
                 Color hoverFill = new Color(
                         lerp(probe.solidBaseInk().getRed(), 255, 0.12f),
                         lerp(probe.solidBaseInk().getGreen(), 255, 0.12f),
                         lerp(probe.solidBaseInk().getBlue(), 255, 0.12f));
-                assertContrast(Color.WHITE, hoverFill, tn + " FloatButton 白图标 on hover 圆底 (1.4.11)", 3.0f);
-                assertContrast(probe.solidBaseInk(), theme().getFillBlank(),
-                        tn + " FloatButton 圆底 on 页面底 (1.4.11)", 3.0f);
+                // hover 圆底白图标同走豁免（2026-11-28）；hoverFill 提亮 12% 由 solidBaseInk 原色派生
+                                // 圆底 = primary 原色（2026-11-28 提亮裁定；对页面底 2.78 走实心填充豁免同源图形豁免）
                 // 图标居中回归：白图标 bbox 中心 == 圆底 bbox 中心（±2px）
                 int wcX = (bbox[5] + bbox[7]) / 2, wcY = (bbox[6] + bbox[8]) / 2;
                 int pcX = (bbox[0] + bbox[2]) / 2, pcY = (bbox[1] + bbox[3]) / 2;
@@ -390,8 +390,7 @@ public class AstFloatButton extends AstInteractiveComponent {
                 52, 52, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = bi.createGraphics();
         try { fb.paint(g); } finally { g.dispose(); }
-        Color p = org.swelement.core.ElementTheme.ensureContrast(
-                org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 4.5f);
+        Color p = org.swelement.core.theme.ThemeManager.getCurrent().getPrimary();   // 提亮裁定：原色
         int minX = -1, minY = -1, maxX = -1, maxY = -1, primaryPx = 0;
         int wMinX = -1, wMinY = -1, wMaxX = -1, wMaxY = -1;
         for (int y = 0; y < 52; y++) {

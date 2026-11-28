@@ -524,6 +524,19 @@ public interface Theme {
         return org.swelement.core.ElementTheme.ensureContrast(getBorderLighter(), getFillBlank(), 3f);
     }
 
+    /**
+     * 进度族轨道（2026-11-28 用户裁定「统一提亮」）：进度条/进度环/滑块未选轨的底槽浅灰。
+     * <p>与 {@link #getTrackBg()} 分离：后者同时供箱线图须值线/SPC 副图轴线等<b>线图形</b>取色，
+     * 需要对页面底 ≥3:1；进度族换浅灰底槽（Element 同款观感）后填充用 primary 原色，
+     * fill-vs-track 契约为 ≥2:1（guidelines §对比度「进度填充对轨道」豁免）。
+     * 默认实现给中性浅灰（light ≈ #EBEEF5 / dark 取 fillBase 同系深灰）。</p>
+     *
+     * @return 进度族轨道底槽色
+     */
+    default Color getProgressTrack() {
+        return isDark() ? new Color(0x41, 0x42, 0x43) : new Color(0xEB, 0xEE, 0xF5);
+    }
+
     // 间距 token 体系（三层架构，见 .agents/skills/design-tokens-structure 与
     // component-design-guidelines「间距与排版 token」；默认实现，主题禁止覆写为栅格外取值）：
     //   尺码层（primitive 原始值族）—— getSpaceXs..Xxl：上下文无关的 4/8pt 栅格取值，

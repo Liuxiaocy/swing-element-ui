@@ -460,17 +460,36 @@ public class AnimatedPopup extends JComponent {
         // 摘掉，不重入栈则「栈=存活弹层」失真。三条 show 路径（坐标/方向/外部承载）
         // 均经此处，收口一点。
         if (globalRegistered && !globalStack.contains(this)) globalStack.add(this);
+        Runnable after = afterOpen;
+        afterOpen = null;   // 单次消费：动画被关闭打断则不触发
         float[] o = originFor(d);
         originX = o[0]; originY = o[1];
         validate();
         alpha = 1f; // 快照必须烘焙满透明度背景（content 背景按当时 alpha 绘制）
         captureSnapshot();
-        if (snapshot == null) { content.setVisible(true); alpha = 1f; repaint(); return; }
+        if (snapshot == null) {
+            content.setVisible(true); alpha = 1f; repaint();
+            if (after != null) after.run();   // 动画禁用/快照缺失：同步触发
+            return;
+        }
         content.setVisible(false);
         alpha = 0f;
         repaint();
-        openAnim.go(0f, 1f, new Runnable() { public void run() { endSnapshotMode(); } });
+        openAnim.go(0f, 1f, new Runnable() { public void run() { endSnapshotMode(); if (after != null) after.run(); } });
     }
+
+    /** 展开完成回调（单次消费，见 {@link #setAfterOpen}）。 */
+    private Runnable afterOpen;
+
+    /**
+     * 登记展开完成回调（2026-11-28）：入场快照期 content 被临时置为不可见——其间对内容里的组件
+     * {@code requestFocusInWindow()} 会被 JDK 以「递归不可见」拒绝。需要弹层展开后把焦点送进内容的
+     * 调用方（如树形选择可筛选模式）应在 {@code show} 之前登记本回调。单次消费：动画被关闭打断
+     * 不触发；动画禁用或未产生快照时在 {@code show} 内同步触发。
+     *
+     * @param r 展开完成后的回调（null = 取消已登记回调）
+     */
+    public void setAfterOpen(Runnable r) { afterOpen = r; }
 
     /** 壳绘制：阴影贴图 + 快照期合成淡入/缩放（原点朝宿主）；正常期 content 自绘。 */
     @Override
@@ -593,6 +612,41 @@ public class AnimatedPopup extends JComponent {
         ensureDismissListenerRegistered();
         installContextWatchers();
         beginOpen(null);
+    }
+
+    /**
+     * 更新坐标锚点（2026-11-28，坐标模式专用）：已展示时按新锚点立即重定位——换算口径与
+     * {@link #relayout()} 的坐标分支一致（宿主→挂载面相对换算，重算首选尺寸），不重播入场动画；
+     * 未展示时只记录，下次 {@link #show(Component, int, int)} 仍以调用方传入坐标为准。
+     * <p>用途：锚点需跟随输入位置的弹层（提及输入候选层贴光标行）在已展开时随每次按键重锚。
+     * 方向模式的锚点由宿主矩形推导，本调用对其无效果。
+     *
+     * @param x 相对宿主的 x 坐标（弹层可见内容区左上角）
+     * @param y 相对宿主的 y 坐标（弹层可见内容区左上角）
+     */
+    public void setAnchor(int x, int y) {
+        anchorX = x;
+        anchorY = y;
+        if (anchorByDirection || getParent() == null) return;
+        relayout();
+    }
+
+    /**
+     * 测量弹层当前首选尺寸（含阴影外扩，与 {@link #show(Component, int, int)} 固化 bounds、
+     * {@link #relayout()} 重排同一口径）：快照动画期内容被临时隐藏，Swing 的首选尺寸计算会跳过
+     * 不可见子组件、只量到 2×SHADOW_PAD 的空壳——这里先临时恢复可见再测量，量完还原隐藏态。
+     * 调用方在弹层已展开期间按内容尺寸做定位决策（如提及输入候选层的翻转 / 水平夹取）时使用。
+     *
+     * @return 弹层首选尺寸
+     */
+    public Dimension measuredPreferredSize() {
+        boolean snapshotHidesContent = snapshot != null && !content.isVisible();
+        if (snapshotHidesContent) content.setVisible(true);
+        try {
+            return getPreferredSize();
+        } finally {
+            if (snapshotHidesContent) content.setVisible(false);
+        }
     }
 
     /**
@@ -724,9 +778,10 @@ public class AnimatedPopup extends JComponent {
         if (snapshotHidesContent) content.setVisible(false);
     }
 
-    /** 宿主所在屏幕的可视边界（位置计算用）。多显示器：按组件屏幕坐标命中屏幕取；
-     *  组件未知或未显示时退回主屏（单屏环境与旧行为逐位一致）。 */
-    private static Rectangle screenBoundsFor(Component host) {
+    /** 宿主所在屏幕的边界（位置计算用）。多显示器：按组件屏幕坐标命中屏幕取；
+     *  组件未知或未显示时退回主屏（单屏环境与旧行为逐位一致）。
+     *  公开给需要自行做「下方放不下翻上方」判断的坐标模式调用方（如提及输入候选层）。 */
+    public static Rectangle screenBoundsFor(Component host) {
         GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
         Point p = (host != null && host.isShowing()) ? host.getLocationOnScreen() : null;
         for (GraphicsDevice gd : ge.getScreenDevices()) {
@@ -1064,6 +1119,7 @@ public class AnimatedPopup extends JComponent {
      * @param afterHidden 弹层完全隐藏后的回调，可为 null
      */
     public void hideWithAnimation(final Runnable afterHidden) {
+        afterOpen = null;   // 评审 Nit-7：未消费的展开完成回调随显式关闭作废，不挂到下一次无关 show（hidePopup 是 show 的前置步骤，不能在此清）
         if (getParent() == null) { if (afterHidden != null) afterHidden.run(); return; }
         snapshotOpening = false;   // 快照态方向=关（PRESSED 不终止——见字段注释）
         unregisterGlobal();

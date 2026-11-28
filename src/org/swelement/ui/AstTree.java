@@ -807,6 +807,8 @@ public class AstTree extends AstInteractiveComponent {
         while (idx >= 0 && idx < flatRows.size() && isRowDisabled(flatRows.get(idx).node)) idx += delta;
         if (idx < 0 || idx >= flatRows.size()) return;   // 该方向上再无可交互行：保持现选
         selectNode(flatRows.get(idx).node);
+        // 键盘移动到的行滚入可视区（弹层限高可滚动时；无滚动祖先时为空操作）——2026-11-28
+        scrollRectToVisible(new java.awt.Rectangle(0, 2 + idx * rowH, Math.max(1, getWidth()), rowH));
     }
 
     /** ←：选中节点有子级且已展开 → 折叠；已折叠/无子级 → 选中父节点（根无操作）。 */
@@ -1186,15 +1188,49 @@ public class AstTree extends AstInteractiveComponent {
 
     /**
      * 计算组件的首选尺寸。
-     * 高度基于可见行数（最多 12 行）和档位行高计算。
+     * 高度基于可见行数和档位行高计算；可见行数默认封顶 {@link #MAX_VISIBLE_ROWS_DEFAULT}（12）行，
+     * 宿主经 {@link #setPreferredRowCap(int)} 另设上限时不封顶。
      */
     @Override public Dimension getPreferredSize() {
         int rows = flatRows.size();
-        int visibleRows = Math.min(MAX_VISIBLE_ROWS_DEFAULT, Math.max(1, rows));
+        int cap = prefRowCap >= 0 ? prefRowCap : MAX_VISIBLE_ROWS_DEFAULT;
+        int visibleRows = Math.min(cap, Math.max(1, rows));
         int h = visibleRows * rowH + 4;
         int w = 320; // 默认宽度
         return new Dimension(w, h);
     }
+
+    /**
+     * 首选高度的可见行数上限（-1 = 类默认 12 行）。
+     * <p>弹层宿主（树形选择）把树放进 JScrollPane 并在外层限高：那里树的首选高度必须反映全部可见行，
+     * 否则视口只给到 12 行高、第 13 行起永远滚不到（2026-11-28 用户实测缺陷修复）。全局默认上限
+     * 不改（{@code AstTraceabilityView} 等裸用 AstTree 的宿主依赖它），由宿主按实例放开。</p>
+     *
+     * @param rows 可见行数上限（负数 = 恢复类默认 12 行）
+     */
+    public void setPreferredRowCap(int rows) {
+        int old = prefRowCap >= 0 ? prefRowCap : MAX_VISIBLE_ROWS_DEFAULT;
+        prefRowCap = rows;
+        int now = prefRowCap >= 0 ? prefRowCap : MAX_VISIBLE_ROWS_DEFAULT;
+        if (old != now) revalidate();
+    }
+
+    /** 首选高度可见行数上限（-1 = 类默认）；见 {@link #setPreferredRowCap(int)}。 */
+    private int prefRowCap = -1;
+
+    /** 鼠标按下是否请求焦点（默认 true；弹层宿主可筛选时关闭，焦点留在筛选框）。 */
+    private boolean focusOnPress = true;
+
+    /**
+     * 设置鼠标按下是否请求焦点（2026-11-28）。树形选择的可筛选弹层里，焦点应留在筛选输入框：
+     * 点击展开钮 / 行把焦点抢到树上后，用户每展开一次就得点回输入框才能继续输入。
+     *
+     * @param focus true = 按下时请求焦点（默认）；false = 不抢焦点
+     */
+    public void setFocusOnPress(boolean focus) { focusOnPress = focus; }
+
+    /** 按下时是否请求焦点：由 {@link #setFocusOnPress(boolean)} 控制（基类默认 true）。 */
+    @Override protected boolean isFocusOnPressEnabled() { return focusOnPress; }
 
     /** 计算组件的最小尺寸：至少能显示两行。 */
     @Override public Dimension getMinimumSize() { return new Dimension(120, rowH * 2); }
@@ -1485,7 +1521,20 @@ public class AstTree extends AstInteractiveComponent {
         } else {
             flatten(root, 0);
         }
+        // 可见行数变化 = 首选高度变化：统一在此重排并广播（2026-11-28）。鼠标/键盘/程序化
+        // 展开、折叠、setRoot 全部经由本方法——此前键盘 ←/→ 分支只 repaint 不 revalidate，
+        // 行数变了而组件高度不跟；弹层宿主（树形选择）监听 "visibleRows" 同步外层限高。
+        revalidate();
+        int n = flatRows.size();
+        if (n != visibleRowsAnnounced) {
+            int old = visibleRowsAnnounced;
+            visibleRowsAnnounced = n;
+            firePropertyChange("visibleRows", old, n);
+        }
     }
+
+    /** 最近一次广播的可见行数（"visibleRows" 属性变更判定用）。 */
+    private int visibleRowsAnnounced;
 
     /** 递归将可见节点按 DFS 序添加至扁平列表。 */
     private void flatten(TreeNode n, int depth) {

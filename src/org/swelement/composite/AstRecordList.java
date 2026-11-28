@@ -902,20 +902,34 @@ public class AstRecordList extends AstContainerComponent {
         };
         wrap.setOpaque(false);
         wrap.add(inner, BorderLayout.CENTER);
-        wrap.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override public void mouseEntered(java.awt.event.MouseEvent e) {
-                hoverRow = idx;
-                rowsPanel.repaint();
-            }
-            @Override public void mouseExited(java.awt.event.MouseEvent e) {
+        // hover 进出两个入口共用：包装层自身是叶子（行内空白处）走 mouseEntered/Exited；
+        // 行内勾选框 / 头像 / 操作钮 / extra 各自是叶子——JDK 只把 enter/exit 发给光标下最深的
+        // 叶子、不发给祖先，光标移到它们上时包装层只收 EXITED、收不到后续 ENTERED，行高亮在
+        // 行内控件上消失（2026-11-28 排查发现，HoverRelay 说明）——走叶子悬停接力。
+        final Runnable clearIfMine = new Runnable() {
+            @Override public void run() {
                 if (hoverRow == idx) {
                     hoverRow = -1;
                     rowsPanel.repaint();
                 }
             }
+        };
+        wrap.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseEntered(java.awt.event.MouseEvent e) {
+                hoverRow = idx;
+                rowsPanel.repaint();
+            }
+            @Override public void mouseExited(java.awt.event.MouseEvent e) { clearIfMine.run(); }
             @Override public void mouseClicked(java.awt.event.MouseEvent e) {
                 notifyRecordClick(r, e);   // W17-T4：负载=Swing 派发原事件对象
             }
+        });
+        org.swelement.framework.HoverRelay.track(wrap, new org.swelement.framework.HoverRelay.Host() {
+            @Override public void descendantEntered() {
+                hoverRow = idx;
+                rowsPanel.repaint();
+            }
+            @Override public void descendantExited() { clearIfMine.run(); }
         });
         return wrap;
     }
@@ -1159,6 +1173,23 @@ public class AstRecordList extends AstContainerComponent {
         collectCheckboxes(rowsPanel, boxes);
         boxes.get(2).setSelected(false);   // 行 2 取消（boxes[0]=全选头）
         assert getCheckedIndices().length == 1 && getCheckedIndices()[0] == 0 : "取消后仅行 1";
+        // ---- ⑤b 叶子悬停接力（2026-11-28）：光标落在行内控件上行高亮不得消失 ----
+        // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：监听只挂在行包装层上时，光标移到
+        // 行内勾选框/头像上即 EXITED → hoverRow=-1，行高亮消失。按真实派发语义（包装层 EXITED +
+        // 勾选框 ENTERED）验证 hoverRow 保持；勾选框 EXITED 且无后继进入才清除。
+        {
+            java.awt.Component wrap0 = rowsPanel.getComponent(1);   // [全选头, 行 1 包装, 行 2 包装]
+            AstCheckbox box0 = boxes.get(1);
+            long ht = System.currentTimeMillis();
+            assert wrap0 instanceof javax.swing.JComponent && box0.getParent() != null : "行 1 包装/勾选框应就位";
+            wrap0.dispatchEvent(new java.awt.event.MouseEvent(wrap0, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 2, 2, 0, false));
+            assert hoverRow == 0 : "悬停行 1 包装层应置 hoverRow=0, got " + hoverRow;
+            wrap0.dispatchEvent(new java.awt.event.MouseEvent(wrap0, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 2, 2, 0, false));
+            box0.dispatchEvent(new java.awt.event.MouseEvent(box0, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+            assert hoverRow == 0 : "光标落在行内勾选框上应保持行高亮, got hoverRow=" + hoverRow;
+            box0.dispatchEvent(new java.awt.event.MouseEvent(box0, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+            assert hoverRow == -1 : "离开整行后应清除行高亮, got hoverRow=" + hoverRow;
+        }
         // 翻页 → 勾选重置（V1 申报）
         setData(seven);
         assert getCheckedIndices().length == 0 : "翻页/重灌后勾选应重置";

@@ -4,7 +4,9 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.IdentityHashMap;
 import java.util.WeakHashMap;
+import org.swelement.framework.HoverRelay;
 
 /**
  * 富文本 Tooltip 全局鼠标跟踪单例 — Swing {@code ToolTipManager} 模式 +
@@ -80,7 +82,40 @@ public final class AstRichTooltipManager {
         boolean alreadyRegistered = tooltips.containsKey(component);
         tooltips.put(component, tooltip);
         if (!alreadyRegistered) component.addMouseListener(sharedListener);   // AWT 不去重：首挂才加
+        // 叶子悬停接力（2026-11-28，容器型宿主）：JDK 只把 enter/exit 发给最深叶子、不发给祖先——
+        // 宿主为容器时光标移到其内部子件上只收 EXITED，Tooltip 立即收起且不再显示。进入重新调度；
+        // 离开延后一拍（叶子间移动的 EXITED 后同一次原生事件内紧随新叶子 ENTERED，一拍内已有新进入则不收）。
+        if (component instanceof Container) {
+            final boolean[] inside = {false};
+            // 闭包经弱引用持 component：值不得强持弱键表的键（同 AstTooltip 口径）
+            final java.lang.ref.WeakReference<Component> compRef =
+                    new java.lang.ref.WeakReference<Component>(component);
+            HoverRelay.Host relayHost = new HoverRelay.Host() {
+                @Override public void descendantEntered() {
+                    Component c = compRef.get();
+                    if (c == null) return;
+                    inside[0] = true;
+                    scheduleShow(c);
+                }
+                @Override public void descendantExited() {
+                    inside[0] = false;
+                    SwingUtilities.invokeLater(new Runnable() {
+                        @Override public void run() {
+                            Component c = compRef.get();
+                            if (!inside[0] && c != null) cancelAndHide(c);
+                        }
+                    });
+                }
+            };
+            relayHosts.put(component, relayHost);   // unregister 时按对精确摘除（多行为共存不误杀）
+            HoverRelay.track((Container) component, relayHost);
+        }
     }
+
+    /** 叶子悬停接力回调登记表（unregister 精确摘除用）。弱键与 tooltips 同口径：宿主
+     *  被 GC 后条目自动清理（强键会钉住宿主造成泄漏）。 */
+    private final WeakHashMap<Component, HoverRelay.Host> relayHosts =
+            new WeakHashMap<Component, HoverRelay.Host>();
 
     /**
      * 注销宿主组件的富文本 Tooltip：移除监听、取消待弹定时器、
@@ -93,6 +128,10 @@ public final class AstRichTooltipManager {
         if (component == null) throw new IllegalArgumentException("component must not be null");
         tooltips.remove(component);
         component.removeMouseListener(sharedListener);
+        HoverRelay.Host rh = relayHosts.remove(component);
+        if (rh != null && component instanceof Container) {
+            HoverRelay.untrack((Container) component, rh);   // 只摘本管理器回调（多行为共存不误杀）
+        }
         if (pendingComponent == component) cancelPendingTimer();
         if (shownInvoker == component) {
             AstRichTooltip.hide();
@@ -183,6 +222,29 @@ public final class AstRichTooltipManager {
         assert host.getMouseListeners().length == listenersBefore : "注销应摘除监听器";
         mgr.unregister(host);   // 幂等：不抛
         assert mgr.registeredCount() == base : "重复注销幂等";
+
+        // ---- 叶子悬停接力（2026-11-28）：容器型宿主的内部子件上 Tooltip 不得收起 ----
+        // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：宿主为容器时光标移到其内部按钮上
+        // 只收 EXITED → cancelAndHide，Tooltip 立即收起且不再显示。按真实派发语义（容器 EXITED +
+        // 子按钮 ENTERED）验证待弹计时保持；真正离开容器（一拍后无新进入）才取消。
+        {
+            JPanel panelHost = new JPanel();
+            JButton panelInner = new JButton("inner");
+            panelHost.add(panelInner);
+            mgr.register(panelHost, new AstRichTooltip("标题", "描述"));
+            long ht = System.currentTimeMillis();
+            panelHost.dispatchEvent(new MouseEvent(panelHost, MouseEvent.MOUSE_ENTERED, ht, 0, 2, 2, 0, false));
+            assert mgr.pendingTimer != null : "进入容器宿主应调度显示";
+            panelHost.dispatchEvent(new MouseEvent(panelHost, MouseEvent.MOUSE_EXITED, ht, 0, 2, 2, 0, false));
+            panelInner.dispatchEvent(new MouseEvent(panelInner, MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { /* 冲刷延后的收起判定 */ } }); } catch (Exception ignore) { }
+            assert mgr.pendingTimer != null && mgr.pendingComponent == panelHost
+                    : "光标在容器宿主的子件上应保持待弹（不得收起）";
+            panelInner.dispatchEvent(new MouseEvent(panelInner, MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { /* 冲刷延后的收起判定 */ } }); } catch (Exception ignore) { }
+            assert mgr.pendingTimer == null : "离开容器宿主后待弹计时应取消";
+            mgr.unregister(panelHost);
+        }
 
         System.out.println("AstRichTooltipManager self-check OK");
     }

@@ -57,9 +57,22 @@ Color textColor = ElementTheme.pickTextColorForBg(bgColor);
 | DANGER | `#F56C6C` | `Theme.getDangerText()` | `#FEF0F0` |
 | INFO | `#909399` | `#606266` | `#F4F4F5` |
 
-### 1.5 例外
+### 1.5 例外（2026-11-28 用户裁定「统一提亮」修订）
 
-实心彩色按钮（白色文字在彩色背景上）遵循 Element UI 标准设计，视觉清晰但严格 WCAG 对比度可能不足。此类需在组件设计文档中明确标注为例外，并确保 hover/active 状态对比度提升。
+**实心填充白字豁免（视觉惯例例外）**：实心按钮/选中块（分页当前页、级联选中行、日期选中格、
+时间选中行、命令面板选中行、步骤节点、悬浮球）/开关开态/勾选框/滑块已选段等实心填充统一用
+**类型色原色**（primary #409EFF / success #67C23A / warning #E6A23C / danger #F56C6C /
+info #909399）配白字/白符号——与 Element UI 观感一致；白字对原色约 2.2–3.1:1，不走 ≥4.5 断言。
+防回潮契约：selfCheck 用「底色 = 类型色原色」**等值断言**（不再压暗派生）。朴素/plain 态不豁免，
+仍全 AA。hover 提亮 0.2 / active 压暗 0.78（AstButton 口径），同走豁免。
+
+**聚焦环**：对相邻填充可辨（RGB 距离 ≥60）为主判据（等亮异色下 WCAG 比值无判别力），
+对页面底力争 ≥3:1——彩色按钮取类型色压暗 0.7 派生，DEFAULT 取 focusInk（primary 派生 ≥3:1）。
+
+**进度填充对轨道 ≥2:1**：进度条/进度环/滑块未选轨用 `getProgressTrack()`（light #EBEEF5 /
+dark #414243 浅灰底槽），填充用 primary 原色；fill-vs-track 契约 ≥2:1（Element 同款观感），
+极端自定义主题（<2:1）仍走派生兜底。线图形（箱线图须值线/SPC 副图轴线）不适用本例，
+仍用 `getTrackBg()` 对页面底 ≥3:1。
 
 ### 1.6 非文字对比度（WCAG 1.4.11，≥ 3:1，Wave3 起生效）
 

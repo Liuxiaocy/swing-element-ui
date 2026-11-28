@@ -5,6 +5,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 
@@ -232,12 +233,16 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     private final AnimatedPopup popup = new AnimatedPopup();
     /** 弹层内树（setTree 首次落地时创建，之后换根复用）。 */
     private AstTree tree;
-    /** 树滚动面板（限高 300，超出滚动）。 */
+    /** 树滚动面板（限高 10 行 × 档位行高，超出滚动；步幅 = 行高）。 */
     private final JScrollPane treeScroll = new JScrollPane();
     /** 筛选搜索框（setFilterable(true) 时创建，弹层顶部）。 */
     private AstInput searchField;
     /** 搜索框内层文本组件（document 监听挂接点，AstAutoComplete.findEditor 同法）。 */
     private JTextComponent searchEditor;
+    /** 弹层内容区当前的 CENTER 组件（树滚动面板 / 空态标签）：重建时只替换它，NORTH 的搜索框不动。 */
+    private Component popupCenter;
+    /** 弹层内树的宿主配置是否已做（首选行数上限 / visibleRows 监听 / 滚动步幅，见 configPopupTree）。 */
+    private boolean popupTreeConfigured;
 
     // --- 尺寸档位（对齐 Element UI，与 AstSelect/AstInput/AstCascader 一致）---
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
@@ -284,8 +289,7 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
              * @param e 鼠标事件（未使用）
              */
             public void mouseEntered(MouseEvent e) {
-                hovering = true;
-                updateClear();
+                setHovering(true);
             }
             /**
              * hover 退出：撤 hovering 并刷新清空 × 显隐。
@@ -293,9 +297,15 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
              * @param e 鼠标事件（未使用）
              */
             public void mouseExited(MouseEvent e) {
-                hovering = false;
-                updateClear();
+                setHovering(false);
             }
+        });
+        // 叶子悬停接力（HoverRelay）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给祖先——
+        // 多选模式下标签面板铺满触发框，叶子永远是它或标签 ×，本组件收不到 ENTERED，hovering 恒 false，
+        // 清空 × 从不淡入（2026-11-28 排查发现）。接力把任意子孙叶子的悬停进出交回本组件。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { setHovering(true); }
+            @Override public void descendantExited()  { setHovering(false); }
         });
         // 统一按下处理：命中 × 清空，否则展开/收起弹层（AstSelect handlePress 同款）。
         // 同一处理器共享给多选标签容器（W12-T4：tagsPanel 铺满触发框，标签区空白处的按下
@@ -463,33 +473,77 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
                     return tn.userObject instanceof Node && !isNodeSelectable((Node) tn.userObject);
                 }
             });
-            tree.setNodeClickListener(tn -> {
-                Node n = (tn.userObject instanceof Node) ? (Node) tn.userObject : null;
-                if (n == null) return;
-                if (multiple) {
-                    toggleNodeSelection(n);   // W12-T4 多选：翻转 + 弹层保持（Element tree-select 同款）
-                    return;
-                }
-                if (!isNodeSelectable(n)) {
-                    // 修复轮 1：单选拒绝路径同步清除 AstTree 点击的瞬时选中标记（对齐多选
-                    // toggleNodeSelection 拒绝行为——否则禁用/被拒行高亮跨弹层会话残留）；
-                    // 弹层保持打开（禁用点击 = 无动作语义，与多选一致）
-                    syncMasterSelection();
-                    return;
-                }
-                applySelection(n);
-                resetFilter();      // 选中即收起，筛选词不残留到下次打开
-                hidePopup();
+            tree.setNodeClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
+                @Override public void accept(AstTree.TreeNode tn) { activateTreeNode(tn); }
             });
         } else {
             refreshView();   // 内部 tree.setRoot（master 或筛选副本）
         }
+        configPopupTree();
         syncMasterSelection();
         updateDisplay();
         if (popupShown) {
             rebuildPopupLayout();
             popup.relayout();
         }
+    }
+
+    /**
+     * 弹层内树节点的激活语义（鼠标点击行 / 筛选框 Enter 共用）：多选 = 翻转勾选、弹层保持
+     * （Element tree-select 同款）；单选 = 落值并收起，筛选词不残留到下次打开；
+     * 不可选节点 = 无动作（弹层保持打开）。
+     *
+     * @param tn 弹层树节点（userObject 为模型 Node）
+     */
+    private void activateTreeNode(AstTree.TreeNode tn) {
+        Node n = (tn.userObject instanceof Node) ? (Node) tn.userObject : null;
+        if (n == null) return;
+        if (multiple) {
+            toggleNodeSelection(n);   // W12-T4 多选：翻转 + 弹层保持
+            return;
+        }
+        if (!isNodeSelectable(n)) {
+            // 修复轮 1：单选拒绝路径同步清除 AstTree 点击的瞬时选中标记（对齐多选
+            // toggleNodeSelection 拒绝行为——否则禁用/被拒行高亮跨弹层会话残留）；
+            // 弹层保持打开（禁用点击 = 无动作语义，与多选一致）
+            syncMasterSelection();
+            return;
+        }
+        applySelection(n);
+        resetFilter();
+        hidePopup();
+    }
+
+    /**
+     * 弹层内树的宿主配置（setTree 后调用，幂等）：① 首选高度不封顶——AstTree 默认封顶 12 行，
+     * 放进滚动面板后视口只拿到 12 行高，第 13 行起永远滚不到（2026-11-28 用户实测缺陷修复）；
+     * ② 监听可见行数变化，展开 / 折叠后同步弹层高度（此前高度只在打开时算一次，原地展开后弹层
+     * 不长高、出现滚动条且步幅只有 1px，与重新打开后的全高展示不一致）；③ 滚动步幅 = 档位行高；
+     * ④ 可筛选时点击树不抢焦点（焦点留在筛选框）。
+     */
+    private void configPopupTree() {
+        applyScrollUnit();
+        if (popupTreeConfigured) return;
+        popupTreeConfigured = true;
+        tree.setPreferredRowCap(Integer.MAX_VALUE);
+        tree.addPropertyChangeListener("visibleRows", new java.beans.PropertyChangeListener() {
+            @Override public void propertyChange(java.beans.PropertyChangeEvent e) { syncPopupHeight(); }
+        });
+        if (filterable) tree.setFocusOnPress(false);
+    }
+
+    /** 滚动步幅 = 树行高：JScrollPane 对非 Scrollable 视图取 JScrollBar 默认 1px，滚轮一格只走 3px。 */
+    private void applyScrollUnit() {
+        if (tree != null) treeScroll.getVerticalScrollBar().setUnitIncrement(tree.getRowHeight());
+    }
+
+    /** 可见行数变化后同步弹层高度：限高重算 + 按原锚点重排（不重播入场动画）；弹层未开时无操作。 */
+    private void syncPopupHeight() {
+        if (!popupShown || tree == null || popupCenter != treeScroll) return;
+        sizeTreeScroll(Math.max(180, getWidth()));
+        popup.relayout();
+        popup.revalidate();
+        popup.repaint();
     }
 
     /**
@@ -653,6 +707,8 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         if (this.filterable == filterable) return;
         this.filterable = filterable;
         if (!filterable) resetFilter();
+        // 可筛选时点击弹层里的树不抢焦点（焦点留在筛选框）
+        if (tree != null) tree.setFocusOnPress(!filterable);
         if (popupShown) {
             rebuildPopupLayout();
             popup.relayout();
@@ -755,10 +811,14 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     public void setSize(int t) {
         if (t < SIZE_LARGE || t > SIZE_SMALL) throw new IllegalArgumentException("invalid size tier: " + t);
         this.tier = t;
-        if (tree != null) tree.setSize(t);
+        if (tree != null) {
+            tree.setSize(t);
+            applyScrollUnit();   // 行高随档位变化（34/26/22），滚动步幅同步
+        }
         if (searchField != null) searchField.setSize(t);
         rebuildTags();   // W12-T4：标签随档位重建（TIER_TAG 档位联动，AstSelect :476 同口径）
         revalidate();
+        if (popupShown) syncPopupHeight();   // 限高 = 10 行 × 行高，随档位重算
         repaint();
     }
 
@@ -1046,47 +1106,87 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
      */
     public void showPopup() {
         rebuildPopupLayout();
+        // 焦点进搜索框须等展开动画结束（2026-11-28 排查发现）：入场快照期弹层内容被临时置为
+        // 不可见，其间 requestFocusInWindow 被 JDK 以「递归不可见」拒绝——可筛选模式打开后从不自动获焦。
+        if (filterable && searchEditor != null) {
+            popup.setAfterOpen(new Runnable() {
+                @Override public void run() {
+                    if (searchEditor.isShowing()) searchEditor.requestFocusInWindow();
+                }
+            });
+        }
         popup.show(this, 0, getHeight());
         popupShown = true;
         anim.goTo("arrow", 1f);
-        if (filterable && searchEditor != null) searchEditor.requestFocusInWindow();
+        // 每次打开从头看起：上次的滚动位置不跨次残留（否则「重新打开」与「首次打开」观感不一致）
+        treeScroll.getViewport().setViewPosition(new Point(0, 0));
         repaint();
     }
 
     /**
-     * 收起弹层（公开口，W11-T2 键盘可达性；淡出）并复位箭头。
+     * 收起弹层（公开口，W11-T2 键盘可达性；淡出）并复位箭头与筛选词。
      */
     public void hidePopup() {
         if (!popupShown) return;
         popupShown = false;
         popup.setVisible(false);
         anim.goTo("arrow", 0f);
+        resetFilterOnClose();
         repaint();
     }
 
     /**
      * 弹层关闭收口（Esc / 点击外部路径，AnimatedPopup 全局通道回调）：
-     * 复位 popupShown 与箭头。幂等（重复调用安全）。
+     * 复位 popupShown、箭头与筛选词。幂等（重复调用安全）。
      */
     private void onPopupDismissed() {
         if (!popupShown) return;
         popupShown = false;
         anim.goTo("arrow", 0f);
+        resetFilterOnClose();
         repaint();
+    }
+
+    /** 关闭弹层时清空筛选（2026-11-28）：筛选词与筛选视图不残留到下次打开（Esc / 外部点击关闭同口径）。 */
+    private void resetFilterOnClose() {
+        if (!filterText.isEmpty() || (searchEditor != null && !searchEditor.getText().isEmpty())) resetFilter();
+    }
+
+    /**
+     * 自检辅助：按真实按键路径投递（{@code postEvent} → 经 KeyboardFocusManager 路由到焦点宿主）。
+     * 直接 {@code dispatchEvent} 会绕过焦点归属判定（JComponent.processKeyBindings 不校验焦点宿主），
+     * 掩盖失焦缺陷。
+     *
+     * @param src 事件源组件（自检持有的编辑器引用）
+     * @param vk  按键虚拟键码（KEY_PRESSED）；{@link KeyEvent#VK_UNDEFINED} 表示只投 TYPED
+     * @param ch  字符
+     */
+    private static void postKey(java.awt.Component src, int vk, char ch) {
+        java.awt.EventQueue q = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue();
+        long t = System.currentTimeMillis();
+        q.postEvent(new KeyEvent(src, KeyEvent.KEY_PRESSED, t, 0, vk, ch));
+        if (ch != KeyEvent.CHAR_UNDEFINED) q.postEvent(new KeyEvent(src, KeyEvent.KEY_TYPED, t, 0, KeyEvent.VK_UNDEFINED, ch));
+        q.postEvent(new KeyEvent(src, KeyEvent.KEY_RELEASED, t, 0, vk, ch));
     }
 
     /**
      * 重建弹层内容与尺寸（每次展开 / 筛选变化时）：
-     * NORTH = filterable 搜索框（AstInput）；CENTER = 树滚动面板（限高 300）
+     * NORTH = filterable 搜索框（AstInput）；CENTER = 树滚动面板（限高 10 行 × 档位行高）
      * 或空态标签（无树 / 无匹配）。
      * <p>尺寸口径：宽度钉在 CENTER 组件的 preferredSize（= 触发框同宽），弹层总尺寸
      * 由 content 布局自然累加（不对 popup 本身 setPreferredSize，AstCascader 同教训）。</p>
+     * <p><b>只替换 CENTER、不动 NORTH</b>（2026-11-28 用户实测缺陷修复）：筛选每敲一键都会走到这里。
+     * 原实现整面板 {@code removeAll()} 后把同一个搜索框再挂回去——搜索框是焦点宿主（内层文本域）
+     * 的祖先，移除即 {@code removeNotify}，JDK 把永久焦点转给下一个可聚焦组件（触发框）：每输入
+     * 一个字符就失焦，必须重新点击才能继续输入。布局管理器与边框只在空面板时设置：BorderLayout
+     * 的方位约束记在布局实例上，换新实例会让已挂载的搜索框失去约束、被布局成 0×0。</p>
      */
     private void rebuildPopupLayout() {
         JPanel cc = popup.getContent();
-        cc.removeAll();
-        cc.setLayout(new BorderLayout(0, theme().getSpaceXs()));
-        cc.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm()));
+        if (cc.getComponentCount() == 0) {
+            cc.setLayout(new BorderLayout(0, theme().getSpaceXs()));
+            cc.setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm(), theme().getSpaceSm()));
+        }
         int w = Math.max(180, getWidth());
 
         if (filterable && searchField == null) {
@@ -1100,25 +1200,76 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
                 @Override public void changedUpdate(DocumentEvent e) { }
             });
         }
-        if (filterable && searchField != null) {
+        // 搜索框只在未挂载时挂：对已挂载组件重复 add 会先摘再挂，同样触发 removeNotify 失焦；
+        // 关闭筛选时摘除（评审 Important-3：原只挂不摘，运行时 setFilterable(false) 后残留在弹层顶部）
+        if (filterable && searchField != null && searchField.getParent() != cc) {
             cc.add(searchField, BorderLayout.NORTH);
+        } else if (!filterable && searchField != null && searchField.getParent() == cc) {
+            cc.remove(searchField);
         }
+        if (filterable && tree != null && searchEditor != null) installFilterKeyBridge();
 
-        // 树 / 空态：无树 = 暂无数据；筛选无匹配 = 无匹配数据；否则滚动树（限高 300）
+        if (popupCenter != null && popupCenter.getParent() == cc) cc.remove(popupCenter);
+        // 树 / 空态：无树 = 暂无数据；筛选无匹配 = 无匹配数据；否则滚动树（限高 10 行 × 行高）
         boolean noMatch = masterRoot != null && !filterText.isEmpty() && !subtreeMatches(modelRoot, filterText);
         if (masterRoot == null) {
-            cc.add(popupEmptyLabel(AstMessages.get("empty.default"), w), BorderLayout.CENTER);
+            popupCenter = popupEmptyLabel(AstMessages.get("empty.default"), w);
         } else if (noMatch) {
-            cc.add(popupEmptyLabel(AstMessages.get("select.no-match"), w), BorderLayout.CENTER);
+            popupCenter = popupEmptyLabel(AstMessages.get("select.no-match"), w);
         } else {
             refreshView();
             treeScroll.setViewportView(tree);
-            int treeH = tree.getPreferredSize().height;
-            treeScroll.setPreferredSize(new Dimension(w, Math.min(treeH, MAX_VISIBLE_TREE_ROWS * tree.getRowHeight())));
-            cc.add(treeScroll, BorderLayout.CENTER);
+            sizeTreeScroll(w);
+            popupCenter = treeScroll;
         }
+        cc.add(popupCenter, BorderLayout.CENTER);
         cc.revalidate();
         cc.repaint();
+    }
+
+    /** 树滚动面板限高：min(树首选高, 10 行 × 档位行高)；宽度 = 触发框同宽（下限 180）。 */
+    private void sizeTreeScroll(int w) {
+        int rowH = tree.getRowHeight();
+        int treeH = tree.getPreferredSize().height;
+        treeScroll.setPreferredSize(new Dimension(w, Math.min(treeH, MAX_VISIBLE_TREE_ROWS * rowH)));
+    }
+
+    /**
+     * 筛选框内的树键位桥接（2026-11-28，键盘可达）：可筛选时焦点留在筛选框，↑/↓/←/→ 直接驱动树
+     * （移动选中标记 / 折叠 / 展开），Enter 选中树当前标记节点（等价点击该行）。此前弹层开着时
+     * 这两组键在筛选框里全无动作，键盘用户无法在筛选结果里选择。幂等（重复调用覆盖同名绑定）。
+     */
+    private void installFilterKeyBridge() {
+        if (tree == null || searchEditor == null) return;
+        javax.swing.InputMap im = searchEditor.getInputMap(JComponent.WHEN_FOCUSED);
+        javax.swing.ActionMap am = searchEditor.getActionMap();
+        String[][] names = {{"tree-up", "ts-tree-up"}, {"tree-down", "ts-tree-down"},
+                {"tree-left", "ts-tree-left"}, {"tree-right", "ts-tree-right"}};
+        int[] keys = {KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT};
+        for (int i = 0; i < names.length; i++) {
+            final boolean horizontal = i >= 2;
+            final javax.swing.Action treeAction = tree.getActionMap().get(names[i][0]);
+            if (treeAction == null) continue;   // 评审 Nit-8：树侧键位缺失时静默不桥接（改名防误挂）
+            im.put(javax.swing.KeyStroke.getKeyStroke(keys[i], 0), names[i][1]);
+            am.put(names[i][1], new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) {
+                    // ←/→ 仅在筛选词为空时桥接树（评审 Nit-8：改词中保留方向键移动光标）
+                    if (horizontal && searchEditor.getText().length() > 0) return;
+                    treeAction.actionPerformed(e);
+                }
+            });
+        }
+        im.put(javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "ts-tree-enter");
+        am.put("ts-tree-enter", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { commitTreeMarker(); }
+        });
+    }
+
+    /** 筛选框 Enter：树当前标记节点按点击语义选中（单选 = 落值收起；多选 = 翻转，弹层保持）。 */
+    private void commitTreeMarker() {
+        AstTree.TreeNode tn = tree == null ? null : tree.getSelectedNode();
+        if (tn == null || !(tn.userObject instanceof Node)) return;
+        activateTreeNode(tn);
     }
 
     /** 弹层空态标签（次级文字，左对齐，宽度钉住触发框同宽）。 */
@@ -1257,6 +1408,12 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     private void updateClear() {
         float target = (!selectedNodes.isEmpty() && hovering && isEnabled()) ? 1f : 0f;
         anim.get("clear").go(anim.getProgress("clear"), target, this::repaint);
+    }
+
+    /** 悬停进出单一出口（自有监听与叶子接力共用）：置 hovering 并刷新清空 × 显隐。 */
+    private void setHovering(boolean h) {
+        hovering = h;
+        updateClear();
     }
 
     // ==================== W12-T4 多选触发器标签 ====================
@@ -1809,6 +1966,148 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         }
         if (errF[0] != null) throw new RuntimeException(errF[0]);
 
+        // ---- ⑥e 弹层高度 / 滚动步幅 / 长树可达 / 筛选框焦点（2026-11-28 用户实测缺陷修复）----
+        // 修复前：① 弹层高度只在打开时算一次，原地展开后不长高（出现滚动条、步幅仅 1px），与重新
+        // 打开后的全高展示不一致；② JScrollPane 对非 Scrollable 视图取滚动条默认步幅 1px，滚轮一格
+        // 只走 3px；③ AstTree 首选高度封顶 12 行，放进滚动面板后第 13 行起永远滚不到；④ 筛选每敲
+        // 一键整面板 removeAll，搜索框（焦点宿主的祖先）被摘再挂 → removeNotify → 每字符失焦；
+        // ⑤ 可筛选模式打开时的焦点请求落在入场动画期（内容不可见）被拒，从不自动获焦；⑥ 关闭后
+        // 筛选词残留；⑦ 筛选框里 ↑↓/Enter 无动作。真实窗口 + 真实按键（postEvent 经焦点管理器路由）。
+        final Throwable[] errH = {null};
+        final JFrame[] holderH = {null};
+        final AstTreeSelect hsel = new AstTreeSelect(root);
+        hsel.setFilterable(true);
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    JFrame f = new JFrame("TreeSelect Height SC");
+                    f.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                    JPanel p = new JPanel(new BorderLayout());
+                    p.add(hsel, BorderLayout.NORTH);
+                    f.setContentPane(p);
+                    f.setSize(340, 420);
+                    f.setLocation(60, 60);
+                    f.setVisible(true);
+                    f.validate();
+                    holderH[0] = f;
+                    hsel.showPopup();
+                } catch (Throwable t) { errH[0] = t; }
+            }});
+            if (errH[0] != null) throw new RuntimeException(errH[0]);
+            AwaitUtil.edtAwait(() -> !hsel.popup.isSnapshotAnimating(), 3000, "⑥e 弹层展开动画应结束");
+            // ⑤ 可筛选模式打开后搜索框应自动获焦
+            AwaitUtil.edtAwait(() -> hsel.searchEditor.isFocusOwner(), 3000, "⑥e 打开后搜索框应获焦");
+            final int[] rowH0 = {26};
+            final int[] h3 = {0}, p3 = {0};
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                rowH0[0] = hsel.tree.getRowHeight();
+                // ① 初始 3 行（根 + 上海 + 杭州市）：滚动面板高 = 树首选高，无滚动条
+                h3[0] = hsel.treeScroll.getPreferredSize().height;
+                p3[0] = hsel.popup.getHeight();
+                assert h3[0] == 3 * rowH0[0] + 4 : "⑥e 初始 3 行高应 = 3×行高 + 4（树首选高含上下留白）, got " + h3[0];
+                assert hsel.tree.getPreferredSize().height == h3[0] : "⑥e 树首选高应 = 滚动面板高（未超限高）";
+                // ② 滚动步幅 = 行高
+                assert hsel.treeScroll.getVerticalScrollBar().getUnitIncrement() == rowH0[0]
+                        : "⑥e 滚动步幅应 = 行高, got " + hsel.treeScroll.getVerticalScrollBar().getUnitIncrement();
+                // 原地点击「上海」行的展开钮（行 1，depth 1：x = 4 + 20 + 8）
+                hsel.tree.dispatchEvent(new MouseEvent(hsel.tree, MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), 0, 32, 2 + 1 * rowH0[0] + rowH0[0] / 2, 1, false));
+            }});
+            // ① 展开 2 行后弹层原地长高 2×行高（此前停在 3 行高并出现滚动条）
+            AwaitUtil.edtAwait(() -> hsel.treeScroll.getPreferredSize().height == 5 * rowH0[0] + 4, 3000,
+                    "⑥e 展开后滚动面板应长到 5 行高（+4 留白）, got " + hsel.treeScroll.getPreferredSize().height);
+            AwaitUtil.edtAwait(() -> hsel.popup.getHeight() == p3[0] + 2 * rowH0[0], 3000,
+                    "⑥e 展开后弹层应原地长高 2×行高: popup=" + hsel.popup.getHeight() + " expect=" + (p3[0] + 2 * rowH0[0]));
+            // ④ 真实键入两个字符：焦点保持在搜索框、两字符都落入
+            final javax.swing.text.JTextComponent hed = hsel.searchEditor;
+            postKey(hed, KeyEvent.VK_H, 'h');   // 「h」不匹配任何节点文案，仅验焦点链路
+            AwaitUtil.edtAwait(() -> hed.getText().length() == 1, 3000, "⑥e 第 1 个字符应落入搜索框, got '" + hed.getText() + "'");
+            postKey(hed, KeyEvent.VK_D, 'd');
+            AwaitUtil.edtAwait(() -> hed.getText().length() == 2, 3000, "⑥e 第 2 个字符应落入搜索框（不失焦）, got '" + hed.getText() + "'");
+            AwaitUtil.edtAwait(() -> hed.isFocusOwner(), 3000, "⑥e 连续键入后搜索框应仍持焦点");
+            // ⑥ 关闭即清筛选词与筛选视图
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                assert !hed.getText().isEmpty() : "⑥e 前置：筛选词非空";
+                hsel.hidePopup();
+                assert hed.getText().isEmpty() : "⑥e 关闭后筛选词应清空, got '" + hed.getText() + "'";
+                assert hsel.currentView() == hsel.treeView().getRoot() : "⑥e 关闭后应回主视图";
+            }});
+            // ⑦ + ⑤ 重开：搜索框获焦；筛选「杭」后在筛选框里 ↓ ↓ Enter 选中「杭州市」
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() { hsel.showPopup(); }});
+            AwaitUtil.edtAwait(() -> !hsel.popup.isSnapshotAnimating(), 3000, "⑥e 重开动画应结束");
+            AwaitUtil.edtAwait(() -> hed.isFocusOwner(), 3000, "⑥e 重开后搜索框应获焦");
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() { hed.setText("杭"); }});
+            AwaitUtil.edtAwait(() -> hed.isFocusOwner(), 3000, "⑥e 程序筛选后搜索框应仍持焦点");
+            postKey(hed, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED);
+            AwaitUtil.edtAwait(() -> hsel.tree.getSelectedNode() != null && "华东区".equals(hsel.tree.getSelectedNode().label),
+                    3000, "⑥e 筛选框 ↓ 应把树的选中标记移到首行");
+            postKey(hed, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED);
+            AwaitUtil.edtAwait(() -> hsel.tree.getSelectedNode() != null && "杭州市".equals(hsel.tree.getSelectedNode().label),
+                    3000, "⑥e 筛选框 ↓↓ 应把选中标记移到「杭州市」");
+            postKey(hed, KeyEvent.VK_ENTER, '\n');
+            AwaitUtil.edtAwait(() -> !hsel.isPopupShown(), 3000, "⑥e 筛选框 Enter 应选中并收起");
+            assert "华东区/杭州市".equals(hsel.getSelectedPath()) : "⑥e Enter 应选中标记节点, got " + hsel.getSelectedPath();
+
+            // ③ 长树（14 个顶层子节点）：树首选高不封顶，最后一行可滚到；限高 = 10 行 × 行高
+            final Node bigRoot = new Node("大根");
+            for (int i = 0; i < 14; i++) bigRoot.addChild(new Node("项" + i));
+            final AstTreeSelect bt = new AstTreeSelect(bigRoot);
+            final JFrame[] holderB = {null};
+            final int[] rowH = {26};
+            final boolean[] lastReachable = {false};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame f = new JFrame("TreeSelect Big SC");
+                        JPanel p = new JPanel(new BorderLayout());
+                        p.add(bt, BorderLayout.NORTH);
+                        f.setContentPane(p);
+                        f.setSize(340, 420);
+                        f.setLocation(60, 60);
+                        f.setVisible(true);
+                        holderB[0] = f;
+                        bt.showPopup();
+                        rowH[0] = bt.tree.getRowHeight();
+                        assert bt.tree.getPreferredSize().height == 15 * rowH[0] + 4
+                                : "③ 弹层内树首选高应反映全部 15 行（根行 + 14 子行）, got " + bt.tree.getPreferredSize().height;
+                        assert bt.treeScroll.getPreferredSize().height == 10 * rowH[0]
+                                : "③ 滚动面板限高应 = 10 行 × 行高, got " + bt.treeScroll.getPreferredSize().height;
+                        assert bt.treeScroll.getVerticalScrollBar().getUnitIncrement() == rowH[0]
+                                : "③ 滚动步幅应 = 行高";
+                        // 档位联动：行高变了步幅跟着变
+                        bt.setSize(SIZE_LARGE);
+                        int lgRow = bt.tree.getRowHeight();
+                        assert lgRow != rowH[0] && bt.treeScroll.getVerticalScrollBar().getUnitIncrement() == lgRow
+                                : "③ LARGE 档滚动步幅应随行高: " + bt.treeScroll.getVerticalScrollBar().getUnitIncrement() + " vs " + lgRow;
+                        bt.setSize(SIZE_DEFAULT);
+                    } catch (Throwable t) { errH[0] = t; }
+                }});
+                if (errH[0] != null) throw new RuntimeException(errH[0]);
+                AwaitUtil.edtAwait(() -> !bt.popup.isSnapshotAnimating(), 3000, "③ 长树弹层动画应结束");
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    // 最后一行（根行 + 14 子行共 15 行，index 14）滚入可视区：可视矩形下缘须覆盖该行
+                    Rectangle last = new Rectangle(0, 2 + 14 * rowH[0], 10, rowH[0]);
+                    bt.tree.scrollRectToVisible(last);
+                }});
+                Thread.sleep(80);
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    Rectangle vis = bt.tree.getVisibleRect();
+                    lastReachable[0] = vis.y + vis.height >= 2 + 15 * rowH[0];
+                    assert lastReachable[0] : "③ 最后一行应可滚到, vis=" + vis + " treeH=" + bt.tree.getHeight();
+                }});
+            } finally {
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (holderB[0] != null) holderB[0].dispose();
+                } }); } catch (Throwable ignored) { }
+            }
+        } catch (Throwable t) { errH[0] = t; }
+        finally {
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                if (holderH[0] != null) { holderH[0].dispose(); holderH[0] = null; }
+            } }); } catch (Throwable ignored) { }
+        }
+        if (errH[0] != null) throw new RuntimeException(errH[0]);
+
         // setFilterable(false)：关闭筛选并复位视图
         AstTreeSelect uf = new AstTreeSelect(root);
         uf.setFilterable(true);
@@ -2005,6 +2304,26 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             assert mt.getSelected() == mA : "多选下 getSelected = 首个选中（收敛读口）";
             assert "已选 2 项".equals(mt.getAccessibleContext().getAccessibleName())
                     : "多选 AccessibleName = 已选概要, got " + mt.getAccessibleContext().getAccessibleName();
+
+            // ---- ③b 叶子悬停接力（2026-11-28）：多选触发框的悬停清空 × 必须能出现 ----
+            // 多选时标签面板铺满触发框、叶子永远是它（或标签 ×）——JDK 只把 enter/exit 发给最深叶子、
+            // 不发给祖先，监听只挂在本组件上时 hovering 恒 false、清空 × 从不淡入。按真实派发语义
+            //（tagsPanel ENTERED、本组件零事件）验证 hovering 置位、clear 进度到 1；tagsPanel EXITED
+            // 且无后继进入回落为 0。
+            org.swelement.core.Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性
+            try {
+                long ht = System.currentTimeMillis();
+                assert !mt.hovering && mt.anim.getProgress("clear") == 0f : "未悬停时 clear 应为 0";
+                mt.tagsPanel.dispatchEvent(new java.awt.event.MouseEvent(mt.tagsPanel,
+                        java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+                assert mt.hovering && mt.anim.getProgress("clear") > 0.99f
+                        : "光标进入多选标签面板应保持悬停并淡入清空 ×, hovering=" + mt.hovering
+                          + " clear=" + mt.anim.getProgress("clear");
+                mt.tagsPanel.dispatchEvent(new java.awt.event.MouseEvent(mt.tagsPanel,
+                        java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+                assert !mt.hovering && mt.anim.getProgress("clear") < 0.01f
+                        : "离开触发框后清空 × 应淡出, clear=" + mt.anim.getProgress("clear");
+            } finally { org.swelement.core.Animator.setAnimationsEnabled(true); }
 
             // ---- ④ 单值写口在多选下 = 并入（幂等）；同集合重设不触发 ----
             mt.setSelected(mC);
