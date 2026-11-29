@@ -328,12 +328,14 @@ public final class InputPages {
         //      0 命中）再照回空表，第一个字符敲下去名单就被清空，此后 @ 再无任何反应。----
         mo.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<java.util.List<String>>>() {
             public void accept(String text, java.util.function.Consumer<java.util.List<String>> sink) {
-                // 演示：模拟远端检索——取正在键入的 @ 查询词，远端按「姓名包含查询词」返回候选池；
-                // 未处于 @ 触发中（空查询）回全量名单。真实场景替换为远程查询，结果经 sink 回填即可。
-                String q = trailingMentionQuery(text).toLowerCase(java.util.Locale.ROOT);
+                // 演示：模拟远端检索——取正在键入的 @ 查询词，远端按「文字包含 + 拼音（全拼/首字母缩写）」
+                // 返回候选池（2026-11-29 用户实测：预过滤只按文字包含时，拼音查询回空池——组件侧的
+                // 拼音匹配永远轮不到）；未处于 @ 触发中（空查询）回全量名单。真实场景替换为远程查询即可，
+                // 过滤口径与组件本地一致（PinyinTable.matches：文字包含 + 纯 ASCII 字母时拼音双口径）。
+                String q = trailingMentionQuery(text);
                 java.util.List<String> pool = new java.util.ArrayList<String>();
                 for (AstTransfer.Item it : staff) {
-                    if (q.isEmpty() || it.label.toLowerCase(java.util.Locale.ROOT).contains(q)) pool.add(it.label);
+                    if (q.isEmpty() || org.swelement.framework.util.PinyinTable.matches(it.label, q)) pool.add(it.label);
                 }
                 sink.accept(pool);
             }

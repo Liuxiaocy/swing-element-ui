@@ -1012,6 +1012,25 @@ public class AstMentions extends AstAbstractComponent {
                     : "汉字查询仍走文字包含（原口径）, got " + v1;
             rv.invoke(pm, "zzz");
             assert v1.isEmpty() : "无匹配拼音应空视图, got " + v1;
+            // sink 回填路径 + 拼音查询（2026-11-29 用户实测：demo 远程检索景预过滤只按文字包含，
+            // 拼音查询回空池——组件侧契约：查询为纯 ASCII 字母时回填池按拼音口径命中）
+            AstMentions pm2 = new AstMentions();
+            pm2.setItems("陈志强", "林晓芸", "赵国栋");
+            pm2.setSearchListener(new BiConsumer<String, Consumer<List<String>>>() {
+                public void accept(String text, Consumer<List<String>> sink) {
+                    List<String> pool = new ArrayList<String>();
+                    for (String n : new String[]{"陈志强", "林晓芸", "赵国栋"}) {
+                        if (org.swelement.framework.util.PinyinTable.matches(n, "czq")) pool.add(n);
+                    }
+                    sink.accept(pool);
+                }
+            });
+            java.lang.reflect.Field f2 = AstMentions.class.getDeclaredField("view");
+            f2.setAccessible(true);
+            java.util.List<?> v2 = (java.util.List<?>) f2.get(pm2);
+            pm2.setText("@czq");
+            assert v2.size() == 1 && "陈志强".equals(v2.get(0))
+                    : "sink 回填池 + 拼音查询应命中 陈志强, got " + v2;
         } catch (Throwable t) { pyErr[0] = t; }
         if (pyErr[0] != null) throw new RuntimeException(pyErr[0]);
 
