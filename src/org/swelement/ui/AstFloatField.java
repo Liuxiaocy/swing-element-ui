@@ -4,6 +4,7 @@ import org.swelement.core.Easing;
 import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
@@ -175,12 +176,25 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
         });
         // 点击组件任意区域（label 占位 / 边框空白）聚焦输入框
         addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { hovering = true; repaint(); }
-            @Override public void mouseExited(MouseEvent e) { hovering = false; repaint(); }
+            @Override public void mouseEntered(MouseEvent e) { setHovering(true); }
+            @Override public void mouseExited(MouseEvent e) { setHovering(false); }
             @Override public void mousePressed(MouseEvent e) {
                 if (isEnabled()) field.requestFocusInWindow();
             }
         });
+        // 叶子悬停接力（HoverRelay）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给祖先——
+        // 光标落在下半输入行上时叶子是内层 field，本组件只收到前一个叶子的 EXITED，hover 描边
+        // （controlBorder→focusInk 50%）在输入行上从不出现（2026-11-28 排查发现）。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { setHovering(true); }
+            @Override public void descendantExited()  { setHovering(false); }
+        });
+    }
+
+    /** 悬停进出单一出口（自有监听与叶子接力共用）：置 hovering 并重绘边框。 */
+    private void setHovering(boolean h) {
+        hovering = h;
+        repaint();
     }
 
     /**
@@ -529,18 +543,19 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
     }
 
     /** 边框色：错误态 danger 派生红描边；否则 base→焦点 ink 随焦点插值，
-     *  hover 未聚焦时插值到 focusInk 50%（评审批 D：补 hover 反馈，同 AstInput 家族边框变色语言）。 */
+     *  hover 未聚焦时同满程插值到 focusInk（2026-11-28 用户裁定「hover 与聚焦同色」，
+     *  原为 50% 半程——AstInput 家族边框变色语言）。 */
     private Color borderColor() {
         if (error != null || invalid) return errorInk();   // W9：表单 invalid 复用错误态红描边
         if (!isEnabled()) return theme().getBorderBase();
         float t = focusProgress();
-        if (hovering && t < 0.5f) t = 0.5f;
+        if (hovering && t < HOVER_LERP_T) t = HOVER_LERP_T;
         return lerp(theme().getControlBorder(), focusInk(), t);
     }
 
     /**
      * 焦点描边 ink：primary 派生到对白底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>2px 描边是焦点状态图形载体；底面为 fillBlank。
+     * <p>1px 描边（宽度不变、仅变色）是焦点状态图形载体；底面为 fillBlank。
      * 禁用描边 borderBase 豁免（WCAG 不要求禁用控件）。</p>
      */
     private Color focusInk() {
@@ -558,7 +573,7 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
     private float focusProgress() { return focused ? 1f : 0f; }
 
     /** hover 边框插值目标：borderBase lerp 到 focusInk 50%（评审批 D，供 selfCheck 断言）。 */
-    static float HOVER_LERP_T = 0.5f;
+    static float HOVER_LERP_T = 1.0f;   // 2026-11-28 用户裁定「hover 与聚焦同色」：hover 插值满程到 focusInk
 
     // ==================== 绘制 ====================
 
@@ -596,17 +611,12 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(placeholder, textLeftX(), labelBaselineY());
 
-            // 边框：错误红描边；禁用 borderBase；否则 base→primary 随焦点
+            // 边框：错误红描边；禁用 borderBase；否则 base→primary 随焦点。
+            // 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现获焦时切 2px
+            // 并叠 4px α50 光环，点击/聚焦瞬间边框变粗。焦点态仅靠描边色表达。
             g2.setColor(borderColor());
-            g2.setStroke(new BasicStroke(focused && error == null ? 2f : 1f));
+            g2.setStroke(new BasicStroke(1f));
             g2.draw(shape);
-            if (focused && error == null) {
-                // 焦点淡环（primary 半透明外圈，AstInput 同款）
-                Color pr = theme().getPrimary();
-                g2.setColor(new Color(pr.getRed(), pr.getGreen(), pr.getBlue(), 50));
-                g2.setStroke(new BasicStroke(4f));
-                g2.draw(shape);
-            }
 
             // 错误文字（底部红字，位于边框下方错误行内）
             if (error != null) {
@@ -643,6 +653,28 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
      */
     @Override
     protected void selfCheck() {
+        // ---- 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前获焦时描边切到 2px 并叠 4px α50 光环（AstInput 同族缺陷）——点击/聚焦瞬间边框变粗。
+        // 契约：聚焦态左缘中点处恰 1 列边框墨、第 2 列即底色（宽度与未聚焦态相同，仅颜色变 focusInk）。
+        {
+            AstFloatField ff = new AstFloatField("聚焦");
+            ff.setSize(ff.getPreferredSize());
+            ff.hovering = false;
+            ff.focused = true;
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                    ff.getWidth(), ff.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = img.createGraphics();
+            try { ff.paint(g2); } finally { g2.dispose(); }
+            int my = ff.tierHeight() / 2;
+            int edge = img.getRGB(0, my), inner = img.getRGB(1, my);
+            ff.focused = false;
+            Color fbg = theme().getFillBlank();
+            assert (edge & 0xFFFFFF) != fbg.getRGB()
+                    : "聚焦态左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+            assert inner == fbg.getRGB()
+                    : "聚焦描边应保持 1px（第 2 列应为底色）, got " + Integer.toHexString(inner)
+                      + " bg=" + Integer.toHexString(fbg.getRGB());
+        }
         // ---- 组①：API 契约 ----
         AstFloatField f = new AstFloatField("用户名");
         assert f.getPlaceholder().equals("用户名") : "getPlaceholder 应回读";
@@ -672,6 +704,22 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
         assert !hoverB.equals(baseB) : "hover 边框必须区别于静态 controlBorder";
         f.hovering = false;
         assert f.borderColor().equals(baseB) : "无 hover 无焦点时应回到 controlBorder";
+
+        // ---- 叶子悬停接力（2026-11-28）：光标落在输入行上 hover 描边不得消失 ----
+        // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：监听只挂在本组件上时，光标进入
+        // 内层 field 即 EXITED（hovering=false），hover 描边在输入行上从不出现。按真实派发语义
+        //（本组件 EXITED + field ENTERED）验证 hovering 保持；field EXITED 且无后继进入才撤销。
+        {
+            long ht = System.currentTimeMillis();
+            f.dispatchEvent(new java.awt.event.MouseEvent(f, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 2, 2, 0, false));
+            assert f.hovering : "悬停外框应置 hovering";
+            f.dispatchEvent(new java.awt.event.MouseEvent(f, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 2, 2, 0, false));
+            f.field.dispatchEvent(new java.awt.event.MouseEvent(f.field, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+            assert f.hovering : "光标落在输入行上应保持 hovering";
+            assert f.borderColor().equals(expB) : "输入行上悬停描边应 = controlBorder→focusInk 50%";
+            f.field.dispatchEvent(new java.awt.event.MouseEvent(f.field, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+            assert !f.hovering : "离开组件后应撤销 hovering";
+        }
 
         // 首选尺寸：高 44（label + 输入双行空间；默认档，S-5 豁免独立规格），错误态 +16
         f.setSize(240, HEIGHT);

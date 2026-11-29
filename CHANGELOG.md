@@ -1,5 +1,40 @@
 ## [未发布]
 
+- **fix(ui,core,framework,demo,docs): 用户实测第二批缺陷修复 + 全库配色统一提亮（用户裁定）——
+  ①**输入框清空钮移入即消失**：JDK 轻量派发器只把 mouse enter/exit 发给光标下最深叶子、不发给祖先，
+  悬停监听只挂组件自身与部分子件时光标移到清空钮/眼睛钮/插槽组件上即被 EXITED 清掉悬停——新增
+  `framework/HoverRelay`（叶子悬停接力：Toolkit 级全局监听把子孙叶子的悬停进出转交宿主），接入
+  AstInput / HoverFadeBehavior(含 AstCard 投影) / AstTreeSelect 多选 / AstTextArea / AstFloatField /
+  AstDatePicker(可编辑模式补挂) / AstRecordList 行 / AstPopover 复合触发器 / AstTooltip /
+  AstRichTooltipManager 容器宿主，整族 11 条自检钉变异验证；
+  ②**提及候选弹层贴近输入位置**：原锚在组件底部（高输入区相距数百像素），改锚光标行下缘 + 光标 x、
+  随输入跟随重锚（AnimatedPopup 新增 setAnchor / measuredPreferredSize / 公开 screenBoundsFor），
+  屏幕下方放不下翻到光标行上方；
+  ③**树形选择弹层七项**：展开后弹层高度原地同步（原只开时算一次）/ 滚动步幅 = 行高（原 1px 滚轮
+  一格 3px）/ AstTree 首选高度按宿主放开 12 行封顶（超长树全行可达）/ 筛选框每键失焦（整面板
+  removeAll 触发 removeNotify 焦点转移——改只换 CENTER）/ 打开自动聚焦筛选框（原请求落在入场
+  动画期被拒——AnimatedPopup 新增 afterOpen 完成回调）/ 关闭清筛选词与滚动位置 / 筛选框内
+  ↑↓←→Enter 键位桥接树；
+  ④**表格筛选弹层关闭残留半透明黑框**：关闭瞬间的锚点拆除触发弹层「宿主树拆除」守卫取消摘壳回调，
+  壳连同全强度阴影贴图残留——AstPopover 新增 hidePopover(afterHidden)，锚点随淡出完成后摘除；
+  ⑤**级联多选已勾选行勾选框不可见**（勾选框底与行底同为 selectedBg）——已勾选行改主色淡染底 +
+  textPrimary 文字，勾选状态由勾选框承载；
+  ⑥**配色统一提亮（用户裁定「都用亮一点」）**：实心填充统一类型色原色（#409EFF/#67C23A/#E6A23C/
+  #F56C6C/#909399）配白字——AstButton/Switch/Pagination/Cascader/Checkbox/DatePicker/Calendar/
+  Steps/CommandPalette/FloatButton/TimePicker；AA 规则同步修订（AGENTS.md 与 guidelines §1.5）：
+  「实心填充白字豁免」（原深色派生废弃，selfCheck 改等值断言）；彩色按钮聚焦环改**类型色压暗 0.7**
+  （用户裁定「用按钮颜色相关」）；hover 与聚焦同色（DEFAULT 按钮 hover 边框与聚焦环同墨、
+  AstFloatField hover 满程）；开关按裁定移除聚焦视觉（自检反转为「聚焦零像素变化」）；进度条/环/
+  滑块轨道换浅灰（新 token getProgressTrack：light #EBEEF5 / dark #414243）+ 填充 primary 原色
+  （「进度填充对轨道 ≥2:1」豁免；线图形仍用 getTrackBg ≥3:1 不变）；
+  ⑦**提及输入拼音匹配（用户裁定 Unihan 内置表方案）**：tools/PinyinGen 从 Unicode Unihan
+  kMandarin 生成内置表（CJK 基本区 20791 字、去声调、多音字取首音，168KB 资源），framework/
+  util/PinyinTable 提供全拼（前缀/包含）+ 首字母缩写匹配（大小写不敏感），AstMentions 查询为纯
+  ASCII 字母时启用，汉字查询仍走文字包含；无表环境自动降级；
+  另：门禁新增 HoverRelay / PinyinTable 两项自检（221 → 223）。
+
+- **fix(ui,demo,docs): 用户实测六类视觉/交互缺陷修复（按钮与输入家族聚焦变粗 · 图标绘制 · 标签边框 · 输入框文字截底 · 提及输入 @ 无反应 · 树形选择禁用项与标签溢出）——可见变化声明：聚焦/展开描边恒 1px 只变色（原 2px 描边 + 光环）、输入框文字改为垂直居中、标签四边均匀 1px、撤销/重做/刷新图标字形更正、默认按钮 hover 边框变主色淡染、禁用节点在树形选择弹层里灰显**——①**聚焦只变色不变宽**：AstInput/AstTextArea/AstFloatField 原焦点进度 > 0 即把描边切到 2px 并叠 4px α50 光环，AstSelect/AstCascader/AstTreeSelect 展开时描边 2px，AstButton 聚焦在原 1px 描边上叠加 1.5px 内缩描边（左/上 2px、右/下 3px 不对称）——点击/聚焦瞬间边框变粗；七件统一为描边宽度恒 1px、仅颜色插值到 focusInk（text/link 型按钮平时无边框，聚焦时另画的 1px 焦点描边为唯一载体）；聚焦墨按「类型 × 朴素 × 主题」一次选定、hover/按下期间恒定：DEFAULT 沿用与输入家族一致的 primary 派生墨（灰边→蓝边）；其余类型在候选（primary 派生墨 / 其深蓝 / textPrimary / controlBorder / 白）中取「对常态·hover·按下三态未聚焦描边的最小颜色距离最大」且对页面底 ≥3:1 者——聚焦是否可见取决于聚焦前后边框的颜色差，亮度对比度衡量不了等亮异色（灰边变蓝边对比值仅 1.03 肉眼却清楚）；落点：浅色主题主要〔蓝〕按钮为深色外框、其余彩色按钮为品牌蓝，暗色主题实心为白色外框、朴素主要为中性灰、其余朴素为品牌蓝（同族主色墨落在实底上不可辨，dark 下恰等于底色；朴素彩色按钮的边框 hover/按下时转深色变体〔暗色下转白〕，单一深蓝或浅墨会与某一同态边框同色）；②**DEFAULT 按钮 hover 边框变色**：非朴素默认按钮边框原为常量 controlBorder（hover 只变底色与文字），现与朴素态同式随 hover 插值到 primaryBorderTint（加载态同口径）；③**文字带不裁下伸部**：AstInput 纵向内边距原为定值 {10,8,6}，DEFAULT/SMALL 档留给文字的带仅 16px、小于微软雅黑 14px 行高 19px，g/j/p/q/y 下伸部被裁 1 行——改为由档位高度与字体行高派生（带 = 行高，余量上下均分；主题切换重算），文字与占位符/前后置文字基线对齐；④**图标**：UNDO/REDO 原 C 弧末端挂着两翼同向朝上的 V 形折角（与弧走向脱节），改为通行「返回箭头」字形（箭头在行进前端、右绕半圆弧）；VOLUME 外圈声波弧右缘到 1.02s 出盒被裁→双弧同圆心收进盒内；REFRESH 箭头一翼伸到 y=-0.10s 被裁且未接在弧上→接弧终点沿切向；新增「全类型墨迹不出图标盒」守护钉；⑤**AstTag 边框**：抗锯齿下整像素坐标的 1px 描边骑在像素边界上（左/上单列半浓、右/下两列且半透明）→形状 .5 偏移像素居中，四边均匀；⑥**AstMentions @ 无反应/不过滤**：AbstractDocument 后注册先通知，组件文档监听先于 caret 处理器被调用，每次按键用「新文本 + 上一次光标」判定触发（敲 @ 不弹、敲 @张 弹全量）——文档监听路径的光标改由事件推导（含搜索监听同步回填的重算）；搜索回填不再清空对象名册（原挂了搜索监听的对象候选回填一次后对象提及即失效），可提及名单在回填间只增不减（已提及的名字不会因当前候选池变小而丢失）；演示页远程检索景原拿含 @ 的全文筛姓名（永远 0 命中→回填空表清空候选），改为回「候选池」+ 提示文案改为用法说明（四源同步）；AstMentions 自检长期间歇性 ConcurrentModificationException / NPE 噪音定位消除（既有搜索钉在主线程改文本与 EDT 回填并发——回填落地后再改文本）；docs 远程检索节补正确用法（匹配口径=包含，不含拼音）；⑦**AstTreeSelect 禁用项**：弹层树原不感知不可选节点（常规墨色、照常 hover 变底色、点击被事后拒绝）——AstTree 新增包内行级交互禁用谓词（标签静音渲染 / 不参与 hover / 点击标签区无动作 / 展开钮照常 / 复选框不可点 / 键盘导航绕开——↑↓ 跳过、→ 落到首个可选子节点、← 回到最近的可选祖先），disabled 与可选谓词拒绝的节点按 userObject 动态标记，运行时变更即时刷新（含正被 hover 的行收回高亮；节点对组件仅持弱引用）；⑧**AstTreeSelect 标签溢出**：多选标签单行布局原不看可用宽，最右标签画到右边框线上——按内容区宽整标签排布，放不下的尾部收成「+N」（复用 select.moreTags 文案），全部放得下时不出现；docs/treeselect.md「灰墨渲染登记长尾」已知边界随之清偿；⑨**既有缺陷修复（评审顺带发现）——可见变化声明**：AstButton(String, Type, boolean)（javadoc 标「推荐入口」）此前把 plain 写死成 false 转调——传 true 的调用方一直渲染成实心，与「int 构造两通道逐位一致」的声明相悖；现尊重朴素参数，凡经该构造传 plain=true 处恢复为朴素样式：库内 AstTour「上一步」、AstCrudPage 删除钮与脏条提交钮、AstChecklistCard/AstIqcCard 行内按钮的非选中态（「选中者实心、未选者描边」的设计意图首次真正生效）及演示页 9 处（按钮页朴素行等）；组件设计规范 §4.3–4.6 增四条（描边像素居中〔含 Arc2D 路径迭代方向注记〕/ 焦点只变色 / 文字带 ≥ 行高 / 文档监听不可读光标）。
+
 - **fix(composite,docs,tools): Wave18 长尾清偿波交付面（T1-T7 全 0 新 API——W12-W17 六波登记缺陷与债务清零：AA 违规 19 处/offline 生成器/owner-null 骨架滞留真 bug/扫描根增补+钉补强与措辞批次 ~24 项）**——①**墨色可见变化（composite 域 19 处浅色次级文字加深至 AA 达标）**：AstScheduleBoard 6/AstToolLifeView 3/AstChecklistCard 3/AstIqcCard 3/AstAndonBoard 2/AstApprovalView 1/AstRecordList 1 共 19 代码点 textSecondary→`getTextRegular()`（light #909399 对卡面 3.08:1 不达 AA 4.5 禁用；textRegular light 6.11/dark 9.99 双达标，AstHandoverLog 终修先例同款；7 文件既有双主题烟雾循环内各挂 `assertContrast` 钉，recordlist.md 墨色表述同步）——**淡化语义处层级取舍**：AstToolLifeView REPLACED 刀具编码/AstScheduleBoard DONE 工单单号改由 textRegular 承担淡化（行区分锚点仍由状态 tag/行尾按钮保持，javadoc 注明取舍；dark 侧视觉重量略增为先例已接受项）+ScheduleBoard descL 死三元（两支同色）归一；合法保留三处（AstFormList/AstDeviceMonitorView 派生防护）未动；②**行为修复声明（未入窗失败呈现守卫+加载骨架滞留修复）**：AstCrudPage/AstMasterDetailView/AstWorkOrderReportPage 三处失败呈现路径挂 owner-null 守卫（未入窗/无活动窗时**呈现静默跳过+System.err 留痕、回调照发**——不再回退 AstNotification/AstMessage 全局门面，owner==null IAE 抛点不再可达）+**onFailure 与 null-PageResult 加载骨架滞留修复**（修前 notifyLoadError 抛 IAE 跳过 `setLoading(false)` 致骨架永久滞留且原异常被掩盖——现 `setLoading(false)` 先行必达，null-PageResult 同族滞留顺修）；③工具两笔：**DocSnippetCheck 扫描根增补**（docs/tutorial+docs/community 比照 framework 域 FQCN-only 校验，扫描面 168→187 篇；现存漂移 3 处即扫即修——tutorial package 行口径/ElementTheme.lerp 正则误伤/README 死链）+**offline 生成器跨行归并与删除线支持**（段内跨行 `**…**`/反引号对归并预处理+`~~…~~`→`<del>`；全量再生字面残留 `**` 97→1/`~~` 14→0/反引号 25→7，残留均为 markdown.md 教学 token，98 泄漏源头行收敛，存量幽灵 setOn 长名截断随归并自然痊愈）；④钉补强 18 钉九组+措辞批次：setFilterValues 四类型路径五钉+部分失败语义 javadoc/回夹·作废 onLoaded 双钉/Checklist·Iqc 判定负载身份断言两件/loadResults 值 null 跳过/addRecord 时间线内容/removePage 隔代深子树/setReadOnly 幂等两处/disabled 墨双主题化两件/updateReport 列 3-5（每钉 ≥1 枚变异红）+ScheduleBoard loadingCard vgap 24→`theme().getSpaceMd()` token 化；javadoc 补句五处（MasterDetail 窄表述与写入顺序理由/CrudPage 行操作 z 序申报/DescCard 第三种编辑器分歧注记/RecordList 行点击按键口径裁定落地〔写死现状：任意鼠标按键算行点击，过滤交业务侧〕）+注释清理五处+docs 措辞两处（masterview V1 边界句更新/spcanalysispage 指名节引用）。
 
 ## [1.15.0] —— 2026-11-19

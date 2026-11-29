@@ -203,6 +203,8 @@ public class AstTree extends AstInteractiveComponent {
     /** hover 动画当前作用的行（M3#16 脏区供应商用）：hoverIndex 置 -1（移出）后淡出
      *  动画仍作用在原行——行号须独立记忆，不随 hoverIndex 清空。 */
     private int hoverBandRow = -1;
+    /** 行级交互禁用谓词（包内可见：兄弟组件 AstTreeSelect 标记弹层里不可选的节点；null = 全部行可交互）。 */
+    private java.util.function.Predicate<TreeNode> rowDisabled;
 
     // --- 复选模式（WebLaF TreeCheckingModel 语义，mac 批 4） ---
     /** 复选框边长（px），与 AstTriStateCheckBox.BOX 一致 */
@@ -272,6 +274,8 @@ public class AstTree extends AstInteractiveComponent {
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
                 int idx = rowAtPoint(e.getPoint());
+                // 行级禁用行不参与 hover 高亮（2026-11-27）
+                if (idx >= 0 && idx < flatRows.size() && isRowDisabled(flatRows.get(idx).node)) idx = -1;
                 if (idx != hoverIndex) {
                     hoverIndex = idx;
                     if (idx >= 0) hoverBandRow = idx;   // M3#16：淡出（idx<0）沿用原行记忆
@@ -292,7 +296,8 @@ public class AstTree extends AstInteractiveComponent {
                 if (checkable) {
                     int cbX = checkboxX(row.depth);
                     if (p.x >= cbX && p.x <= cbX + CHECK_BOX) {
-                        toggleCheck(row.node);
+                        // 行级禁用行的复选框不可点（2026-11-27）
+                        if (!isRowDisabled(row.node)) toggleCheck(row.node);
                         return;
                     }
                 }
@@ -310,6 +315,9 @@ public class AstTree extends AstInteractiveComponent {
                     toggleNode(row.node);
                     if (nodeToggleListener != null) nodeToggleListener.accept(row.node);                               // legacy 槽先（原体）
                     for (java.util.function.Consumer<TreeNode> l : nodeToggleListeners.snapshot()) l.accept(row.node);   // A5 多播
+                } else if (isRowDisabled(row.node)) {
+                    // 行级禁用行的标签区点击：无动作——不选中、不派发单击/双击回调（2026-11-27）；
+                    // 展开钮走上一分支照常可点（禁用的分支节点其子级可能可选）
                 } else if (e.getClickCount() == 2 && (nodeDoubleClickListener != null || nodeDoubleClickListeners.liveCount() > 0)) {
                     // II5 双击：select + 双击回调（单击回调不触发，语义与 clickCount 分流）
                     // A5：分支条件扩容（legacy 或多播任一在册即入），legacy 行内加回空判——原语义逐字不变
@@ -324,6 +332,68 @@ public class AstTree extends AstInteractiveComponent {
                 }
             }
         });
+    }
+
+    // --- 行级交互禁用（2026-11-27；包内可见——AstTreeSelect 弹层不可选节点的底层支撑） ---
+
+    /**
+     * 该行节点是否被行级交互禁用谓词命中（null 安全；谓词每次求值，运行时变更即时生效）。
+     *
+     * @param n 行节点
+     * @return true = 该行为交互禁用行
+     */
+    boolean isRowDisabled(TreeNode n) {
+        return n != null && rowDisabled != null && rowDisabled.test(n);
+    }
+
+    /**
+     * 行级禁用行的标签墨（AstSelect 禁用选项 disabledInk 同式）：light 沿用禁用项占位灰惯例
+     * （textPlaceholder=#C0C4CC，WCAG 不要求禁用控件）；dark 派生 fadeUntilContrast(textRegular,
+     * fillBlank, 4.5)——深底上浅灰不可读，派生后仍「比常规文字淡」且 ≥4.5:1。
+     *
+     * @return 当前主题下禁用行的标签墨
+     */
+    Color rowDisabledInk() {
+        if (!theme().isDark()) return theme().getTextPlaceholder();
+        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+    }
+
+    /**
+     * 设置行级交互禁用谓词（包内可见）：{@code test} 为 true 的行——标签静音渲染、不参与 hover
+     * 高亮、点击标签区不选中也不派发点击回调（展开钮照常可点：禁用的分支节点其子级可能可选）、
+     * 复选框不可点、键盘导航绕开（↑↓ 跳过、→ 落到首个可交互子节点、← 回到最近的可交互祖先）。
+     * 整树 {@link #setEnabled(boolean)} 之外的第一处节点级概念，供兄弟组件 AstTreeSelect 标记
+     * 弹层里不可选的节点（此前无此通道，禁用节点在弹层里与普通行无异）。
+     * 谓词每次求值：运行时变更后调 {@link #refreshRowDisabled()} 让静音渲染与 hover 高亮即时跟进
+     * （本方法替换谓词时已自动调用）。传 null 清除（恢复全部行可交互）。
+     *
+     * @param p 行级禁用谓词（null = 清除）
+     */
+    void setRowDisabledPredicate(java.util.function.Predicate<TreeNode> p) {
+        java.util.function.Predicate<TreeNode> old = rowDisabled;
+        rowDisabled = p;
+        if (old != p) refreshRowDisabled();   // 谓词变更：当前 hover 行可能已变禁用行
+    }
+
+    /**
+     * 行级禁用态重估（包内可见，须在 EDT 调用——会改写 hover 状态）：可选谓词 / 节点禁用标志
+     * 运行时变更后由宿主调用——当前 hover 行（含淡出记忆行）若已变禁用行则收回高亮（行号与
+     * 记忆行一并清零，淡染立即消失、不随动画残留），并重绘静音渲染。
+     * hover 行号本就是对当前行列表算出的，此处无需重建行列表。
+     */
+    void refreshRowDisabled() {
+        boolean hit = isHoveredRowDisabled(hoverIndex) || isHoveredRowDisabled(hoverBandRow);
+        if (hit) {
+            hoverIndex = -1;
+            hoverBandRow = -1;
+            anim.goTo("hover", 0f);   // 进度归零，下次 hover 正常淡入
+        }
+        repaint();
+    }
+
+    /** 指定行号（若为有效 hover 行）当前是否已是行级禁用行。 */
+    private boolean isHoveredRowDisabled(int idx) {
+        return idx >= 0 && idx < flatRows.size() && isRowDisabled(flatRows.get(idx).node);
     }
 
     // --- Public API ---
@@ -733,7 +803,12 @@ public class AstTree extends AstInteractiveComponent {
         } else if (delta < 0) {
             idx = flatRows.size() - 1;
         }
+        // 行级禁用行跳过（2026-11-27；AstDropdown ↑↓ 高亮跳过禁用项同款）：沿 delta 方向继续找首个可交互行
+        while (idx >= 0 && idx < flatRows.size() && isRowDisabled(flatRows.get(idx).node)) idx += delta;
+        if (idx < 0 || idx >= flatRows.size()) return;   // 该方向上再无可交互行：保持现选
         selectNode(flatRows.get(idx).node);
+        // 键盘移动到的行滚入可视区（弹层限高可滚动时；无滚动祖先时为空操作）——2026-11-28
+        scrollRectToVisible(new java.awt.Rectangle(0, 2 + idx * rowH, Math.max(1, getWidth()), rowH));
     }
 
     /** ←：选中节点有子级且已展开 → 折叠；已折叠/无子级 → 选中父节点（根无操作）。 */
@@ -745,7 +820,9 @@ public class AstTree extends AstInteractiveComponent {
             rebuildFlatRows();
             repaint();
         } else {
+            // 回到父节点：跳过行级禁用的父节点，落到最近的可交互祖先（一路到根均禁用则不动）
             TreeNode p = parentOf(cur, root);
+            while (p != null && isRowDisabled(p)) p = parentOf(p, root);
             if (p != null) selectNode(p);
         }
     }
@@ -760,7 +837,12 @@ public class AstTree extends AstInteractiveComponent {
                 rebuildFlatRows();
                 repaint();
             } else {
-                selectNode(cur.getChildren().get(0));
+                // → 进入子级：落到首个可交互子节点（跳过行级禁用的子节点；全禁用则不动）
+                TreeNode first = null;
+                for (TreeNode c : cur.getChildren()) {
+                    if (!isRowDisabled(c)) { first = c; break; }
+                }
+                if (first != null) selectNode(first);
             }
         }
     }
@@ -1106,15 +1188,49 @@ public class AstTree extends AstInteractiveComponent {
 
     /**
      * 计算组件的首选尺寸。
-     * 高度基于可见行数（最多 12 行）和档位行高计算。
+     * 高度基于可见行数和档位行高计算；可见行数默认封顶 {@link #MAX_VISIBLE_ROWS_DEFAULT}（12）行，
+     * 宿主经 {@link #setPreferredRowCap(int)} 另设上限时不封顶。
      */
     @Override public Dimension getPreferredSize() {
         int rows = flatRows.size();
-        int visibleRows = Math.min(MAX_VISIBLE_ROWS_DEFAULT, Math.max(1, rows));
+        int cap = prefRowCap >= 0 ? prefRowCap : MAX_VISIBLE_ROWS_DEFAULT;
+        int visibleRows = Math.min(cap, Math.max(1, rows));
         int h = visibleRows * rowH + 4;
         int w = 320; // 默认宽度
         return new Dimension(w, h);
     }
+
+    /**
+     * 首选高度的可见行数上限（-1 = 类默认 12 行）。
+     * <p>弹层宿主（树形选择）把树放进 JScrollPane 并在外层限高：那里树的首选高度必须反映全部可见行，
+     * 否则视口只给到 12 行高、第 13 行起永远滚不到（2026-11-28 用户实测缺陷修复）。全局默认上限
+     * 不改（{@code AstTraceabilityView} 等裸用 AstTree 的宿主依赖它），由宿主按实例放开。</p>
+     *
+     * @param rows 可见行数上限（负数 = 恢复类默认 12 行）
+     */
+    public void setPreferredRowCap(int rows) {
+        int old = prefRowCap >= 0 ? prefRowCap : MAX_VISIBLE_ROWS_DEFAULT;
+        prefRowCap = rows;
+        int now = prefRowCap >= 0 ? prefRowCap : MAX_VISIBLE_ROWS_DEFAULT;
+        if (old != now) revalidate();
+    }
+
+    /** 首选高度可见行数上限（-1 = 类默认）；见 {@link #setPreferredRowCap(int)}。 */
+    private int prefRowCap = -1;
+
+    /** 鼠标按下是否请求焦点（默认 true；弹层宿主可筛选时关闭，焦点留在筛选框）。 */
+    private boolean focusOnPress = true;
+
+    /**
+     * 设置鼠标按下是否请求焦点（2026-11-28）。树形选择的可筛选弹层里，焦点应留在筛选输入框：
+     * 点击展开钮 / 行把焦点抢到树上后，用户每展开一次就得点回输入框才能继续输入。
+     *
+     * @param focus true = 按下时请求焦点（默认）；false = 不抢焦点
+     */
+    public void setFocusOnPress(boolean focus) { focusOnPress = focus; }
+
+    /** 按下时是否请求焦点：由 {@link #setFocusOnPress(boolean)} 控制（基类默认 true）。 */
+    @Override protected boolean isFocusOnPressEnabled() { return focusOnPress; }
 
     /** 计算组件的最小尺寸：至少能显示两行。 */
     @Override public Dimension getMinimumSize() { return new Dimension(120, rowH * 2); }
@@ -1262,7 +1378,12 @@ public class AstTree extends AstInteractiveComponent {
         // 批三：setNodeColor 自定义色走同通道（优先于 styler——显式单点设置胜过批量映射）
         NodeKind kind = kindOf(row.node);
         Color nodeCustom = nodeColors.get(row.node);
-        if (nodeCustom != null) {
+        // 行级禁用行：标签静音（占位灰系），不走自定义色/类型色着色与类型点（2026-11-27）——
+        // 此前禁用节点与普通行同墨，用户在弹层里看不出哪项不可选
+        if (isRowDisabled(row.node)) {
+            labelInk = rowDisabledInk();
+            g2.setColor(labelInk);
+        } else if (nodeCustom != null) {
             Color canvas = isSelected ? selectedBg()
                     : ElementTheme.composite(bg, theme().getFillBlank());
             labelInk = org.swelement.core.ElementTheme.ensureContrastMemo(nodeCustom, canvas, 4.5f);
@@ -1400,7 +1521,20 @@ public class AstTree extends AstInteractiveComponent {
         } else {
             flatten(root, 0);
         }
+        // 可见行数变化 = 首选高度变化：统一在此重排并广播（2026-11-28）。鼠标/键盘/程序化
+        // 展开、折叠、setRoot 全部经由本方法——此前键盘 ←/→ 分支只 repaint 不 revalidate，
+        // 行数变了而组件高度不跟；弹层宿主（树形选择）监听 "visibleRows" 同步外层限高。
+        revalidate();
+        int n = flatRows.size();
+        if (n != visibleRowsAnnounced) {
+            int old = visibleRowsAnnounced;
+            visibleRowsAnnounced = n;
+            firePropertyChange("visibleRows", old, n);
+        }
     }
+
+    /** 最近一次广播的可见行数（"visibleRows" 属性变更判定用）。 */
+    private int visibleRowsAnnounced;
 
     /** 递归将可见节点按 DFS 序添加至扁平列表。 */
     private void flatten(TreeNode n, int depth) {
@@ -1555,6 +1689,29 @@ public class AstTree extends AstInteractiveComponent {
         assert name != null : "缺少键绑定 " + keyCode;
         javax.swing.Action a = target.getActionMap().get(name);
         a.actionPerformed(new java.awt.event.ActionEvent(target, 0, "key"));
+    }
+
+    /**
+     * selfCheck 辅助：图中指定矩形内的「深墨」像素数（不透明且 RGB 均值 &lt; 128）——
+     * 常规文字墨命中、禁用项占位灰（#C0C4CC 系）不命中。
+     *
+     * @param img 图像
+     * @param x   矩形左缘
+     * @param y   矩形上缘
+     * @param w   矩形宽
+     * @param h   矩形高
+     * @return 深墨像素数
+     */
+    private static int countDarkInk(java.awt.image.BufferedImage img, int x, int y, int w, int h) {
+        int n = 0;
+        for (int yy = y; yy < y + h && yy < img.getHeight(); yy++) {
+            for (int xx = x; xx < x + w && xx < img.getWidth(); xx++) {
+                int p = img.getRGB(xx, yy);
+                int lum = (((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255)) / 3;
+                if ((p >>> 24) > 0 && lum < 128) n++;
+            }
+        }
+        return n;
     }
 
     protected void selfCheck() {
@@ -2271,6 +2428,130 @@ public class AstTree extends AstInteractiveComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedB1Theme);
             }
             assert savedB1Theme.equals(theme().getName()) : "B1 主题矩阵后主题现场应恢复";
+        }
+
+        // ---- 行级交互禁用（2026-11-27 用户实测缺陷修复；AstTreeSelect 弹层里不可选节点的底层支撑）----
+        // 修复前 AstTree 只有整树启用/禁用、无节点级概念：AstTreeSelect 的禁用节点在弹层里与普通行
+        // 无异（常规墨色、照常 hover 变底色），只在点击监听里被事后拒绝——用户看不出哪项不可选。
+        // 契约（setRowDisabledPredicate 命中的行）：① 不参与 hover 高亮；② 点击标签区不选中、不派发
+        // 点击回调（展开钮照常可点——禁用的分支节点其子级可能可选）；③ 标签静音渲染（无常规墨色像素）；
+        // ④ 键盘导航绕开——↑↓ 跳过、→ 落到首个可交互子节点、← 回到最近的可交互祖先；
+        // ⑤ 运行时变更（谓词 / 节点禁用标志）后正被 hover 的行若已变禁用行 → 高亮立即收回（记忆行
+        // 一并清零，淡染不残留）；⑥ 复选模式下禁用行的复选框不可点。
+        {
+            TreeNode dRoot = new TreeNode("根");
+            TreeNode okA = new TreeNode("可选甲");
+            TreeNode off = new TreeNode("禁用项");
+            TreeNode offChild = new TreeNode("禁用之子");
+            TreeNode okC = new TreeNode("可选丙");
+            TreeNode okB = new TreeNode("可选乙");
+            off.addChild(offChild);
+            off.addChild(okC);          // 禁用分支下的可选子节点
+            dRoot.addChild(okA);
+            dRoot.addChild(off);
+            dRoot.addChild(okB);
+            dRoot.setExpanded(true);
+            AstTree dt = new AstTree(dRoot);
+            dt.setSize(260, 7 * dt.getRowHeight() + 4);
+            final List<TreeNode> clicks = new ArrayList<TreeNode>();
+            dt.setNodeClickListener(new Consumer<TreeNode>() {
+                public void accept(TreeNode n) { clicks.add(n); }
+            });
+            final boolean[] offNow = {false};   // 运行时开关：置 true 后「可选甲」变为禁用行
+            dt.setRowDisabledPredicate(new java.util.function.Predicate<TreeNode>() {
+                public boolean test(TreeNode n) { return n == off || n == offChild || (offNow[0] && n == okA); }
+            });
+            int rowMid = dt.getRowHeight() / 2;
+            // 行序（禁用项展开后）：0 根 / 1 可选甲 / 2 禁用项 / 3 禁用之子 / 4 可选丙 / 5 可选乙
+            // ① hover：行 2（禁用项）不高亮；行 1（可选甲）照常
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
+                    0, 80, 2 * dt.getRowHeight() + 2 + rowMid, 0, false));
+            assert dt.hoverIndex == -1 : "禁用行不得出现 hover 高亮, hoverIndex=" + dt.hoverIndex;
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
+                    0, 80, 1 * dt.getRowHeight() + 2 + rowMid, 0, false));
+            assert dt.hoverIndex == 1 : "可选行 hover 应照常, hoverIndex=" + dt.hoverIndex;
+            // ② 点击：禁用行标签区不选中、不派发；可选行照常
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    0, 80, 2 * dt.getRowHeight() + 2 + rowMid, 1, false));
+            assert !off.isSelected() && clicks.isEmpty() : "点击禁用行标签区不得选中、不得派发点击回调";
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    0, 80, 1 * dt.getRowHeight() + 2 + rowMid, 1, false));
+            assert okA.isSelected() && clicks.size() == 1 && clicks.get(0) == okA
+                    : "点击可选行应选中并派发点击回调, selected=" + dt.getSelectedNode() + " clicks=" + clicks;
+            // 展开钮：禁用的分支节点仍可展开，且不派发点击回调
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    0, LEFT_PAD + INDENT + EXPANDER_W / 2, 2 * dt.getRowHeight() + 2 + rowMid, 1, false));
+            assert off.isExpanded() : "禁用分支节点的展开钮应照常可点";
+            assert clicks.size() == 1 : "点展开钮不派发点击回调, clicks=" + clicks;
+            // ③ 渲染：禁用行标签无常规墨色（深色）像素；可选行有
+            java.awt.image.BufferedImage dImg = new java.awt.image.BufferedImage(
+                    dt.getWidth(), dt.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D dg = dImg.createGraphics();
+            try { dt.paint(dg); } finally { dg.dispose(); }
+            int labelX = LEFT_PAD + INDENT + EXPANDER_W + 4;
+            int offDark = countDarkInk(dImg, labelX, 2 * dt.getRowHeight() + 2, 120, dt.getRowHeight());
+            int okDark = countDarkInk(dImg, labelX, 1 * dt.getRowHeight() + 2, 120, dt.getRowHeight());
+            assert offDark == 0 : "禁用行标签应静音渲染（无常规墨色像素）, dark=" + offDark;
+            assert okDark > 0 : "可选行标签应为常规墨色, dark=" + okDark;
+            // dark 主题下静音墨须可读（禁用行仍承载信息；light 沿用禁用项占位灰惯例）
+            String savedRowOffTheme = theme().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
+                assertContrast(dt.rowDisabledInk(), dt.theme().getFillBlank(), "AstTree 禁用行标签墨 dark");
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedRowOffTheme);
+            }
+            // ④a ↓/↑：自可选甲跳过两行禁用落到可选丙，再落到可选乙；↑ 原路跳回
+            fireTreeKey(dt, KeyEvent.VK_DOWN);
+            assert dt.getSelectedNode() == okC : "↓ 应跳过禁用行落到首个可交互行, selected=" + dt.getSelectedNode();
+            fireTreeKey(dt, KeyEvent.VK_DOWN);
+            assert dt.getSelectedNode() == okB : "↓ 可选丙 → 可选乙, selected=" + dt.getSelectedNode();
+            fireTreeKey(dt, KeyEvent.VK_UP);
+            assert dt.getSelectedNode() == okC : "↑ 可选乙 → 可选丙, selected=" + dt.getSelectedNode();
+            fireTreeKey(dt, KeyEvent.VK_UP);
+            assert dt.getSelectedNode() == okA : "↑ 应跳过禁用行, selected=" + dt.getSelectedNode();
+            // ④b →：自禁用分支节点进入子级，落到首个可交互子节点（跳过禁用之子）
+            dt.selectNode(off);
+            fireTreeKey(dt, KeyEvent.VK_RIGHT);
+            assert dt.getSelectedNode() == okC : "→ 应落到首个可交互子节点, selected=" + dt.getSelectedNode();
+            // ④c ←：自可选丙回父级，父节点禁用 → 落到最近的可交互祖先（根）
+            fireTreeKey(dt, KeyEvent.VK_LEFT);
+            assert dt.getSelectedNode() == dRoot : "← 应回到最近的可交互祖先, selected=" + dt.getSelectedNode();
+            // ⑤ 运行时变更：正被 hover 的「可选甲」变为禁用行 → 行号与记忆行一并清零（淡染立即消失）
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
+                    0, 80, 5 * dt.getRowHeight() + 2 + rowMid, 0, false));
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
+                    0, 80, 1 * dt.getRowHeight() + 2 + rowMid, 0, false));
+            assert dt.hoverIndex == 1 && dt.hoverBandRow == 1 : "前提：可选甲处于 hover 态";
+            offNow[0] = true;
+            dt.refreshRowDisabled();      // 可选谓词 / 节点禁用标志运行时变更后的重估入口
+            assert dt.hoverIndex == -1 && dt.hoverBandRow == -1
+                    : "hover 行变为禁用行后高亮应立即收回: hoverIndex=" + dt.hoverIndex + " band=" + dt.hoverBandRow;
+            offNow[0] = false;
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
+                    0, 80, 1 * dt.getRowHeight() + 2 + rowMid, 0, false));
+            assert dt.hoverIndex == 1 : "恢复可选后 hover 应照常, hoverIndex=" + dt.hoverIndex;
+            dt.setRowDisabledPredicate(new java.util.function.Predicate<TreeNode>() {
+                public boolean test(TreeNode n) { return n == okA; }
+            });
+            assert dt.hoverIndex == -1 && dt.hoverBandRow == -1
+                    : "替换谓词后命中禁用的 hover 行应收回高亮: hoverIndex=" + dt.hoverIndex + " band=" + dt.hoverBandRow;
+            dt.setRowDisabledPredicate(new java.util.function.Predicate<TreeNode>() {
+                public boolean test(TreeNode n) { return n == off || n == offChild; }
+            });
+            // ⑥ 复选模式：禁用行的复选框不可点；可选行照常
+            dt.setCheckable(true);
+            int cbX = dt.checkboxX(1) + CHECK_BOX / 2;
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    0, cbX, 2 * dt.getRowHeight() + 2 + rowMid, 1, false));
+            assert dt.getCheckedRows().length == 0
+                    : "点击禁用行的复选框不得勾选, checked=" + java.util.Arrays.toString(dt.getCheckedRows());
+            dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    0, cbX, 1 * dt.getRowHeight() + 2 + rowMid, 1, false));
+            assert dt.getCheckedRows().length == 1 && dt.getCheckedRows()[0] == 1
+                    : "点击可选行的复选框应勾选, checked=" + java.util.Arrays.toString(dt.getCheckedRows());
+            dt.setCheckable(false);
+            assert clicks.size() == 1 : "点复选框不派发点击回调, clicks=" + clicks;
         }
 
         // ---- 批 B：hover 渐出消费记忆行——mouseExited 后 hoverIndex=-1，淡出帧原行仍受染 ----

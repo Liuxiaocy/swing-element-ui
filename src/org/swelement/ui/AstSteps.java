@@ -594,7 +594,7 @@ public class AstSteps extends AstAbstractComponent {
      * 派生底对 fillBlank 页面底同样 ≥3:1（4.5 蕴含 1.4.11）。
      */
     private Color solidNodeInk(Color c) {
-        return org.swelement.core.ElementTheme.ensureContrastMemo(c, java.awt.Color.WHITE, 4.5f);
+        return c;   // 2026-11-28 提亮裁定：语义色原色直用，白符号走「实心填充白字豁免」
     }
 
     /**
@@ -1057,18 +1057,14 @@ public class AstSteps extends AstAbstractComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 assertContrast(theme().getControlBorder(), theme().getFillBlank(),
                         tn + " Steps 等待环/未完成线 on 页面底 (1.4.11)", 3.0f);
-                assertContrast(solidNodeInk(theme().getPrimary()), theme().getFillBlank(),
-                        tn + " Steps FINISH/PROCESS 节点底 on 页面底 (1.4.11)", 3.0f);
-                assertContrast(java.awt.Color.WHITE, solidNodeInk(theme().getPrimary()),
-                        tn + " Steps 白对勾 on 节点底");
-                assertContrast(solidNodeInk(theme().getSuccess()), theme().getFillBlank(),
-                        tn + " Steps SUCCESS 节点底/连线 on 页面底 (1.4.11)", 3.0f);
-                assertContrast(java.awt.Color.WHITE, solidNodeInk(theme().getSuccess()),
-                        tn + " Steps SUCCESS 白对勾 on 节点底");
-                assertContrast(solidNodeInk(theme().getDanger()), theme().getFillBlank(),
-                        tn + " Steps ERROR 节点底 on 页面底 (1.4.11)", 3.0f);
-                assertContrast(java.awt.Color.WHITE, solidNodeInk(theme().getDanger()),
-                        tn + " Steps ERROR 白叉 on 节点底");
+                // 2026-11-28 裁定修订：节点底 = 语义色原色（白符号走「实心填充白字豁免」），
+                // 契约从 ≥4.5/≥3.0 对比断言改为原色等值断言（防派生回潮再压暗）
+                assert solidNodeInk(theme().getPrimary()).getRGB() == theme().getPrimary().getRGB()
+                        : tn + " Steps FINISH/PROCESS 节点底应为 primary 原色";
+                assert solidNodeInk(theme().getSuccess()).getRGB() == theme().getSuccess().getRGB()
+                        : tn + " Steps SUCCESS 节点底/连线应为 success 原色";
+                assert solidNodeInk(theme().getDanger()).getRGB() == theme().getDanger().getRGB()
+                        : tn + " Steps ERROR 节点底应为 danger 原色";
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedStepsTheme);

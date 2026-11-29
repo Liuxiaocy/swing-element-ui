@@ -25,8 +25,9 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>白色圆形滑块在轨道内滑动</li>
  *   <li>禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk（fadeUntilContrast 派生，
  *       评审批 D 库内 disabled 口径）淡出，不消费 hover/focus 通道；启用/禁用立即重绘</li>
- *   <li>hover 反馈（S-1 终审悬空项）：1px 轨道描边（primary 派生 ≥3.0，同批 A 焦点描边
- *       语言；1.5px 焦点描边画在其上，同现时焦点不被遮盖）</li>
+ *   <li>hover 反馈（S-1 终审悬空项）：1px 轨道描边（primary 派生 ≥3.0 非文本）</li>
+ *   <li>聚焦零视觉变化（2026-11-28 用户裁定）：开关不绘制任何聚焦反馈（原 1.5px 焦点
+ *       描边已移除；键盘可达性由 Space 绑定直驱翻转承担）</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
  *   <li>翻转前拦截（W13-T3）：{@code #setBeforeChange(Predicate)} 五路翻转入口中
  *       点击/拖拽落定/键盘空格三路受拦截（拒绝则该次翻转不发生、回调不触发），
@@ -333,8 +334,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * hover 描边 ink（S-1 终审悬空项）：与焦点描边同语言 —— primary 派生到对 fillBlank
-     * ≥3.0（WCAG 1.4.11 非文本）。hover 1px、焦点 1.5px，两者同现时焦点带更粗且后画覆盖。
+     * hover 描边 ink（S-1 终审悬空项）：primary 派生到对 fillBlank ≥3.0（WCAG 1.4.11 非文字）。
      */
     private Color hoverInk() {
         return focusInk();
@@ -358,7 +358,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
      * 创建开关组件，初始状态为未选中。
      */
     public AstSwitch() {
-        // 自绘轨道焦点描边即本组件焦点指示（S-3 断言锚定），关闭基类统一焦点环避免双环
+        // 开关不绘制任何聚焦视觉（2026-11-28 用户裁定），基类统一焦点环保持关闭
         setFocusRingEnabled(false);
         updateAccessibleName();
     }
@@ -418,13 +418,12 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * 开态轨道 ink（Wave3 ⑥ N4）：primary 派生到白滑块 ≥4.5:1（solidTypeBg 式，
-     * AstButton/AstTriStateCheckBox 先例）——原生 primary #409EFF 配白滑块仅 2.78:1
-     * 双主题不达标；派生底对 fillBlank 同样 ≥3:1。
+     * 开态轨道 ink：primary 原色（2026-11-28 用户裁定「统一提亮」，AstButton solidTypeBg 同步）。
+     * 原实现派生到白滑块 ≥4.5:1（#409EFF→#3077BF）已随「实心填充白字豁免」规则修订废弃；
+     * 白滑块在原色上走豁免（视觉惯例例外）。
      */
     Color trackOn() {
-        return org.swelement.core.ElementTheme.ensureContrastMemo(
-                theme().getPrimary(), java.awt.Color.WHITE, 4.5f);
+        return theme().getPrimary();
     }
 
     /**
@@ -460,21 +459,15 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
             g2.setStroke(new BasicStroke(1f));
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, h - 1f, h - 1f));
         }
-        // S-3 焦点可见性：聚焦时轨道 1.5px primary 派生描边（≥3.0 非文本；推广 AstInput 焦点范式）。
-        // 画在 hover 之后：两者同现时 1.5px 焦点带完整覆盖 1px hover 带（外缘同为 0、内缘 1.5>1），
-        // hover 永不遮盖焦点描边；禁用同 hover 一并不消费。
-        float focus = isEnabled() ? focusProgress() : 0f;
-        if (focus > 0.01f) {
-            g2.setColor(focusInk());
-            g2.setStroke(new BasicStroke(1.5f));
-            g2.draw(new RoundRectangle2D.Float(0.75f, 0.75f, w - 1.5f, h - 1.5f, h - 1.5f, h - 1.5f));
-        }
+        // 焦点不绘制任何视觉变化（2026-11-28 用户裁定：开关组件不需要聚焦变化）——
+        // 原实现聚焦时画 1.5px primary 派生描边（S-3），已按裁定移除；hover 1px 描边保留
+        //（与原焦点描边同墨）。键盘可达性由 Space 绑定直驱翻转承担（W12-T1 口径）。
         g2.dispose();
     }
 
     /**
-     * 焦点描边 ink（S-3 焦点可见性）：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11
-     * 非文字对比度）。聚焦时轨道外沿描边为本墨。
+     * hover 描边基墨：primary 派生到对 fillBlank ≥3.0:1（WCAG 1.4.11 非文字对比度）。
+     * 原为 S-3 焦点描边墨，聚焦视觉移除后由 hover 独用（{@link #hoverInk()}）。
      */
     private Color focusInk() {
         return org.swelement.core.ElementTheme.ensureContrast(
@@ -557,8 +550,10 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                         : tn + " 关态轨道应为 controlBorder 派生墨, got " + off;
                 assertContrast(off, theme().getFillBlank(), tn + " 关态轨道 on 页面底 (1.4.11)", 3.0f);
                 assertContrast(Color.WHITE, off, tn + " 白滑块 on 关态轨道", 3.0f);
-                assertContrast(trackOn(), theme().getFillBlank(), tn + " 开态轨道 on 页面底 (1.4.11)", 3.0f);
-                assertContrast(Color.WHITE, trackOn(), tn + " 白滑块 on 开态轨道", 3.0f);
+                // 2026-11-28 裁定修订：开态轨道 = primary 原色（白滑块走「实心填充白字豁免」），
+                // 契约从 ≥3:1 对比断言改为原色等值断言（防派生回潮再压暗）
+                assert trackOn().getRGB() == theme().getPrimary().getRGB()
+                        : tn + " 开态轨道应为 primary 原色（提亮裁定）, got " + trackOn();
             }
             // dark：派生轨道为深色面（不再整条浅灰），白滑块对比度 ≥ 3:1（非文本）
             org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
@@ -676,18 +671,17 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                                 : "hover 后轨道边沿像素必须变化, got=" + hp;
                         int hd = chDiff(hp, hInk);
                         assert hd <= 90 : "hover 描边像素应为 hover 墨系, px=" + hp + " ink=" + hInk;
-                        // 4) hover + focus 同现：焦点描边不被 hover 遮盖 —— 1.5px 焦点带比 1px hover 带
-                        //    更宽，边沿外一圈（x=1）像素在纯 hover 下为轨道色、加焦点后应明显靠近焦点墨
+                        // 4) 聚焦零视觉变化（2026-11-28 用户裁定：开关不需要聚焦变化）：
+                        //    同一悬停实例上 focus 进度置 1 后与仅悬停画面逐位一致（原 1.5px 焦点描边已移除）
                         hs.anim.setProgress(AnimationManager.FOCUS, 1f);
                         java.awt.image.BufferedImage hf = hs.paintOverFill();
-                        Color fInk = hs.focusInk();
-                        Color edge0 = new Color(hf.getRGB(0, 13));
-                        Color edge1 = new Color(hf.getRGB(1, 13));
-                        int d0 = chDiff(edge0, fInk);
-                        assert d0 <= 90 : "hover+focus 同现时边沿像素应为焦点墨系, px=" + edge0
-                                + " ink=" + fInk;
-                        int d1 = chDiff(edge1, fInk) - chDiff(new Color(hn.getRGB(1, 13)), fInk);
-                        assert d1 < -20 : "焦点 1.5px 带应比 hover 1px 带更宽（x=1 处被焦点墨覆盖）, delta=" + d1;
+                        for (int fx = 0; fx < hf.getWidth(); fx++) {
+                            if (hf.getRGB(fx, 13) != hn.getRGB(fx, 13)) {
+                                throw new AssertionError("聚焦不得产生任何像素变化 @x=" + fx
+                                        + " hover+focus=" + new Color(hf.getRGB(fx, 13))
+                                        + " hoverOnly=" + new Color(hn.getRGB(fx, 13)));
+                            }
+                        }
                     } finally {
                         org.swelement.core.theme.ThemeManager.setCurrent(savedDisTheme);
                     }
@@ -987,12 +981,14 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                             }
                             fs.anim.setProgress(org.swelement.core.AnimationManager.FOCUS, 1f);
                             java.awt.image.BufferedImage s1 = paintToImageSw(fs);
-                            assert s0[0].getRGB(0, 11) != s1.getRGB(0, 11) : "聚焦后轨道左沿像素必须变化";
-                            Color sp = new Color(s1.getRGB(0, 11));
-                            Color sInk = fs.focusInk();
-                            int sd = Math.abs(sp.getRed() - sInk.getRed()) + Math.abs(sp.getGreen() - sInk.getGreen())
-                                    + Math.abs(sp.getBlue() - sInk.getBlue());
-                            assert sd <= 90 : "聚焦轨道描边应为焦点墨系, px=" + sp + " ink=" + sInk;
+                            // 聚焦零视觉变化（2026-11-28 用户裁定）：focus=1 与基线逐位一致
+                            //（原断言"聚焦后轨道左沿像素必须变化"随 1.5px 焦点描边移除而反转）
+                            for (int sx = 0; sx < s1.getWidth(); sx++) {
+                                assert s1.getRGB(sx, 11) == s0[0].getRGB(sx, 11)
+                                        : "聚焦不得产生任何像素变化 @x=" + sx
+                                        + " focus=" + new Color(s1.getRGB(sx, 11))
+                                        + " baseline=" + new Color(s0[0].getRGB(sx, 11));
+                            }
                         } catch (Throwable t) { swFocusErr[0] = t; }
                     }});
                 }

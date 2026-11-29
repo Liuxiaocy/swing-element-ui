@@ -55,6 +55,25 @@ AstButton plainDanger = new AstButton("朴素 危险", AstButton.DANGER, true);
 AstButton plainInfo = new AstButton("朴素 信息", AstButton.INFO, true);
 ```
 
+## 焦点态
+
+聚焦时描边**只变色、不变宽**（恒 1px，不叠加更粗的描边或光环）。聚焦墨按「类型 × 朴素 × 主题」一次
+选定，hover / 按下期间不变：
+
+- 默认按钮：主色派生墨（灰边变蓝边，与输入框家族的聚焦描边一致）
+- 其余类型（2026-11-28 用户裁定「用按钮颜色相关」）：聚焦环 = **类型色压暗 0.7**——与按钮
+  同色系，对亮色填充（类型色原色，见下）与朴素态类型色描边均明显可辨（RGB 距离 ≥60），
+  对页面底双主题 ≥3:1；hover / 按下期间恒定
+- 文字按钮与链接按钮平时无边框，聚焦时另画 1px 焦点描边（唯一焦点载体）
+- 禁用态不画聚焦描边
+
+## 颜色（2026-11-28 用户裁定「统一提亮」）
+
+实心类型按钮底色 = **类型色原色**（primary #409EFF / success #67C23A / warning #E6A23C /
+danger #F56C6C / info #909399）配白字——与 Element UI 观感一致；白字走「实心填充白字豁免」
+（视觉惯例例外，见 component-design-guidelines §1.5），不再压暗派生。hover 提亮 0.2 /
+按下压暗 0.78（Element 同款层次）。朴素（plain）态配色不变，仍全 AA。
+
 ## 禁用状态
 
 禁用状态的按钮。

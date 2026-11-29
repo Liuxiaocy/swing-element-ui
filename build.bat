@@ -40,6 +40,8 @@ echo BUILD OK
 rem ---- P1-E：i18n 资源拷贝（properties → out） ----
 if not exist "out\org\swelement\resources" mkdir "out\org\swelement\resources"
 copy /Y "src\org\swelement\resources\messages*.properties" "out\org\swelement\resources\" >nul
+rem ---- pinyin table (Unihan-generated; regenerate via tools/PinyinGen.java) ----
+copy /Y "src\org\swelement\resources\pinyin.txt" "out\org\swelement\resources\" >nul
 
 echo --- ThemeManager self-check ---
 "%JRUN%" -ea -cp out org.swelement.core.theme.ThemeManager

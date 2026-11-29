@@ -7,6 +7,7 @@ import org.swelement.core.PopupPositioner;
 import org.swelement.core.WeakListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
@@ -91,9 +92,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     private Font tierFont(int t) {
         return t == SIZE_LARGE ? theme().getFontBase() : theme().getFontSmall();
     }
-    private static final int[] TIER_VPAD = {10, 8, 6};
     // 间距 S1：左右内边距三档统一 md=16（getSpaceMd()，语义 element——原 {16,12,10} 收编 12 系）；
-    // 纵向 VPAD 不动（红线：不撑高档位高）。
+    // 纵向内边距不再用定值：由档位高度与字体行高派生（见 textBandInsets，档位高 40/32/28 不变）。
     /** 各档清空按钮尺寸（评审批 D S-14 热区：清空钮统一 20×20 命中区，
      *  原 {18,16,14} small 档仅 14px 低于热区下限；三档统一与 AstSelect 清空 × 同口径）。 */
     private static final int[] TIER_CLEAR = {20, 20, 20};
@@ -204,7 +204,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         this.password = (type == PASSWORD);
         setLayout(new BorderLayout());
         field = password ? createPasswordField() : createTextField();
-        // A1：外层退出 Tab 停靠——焦点直达内层 field（光晕本由内层焦点事件驱动）。
+        // A1：外层退出 Tab 停靠——焦点直达内层 field（聚焦描边变色本由内层焦点事件驱动）。
         // 须在 field 赋值后调用（时序约束）：JDK8 Component.setFocusable 由 true 转 false 时会查询
         // isFocusOwner()，本类已覆写为转发内层，field 未赋值即 NPE。
         setFocusable(false);
@@ -320,14 +320,22 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
             }
         });
         MouseAdapter m = new MouseAdapter() {
-            public void mouseEntered(MouseEvent e) { hovering = true;  anim.goTo("hover", 1f); updateClear(); }
-            public void mouseExited(MouseEvent e)  { hovering = false; anim.goTo("hover", 0f); updateClear(); }
+            public void mouseEntered(MouseEvent e) { setHovering(true); }
+            public void mouseExited(MouseEvent e)  { setHovering(false); }
             public void mousePressed(MouseEvent e) { field.requestFocusInWindow(); }   // A1：点击装饰区即进入输入
         };
         hoverKeeper = m;
         field.addMouseListener(m);   // field 铺满面板，鼠标事件落在 field 上
         addMouseListener(m);
-        east.addMouseListener(m);    // 鼠标从 field 移入 east（清空按钮区）时保持 hovering，× 不淡出
+        east.addMouseListener(m);
+        // 叶子悬停接力（HoverRelay）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给祖先——
+        // 清空钮 / 眼睛钮 / 前后缀图标 / 插槽组件各自是独立叶子，光标移到它们上时上面的三处监听
+        // 一片 EXITED 都收不到后续 ENTERED，hovering 被 field 的 EXITED 清掉：未聚焦时清空钮在
+        // 光标底下淡出失效（2026-11-28 用户实测）。接力把任意子孙叶子的悬停进出交回本组件。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { setHovering(true); }
+            @Override public void descendantExited()  { setHovering(false); }
+        });
 
         // 最大长度过滤器（始终安装，运行时读取 maxLength 字段；0 表示不限制）
         installMaxLengthFilter();
@@ -357,19 +365,29 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     }
 
     /**
-     * 上/下内边距（px）：直取桌面档位 {@link #TIER_VPAD}。
+     * 文字带上下内边距（px）：由档位高度与档位字体行高派生（2026-11-27 缺陷修复——原为定值
+     * {10,8,6}，DEFAULT/SMALL 档留给文字的带仅 16px，小于微软雅黑 14px 的行高 19px，
+     * g/j/p/q/y 的下伸部被带底裁掉）。内层 JTextField 自带上沿起排、且只在内边距盒内绘制：
+     * 文字带 = 档位高 − 上下内边距，取「带 = 字体行高」则不可能裁字；余量在档位高度内上下
+     * 均分（奇数余量归下）即垂直居中。
      *
      * @param t 尺寸档位
-     * @return 上/下内边距（像素）
+     * @return {@code {上内边距, 下内边距}}（单位 px）
      */
-    private int vpad(int t) {
-        return TIER_VPAD[t];
+    private int[] textBandInsets(int t) {
+        int spare = Math.max(0, tierHeight(t) - getFontMetrics(tierFont(t)).getHeight());
+        return new int[] {spare / 2, spare - spare / 2};
+    }
+
+    /** 内层文本框空边距：上下取 {@link #textBandInsets}，左 = spaceMd、右 = 8（清空钮左留白）。 */
+    private void applyFieldInsets() {
+        int[] v = textBandInsets(tier);
+        field.setBorder(BorderFactory.createEmptyBorder(v[0], theme().getSpaceMd(), v[1], 8));
     }
 
     private void applyTier() {
         field.setFont(tierFont(tier));
-        int v = vpad(tier);
-        field.setBorder(BorderFactory.createEmptyBorder(v, theme().getSpaceMd(), v, 8)); // S1：左内距 12 系→md=16（token 源）
+        applyFieldInsets();
         clearBtn.setButtonSize(TIER_CLEAR[tier]);
         if (counterLabel != null) counterLabel.setFont(tierFont(tier));
         if (west != null) relayoutWest();
@@ -391,7 +409,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     /**
      * 最小尺寸：宽度可压缩，高度不低于首选高度（档位 40/32/28 不压缩）。
      * <p>输入家族高度是固定档位（自绘边框与文字按档位垂直居中），父容器高度不足或
-     * 新增组件时布局管理器按最小尺寸挤压 —— 默认最小高由内部布局推导（实测 35，
+     * 新增组件时布局管理器按最小尺寸挤压 —— 修复前默认最小高由内部布局推导（当时实测 35，
      * 与 32 档不一致且仍可被压得更小），会把组件压出档位。这里钉住高度 = 首选高度。</p>
      *
      * @return 最小尺寸（宽度随内部布局可压缩，高度恒为首选高度）
@@ -433,6 +451,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         if (prefixIcon != null) prefixIcon.setColor(iconInk());
         if (suffixIcon != null) suffixIcon.setColor(iconInk());
         applyAddonInsets();   // 主题字体/尺码 token 变化 → addon 宽度重算
+        // 主题字体变化 → 行高变化 → 文字带内边距随行高重算（内边距自 tierFont 度量派生，
+        // 须与内层文本框实际字体一致——字体一并跟随主题刷新）
+        field.setFont(tierFont(tier));
+        applyFieldInsets();
     }
 
     /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。
@@ -944,9 +966,16 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         clearBtn.setInteractive(isEnabled() && anim.getProgress("clear") > 0.5f);
     }
 
+    /** 悬停进出单一出口（自有监听与叶子接力 HoverRelay 共用）：驱动 hover 描边动画并刷新清空钮显隐。 */
+    private void setHovering(boolean h) {
+        hovering = h;
+        anim.goTo("hover", h ? 1f : 0f);
+        updateClear();
+    }
+
     /**
      * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加）；
+     * <p>1px 描边（宽度与未聚焦态相同）即焦点状态的图形载体；
      * 底色 hover 时 lerp(fillBlank→fillBase)，对照面取最不利 fillBase。
      * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
      *
@@ -977,8 +1006,8 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /**
      * 自绘输入框底板：圆角填充 + 边框（borderBase→focusInk 随 focus/hover 插值，
-     * disabled/invalid 各有专属色），focus 态叠 4px primary 半透明光环。
-     * 前后置 addon 块在底板填充之后、边框描边之前绘制（边框/焦点环压住色块边缘）。
+     * disabled/invalid 各有专属色），描边宽度恒 1px（聚焦仅变色）。
+     * 前后置 addon 块在底板填充之后、边框描边之前绘制（边框压住色块边缘）。
      */
     @Override
     protected void paintComponent(Graphics g) {
@@ -997,14 +1026,10 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         paintAddon(g2, true);
         paintAddon(g2, false);
         g2.setColor(border);
-        g2.setStroke(new BasicStroke(focus > 0 ? 2f : 1f));
+        // 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现在 focus 进度 > 0 时
+        // 切到 2px 并叠 4px α50 光环，点击/聚焦瞬间边框变粗。焦点态仅靠描边色（→ focusInk）表达。
+        g2.setStroke(new BasicStroke(1f));
         g2.draw(shape);
-        if (focus > 0) {
-            Color primary = theme().getPrimary();
-            g2.setColor(new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), Math.round(50 * focus)));
-            g2.setStroke(new BasicStroke(4f));
-            g2.draw(shape);
-        }
         g2.dispose();
     }
 
@@ -1206,6 +1231,110 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                       + " y(btn)=" + bt.getY() + " y(sel)=" + se.getY();
         }
 
+        // ---- 文字带不裁下伸部（2026-11-27 用户实测缺陷修复）----
+        // 内层 JTextField 的文字带 = field 高 − 上下空边距，且自带上沿起排（基线 = 带顶 + ascent）。
+        // 修复前 TIER_VPAD 为定值 {10,8,6}：DEFAULT/SMALL 档留给文字的带仅 16px，小于微软雅黑 14px
+        // 的行高 19px —— g/j/p/q/y 的下伸部被带底裁掉 1 行（LARGE 档 20px 带装 22px 行高同样不足）。
+        // 契约（与字体无关的确定性口径）：文字带 = min(字体行高, 档位高)（带 = 行高即不可能裁字），
+        // 余量全部落在上下内边距并均分（带在档位高度内垂直居中）。
+        for (int t = 0; t < 3; t++) {
+            AstInput ti = new AstInput("带高");
+            ti.setSize(t);
+            ti.setText("中文 gjpqy 测试 Tg");
+            Dimension ps = ti.getPreferredSize();
+            ti.setSize(Math.max(ps.width, 200), ps.height);
+            ti.doLayout();
+            Insets bi = ti.field.getInsets();
+            int band = ti.field.getHeight() - bi.top - bi.bottom;
+            int lineH = ti.field.getFontMetrics(ti.field.getFont()).getHeight();
+            int expectBand = Math.min(lineH, tierHeight(t));
+            assert band == expectBand
+                    : "档位(" + t + ") 文字带 " + band + "px 应 = min(字体行高, 档位高) " + expectBand + "px（带 < 行高则下伸部被裁）";
+            assert bi.top + bi.bottom == tierHeight(t) - expectBand
+                    : "档位(" + t + ") 上下内边距之和应 = 档位高 − 文字带, top=" + bi.top + " bottom=" + bi.bottom;
+            assert Math.abs(bi.top - bi.bottom) <= 1
+                    : "档位(" + t + ") 文字带应垂直居中: insets top=" + bi.top + " bottom=" + bi.bottom;
+        }
+
+        // ---- 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前 focus 进度 > 0 即把描边切到 2px 并叠 4px α50 光环（内缘再占 2px）——点击/聚焦瞬间
+        // 边框变粗。契约：任意 focus 进度下，左缘中点处恰 1 列边框墨、第 2 列即底色（宽度与
+        // 未聚焦态相同，仅颜色自 controlBorder 插值到 focusInk）。
+        {
+            AstInput fi = new AstInput("聚焦");
+            fi.setSize(260, 32);
+            Color bg = theme().getFillBlank();
+            for (float fp : new float[]{0.05f, 0.5f, 1f}) {
+                fi.anim.setProgress("focus", fp);
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                        fi.getWidth(), fi.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = img.createGraphics();
+                try { fi.paint(g2); } finally { g2.dispose(); }
+                int edge = img.getRGB(0, 16), inner = img.getRGB(1, 16);
+                assert (edge & 0xFFFFFF) != bg.getRGB()
+                        : "focus=" + fp + " 左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+                assert inner == bg.getRGB()
+                        : "focus=" + fp + " 聚焦描边应保持 1px（第 2 列应为底色）, got " + Integer.toHexString(inner)
+                          + " bg=" + Integer.toHexString(bg.getRGB());
+            }
+            fi.anim.setProgress("focus", 0f);
+        }
+
+        // ---- 叶子悬停接力：清空钮移入即消失（2026-11-28 用户实测缺陷修复）----
+        // JDK 8 轻量派发器把 MOUSE_EXITED 只发给上一个叶子、MOUSE_ENTERED 只发给新叶子，祖先不收
+        // （Container.retargetMouseEnterExit）：光标自 field 移到 clearBtn 时 field 收 EXITED
+        //（hovering=false → 清空钮淡出并失效），clearBtn 收 ENTERED 但无人向输入框转交——未聚焦时
+        // 按钮在光标底下消失。契约：按真实派发语义（仅旧叶子 EXITED + 新叶子 ENTERED，祖先零事件）
+        // 光标移到清空钮/眼睛钮/后缀图标/插槽组件上，hovering 保持、清空钮保持可见可交互；
+        // 真正离开整只输入框（清空钮 EXITED 且无后继 ENTERED）才淡出。
+        {
+            final AstInput hr = new AstInput("接力");
+            hr.setText("abc");
+            final AstInput hpw = new AstInput("密码", AstInput.PASSWORD);
+            hpw.setText("x");
+            final AstInput hsf = new AstInput("图标");
+            hsf.setText("x");
+            hsf.setSuffixIcon(AstIcon.SETTING);
+            final JButton slot = new JButton("插槽");
+            final AstInput hsc = new AstInput("插槽");
+            hsc.setText("x");
+            hsc.setSuffixComponent(slot);
+            final Throwable[] relayErr = {null};
+            Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性（HoverFadeBehavior 自检同法）
+            try {
+                SwingUtilities.invokeAndWait(() -> {
+                    for (AstInput t : new AstInput[]{hr, hpw, hsf, hsc}) { t.setSize(260, 32); t.doLayout(); t.east.doLayout(); }
+                    long now = System.currentTimeMillis();
+                    hr.field.dispatchEvent(new java.awt.event.MouseEvent(hr.field, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 10, 10, 0, false));
+                    assert hr.hovering && hr.clearBtn.isInteractive() : "悬停 field 后清空钮应可见可交互";
+                    // 真实派发：旧叶子（field）收 EXITED、新叶子（清空钮）收 ENTERED，输入框自身零事件
+                    hr.field.dispatchEvent(new java.awt.event.MouseEvent(hr.field, java.awt.event.MouseEvent.MOUSE_EXITED, now, 0, 10, 10, 0, false));
+                    hr.clearBtn.dispatchEvent(new java.awt.event.MouseEvent(hr.clearBtn, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hr.hovering : "光标移到清空钮上应保持悬停";
+                    assert hr.clearBtn.isInteractive() && hr.clearBtn.contains(1, 1)
+                            && hr.anim.getProgress("clear") > 0.99f
+                            : "光标移到清空钮上按钮应保持可见可交互, alpha=" + hr.anim.getProgress("clear");
+                    // 真正离开：清空钮收 EXITED 且无后继 ENTERED
+                    hr.clearBtn.dispatchEvent(new java.awt.event.MouseEvent(hr.clearBtn, java.awt.event.MouseEvent.MOUSE_EXITED, now, 0, 1, 1, 0, false));
+                    assert !hr.hovering && !hr.clearBtn.isInteractive() : "离开整只输入框后清空钮应淡出";
+                    // 同族叶子：眼睛钮 / 后缀图标 / 用户插槽组件
+                    hpw.eyeBtn.dispatchEvent(new java.awt.event.MouseEvent(hpw.eyeBtn, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hpw.hovering : "光标在眼睛钮上应保持悬停";
+                    java.awt.Component icon = hsf.east.getComponentCount() > 1 ? hsf.east.getComponent(0) : null;
+                    for (java.awt.Component c : hsf.east.getComponents()) if (c instanceof AstIcon) icon = c;
+                    assert icon != null : "后缀图标应是 east 的子组件";
+                    hsf.dispatchEvent(new java.awt.event.MouseEvent(hsf, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    hsf.dispatchEvent(new java.awt.event.MouseEvent(hsf, java.awt.event.MouseEvent.MOUSE_EXITED, now, 0, 1, 1, 0, false));
+                    icon.dispatchEvent(new java.awt.event.MouseEvent(icon, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hsf.hovering : "光标在后缀图标上应保持悬停";
+                    slot.dispatchEvent(new java.awt.event.MouseEvent(slot, java.awt.event.MouseEvent.MOUSE_ENTERED, now, 0, 1, 1, 0, false));
+                    assert hsc.hovering : "光标在插槽组件上应保持悬停";
+                });
+            } catch (Throwable t) { relayErr[0] = t; }
+            finally { Animator.setAnimationsEnabled(true); }
+            if (relayErr[0] != null) throw new RuntimeException(relayErr[0]);
+        }
+
         // 密码模式：默认掩码，眼睛切换明文/掩码
         AstInput pw = new AstInput("请输入密码", AstInput.PASSWORD);
         pw.setText("secret123");
@@ -1333,7 +1462,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         assertContrast(theme().getTextRegular(), theme().getFillBlank(), "input counter");
 
         // ---- 双主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边 + invalid 描边（对绘制实际使用的色断言）----
-        // 2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加，不作断言对象）；
+        // 1px 描边（宽度与未聚焦态相同）即焦点状态的图形载体；
         // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
         // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedInputBorderTheme = theme().getName();

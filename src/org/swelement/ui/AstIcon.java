@@ -289,9 +289,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         FOLDER,
         /** 保存（软盘 + 标签槽）：save */
         SAVE,
-        /** 撤销（逆时针弧 + 箭头）：undo */
+        /** 撤销（左端左向箭头 + 右绕半圆弧的「返回」钩形）：undo */
         UNDO,
-        /** 重做（顺时针弧 + 箭头）：redo */
+        /** 重做（撤销的水平镜像）：redo */
         REDO,
         /** 播放（实心三角）：通用媒体控制（RUN 为工业态色语义，此为黑白通用） */
         PLAY,
@@ -1164,20 +1164,21 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     private static void drawRefresh(Graphics2D g2, float s) {
         stroke(g2, s);
-        float cx = cx(s), cy = cx(s);
-        double r = s * 0.32f;
-        // arc 270°
-        Arc2D arc = new Arc2D.Float(cx - (float) r, cy - (float) r, (float) (2 * r), (float) (2 * r), 30, 270, Arc2D.OPEN);
-        g2.draw(arc);
-        // arrow head at end
-        Path2D ah = new Path2D.Float();
-        float ex = cx + (float) (r * Math.cos(Math.toRadians(60 + 270)));
-        float ey = cy + (float) (r * Math.sin(Math.toRadians(60 + 270)));
-        ah.moveTo(ex, ey);
-        ah.lineTo(ex - s * 0.02f, ey - s * 0.44f);
-        ah.moveTo(ex, ey);
-        ah.lineTo(ex - s * 0.24f, ey + s * 0.12f);
-        g2.draw(ah);
+        // 圆心略下移 (0.5, 0.52)、半径 0.30s：给右上角箭头翼留出盒内余量
+        float cx = cx(s), cy = s * 0.52f;
+        float r = s * 0.30f;
+        // arc 270°：30° 起顺时针扫到 300°（右上），缺口留在右侧
+        g2.draw(new Arc2D.Float(cx - r, cy - r, 2 * r, 2 * r, 30f, 270f, Arc2D.OPEN));
+        // arrow head 接在弧终点（300°）、沿顺时针切向；两翼关于切线对称（夹角 ±25°）。
+        // 修复前箭尖画在 330°（不在弧上），一翼长 0.44s 伸到 y=-0.10s 出盒被裁。
+        double a = Math.toRadians(300);
+        float ex = cx + r * (float) Math.cos(a), ey = cy + r * (float) Math.sin(a);
+        float tx = (float) -Math.sin(a), ty = (float) Math.cos(a);     // 切向（行进方向）
+        float nx = (float) Math.cos(a), ny = (float) Math.sin(a);      // 径向外法向
+        float len = s * 0.16f;
+        float ca = (float) Math.cos(Math.toRadians(25)), sa = (float) Math.sin(Math.toRadians(25));
+        g2.draw(new Line2D.Float(ex, ey, ex - len * (ca * tx - sa * nx), ey - len * (ca * ty - sa * ny)));
+        g2.draw(new Line2D.Float(ex, ey, ex - len * (ca * tx + sa * nx), ey - len * (ca * ty + sa * ny)));
     }
 
     private static void drawEdit(Graphics2D g2, float s) {
@@ -2322,36 +2323,40 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         g2.fill(new Rectangle2D.Float(s * 0.34f, s * 0.56f, s * 0.32f, s * 0.3f));
     }
 
-    /** 撤销/重做共用：开口朝右的 C 弧 + 箭头（mirror=true 为镜像重做）。 */
+    /**
+     * 撤销/重做共用：「返回」钩形——箭头在左端指向左（撤销 = 回退），上横杆自箭尖向右接
+     * 右侧顺时针半圆弧，下杆回收到左（mirror=true 为水平镜像的重做）。
+     * 2026-11-27 修复：原实现是开口朝右的 C 弧 + 挂在弧末端的箭头，且箭头两翼同向朝上
+     * （合成朝向与弧切线脱节的 V 形折角）；改为通行「undo」字形。
+     */
     private static void drawArcArrow(Graphics2D g2, float s, boolean mirror) {
         if (mirror) {
             g2.translate(s, 0f);
             g2.scale(-1f, 1f);
         }
         stroke(g2, s);
-        Path2D p = new Path2D.Float();
-        p.moveTo(s * 0.8f, s * 0.4f);
-        p.quadTo(s * 0.74f, s * 0.14f, s * 0.5f, s * 0.14f);
-        p.quadTo(s * 0.18f, s * 0.14f, s * 0.18f, s * 0.5f);
-        p.quadTo(s * 0.18f, s * 0.84f, s * 0.52f, s * 0.84f);
-        g2.draw(p);
-        // 箭头（弧末端，指向右侧）
+        // 箭头：尖 (0.15, 0.36)，两翼在尖端右侧上下张开
         Path2D a = new Path2D.Float();
-        a.moveTo(s * 0.52f, s * 0.84f);
-        a.lineTo(s * 0.38f, s * 0.72f);
-        a.moveTo(s * 0.52f, s * 0.84f);
-        a.lineTo(s * 0.66f, s * 0.74f);
+        a.moveTo(s * 0.30f, s * 0.21f);
+        a.lineTo(s * 0.15f, s * 0.36f);
+        a.lineTo(s * 0.30f, s * 0.51f);
         g2.draw(a);
+        // 杆分三笔画（箭尖 → 上横杆 | 右侧半圆弧 | 底横杆回收）。弧不 append 进杆路径：Arc2D 的路径
+        // 迭代自止角向起角遍历（与角度方向相反），connect 进同一路径会先连到弧的底端——画出
+        // 「上横杆 → 竖弦 → 半环 → 斜线」且丢掉底横杆；单独成笔则与遍历方向无关。
+        g2.draw(new Line2D.Float(s * 0.15f, s * 0.36f, s * 0.62f, s * 0.36f));
+        g2.draw(new Arc2D.Float(s * 0.40f, s * 0.36f, s * 0.44f, s * 0.44f, -90f, 180f, Arc2D.OPEN));
+        g2.draw(new Line2D.Float(s * 0.62f, s * 0.80f, s * 0.44f, s * 0.80f));
         if (mirror) {
             g2.scale(-1f, 1f);
             g2.translate(s, 0f);
         }
     }
 
-    /** 撤销：逆时针弧 + 箭头。 */
+    /** 撤销：左端左向箭头 + 右绕半圆弧的「返回」钩形。 */
     private static void drawUndo(Graphics2D g2, float s) { drawArcArrow(g2, s, false); }
 
-    /** 重做：撤销的镜像。 */
+    /** 重做：撤销的水平镜像。 */
     private static void drawRedo(Graphics2D g2, float s) { drawArcArrow(g2, s, true); }
 
     /** 播放：实心圆角三角。 */
@@ -2393,9 +2398,11 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         p.lineTo(s * 0.14f, s * 0.6f);
         p.closePath();
         g2.draw(p);
-        g2.draw(new Arc2D.Float(s * 0.5f, s * 0.34f, s * 0.26f, s * 0.32f,
+        // 双声波弧同以喇叭锥口右侧 (0.63, 0.5) 为圆心（外圈 rx=0.21/ry=0.26）——外圈右缘 0.84s，
+        // 加半个笔画仍在图标盒内（修复前外圈 x 起点偏右致右缘到 1.02s，出盒被裁）
+        g2.draw(new Arc2D.Float(s * 0.50f, s * 0.34f, s * 0.26f, s * 0.32f,
                 -55f, 110f, Arc2D.OPEN));
-        g2.draw(new Arc2D.Float(s * 0.56f, s * 0.24f, s * 0.46f, s * 0.52f,
+        g2.draw(new Arc2D.Float(s * 0.42f, s * 0.24f, s * 0.42f, s * 0.52f,
                 -52f, 104f, Arc2D.OPEN));
     }
 
@@ -2768,6 +2775,76 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             throw new RuntimeException(t);
         }
 
+        // 守护 4（2026-11-27 用户实测缺陷修复）：全类型墨迹不出图标盒——64px 离屏渲染的墨迹 bbox
+        // 不得触到最外圈像素（触边 = 几何越出 [0,s] 被组件裁切。修复前 VOLUME 外圈声波弧右缘
+        // 到 1.02s、REFRESH 箭头一翼伸至 y=-0.10s，均被裁）。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    final int sz = 64;
+                    java.util.List<String> clipped = new java.util.ArrayList<String>();
+                    for (Type t : TYPES) {
+                        boolean[][] m = renderInkMask(t, sz);
+                        int x0 = sz, x1 = -1, y0 = sz, y1 = -1;
+                        for (int x = 0; x < sz; x++)
+                            for (int y = 0; y < sz; y++)
+                                if (m[x][y]) {
+                                    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+                                    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+                                }
+                        if (x0 <= 0 || y0 <= 0 || x1 >= sz - 1 || y1 >= sz - 1)
+                            clipped.add(t + " bbox=[" + x0 + ".." + x1 + "]x[" + y0 + ".." + y1 + "]");
+                    }
+                    assert clipped.isEmpty()
+                            : "icon ink must stay inside the icon box (touching edge = clipped): " + clipped;
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+
+        // 守护 5（同上缺陷修复）：UNDO/REDO 为「返回」钩形——箭头在行进方向的前端（UNDO 左端）指向
+        // 回退方向，箭尖是该侧最外墨迹（短墨段，≈一个笔画宽）且两翼在其后方上下张开；REDO 为
+        // UNDO 的水平镜像。修复前箭头挂在 C 弧末端且两翼同向朝上（与弧走向脱节的 V 形折角）。
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() {
+                public void run() {
+                    final int sz = 64;
+                    for (Type t : new Type[]{Type.UNDO, Type.REDO}) {
+                        boolean leftTip = t == Type.UNDO;
+                        boolean[][] m = renderInkMask(t, sz);
+                        int x0 = sz, x1 = -1;
+                        for (int x = 0; x < sz; x++)
+                            for (int y = 0; y < sz; y++)
+                                if (m[x][y]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+                        // 距箭尖 1 列 / 0.14s 列（均朝箭身方向）的墨迹竖向跨度
+                        int tip = leftTip ? x0 : x1;
+                        int dir = leftTip ? 1 : -1;
+                        int capSpan = inkColumnSpan(m, tip + dir);
+                        int wingSpan = inkColumnSpan(m, tip + dir * Math.round(sz * 0.14f));
+                        assert capSpan > 0 && capSpan <= Math.round(strokeW(sz)) + 3
+                                : t + " arrow tip should be the outermost ink as a short segment (≈ one stroke), span=" + capSpan;
+                        assert wingSpan >= Math.round(sz * 0.20f)
+                                : t + " arrowhead barbs should open behind the tip (up/down), span=" + wingSpan;
+                        // 字形主体（评审发现补充）：箭尖 → 上横杆 → 右侧半圆弧 → 底横杆回收到左，环内空白。
+                        // 首版修复把弧 append 进杆路径：Arc2D 的路径迭代自止角向起角遍历，实际画出
+                        // 「上横杆 → 竖弦 → 半环 → 斜线」且丢掉底横杆（D 形加一斜）——只看箭尖的钉发现不了。
+                        int topBarY = Math.round(0.36f * sz), ringMidY = Math.round(0.58f * sz), botBarY = Math.round(0.80f * sz);
+                        int topBarX = leftTip ? Math.round(0.38f * sz) : sz - 1 - Math.round(0.38f * sz);
+                        int botBarX = leftTip ? Math.round(0.53f * sz) : sz - 1 - Math.round(0.53f * sz);
+                        int centerBlankX = leftTip ? Math.round(0.62f * sz) : sz - 1 - Math.round(0.62f * sz);
+                        int innerBlankX = leftTip ? Math.round(0.53f * sz) : sz - 1 - Math.round(0.53f * sz);
+                        assert m[topBarX][topBarY] : t + " 上横杆中点应有墨迹";
+                        assert m[botBarX][botBarY] : t + " 底横杆中点应有墨迹（杆应回收到底）";
+                        assert !m[centerBlankX][ringMidY] : t + " 半圆弧圆心处不应有墨迹（多出的竖弦）";
+                        assert !m[innerBlankX][ringMidY] : t + " 半圆环内不应有墨迹（多出的斜线）";
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+
         // spin：启用后相位推进（LOADING 旋转）
         try {
             SwingUtilities.invokeAndWait(new Runnable() {
@@ -3061,6 +3138,25 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                 mask[x][y] = lum < 160;
             }
         return mask;
+    }
+
+    /**
+     * selfCheck 辅助：墨迹掩码某一列的竖向跨度（最上墨迹到最下墨迹的像素数）；该列无墨记 0。
+     *
+     * @param m 墨迹掩码（{@link #renderInkMask} 口径，{@code mask[x][y]}）
+     * @param x 列号
+     * @return 竖向跨度（px），无墨为 0
+     */
+    private static int inkColumnSpan(boolean[][] m, int x) {
+        if (x < 0 || x >= m.length) return 0;
+        int y0 = -1, y1 = -1;
+        for (int y = 0; y < m[x].length; y++) {
+            if (m[x][y]) {
+                if (y0 < 0) y0 = y;
+                y1 = y;
+            }
+        }
+        return y0 < 0 ? 0 : y1 - y0 + 1;
     }
 
     /**

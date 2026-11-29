@@ -350,13 +350,13 @@ public class AstPagination extends AstAbstractComponent {
     Color regularInk() { return theme().getTextRegular(); }
 
     /**
-     * 当前页底色：主色沿"远离白字"方向加深到白字 ≥ 4.5:1。
-     * <p>直接用主色作底时白字仅 2.78:1（light/dark），
-     * 全部不达 AA；加深量与主题无关地由 {@link ElementTheme#ensureContrast} 反推。</p>
+     * 当前页底色：主色原色（2026-11-28 用户裁定「统一提亮」，AstButton solidTypeBg 同步）。
+     * <p>原实现沿"远离白字"方向加深到 ≥4.5:1（#409EFF→#3077BF）已随「实心填充白字豁免」
+     * 规则修订废弃；白字在原色上走豁免（视觉惯例例外）。</p>
      */
-    Color activeFill() { return ElementTheme.ensureContrast(theme().getPrimary(), Color.WHITE, 4.5f); }
+    Color activeFill() { return theme().getPrimary(); }
 
-    /** 当前页文字色：白（底色由 {@link #activeFill()} 按"白字可达标"派生，二者成对）。 */
+    /** 当前页文字色：白（底色为主色原色，白字走「实心填充白字豁免」）。 */
     Color activeInk() { return Color.WHITE; }
 
     /**
@@ -739,9 +739,10 @@ public class AstPagination extends AstAbstractComponent {
                 assertContrast(ElementTheme.composite(t.regularInk(), t.hoverFill(1f)), t.hoverFill(1f),
                         themeName + " 页码 hover");
 
-                // ⑤ 当前页：白字对原主色仅 2.78:1（light/dark）→ 底色加深
-                assertContrast(t.activeInk(), t.activeFill(), themeName + " 当前页白字");
-                assertContrast(t.activeFill(), blank, themeName + " 当前页块与卡片底（非文字元素）", 3.0f);
+                // ⑤ 当前页（2026-11-28 裁定修订）：底色 = 主色原色（白字走「实心填充白字豁免」），
+                // 契约从 ≥4.5 对比断言改为原色等值断言（防派生回潮再压暗）
+                assert t.activeFill().getRGB() == t.theme().getPrimary().getRGB()
+                        : themeName + " 当前页底色应为主色原色（提亮裁定）, got " + hex(rgbOf(t.activeFill()));
 
                 // 像素级印证：跳页框不再残留 LAF 白底、当前页块确为派生底色
                 BufferedImage shot = snap(t);

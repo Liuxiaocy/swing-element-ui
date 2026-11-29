@@ -1019,8 +1019,8 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
          * 全不达 AA（列表选中行非按钮实心）。</p>
          */
         static Color selectionBg() {
-            return ElementTheme.ensureContrast(
-                    org.swelement.core.theme.ThemeManager.getCurrent().getPrimary(), Color.WHITE, 4.5f);
+            // 2026-11-28 提亮裁定：选中行底 = primary 原色（白字走实心填充白字豁免）
+            return org.swelement.core.theme.ThemeManager.getCurrent().getPrimary();
         }
 
         /**
@@ -1538,7 +1538,10 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(Color.WHITE, TimePanel.selectionBg(), tn + " AstTimePicker 选中行白字 on 选区底");
+                // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）——等值断言防派生回潮
+                assert TimePanel.selectionBg().getRGB()
+                        == org.swelement.core.theme.ThemeManager.getCurrent().getPrimary().getRGB()
+                        : tn + " AstTimePicker 选区底应为 primary 原色, got " + TimePanel.selectionBg();
                 // Wave3 ⑥ N1：触发框默认描边（controlBorder）+ hover 末态墨，双主题 ≥3:1（1.4.11）
                 assertContrast(theme().getControlBorder(), theme().getFillBlank(),
                         tn + " AstTimePicker 默认描边 on fillBlank (1.4.11)", 3.0f);

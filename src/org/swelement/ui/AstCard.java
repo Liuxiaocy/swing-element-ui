@@ -696,6 +696,29 @@ public class AstCard extends AstDisplayComponent {
                 assert aShIdle == 0 : "HOVER 静止态不应有投影, α=" + aShIdle;
                 assert aShHover > aSa : "HOVER 悬停深阴影应深于 ALWAYS 浅阴影: "
                         + aShHover + " vs " + aSa;
+                // ---- 叶子悬停接力（2026-11-28）：光标移到卡片内容里的按钮上，HOVER 投影不得淡出 ----
+                // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：悬停监听只挂在卡片自身时，
+                // 光标一进入内容里的按钮/输入框/滚动区即 EXITED → stop(HOVER)，投影在光标仍悬在
+                // 卡片上时淡出。契约：按真实派发语义（卡片 EXITED + 按钮 ENTERED）hover 进度保持 1；
+                // 按钮 EXITED 且无后继进入才回落。
+                AstCard rc = new AstCard("接力", true, Shadow.HOVER);
+                javax.swing.JButton rb = new javax.swing.JButton("行内按钮");
+                rc.setContent(rb);
+                rc.setBounds(0, 0, 300, 200);
+                rc.doLayout();
+                org.swelement.core.Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性
+                try {
+                    long t = System.currentTimeMillis();
+                    rc.dispatchEvent(new java.awt.event.MouseEvent(rc, java.awt.event.MouseEvent.MOUSE_ENTERED, t, 0, 150, 5, 0, false));
+                    assert rc.anim.getProgress("hover") == 1f : "悬停卡片应出投影";
+                    rc.dispatchEvent(new java.awt.event.MouseEvent(rc, java.awt.event.MouseEvent.MOUSE_EXITED, t, 0, 150, 5, 0, false));
+                    rb.dispatchEvent(new java.awt.event.MouseEvent(rb, java.awt.event.MouseEvent.MOUSE_ENTERED, t, 0, 5, 5, 0, false));
+                    assert rc.anim.getProgress("hover") == 1f
+                            : "光标移到卡片内按钮上应保持悬停投影, progress=" + rc.anim.getProgress("hover");
+                    rb.dispatchEvent(new java.awt.event.MouseEvent(rb, java.awt.event.MouseEvent.MOUSE_EXITED, t, 0, 5, 5, 0, false));
+                    assert rc.anim.getProgress("hover") == 0f
+                            : "离开卡片后投影应回落, progress=" + rc.anim.getProgress("hover");
+                } finally { org.swelement.core.Animator.setAnimationsEnabled(true); }
                 // 本体中心三态均应为不透明白体
                 assert paintBandAlpha(sa, bodyX, bodyY) > 200 : "ALWAYS 本体中心应为白体";
                 assert paintBandAlpha(sn, bodyX, bodyY) > 200 : "NEVER 本体中心应为白体";

@@ -2013,7 +2013,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         g2.setColor(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
         g2.fill(shape);
         g2.setColor(border);
-        g2.setStroke(new BasicStroke(highlighted ? 2f : 1f));
+        // 高亮只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现高亮时切 2px，
+        // 展开/聚焦瞬间边框变粗。高亮态仅靠描边色（controlBorder→borderInk）表达。
+        g2.setStroke(new BasicStroke(1f));
         g2.draw(shape);
 
         float clearP = anim.getProgress("clear");
@@ -2194,7 +2196,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     /**
      * 焦点/展开描边 ink：primary 派生到对 fillBlank 面板底 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>highlighted = popupShown || fieldFocus：描边同时是焦点状态指示（2px）。
+     * <p>highlighted = popupShown || fieldFocus：描边同时是焦点状态指示（恒 1px，仅变色）。
      * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
      */
     Color borderInk() { return ElementTheme.ensureContrast(theme().getPrimary(), theme().getFillBlank(), 3.0f); }
@@ -2218,6 +2220,26 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      */
     @Override
     protected void selfCheck() {
+        // ---- 高亮只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前 highlighted（弹层开 / 内层聚焦）时描边切到 2px（输入家族同族缺陷）。契约：高亮态
+        // 左缘中点处恰 1 列边框墨、第 2 列即底色（宽度与未高亮态相同，仅颜色 controlBorder→borderInk）。
+        {
+            AstSelect hs = new AstSelect(new String[]{"甲", "乙"});
+            hs.setSize(hs.getPreferredSize());
+            hs.popupShown = true;
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                    hs.getWidth(), hs.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = img.createGraphics();
+            try { hs.paint(g2); } finally { g2.dispose(); }
+            hs.popupShown = false;
+            int y = hs.getHeight() / 2;
+            int edge = img.getRGB(0, y), inner = img.getRGB(1, y), inner2 = img.getRGB(2, y);
+            assert (edge & 0xFFFFFF) != theme().getFillBlank().getRGB()
+                    : "高亮态左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+            assert inner == theme().getFillBlank().getRGB() && inner2 == inner
+                    : "高亮描边应保持 1px（第 2 列起应为底色）, got " + Integer.toHexString(inner)
+                      + " / " + Integer.toHexString(inner2);
+        }
         assert matches("Apple", "app");
         assert matches("Apple", "APPLE");
         assert matches("苹果", "苹");

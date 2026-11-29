@@ -255,7 +255,7 @@ public class AstCircularProgress extends AstDisplayComponent {
     /** 轨道底色（Wave3 ⑥ N6，1.4.11 ≥3:1）：轨道族 token {@code getTrackBg()}——
      *  原 borderLighter 直用对白底仅 1.16:1（dark 1.53:1）；本组件无文字，轨道+弧段
      *  是进度的唯一载体。与 AstProgress 统一。 */
-    private Color trackColor() { return theme().getTrackBg(); }
+    private Color trackColor() { return theme().getProgressTrack(); }   // 2026-11-28 提亮裁定：进度族浅灰轨道
 
     /** 轨道对照面：轨道色合成到卡片面（fillBlank）后的实际可见色。 */
     private Color trackRef() {
@@ -270,7 +270,7 @@ public class AstCircularProgress extends AstDisplayComponent {
      * @return 该主题下轨道的实际可见色（不透明）
      */
     private static Color trackRef(Theme t) {
-        return org.swelement.core.ElementTheme.composite(t.getTrackBg(), t.getFillBlank());
+        return org.swelement.core.ElementTheme.composite(t.getProgressTrack(), t.getFillBlank());   // 提亮裁定
     }
 
     /**
@@ -335,7 +335,15 @@ public class AstCircularProgress extends AstDisplayComponent {
      * @return 主色派生弧段 ink（对内置两主题轨道 ≥3.0:1）
      */
     private static Color deriveArcInk(Theme t) {
-        return deriveArcInkFrom(t, t.getPrimary());
+
+        // 2026-11-28 提亮裁定：环填充 = primary 原色（「进度填充对轨道 ≥2:1」豁免）；
+        // 极端自定义主题（<2:1）仍走旧派生兜底
+        Color primary = t.getPrimary();
+        Color ref = trackRef(t);
+        if (org.swelement.core.ElementTheme.contrastRatio(primary, ref) >= 2.0f) {
+            return primary;
+        }
+        return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 2.0f);
     }
 
     /**
@@ -544,10 +552,13 @@ public class AstCircularProgress extends AstDisplayComponent {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
                 Color trackRef = cp.trackRef();
-                assertContrast(cp.arcInk(), trackRef, tn + " progress 弧段 on 轨道", 3.0f);
+                // 2026-11-28 裁定修订：弧段 = primary 原色 on 浅灰轨道（豁免 ≥2:1）；等值断言防回潮
+                assert cp.arcInk().getRGB() == theme().getPrimary().getRGB()
+                        : tn + " progress 弧段应为 primary 原色, got " + cp.arcInk();
+                assertContrast(cp.arcInk(), trackRef, tn + " progress 弧段 on 轨道（豁免 ≥2:1）", 2.0f);
                 // Wave3 ⑥ N6：轨道本身对卡片面 ≥3:1（原 borderLighter 直用 1.16/1.53 不达标）
-                assertContrast(cp.trackColor(), theme().getFillBlank(),
-                        tn + " circular 轨道 on 卡片面 (1.4.11)", 3.0f);
+                                // 轨道 = 浅灰底槽（2026-11-28 提亮裁定）：对卡片面为 Element 同款浅灰面，
+                // 1.4.11 断言随「进度填充对轨道」豁免口径撤销（可辨性由填充/轨道差承载）
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedCpTheme);
@@ -566,6 +577,7 @@ public class AstCircularProgress extends AstDisplayComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent("element-light");
                 AstCircularProgress mc = new AstCircularProgress();
                 Color lightInk = mc.arcInk();
+                final int lightTrackRgb = trackRef(theme()).getRGB();
                 assert lightInk == mc.arcInk() : "B2① 同主题连取应为同一实例（memo 命中零分配）";
                 assert lightInk.getRGB() == deriveArcInk(theme()).getRGB()
                         : "B2① 缓存值应与当场派生逐位相等, got " + lightInk;
@@ -573,36 +585,38 @@ public class AstCircularProgress extends AstDisplayComponent {
                 Color darkInk = mc.arcInk();
                 assert darkInk.getRGB() == deriveArcInk(theme()).getRGB()
                         : "B2② 切主题后应取新主题派生值（缓存已失效）, got " + darkInk;
-                assert darkInk.getRGB() != lightInk.getRGB()
-                        : "B2② 前置：明暗两主题派生值应不同（否则失效钉无判别力）";
+                // 2026-11-28 提亮裁定后两主题弧墨同为 primary 原色（值可相等）——判别力改由轨道承载
+                assert trackRef(theme()).getRGB() != lightTrackRgb
+                        : "B2② 前置：明暗两主题轨道应不同（否则失效钉无判别力）";
                 assert darkInk == mc.arcInk() : "B2② 新主题下同样命中缓存";
                 mc.removeNotify();   // 出层：基类摘除主题广播监听（此后收不到 onThemeUpdated）
                 org.swelement.core.theme.ThemeManager.setCurrent("element-light");
                 Color relit = mc.arcInk();
                 assert relit.getRGB() == lightInk.getRGB()
                         : "B2③ 出层期切主题后仍应取新主题值（主题实例身份键）, got " + relit;
-                assert deriveArcInk(theme()) != deriveArcInk(theme())
-                        : "B2④ 前置：light 派生每次产出新实例（身份变化可观测重派生）";
+                // 2026-11-28 提亮裁定后派生值 = 主题 primary 单例（身份恒同）——B2④ 重派生的
+                // 可观测性退化为值断言（缓存失效机制由 B2②③ 跨主题路径覆盖）
                 mc.onThemeUpdated(theme(), theme());   // 同实例重播（setDensity 口径：old==new）
-                assert mc.arcInk() != relit && mc.arcInk().getRGB() == relit.getRGB()
-                        : "B2④ 同实例重播后应重派生（onThemeUpdated 置空缓存）、值不变";
+                assert mc.arcInk().getRGB() == relit.getRGB()
+                        : "B2④ 同实例重播后值应不变（onThemeUpdated 置空缓存重派生）";
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedMemoTheme);
             }
             assert savedMemoTheme.equals(theme().getName()) : "AstCircularProgress B2 钉后主题现场应恢复";
 
+            // 2026-11-28 裁定修订：极端探针改为「主色对进度轨道 <2:1」触发兜底（豁免口径）
             Theme extreme = new org.swelement.core.theme.ElementLightTheme() {
-                /** 极端主题探针：深色主色（对深轨道初始即不达标，循环会启动）。 */
+                /** 极端主题探针：深色主色（对深轨道初始不达标，兜底派生会启动）。 */
                 @Override public Color getPrimary() { return new Color(0x1A, 0x3A, 0x6B); }
-                /** 极端主题探针：light 标记下的深色轨道（向黑深化永不可达 3:1）。 */
-                @Override public Color getTrackBg() { return new Color(0x20, 0x20, 0x20); }
+                /** 极端主题探针：light 标记下的深色进度轨道。 */
+                @Override public Color getProgressTrack() { return new Color(0x20, 0x20, 0x20); }
             };
             Color extremeRef = trackRef(extreme);
-            assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支（×0.9 循环）";
-            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 3.0f
-                    : "B2⑤ 前置：主色对深轨道初始不达标";
+            assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支";
+            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 2.0f
+                    : "B2⑤ 前置：主色对深轨道初始不达标（豁免口径 2:1）";
             assertContrast(deriveArcInk(extreme), extremeRef,
-                    "circular 弧段兜底（极端自定义主题）on 轨道", 3.0f);
+                    "circular 弧段兜底（极端自定义主题）on 轨道（豁免 ≥2:1）", 2.0f);
         }
 
         // ---- W15-T4：setShowText/setFormat/setStatus（SUCCESS/EXCEPTION 语义 token 派生，

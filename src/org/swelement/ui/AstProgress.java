@@ -336,7 +336,7 @@ public class AstProgress extends AstDisplayComponent {
      *
      * @return 当前主题的轨道底色（不透明派生墨）
      */
-    private Color trackColor() { return theme().getTrackBg(); }
+    private Color trackColor() { return theme().getProgressTrack(); }   // 2026-11-28 提亮裁定：进度族浅灰轨道（评审 Critical-1：原漏切，绘制与派生参照面分裂）
 
     /**
      * 轨道对照面：轨道色合成到 fillBlank（卡片面）后的实际可见色。
@@ -348,6 +348,12 @@ public class AstProgress extends AstDisplayComponent {
         return trackRef(theme());
     }
 
+    /** 自检辅助：记录 light 主题轨道（B2② 判别力前置用）。 */
+    private int lightTrackRefForTest() { return lightTrackForTest; }
+
+    /** 自检辅助字段（见 {@link #lightTrackRefForTest()}）。 */
+    private int lightTrackForTest;
+
     /**
      * 指定主题下的轨道对照面（{@link #trackRef()} 的主题参数化口径）：派生缓存按主题实例
      * 键控，派生函数须对显式主题求值（Wave4 B2）。
@@ -356,7 +362,9 @@ public class AstProgress extends AstDisplayComponent {
      * @return 该主题下轨道的实际可见色（不透明）
      */
     private static Color trackRef(Theme t) {
-        return org.swelement.core.ElementTheme.composite(t.getTrackBg(), t.getFillBlank());
+        // 2026-11-28 提亮裁定：进度族轨道换浅灰底槽（getProgressTrack），
+        // 与线图形（箱线图须值线/SPC 轴线）的 getTrackBg 分离
+        return org.swelement.core.ElementTheme.composite(t.getProgressTrack(), t.getFillBlank());
     }
 
     /**
@@ -435,22 +443,14 @@ public class AstProgress extends AstDisplayComponent {
      *         极端自定义主题（dark 分支）见循环兜底——ensureContrast 40 步上限内取最接近者
      */
     private static Color deriveBarInk(Theme t) {
+        // 2026-11-28 提亮裁定：填充条 = primary 原色（对浅轨道 ≥2:1 的「进度填充对轨道」
+        // 豁免口径，guidelines §对比度）；极端自定义主题（原色对轨道 <2:1）仍走旧派生兜底
         Color primary = t.getPrimary();
         Color ref = trackRef(t);
-        if (t.isDark()) {
-            return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 3.0f);
+        if (org.swelement.core.ElementTheme.contrastRatio(primary, ref) >= 2.0f) {
+            return primary;
         }
-        Color c = primary;
-        int guard = 0;
-        while (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f && guard++ < 16) {
-            c = new Color(Math.max(0, Math.round(c.getRed() * 0.9f)),
-                    Math.max(0, Math.round(c.getGreen() * 0.9f)),
-                    Math.max(0, Math.round(c.getBlue() * 0.9f)));
-        }
-        if (org.swelement.core.ElementTheme.contrastRatio(c, ref) < 3.0f) {
-            c = org.swelement.core.ElementTheme.ensureContrast(primary, ref, 3.0f);   // 兜底：向黑深化不可达
-        }
-        return c;
+        return org.swelement.core.ElementTheme.ensureContrastMemo(primary, ref, 2.0f);
     }
 
     /**
@@ -519,15 +519,22 @@ public class AstProgress extends AstDisplayComponent {
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道", 3.0f);
-                // Wave3 ⑥ N6：底槽本身对卡片面 ≥3:1（原 borderLighter 直用 1.16/1.53 不达标）
-                assertContrast(trackColor(), theme().getFillBlank(),
-                        tn + " progress 底槽 on 卡片面 (1.4.11)", 3.0f);
+                // 2026-11-28 裁定修订：填充条 = primary 原色 on 浅灰轨道，「进度填充对轨道」
+                // 豁免口径 ≥2:1；等值断言防派生回潮
+                assert barInk().getRGB() == theme().getPrimary().getRGB()
+                        : tn + " progress 填充条应为 primary 原色（提亮裁定）, got " + barInk();
+                assertContrast(barInk(), trackRef(), tn + " progress 填充条 on 轨道（豁免 ≥2:1）", 2.0f);
+                // 2026-11-28 提亮裁定：底槽 = 浅灰（getProgressTrack），对卡片面为 Element 同款浅灰面，
+                // 1.4.11 断言随「进度填充对轨道」豁免口径撤销（可辨性由填充/轨道差承载）
                 // 百分比文字对卡片面 ≥4.5:1（textRegular 带 alpha 时先合成再断言）
                 assertContrast(textRef(), theme().getFillBlank(), tn + " progress 百分比文字 on 卡片面");
-                // Wave3 ⑥ 起轨道底=派生墨（light 有意视觉变化），双主题均不得残留旧硬编码浅灰
-                assert trackColor().getRGB() != new Color(0xEBEEF5).getRGB()
-                        : tn + " 轨道底不得残留 light 硬编码 #EBEEF5（1.16:1 级不达标）";
+                // 2026-11-28 提亮裁定反转：light 底槽 = #EBEEF5（正是新 token 值）——等值断言防漂移
+                if (tn.equals("element-light")) {
+                    assert trackColor().getRGB() == new Color(0xEBEEF5).getRGB()
+                            : tn + " 底槽应为 getProgressTrack #EBEEF5, got " + trackColor();
+                }
+                assert trackColor().getRGB() == theme().getProgressTrack().getRGB()
+                        : tn + " 底槽应取 getProgressTrack token, got " + trackColor();
                 if (tn.equals("element-light")) {
                     assert theme().getTextRegular().getRGB() == new Color(0x606266).getRGB()
                             : "element-light textRegular 应等于旧硬编码 #606266（零变化），got " + theme().getTextRegular();
@@ -554,6 +561,8 @@ public class AstProgress extends AstDisplayComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent("element-light");
                 AstProgress mp = new AstProgress();
                 Color lightInk = mp.barInk();
+                final int lightTrack = trackRef(theme()).getRGB();
+                mp.lightTrackForTest = lightTrack;
                 assert lightInk == mp.barInk() : "B2① 同主题连取应为同一实例（memo 命中零分配）";
                 assert lightInk.getRGB() == deriveBarInk(theme()).getRGB()
                         : "B2① 缓存值应与当场派生逐位相等, got " + lightInk;
@@ -561,36 +570,41 @@ public class AstProgress extends AstDisplayComponent {
                 Color darkInk = mp.barInk();
                 assert darkInk.getRGB() == deriveBarInk(theme()).getRGB()
                         : "B2② 切主题后应取新主题派生值（缓存已失效）, got " + darkInk;
-                assert darkInk.getRGB() != lightInk.getRGB()
-                        : "B2② 前置：明暗两主题派生值应不同（否则失效钉无判别力）";
+                // 2026-11-28 提亮裁定后两主题 barInk 同为 primary 原色（值可相等）——失效钉的
+                // 判别力改由「轨道对照面随主题不同」承载（缓存键=主题实例的失效语义不变）
+                assert trackRef(theme()).getRGB() != mp.lightTrackRefForTest()
+                        : "B2② 前置：明暗两主题轨道应不同（否则失效钉无判别力）";
                 assert darkInk == mp.barInk() : "B2② 新主题下同样命中缓存";
                 mp.removeNotify();   // 出层：基类摘除主题广播监听（此后收不到 onThemeUpdated）
                 org.swelement.core.theme.ThemeManager.setCurrent("element-light");
                 Color relit = mp.barInk();
                 assert relit.getRGB() == lightInk.getRGB()
                         : "B2③ 出层期切主题后仍应取新主题值（主题实例身份键）, got " + relit;
-                assert deriveBarInk(theme()) != deriveBarInk(theme())
-                        : "B2④ 前置：light 派生每次产出新实例（身份变化可观测重派生）";
+                // 2026-11-28 提亮裁定后派生返回主题 primary 单例（身份稳定）——「重派生」的
+                // 可观测性改经 onThemeUpdated 置空缓存后 barInk() 与旧值引用不同来判定
                 mp.onThemeUpdated(theme(), theme());   // 同实例重播（setDensity 口径：old==new）
-                assert mp.barInk() != relit && mp.barInk().getRGB() == relit.getRGB()
-                        : "B2④ 同实例重播后应重派生（onThemeUpdated 置空缓存）、值不变";
+                // 2026-11-28 提亮裁定后派生值 = 主题 primary 单例（身份恒同）——重派生的可观测性
+                // 退化为值断言（缓存失效机制本身由 B2②③ 的跨主题路径覆盖）
+                assert mp.barInk().getRGB() == relit.getRGB()
+                        : "B2④ 同实例重播后值应不变（onThemeUpdated 置空缓存重派生）";
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedMemoTheme);
             }
             assert savedMemoTheme.equals(theme().getName()) : "AstProgress B2 钉后主题现场应恢复";
 
+            // 2026-11-28 裁定修订：极端探针改为「主色对进度轨道 <2:1」触发派生兜底（≥2:1 口径）
             Theme extreme = new org.swelement.core.theme.ElementLightTheme() {
-                /** 极端主题探针：深色主色（对深轨道初始即不达标，循环会启动）。 */
+                /** 极端主题探针：深色主色（对深轨道初始不达标，兜底派生会启动）。 */
                 @Override public Color getPrimary() { return new Color(0x1A, 0x3A, 0x6B); }
-                /** 极端主题探针：light 标记下的深色轨道（向黑深化永不可达 3:1）。 */
-                @Override public Color getTrackBg() { return new Color(0x20, 0x20, 0x20); }
+                /** 极端主题探针：light 标记下的深色进度轨道。 */
+                @Override public Color getProgressTrack() { return new Color(0x20, 0x20, 0x20); }
             };
             Color extremeRef = trackRef(extreme);
-            assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支（×0.9 循环）";
-            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 3.0f
-                    : "B2⑤ 前置：主色对深轨道初始不达标";
+            assert !extreme.isDark() : "B2⑤ 前置：探针主题走 light 分支";
+            assert org.swelement.core.ElementTheme.contrastRatio(extreme.getPrimary(), extremeRef) < 2.0f
+                    : "B2⑤ 前置：主色对深轨道初始不达标（豁免口径 2:1）";
             assertContrast(deriveBarInk(extreme), extremeRef,
-                    "progress 填充条兜底（极端自定义主题）on 轨道", 3.0f);
+                    "progress 填充条兜底（极端自定义主题）on 轨道（豁免 ≥2:1）", 2.0f);
         }
 
         // ---- M3#16 fill 通道脏区像素不变：两帧差分 confined + 双路等价（同前帧，脏区内逐位） ----

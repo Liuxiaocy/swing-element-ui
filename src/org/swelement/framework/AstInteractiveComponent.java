@@ -194,6 +194,14 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
     }
 
     /**
+     * 鼠标按下时是否请求焦点（默认 true）。宿主可覆写关闭——例如树形选择可筛选弹层里的树：
+     * 点击行 / 展开钮不应把焦点从筛选输入框抢走（焦点策略见 AstTree.setFocusOnPress）。
+     *
+     * @return true = 按下时请求焦点
+     */
+    protected boolean isFocusOnPressEnabled() { return true; }
+
+    /**
      * 安装交互事件监听器（鼠标、焦点）。
      * <p>
      * 注册匿名 {@link MouseAdapter} 和 {@link FocusAdapter}，分别驱动：
@@ -235,8 +243,9 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
                     ensureChannel(AnimationManager.ACTIVE, theme().getAnimFast());   // perf2-lazy：首驱点注册
                     anim.start(AnimationManager.ACTIVE);
                     onActiveChanged(true);
-                    // 请求焦点
-                    requestFocusInWindow();
+                    // 请求焦点（宿主可经 isFocusOnPressEnabled 关闭：如树形选择可筛选弹层里的树——
+                    // 点击行 / 展开钮不得把焦点从筛选框抢走）
+                    if (isFocusOnPressEnabled()) requestFocusInWindow();
                 }
             }
 

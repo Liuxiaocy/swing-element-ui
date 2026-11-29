@@ -1502,17 +1502,42 @@ class AstTableCore extends JComponent {
         }
     }
 
-    /** 关闭并摘除筛选面板（幂等）；表头重绘使漏斗双色态立即反映最新 query。 */
+    /**
+     * 关闭并摘除筛选面板（幂等）；表头重绘使漏斗双色态立即反映最新 query。
+     * <p><b>锚点移除推迟到淡出完成</b>（2026-11-28 用户实测缺陷修复）：弹层关闭是 220ms 淡出，
+     * 摘壳发生在完成回调。原实现启动淡出的同时把 0×0 锚点从表头移除——锚点 removeNotify 触发
+     * 核心侧「宿主树拆除」守卫，淡出被停、摘壳回调被取消，弹层壳连同全强度阴影贴图残留在原地
+     * （用户所见：关闭后遗留一个半透明黑色框）。改经 {@code hidePopover(afterHidden)} 把锚点
+     * 摘除与表头重绘移入完成回调。</p>
+     */
     void closeFilterPopover() {
-        AstPopover pop = filterPopover;
+        final AstPopover pop = filterPopover;
         if (pop == null) return;
         filterPopover = null;
         filterInput = null;
-        if (pop.isOpen()) pop.hidePopover();   // AstPopover 直接关闭 API（带动画收层）
-        Container p = pop.getParent();
-        if (p != null) {
-            p.remove(pop);
-            p.repaint();   // 关闭后表头重绘（漏斗态更新）
+        pop.hidePopover(new Runnable() {
+            @Override public void run() {
+                Container p = pop.getParent();
+                if (p != null) {
+                    p.remove(pop);
+                    p.repaint();   // 关闭后表头重绘（漏斗态更新）
+                }
+            }
+        });
+    }
+
+    /** 自检辅助：筛选锚点（0×0 AstPopover）仍挂在表头的数量（0 = 已摘除）。 */
+    int filterPopoverAnchorParentCount() {
+        int n = 0;
+        for (Component c : table.getTableHeader().getComponents()) if (c instanceof AstPopover) n++;
+        return n;
+    }
+
+    /** 自检辅助：递归统计容器子树内的 AnimatedPopup 实例数（残留黑框断言用）。 */
+    private static void countAnimatedPopups(Container c, int[] out) {
+        for (Component k : c.getComponents()) {
+            if (k instanceof org.swelement.core.AnimatedPopup) out[0]++;
+            if (k instanceof Container) countAnimatedPopups((Container) k, out);
         }
     }
 
@@ -4020,6 +4045,67 @@ class AstTableCore extends JComponent {
             err[0] = t;
         }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 筛选弹层残留回归（2026-11-28 用户实测：关闭后遗留半透明黑色框）----
+        // 修复前 closeFilterPopover 启动 220ms 淡出的同时把 0×0 锚点从表头移除——锚点 removeNotify
+        // 触发 AnimatedPopup「宿主树拆除」守卫，摘壳回调被取消，弹层壳连同全强度阴影贴图残留原地。
+        // 本块在主线程自包含运行（EDT 内无法边等动画边断言：EDT 阻塞会冻结动画时钟）：
+        // 真窗开面板 → 关闭 → 主线程等待 + EDT 泵 → 分层窗格无 AnimatedPopup 残留 + 锚点已摘除。
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            final Throwable[] rErr = {null};
+            final AstTableCore[] coreH = {null};
+            final JFrame[] frameH = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    AstTableModel m = new AstTableModel(Arrays.asList(
+                            new AstTableColumn("N", 120), new AstTableColumn("A", 120)));
+                    m.addRow("a", "28");
+                    m.addRow("b", "22");
+                    AstTableCore core = new AstTableCore(m);
+                    core.refresh();
+                    JFrame f = new JFrame("filter residue SC");
+                    f.getContentPane().add(core);
+                    f.setSize(640, 480);
+                    f.setVisible(true);
+                    coreH[0] = core;
+                    frameH[0] = f;
+                }});
+                final AstTableCore core = coreH[0];
+                final JFrame f = frameH[0];
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    java.awt.Rectangle hr = core.table.getTableHeader().getHeaderRect(1);
+                    press(core.table.getTableHeader(), hr.x + hr.width - 24, 18, 1, 0);   // 漏斗中心命中
+                }});
+                assert core.filterPopover != null && core.filterPopover.isOpen()
+                        : "残留钉前置：漏斗命中应打开筛选面板";
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() { core.closeFilterPopover(); }});
+                long deadline = System.currentTimeMillis() + 1500;
+                int left;
+                do {
+                    Thread.sleep(25);
+                    final int[] cnt = {0};
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        countAnimatedPopups(f.getRootPane().getLayeredPane(), cnt);
+                    }});
+                    left = cnt[0];
+                } while (left != 0 && System.currentTimeMillis() < deadline);
+                assert left == 0
+                        : "残留钉：淡出完成后分层窗格不得残留 AnimatedPopup 壳（半透明黑框根因）, 残留 " + left;
+                Thread.sleep(60);   // afterHidden（拆锚点）同拍落地
+                final int[] anchors = {0};
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    anchors[0] = core.filterPopoverAnchorParentCount();
+                }});
+                assert anchors[0] == 0 : "残留钉：淡出完成后 0×0 锚点应已从表头摘除, 残留 " + anchors[0];
+            } catch (Throwable t) {
+                rErr[0] = t;
+            } finally {
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    if (frameH[0] != null) frameH[0].dispose();
+                } }); } catch (Throwable ignored) { }
+            }
+            if (rErr[0] != null) throw new RuntimeException(rErr[0]);
+        }
         System.out.println("AstTableCore self-check OK");
     }
 

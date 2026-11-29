@@ -321,16 +321,23 @@ public final class InputPages {
         mo.putClientProperty("demo.a5.mentionObjEcho", objMentionEcho);
         mo.addMentionListener(objMentionEcho);
 
-        // ---- 远程检索通道（W12-T2）：setSearchListener（独占槽）——文本变化即回调
-        //      (全文, sink)，完成后任意线程 sink.accept(候选名单) 回填（回填不回环）----
+        // ---- 远程检索通道（W12-T2）：setSearchListener（独占槽）——文本变化即回调 (全文, sink)，
+        //      任意线程 sink.accept(候选池) 回填；回填后组件自行按光标处 @ 查询词过滤（回填不回环），
+        //      仍在名单内的名字保留对象映射（getMentionedItems 回对象本体）。
+        //      2026-11-27 修复：监听只负责回「候选池」——原演示拿含 @ 的全文去筛姓名（"@x" 永远
+        //      0 命中）再照回空表，第一个字符敲下去名单就被清空，此后 @ 再无任何反应。----
         mo.setSearchListener(new java.util.function.BiConsumer<String, java.util.function.Consumer<java.util.List<String>>>() {
             public void accept(String text, java.util.function.Consumer<java.util.List<String>> sink) {
-                // 演示：本地通讯录按全文 contains 简单检索（真实场景替换为远程查询）
-                java.util.List<String> hits = new java.util.ArrayList<String>();
+                // 演示：模拟远端检索——取正在键入的 @ 查询词，远端按「文字包含 + 拼音（全拼/首字母缩写）」
+                // 返回候选池（2026-11-29 用户实测：预过滤只按文字包含时，拼音查询回空池——组件侧的
+                // 拼音匹配永远轮不到）；未处于 @ 触发中（空查询）回全量名单。真实场景替换为远程查询即可，
+                // 过滤口径与组件本地一致（PinyinTable.matches：文字包含 + 纯 ASCII 字母时拼音双口径）。
+                String q = trailingMentionQuery(text);
+                java.util.List<String> pool = new java.util.ArrayList<String>();
                 for (AstTransfer.Item it : staff) {
-                    if (it.label.contains(text) || it.key.contains(text)) hits.add(it.label);
+                    if (q.isEmpty() || org.swelement.framework.util.PinyinTable.matches(it.label, q)) pool.add(it.label);
                 }
-                sink.accept(hits);   // 等价 setItems 名单回填（null 项宽容忽略）
+                sink.accept(pool);
             }
         });
         p.add(section(AstMessages.get("demo.mentions.w12-obj-section"),
@@ -338,6 +345,20 @@ public final class InputPages {
                         row(null, mo, objEcho))
         ));
         return p;
+    }
+
+    /**
+     * 演示辅助（AstMentions 远程检索景）：取正在键入的 @ 查询词——自文本末尾向前到最近的 {@code @}、
+     * 中间无空白的片段；末尾不在 @ 触发词内（无 @ 或其间有空白）返回空串。
+     *
+     * @param text 提及输入当前全文
+     * @return @ 之后的查询词（未触发为空串）
+     */
+    private static String trailingMentionQuery(String text) {
+        if (text == null) return "";
+        int i = text.length() - 1;
+        while (i >= 0 && !Character.isWhitespace(text.charAt(i)) && text.charAt(i) != '@') i--;
+        return i >= 0 && text.charAt(i) == '@' ? text.substring(i + 1) : "";
     }
 
     private static JComponent demoInput() {

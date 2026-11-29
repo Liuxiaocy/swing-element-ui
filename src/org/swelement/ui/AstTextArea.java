@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AwaitUtil;
 
 import javax.swing.*;
@@ -17,7 +18,7 @@ import java.awt.geom.RoundRectangle2D;
 
 /**
  * 多行文本输入框 — Element UI textarea 移植。
- * 透明 JScrollPane 包 JTextArea（自动换行），复用 AstInput 的边框/聚焦光晕/占位符配方。
+ * 透明 JScrollPane 包 JTextArea（自动换行），复用 AstInput 的边框/聚焦描边/占位符配方。
  *
  * 用法示例：
  * <pre>{@code
@@ -29,11 +30,12 @@ import java.awt.geom.RoundRectangle2D;
  * 设计要点：
  * - JTextArea 置于透明 JScrollPane 内，滚动条由外层容器控制。
  * - 无文本且未聚焦时显示占位符文本。
- * - 聚焦时边框变 PRIMARY 色 + 外发光（4px 半透明色块）。
+ * - 聚焦时边框变 PRIMARY 色（描边宽度不变，恒 1px——仅变色，2026-11-27 起不再叠外发光）。
  * - Hover 时背景在 FILL_BLANK 与 FILL_BASE 间过渡。
  * - 禁用态：边框固定为 #E4E7ED，背景为 FILL_BASE。
  * - 三档尺寸 {@code setSize(int)} / {@code setSize(SizeTier)}（布局 T12 档位补齐）：
- *   首选高 = 行高 × rows + 档位上下内边距（{10,8,6}，与 AstInput TIER_VPAD 同表；
+ *   首选高 = 行高 × rows + 档位上下内边距（{10,8,6}，本类自有定值——多行文本每行都有完整行高，
+ *   不存在单行输入框那种裁字问题；AstInput 的单行文字带自 2026-11-27 起按字体行高派生，两者不再同表；
  *   默认档 8 与旧实现逐像素一致，占位符顶对齐 y 同步随档位内边距）。
  */
 public class AstTextArea extends AstAbstractComponent implements FormInvalidMarker, FormValueProvider {
@@ -42,7 +44,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         /** 尺寸档位：默认（档位内边距 8）。 */ SIZE_DEFAULT = 1,
         /** 尺寸档位：小号（档位内边距 6）。 */ SIZE_SMALL = 2;
 
-    /** 各档上下内边距（布局 T12 档位化：与 AstInput TIER_VPAD 同表，默认档 8 逐像素不变）。 */
+    /** 各档上下内边距（布局 T12 档位化：本类自有定值；默认档 8 逐像素不变）。 */
     private static final int[] TIER_VPAD = {10, 8, 6};
     /** 占位符/文字左内边距（结构尺寸，不随档位；间距 S1：12→16 = getSpaceMd() 尺码档，静态常量直取）。 */
     private static final int PAD_LEFT = 16;
@@ -72,7 +74,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     /** 尾部字数统计标签（「当前/最大」，懒建一次复用）。 */
     private JLabel counterLabel;
 
-    /** 初始化动画寄存器：聚焦光晕与 hover 过渡动画。 */
+    /** 初始化动画寄存器：聚焦描边变色与 hover 过渡动画。 */
     @Override
     protected void initComponent() {
         super.initComponent();
@@ -223,21 +225,33 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
              *
              * @param e 鼠标事件（未使用）
              */
-            public void mouseEntered(MouseEvent e) { anim.goTo("hover", 1f); }
+            public void mouseEntered(MouseEvent e) { setHovering(true); }
             /**
              * hover 退出：hover 边框动画淡出。
              *
              * @param e 鼠标事件（未使用）
              */
-            public void mouseExited(MouseEvent e)  { anim.goTo("hover", 0f); }
+            public void mouseExited(MouseEvent e)  { setHovering(false); }
         };
         addMouseListener(m);
         scroll.addMouseListener(m);
+        // 叶子悬停接力（HoverRelay）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给祖先——
+        // 光标落在文本区上时叶子是内层 area（带鼠标监听），外层与 scroll 只收到它前一个叶子的
+        // EXITED、收不到后续 ENTERED，hover 描边在文本区上从不出现（2026-11-28 排查发现）。
+        HoverRelay.track(this, new HoverRelay.Host() {
+            @Override public void descendantEntered() { setHovering(true); }
+            @Override public void descendantExited()  { setHovering(false); }
+        });
+    }
+
+    /** 悬停进出单一出口（自有监听与叶子接力共用）：驱动 hover 描边动画。 */
+    private void setHovering(boolean h) {
+        anim.goTo("hover", h ? 1f : 0f);
     }
 
     /**
      * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
-     * <p>2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加）；
+     * <p>1px 描边（宽度不变、仅变色）是焦点状态的图形载体；
      * 底色 hover 时 lerp(fillBlank→fillBase)，对照面取最不利 fillBase。
      * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
      *
@@ -324,7 +338,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     @Override public boolean isFocusOwner() { return area.isFocusOwner(); }
     @Override public boolean hasFocus() { return area.hasFocus(); }
 
-    /** 自绘边框：圆角矩形，支持聚焦光晕、hover 背景过渡、禁用态。 */
+    /** 自绘边框：圆角矩形，支持聚焦描边变色、hover 背景过渡、禁用态。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
@@ -339,14 +353,10 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         g2.setColor(bg);
         g2.fill(shape);
         g2.setColor(border);
-        g2.setStroke(new BasicStroke(focus > 0 ? 2f : 1f));
+        // 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）：描边恒 1px——原实现 focus 进度 > 0 即切
+        // 2px 并叠 4px α50 光环，点击/聚焦瞬间边框变粗。焦点态仅靠描边色（→ focusInk）表达。
+        g2.setStroke(new BasicStroke(1f));
         g2.draw(shape);
-        if (focus > 0) {
-            Color primary = theme().getPrimary();
-            g2.setColor(new Color(primary.getRed(), primary.getGreen(), primary.getBlue(), Math.round(50 * focus)));
-            g2.setStroke(new BasicStroke(4f));
-            g2.draw(shape);
-        }
         g2.dispose();
     }
 
@@ -503,6 +513,28 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     /** 自检：验证文本设置/获取、行数高度关系、禁用联动、对比度、离屏绘制。 */
     @Override
     protected void selfCheck() {
+        // ---- 聚焦只变色不变宽（2026-11-27 用户实测缺陷修复）----
+        // 修复前 focus 进度 > 0 即把描边切到 2px 并叠 4px α50 光环（AstInput 同族缺陷）——
+        // 点击/聚焦瞬间边框变粗。契约：任意 focus 进度下左缘中点处恰 1 列边框墨、第 2 列即底色。
+        {
+            AstTextArea fa = new AstTextArea("聚焦", 3, 20);
+            fa.setSize(fa.getPreferredSize());
+            Color fbg = theme().getFillBlank();
+            for (float fp : new float[]{0.05f, 1f}) {
+                fa.anim.setProgress("focus", fp);
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                        fa.getWidth(), fa.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = img.createGraphics();
+                try { fa.paint(g2); } finally { g2.dispose(); }
+                int edge = img.getRGB(0, fa.getHeight() / 2), inner = img.getRGB(1, fa.getHeight() / 2);
+                assert (edge & 0xFFFFFF) != fbg.getRGB()
+                        : "focus=" + fp + " 左缘第 1 列应为边框墨, got " + Integer.toHexString(edge);
+                assert inner == fbg.getRGB()
+                        : "focus=" + fp + " 聚焦描边应保持 1px（第 2 列应为底色）, got "
+                          + Integer.toHexString(inner) + " bg=" + Integer.toHexString(fbg.getRGB());
+            }
+            fa.anim.setProgress("focus", 0f);
+        }
         AstTextArea ta = new AstTextArea("请输入内容", 3, 20);
         // M3-14 无障碍基础：焦点目标（内层 JTextArea）AccessibleName = placeholder
         assert "请输入内容".equals(ta.area.getAccessibleContext().getAccessibleName())
@@ -626,7 +658,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         if (err[0] != null) throw new RuntimeException(err[0]);
 
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边（对绘制实际使用的色断言）----
-        // 2px 描边是焦点状态的图形载体（4px α 淡环为装饰性附加，不作断言对象）；
+        // 1px 描边（宽度不变、仅变色）是焦点状态的图形载体；
         // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
         // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedTaBorderTheme = theme().getName();
@@ -675,6 +707,27 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
             } catch (Throwable t) { ta2Err[0] = t; }
         }}); } catch (Throwable t) { ta2Err[0] = t; }
         if (ta2Err[0] != null) throw new RuntimeException(ta2Err[0]);
+
+        // ---- 叶子悬停接力（2026-11-28）：光标落在文本区上 hover 描边不得消失 ----
+        // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：监听挂在外层与 scroll 上时，光标进入
+        // 内层 area 即 EXITED（hover→0），hover 描边在文本区上从不出现。按真实派发语义（外层 EXITED
+        // + area ENTERED）验证 hover 进度保持 1；area EXITED 且无后继进入回落为 0。
+        {
+            AstTextArea rt = new AstTextArea("接力", 3, 12);
+            org.swelement.core.Animator.setAnimationsEnabled(false);   // 直接落终值：断言确定性
+            try {
+                long ht = System.currentTimeMillis();
+                rt.dispatchEvent(new java.awt.event.MouseEvent(rt, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 2, 2, 0, false));
+                assert rt.anim.getProgress("hover") == 1f : "悬停外框应淡入 hover";
+                rt.dispatchEvent(new java.awt.event.MouseEvent(rt, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 2, 2, 0, false));
+                rt.area.dispatchEvent(new java.awt.event.MouseEvent(rt.area, java.awt.event.MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+                assert rt.anim.getProgress("hover") == 1f
+                        : "光标落在文本区上应保持 hover, progress=" + rt.anim.getProgress("hover");
+                rt.area.dispatchEvent(new java.awt.event.MouseEvent(rt.area, java.awt.event.MouseEvent.MOUSE_EXITED, ht, 0, 5, 5, 0, false));
+                assert rt.anim.getProgress("hover") == 0f
+                        : "离开文本域后 hover 应回落, progress=" + rt.anim.getProgress("hover");
+            } finally { org.swelement.core.Animator.setAnimationsEnabled(true); }
+        }
 
         // ---- A1（2026-11-08）：焦点直达内层 + hasFocus 镜像 + Tab 停靠（T1 同配方直连）----
         final Throwable[] taA1Err = {null};

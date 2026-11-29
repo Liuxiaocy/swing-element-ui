@@ -8,6 +8,7 @@ import org.swelement.framework.AstDisplayComponent;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseEvent;
+import java.awt.geom.RoundRectangle2D;
 
 /**
  * 标签展示组件 — Element UI Tag 移植，支持类型、样式、尺寸及可关闭功能。
@@ -442,10 +443,15 @@ public class AstTag extends AstDisplayComponent {
                 bg = lightBg(); fg = lightFg(); border = lightBorder();
                 break;
         }
+        // 边框像素居中（2026-11-27 用户实测缺陷修复）：抗锯齿画笔下，整像素坐标的 1px 描边骑在
+        // 像素边界上——左/上边缘一半落在组件外（单列半浓）、右/下摊成两列且末行/列半透明。
+        // 形状取 .5 偏移（AstButton/AstInput 家族同款），描边恰落满 1 列/行、四边均匀。
+        Shape chip = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1, getHeight() - 1, 4, 4);
         g2.setColor(bg);
-        g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 4, 4);
+        g2.fill(chip);
         g2.setColor(border);
-        g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 4, 4);
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(chip);
         g2.setColor(fg);
         Font f = sizeFont(size);
         g2.setFont(f);
@@ -521,6 +527,46 @@ public class AstTag extends AstDisplayComponent {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTagTheme);
         }
         assert savedTagTheme.equals(theme().getName()) : "AstTag plain 回归后主题现场应恢复";
+        // ---- 边框像素居中（2026-11-27 用户实测缺陷修复）----
+        // createGraphics 开抗锯齿 + STROKE_PURE：整像素坐标的 1px 描边骑在像素边界上——左/上边缘
+        // 一半落在组件外（单列半浓）、右/下摊成两列（修复前 plain 实测：左/上 9FCEFF 半浓单列，
+        // 右/下 409DFF+9FCEFF 两列）。像素居中（.5 偏移）描边后：四边中点处恰 1 列同色边框墨，
+        // 内侧紧邻像素为芯片底。
+        for (AstTag.Effect ef : new AstTag.Effect[]{AstTag.Effect.PLAIN, AstTag.Effect.LIGHT}) {
+            for (AstTag.Type ty : AstTag.Type.values()) {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    try {
+                        AstTag bt = new AstTag("标记", ty, false);
+                        bt.setEffect(ef);
+                        Dimension pref = bt.getPreferredSize();
+                        bt.setSize(pref);
+                        java.awt.image.BufferedImage bimg = new java.awt.image.BufferedImage(
+                                pref.width, pref.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D bg2 = bimg.createGraphics();
+                        try { bt.paintComponent(bg2); } finally { bg2.dispose(); }
+                        int w = pref.width, h = pref.height, mx = w / 2, my = h / 2;
+                        int left = bimg.getRGB(0, my), right = bimg.getRGB(w - 1, my);
+                        int top = bimg.getRGB(mx, 0), bottom = bimg.getRGB(mx, h - 1);
+                        Color chip = ef == AstTag.Effect.PLAIN ? theme().getFillBlank() : bt.lightBg();
+                        String where = tn + " " + ef + " " + ty;
+                        assert left == right && right == top && top == bottom
+                                : where + " 边框四边中点应同色（均匀 1px）: L=" + Integer.toHexString(left)
+                                + " R=" + Integer.toHexString(right) + " T=" + Integer.toHexString(top)
+                                + " B=" + Integer.toHexString(bottom);
+                        assert left != chip.getRGB() : where + " 边框墨不应与芯片底同色";
+                        int[] inner = {bimg.getRGB(1, my), bimg.getRGB(w - 2, my),
+                                bimg.getRGB(mx, 1), bimg.getRGB(mx, h - 2)};
+                        for (int ip : inner)
+                            assert ip == chip.getRGB() : where + " 边框内侧紧邻像素应为芯片底 " + chip
+                                    + ", got " + Integer.toHexString(ip);
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedTagTheme);
+                    }
+                }
+            }
+        }
+        assert savedTagTheme.equals(theme().getName()) : "AstTag 边框钉后主题现场应恢复";
         // ---- S-1 回归：LIGHT 效果底/边/字三组 token 化 ----
         // 1) light 主题零变化证据：lightBg/lightBorder/lightFg 必须与旧硬编码逐位一致
         String savedTagTheme2 = theme().getName();

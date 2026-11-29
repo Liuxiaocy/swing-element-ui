@@ -3,6 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.PopupPositioner;
 import org.swelement.framework.AstAbstractComponent;
+import org.swelement.framework.HoverRelay;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 
@@ -201,17 +202,30 @@ public class AstPopover extends AstAbstractComponent {
         }
         // HOVER 模式（无论是否是 Button，都加 mouseEntered/Exited）
         c.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) {
-                if (trigger != Trigger.HOVER) return;
-                cancelHoverHide();
-                scheduleHoverShow();
-            }
-            @Override public void mouseExited(MouseEvent e) {
-                if (trigger != Trigger.HOVER) return;
-                cancelHoverShow();
-                scheduleHoverHide();
-            }
+            @Override public void mouseEntered(MouseEvent e) { invokerHover(true); }
+            @Override public void mouseExited(MouseEvent e) { invokerHover(false); }
         });
+        // 叶子悬停接力（HoverRelay，2026-11-28）：JDK 只把 enter/exit 发给光标下最深的叶子、不发给
+        // 祖先——复合触发器（wrap 传入的容器）内部移到子件上时，触发器只收 EXITED、收不到后续
+        // ENTERED，scheduleHoverHide 会在指针仍悬在触发器内时把气泡关掉。容器触发器补登记接力。
+        if (c instanceof java.awt.Container) {
+            HoverRelay.track((java.awt.Container) c, new HoverRelay.Host() {
+                @Override public void descendantEntered() { invokerHover(true); }
+                @Override public void descendantExited()  { invokerHover(false); }
+            });
+        }
+    }
+
+    /** HOVER 触发的悬停进出单一出口（触发器自身监听与叶子接力共用）：进入调度显示，离开调度隐藏。 */
+    private void invokerHover(boolean entered) {
+        if (trigger != Trigger.HOVER) return;
+        if (entered) {
+            cancelHoverHide();
+            scheduleHoverShow();
+        } else {
+            cancelHoverShow();
+            scheduleHoverHide();
+        }
     }
 
     /**
@@ -408,9 +422,26 @@ public class AstPopover extends AstAbstractComponent {
      * <p>调用后 open 状态变为 false 并 fire close 事件。</p>
      */
     public void hidePopover() {
-        if (!open) return;
+        hidePopover(null);
+    }
+
+    /**
+     * 隐藏气泡卡片，淡出完成后回调（2026-11-28 表格筛选残留缺陷修复配套）。
+     * <p><b>为什么需要</b>：弹层的关闭是 220ms 淡出动画，摘壳（从分层窗格移除）发生在动画
+     * 完成回调里。调用方若在启动淡出的同时把锚点组件从它的容器移除（如表格筛选把 0×0 锚点
+     * 从表头摘除），锚点的 removeNotify 会让核心侧的层级监听进入「宿主树拆除」守卫分支——
+     * 淡出动画被停、摘壳回调被取消，弹层壳（含全强度阴影贴图）永久残留在原地。锚点移除
+     * 这类清理应推迟到本回调里做。</p>
+     *
+     * @param afterHidden 淡出完成（弹层已摘除）后的回调；null = 无回调（与 {@link #hidePopover()} 等价）
+     */
+    public void hidePopover(final Runnable afterHidden) {
+        if (!open) {
+            if (afterHidden != null) afterHidden.run();   // 未打开：无淡出可等，直接回调
+            return;
+        }
         open = false;
-        popup.hideWithAnimation(null);
+        popup.hideWithAnimation(afterHidden);
         fireOpenChange(false);
     }
 
@@ -741,6 +772,27 @@ public class AstPopover extends AstAbstractComponent {
             }});
         } catch (Throwable t) { err[0] = t; }
         if (err[0] != null) throw new RuntimeException(err[0]);
+
+        // ---- 叶子悬停接力（2026-11-28）：复合触发器内部移到子件上气泡不得开始隐藏 ----
+        // JDK 只把 mouse enter/exit 发给最深叶子、不发给祖先：HOVER 触发器是容器（wrap 传入）时，
+        // 光标移到其内部按钮上 → 触发器只收 EXITED → scheduleHoverHide 把气泡关掉。按真实派发语义
+        //（容器 EXITED + 内层按钮 ENTERED）验证 show 延时重启、hide 延时未调度。
+        {
+            JPanel compositeInvoker = new JPanel();
+            final AstPopover wpop = AstPopover.wrap(compositeInvoker, "复合", new JLabel("body"), AnimatedPopup.Direction.BELOW);
+            wpop.setTrigger(Trigger.HOVER);
+            JButton inner = new JButton("inner");
+            compositeInvoker.add(inner);
+            long ht = System.currentTimeMillis();
+            wpop.invokerComp.dispatchEvent(new MouseEvent(wpop.invokerComp, MouseEvent.MOUSE_ENTERED, ht, 0, 2, 2, 0, false));
+            assert wpop.hoverShowTimer != null : "进入复合触发器应调度 show";
+            wpop.invokerComp.dispatchEvent(new MouseEvent(wpop.invokerComp, MouseEvent.MOUSE_EXITED, ht, 0, 2, 2, 0, false));
+            inner.dispatchEvent(new MouseEvent(inner, MouseEvent.MOUSE_ENTERED, ht, 0, 5, 5, 0, false));
+            assert wpop.hoverShowTimer != null && wpop.hoverHideTimer == null
+                    : "光标在复合触发器内部按钮上不得启动隐藏（接力缺席时 hide 延时已挂）";
+            wpop.cancelHoverShow();
+            wpop.cancelHoverHide();
+        }
 
         // ---- 回归：HOVER 富内容交互——hide 超时遇「鼠标在弹层内」不得关闭 ----
         // 注意：等待必须放在调用线程——EDT runnable 内 sleep 会阻塞事件队列，Swing Timer

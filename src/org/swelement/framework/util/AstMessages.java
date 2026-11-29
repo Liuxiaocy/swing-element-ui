@@ -156,7 +156,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.llmform.sample", "点检表单样例已预置——试着改坏一个 type 看错误定位");
         DEFAULTS.put("demo.llmform.section", "LLM 表单生成（贴 JSON → 校验 → 即时渲染；接真模型同回路）");
         DEFAULTS.put("demo.llmform.valid", "校验通过（{0} 字段）");
-        DEFAULTS.put("demo.mentions.hint", "键入 @ 触发候选弹层（紧跟文字实时过滤）；↑↓ 移动 / Enter 选中 / Esc 收起");
+        DEFAULTS.put("demo.mentions.hint", "键入 @ 触发候选弹层，@ 后继续键入即实时过滤（按「包含」匹配，如 @张 → 张三；不支持拼音）；↑↓ 移动 / Enter 选中 / Esc 收起");
         DEFAULTS.put("demo.mentions.listed", "已提及：{0}");
         DEFAULTS.put("demo.mentions.nobody", "（尚未提及任何人）");
         DEFAULTS.put("demo.mentions.section", "提及输入（@ 弹人选 · 键盘/鼠标选择 · 提及回调上报）");
@@ -1149,7 +1149,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.autocomplete.w12-provider-section", "远程候选供给器（W12-T2）");
         DEFAULTS.put("demo.autocomplete.w12-provider-hint", "setSuggestionProvider：键入停顿防抖后后台取候选（结果仍按 contains 过滤）");
         DEFAULTS.put("demo.mentions.w12-obj-section", "对象提及与远程检索（W12-T2）");
-        DEFAULTS.put("demo.mentions.w12-obj-tip", "setItems(List, Function) 名单提炼——@ 交互仍按名字；getMentionedItems() 同序回对象本体；setSearchListener 文本变化回调 (全文, sink)，sink 回填候选名单");
+        DEFAULTS.put("demo.mentions.w12-obj-tip", "用法同上：键入 @ 后接姓名（如 @陈）→ 弹层实时过滤 → Enter/点击选中，下方回显工号（对象通道 getMentionedItems）。远程检索：setSearchListener 每次文本变化回调 (全文, sink)，sink 只需回填「候选池」（如远端查询结果），组件自行按 @ 查询词过滤——切勿拿含 @ 的全文去筛名单（会回填空表清空候选）");
         DEFAULTS.put("demo.mentions.w12-obj-init", "@ 提及后回显工号（对象通道）");
         DEFAULTS.put("demo.mentions.w12-obj-echo", "已提及：{0}");
         DEFAULTS.put("demo.select.w12-section", "多选回显与占位（W12-T3）");
