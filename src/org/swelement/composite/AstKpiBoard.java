@@ -454,10 +454,14 @@ public class AstKpiBoard extends AstContainerComponent {
         }
     }
 
-    /** 首选尺寸 = 可见子件首选（加载态骨架卡 / 栅格路径已含等高卡 / 空态路径 = Empty 首选）。 */
+    /**
+     * 首选尺寸 = 可见子件首选（加载态骨架卡 / 栅格路径已含等高卡 / 空态路径 = Empty 首选）。
+     * <p><b>加载态尺寸一致</b>（2026-11-30 用户裁定 D6）：原 {@code loading} 分支返回骨架卡首选
+     * （~280×228 vs 栅格 ~1008×330）——加载进出时布局塌缩再弹回。现加载态首选也走
+     * {@code grid/empty}（骨架卡在 {@code doLayout} 中铺满，几何一致）。</p>
+     */
     @Override
     public Dimension getPreferredSize() {
-        if (loading) return loadingWrap.getPreferredSize();
         return cards.isEmpty() ? empty.getPreferredSize() : grid.getPreferredSize();
     }
 
@@ -583,7 +587,20 @@ public class AstKpiBoard extends AstContainerComponent {
 
         /** 私有装配件：不独立自检（板级 selfCheck 覆盖像素/对比度断言）。 */
         @Override
-        protected void selfCheck() { }
+        protected void selfCheck() {
+        // ---- 加载态首选尺寸 = 内容态（2026-11-30 用户裁定 D6：防布局跳动）----
+        {
+            AstKpiBoard b = new AstKpiBoard(2);
+            b.addKpi(new KpiCardSpec("A").value(100d));
+            b.addKpi(new KpiCardSpec("B").value(200d));
+            Dimension contentPref = b.getPreferredSize();
+            b.setLoading(true);
+            Dimension loadingPref = b.getPreferredSize();
+            assert loadingPref.width == contentPref.width && loadingPref.height == contentPref.height
+                    : "D6 加载态首选应 = 内容态首选: loading=" + loadingPref + " content=" + contentPref;
+            b.setLoading(false);
+        }
+ }
 
         /** AA 派生墨色（对真实卡底 overlaySurface）。 */
         Color ink() {

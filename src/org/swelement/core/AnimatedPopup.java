@@ -491,7 +491,7 @@ public class AnimatedPopup extends JComponent {
      */
     public void setAfterOpen(Runnable r) { afterOpen = r; }
 
-    /** 壳绘制：阴影贴图 + 快照期合成淡入/缩放（原点朝宿主）；正常期 content 自绘。 */
+    /** 壳绘制：阴影贴图 + 快照期纯淡入（恒定原尺寸，2026-11-30 裁定去缩放）；正常期 content 自绘。 */
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -500,13 +500,13 @@ public class AnimatedPopup extends JComponent {
         if (w <= 0 || h <= 0) { g2.dispose(); return; }
         g2.drawImage(PopupShadow.get(w, h, 8), 0, 0, null);
         if (snapshot != null) {
+            // 2026-11-30 用户裁定（D5）：文字弹层文字应直接呈现终态——原快照从 96% 长到 100%
+            //（dw/dh = w*s），含文字的弹层（tooltip/菜单/下拉等）每帧都在缩放/形变文字（实测
+            // 文字 bbox 从 203 涨到 208、左缘漂移），改为恒定原尺寸纯淡入（Element Plus 同款
+            // el-fade-in-linear 观感；开/关两向统一、快照命中透传等机制不变）
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g2.setComposite(AlphaComposite.SrcOver.derive(Math.max(0f, Math.min(1f, alpha))));
-            float s = 0.96f + 0.04f * alpha;
-            int dw = Math.max(1, Math.round(w * s)), dh = Math.max(1, Math.round(h * s));
-            int tx = SHADOW_PAD + Math.round((w - dw) * originX);
-            int ty = SHADOW_PAD + Math.round((h - dh) * originY);
-            g2.drawImage(snapshot, tx, ty, dw, dh, null);
+            g2.drawImage(snapshot, SHADOW_PAD, SHADOW_PAD, w, h, null);
         }
         g2.dispose();
     }
@@ -1188,6 +1188,15 @@ public class AnimatedPopup extends JComponent {
      * 不误关、按在弹层外正常关闭（外部点击判定）。
      * 仅在 -ea 开启时生效。
      */
+    /** 自检辅助：直设快照期 alpha（D5 几何钉用——绕过真实时钟推进的不确定性）。 */
+    void setAlphaForTest(float v) { alpha = v; }
+
+    /** 自检辅助：停开动画（保留快照态；D5 钉用）。 */
+    void stopOpenAnimForTest() { openAnim.stop(); }
+
+    /** 自检辅助：手动结束快照模式（content 恢复可见、快照清空；D5 钉终帧用）。 */
+    void endSnapshotForTest() { if (snapshot != null) { snapshot.flush(); snapshot = null; } content.setVisible(true); }
+
     static void selfCheck() {
         final JFrame[] frameHolder = {null};
         final JButton[] invokerHolder = {null};
@@ -1765,6 +1774,7 @@ public class AnimatedPopup extends JComponent {
             }
         }});
         popupHolder[0] = null; // Phase 8 已自行清理
+        selfCheckD5(frameHolder[0], invokerHolder[0]);
         System.out.println("AnimatedPopup self-check OK");
     }
 
@@ -1789,5 +1799,93 @@ public class AnimatedPopup extends JComponent {
     }
 
     /** 自检入口：显示/关闭动画、快照期事件透传、外部点击与 Esc 关闭等全量断言。 */
+    // ---- 2026-11-30 用户裁定（D5）钉：快照期恒定原尺寸（中帧 bbox = 终帧 bbox ±1px） ----
+    // 修复前快照从 96%→100% 缩放：文字 bbox 在动画中帧比终帧窄（形变）。纯淡入后中帧与终帧
+    // 几何相同、亮度不同。若回潮加回缩放，中帧 bbox 必窄而断言失败。
+    private static void selfCheckD5(JFrame frame, JButton invoker) {
+        // 2026-11-30 用户裁定（D5）钉：快照 drawImage 恒定 (w, h) 不缩放——
+        // 同一弹层在 α=0.5 和 α=1.0 两次快照 paint，归一化后面积应相同（纯淡入几何不变）；
+        // 恢复 0.96→1.0 缩放时 α=0.5 帧面积 ≈ 0.98² ≈ 96%（差 > 1% 断言失败）
+        final JFrame[] fh = {null};
+        final JButton[] ih = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame f = new JFrame("AnimatedPopup D5 SC");
+                f.setLocation(-4000, -4000);
+                JButton b = new JButton("invoker");
+                JPanel cp = new JPanel(new java.awt.FlowLayout());
+                cp.add(b);
+                f.setContentPane(cp);
+                f.setSize(500, 300);
+                f.setVisible(true);
+                fh[0] = f; ih[0] = b;
+            }});
+            Thread.sleep(200);
+        } catch (Exception e) { throw new RuntimeException(e); }
+        frame = fh[0]; invoker = ih[0];
+        AnimatedPopup p = new AnimatedPopup();
+        p.getContent().setLayout(new java.awt.BorderLayout());
+        JPanel bigPanel = new JPanel();
+        bigPanel.setPreferredSize(new java.awt.Dimension(400, 120));
+        bigPanel.setOpaque(true);
+        bigPanel.setBackground(java.awt.Color.BLUE);
+        p.getContent().add(bigPanel, java.awt.BorderLayout.CENTER);
+        p.show(invoker, 10, 40);
+        p.stopOpenAnimForTest();
+        // 帧 A：α=0.5
+        p.setAlphaForTest(0.5f);
+        java.awt.image.BufferedImage half = new java.awt.image.BufferedImage(
+                p.getWidth(), p.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gh = half.createGraphics();
+        try { p.paint(gh); } finally { gh.dispose(); }
+        // 帧 B：α=1（仍快照态——同代码路径，只是 alpha 满）
+        p.setAlphaForTest(1f);
+        java.awt.image.BufferedImage full = new java.awt.image.BufferedImage(
+                p.getWidth(), p.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gg = full.createGraphics();
+        try { p.paint(gg); } finally { gg.dispose(); }
+        p.endSnapshotForTest();
+        p.hideWithAnimation(null);
+        try {
+            final JFrame f = frame;
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); } });
+        } catch (Exception ignored) { }
+        // 归一化 α=0.5 帧 → α=1（除以 0.5）
+        java.awt.image.BufferedImage norm = normalizeAlpha(half, 0.5f);
+        long halfInk = countInk(norm, SHADOW_PAD + 1);
+        long fullInk = countInk(full, SHADOW_PAD + 1);
+        assert fullInk > 0 : "D5 前置：α=1 帧应有墨迹";
+        double ratio = (double) halfInk / (double) fullInk;
+        assert ratio > 0.99 : "D5 快照面积应恒定（纯淡入不缩放）: ratio=" + String.format("%.4f", ratio)
+                + " half=" + halfInk + " full=" + fullInk;
+    }
+
+    /** 把 α=partial 的帧归一化到 α=1（除以当前 alpha——只调亮度不改几何）。 */
+    private static java.awt.image.BufferedImage normalizeAlpha(java.awt.image.BufferedImage img, float alpha) {
+        if (alpha <= 0f || alpha >= 1f) return img;
+        java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(
+                img.getWidth(), img.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        float inv = 1f / alpha;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgba = img.getRGB(x, y);
+                int a = (rgba >>> 24) & 0xFF;
+                if (a == 0) continue;
+                int na = Math.min(255, Math.round(a * inv));
+                out.setRGB(x, y, (na << 24) | (rgba & 0x00FFFFFF));
+            }
+        }
+        return out;
+    }
+
+    /** 内容区墨迹像素数（α>200——归一化后只留实体墨迹）。 */
+    private static long countInk(java.awt.image.BufferedImage img, int pad) {
+        long n = 0;
+        for (int y = pad; y < img.getHeight() - pad; y++)
+            for (int x = pad; x < img.getWidth() - pad; x++)
+                if (((img.getRGB(x, y) >>> 24) & 0xFF) > 200) n++;
+        return n;
+    }
+
     public static void main(String[] args) { selfCheck(); }
 }

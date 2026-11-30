@@ -193,10 +193,15 @@ public class AstFilterBar extends AstContainerComponent {
         setLayout(new BorderLayout());
         setOpaque(false);
 
-        // 标签统一宽度：取最宽标签（含全角冒号）度量，行内左对齐、随控件高垂直居中
+        // 标签统一宽度：取最宽标签（含全角冒号）度量，行内左对齐、随控件高垂直居中。
+        // 2026-11-30 用户实测缺陷修复：原以「默认 LAF 字体」的 JLabel 度量，而实际标签用
+        // fontBase（微软雅黑 14，更宽）——labelCell 比文字窄，FlowLayout 裁掉尾字（如
+        // 「物料名称」的「称」被截半）。度量字体与渲染字体同源。
         int labelWidth = 0;
         for (FilterFieldSpec s : this.specs) {
-            labelWidth = Math.max(labelWidth, new JLabel(s.getLabel() + "：").getPreferredSize().width);
+            JLabel probe = new JLabel(s.getLabel() + "：");
+            probe.setFont(theme().getFontBase());
+            labelWidth = Math.max(labelWidth, probe.getPreferredSize().width);
         }
         if (!this.specs.isEmpty()) {
             assertContrast(theme().getTextRegular(), theme().getFillBlank(), "AstFilterBar label");
@@ -549,6 +554,44 @@ public class AstFilterBar extends AstContainerComponent {
     /** 自检主体（{@code AstForm} 同款范式：断言用例现场自建实例，不依赖宿主 this）。 */
     @Override
     protected void selfCheck() {
+        selfCheckBody();
+    }
+
+    /** 自检辅助：收集筛选条里的标签 cell（FlowLayout 单 JLabel 子件的 JPanel）。 */
+    private static void collectFlowCells(java.awt.Container c, java.util.List<Component> out) {
+        if (c instanceof JPanel && c.getLayout() instanceof FlowLayout
+                && ((JPanel) c).getComponentCount() == 1
+                && ((JPanel) c).getComponent(0) instanceof JLabel
+                && ((JLabel) ((JPanel) c).getComponent(0)).getText().endsWith("：")) {
+            out.add(c);
+        }
+        for (Component k : c.getComponents()) {
+            if (k instanceof java.awt.Container) collectFlowCells((java.awt.Container) k, out);
+        }
+    }
+
+    private void selfCheckBody() {
+        // ---- ⓪ 标签宽度 ≥ 渲染字体需要宽（2026-11-30 用户实测：标签尾字被截半）----
+        // 契约：labelCell 首选宽（取最宽标签）≥ 任一标签以 fontBase 渲染的需要宽——
+        // 修复前以默认 LAF 字体度量，cell 比文字窄，FlowLayout 裁尾。
+        {
+            AstFilterBar fb = new AstFilterBar(
+                    new FilterFieldSpec("物料名称", FilterFieldSpec.Type.TEXT),
+                    new FilterFieldSpec("类型", FilterFieldSpec.Type.SELECT)
+                            .options(java.util.Arrays.asList("a", "b")),
+                    new FilterFieldSpec("更新日期", FilterFieldSpec.Type.DATE));
+            java.util.List<Component> cells = new ArrayList<Component>();
+            collectFlowCells(fb, cells);
+            assert !cells.isEmpty() : "⓪ 前置：应找到标签 cell";
+            for (Component cell : cells) {
+                Component lbl = ((Container) cell).getComponent(0);
+                java.awt.FontMetrics fm = lbl.getFontMetrics(lbl.getFont());
+                int need = fm.stringWidth(((JLabel) lbl).getText());
+                assert cell.getPreferredSize().width >= need
+                        : "⓪ 标签 cell 首选宽 " + cell.getPreferredSize().width + " 应 ≥ 渲染需要宽 " + need;
+            }
+        }
+
         // ---- ⑴ 规格守卫 ----
         boolean threw = false;
         try { new AstFilterBar((FilterFieldSpec[]) null); } catch (IllegalArgumentException e) { threw = true; }

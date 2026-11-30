@@ -193,6 +193,10 @@ public class AstDialog {
         int cx = Math.max(0, (rootSize.width - card.getWidth()) / 2);
         int cy = Math.max(0, (rootSize.height - card.getHeight()) / 2);
         card.setLocation(cx, cy);
+        // 2026-11-30 用户实测缺陷修复（二次 show 白板）：gp 已可见时 setVisible(true) 是空操作，
+        // RepaintManager 验证不发生，卡内子件（标题栏/正文/按钮栏）bounds 停在 0×0——paintComponent
+        // 只画出白底圆角卡（面板全白、无任何内容）。同步校验布局：立即按首选尺寸落位子件。
+        card.validate();
         // Trigger fade-in of card by starting its cardAnimator via public startFadeIn method
         DialogCardPanel dcp = (DialogCardPanel) card;
         dcp.startFadeIn();
@@ -964,6 +968,93 @@ public class AstDialog {
         assert threw : "null title"; threw = false;
         try { AstDialog.show(new Window((Frame)null) { }, "T", new JPanel(), null); } catch (IllegalArgumentException iae) { threw = true; }
         assert threw : "non-RPC owner"; threw = false;
+
+        // ---- 2026-11-30 用户实测缺陷修复钉：模态鼠标阻断 + 二次 show 白板 ----
+        // ① 模态穿透：修复前 GlassPane 零监听零掩码，AWT 派发器跳过它——真实 EventQueue 投递
+        //    的背景按钮 MOUSE_PRESSED/RELEASED 仍触发按钮（计数>0）。修复后玻璃面板成为事件目标、
+        //    consume 吃掉，背景计数恒 0。
+        // ② 二次 show 白板：未关首卡再 show，新卡子件（标题/正文/按钮栏）bounds 应已布局
+        //    （修复前停 0×0——paintComponent 只画白底圆角卡）。
+        final Throwable[] d2Err = {null};
+        try {
+            final JFrame mf = new JFrame("AstDialog D2 SC");
+            mf.setSize(500, 360);
+            final int[] bgHits = {0};
+            JButton behind = new JButton("behind");
+            behind.addActionListener(new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) { bgHits[0]++; }
+            });
+            mf.getContentPane().add(behind);
+            mf.setVisible(true);
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); } catch (Exception ignore) { }
+            java.awt.EventQueue q = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue();
+            // 真实路径：源 = 宿主窗（重量容器），坐标 = 按钮中心换算到窗——LightweightDispatcher
+            // 在窗的 dispatchEvent 里找最深事件目标（源=按钮的直投不经派发器，测不到穿透）
+            Point bc = new Point(behind.getWidth() / 2, behind.getHeight() / 2);
+            SwingUtilities.convertPointToScreen(bc, behind);
+            SwingUtilities.convertPointFromScreen(bc, mf);
+            q.postEvent(new java.awt.event.MouseEvent(mf, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                    System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                    bc.x, bc.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            q.postEvent(new java.awt.event.MouseEvent(mf, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                    System.currentTimeMillis() + 20, java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                    bc.x, bc.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            q.postEvent(new java.awt.event.MouseEvent(mf, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                    System.currentTimeMillis() + 30, java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                    bc.x, bc.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); } catch (Exception ignore) { }
+            assert bgHits[0] == 1 : "D2① 前置：无弹框时背景按钮应可点, hits=" + bgHits[0];
+            // 弹框（模态）打开
+            final AstDialog[] dlg = new AstDialog[1];
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    AstDialog.show(mf, "D2 标题", new javax.swing.JLabel("正文内容"), null);
+                }});
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); } catch (Exception ignore) { }
+                // 模态期真实路径再点背景按钮——应被玻璃面板吃掉
+                q.postEvent(new java.awt.event.MouseEvent(mf, java.awt.event.MouseEvent.MOUSE_PRESSED,
+                        System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                        bc.x, bc.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                q.postEvent(new java.awt.event.MouseEvent(mf, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                        System.currentTimeMillis() + 20, java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                        bc.x, bc.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                q.postEvent(new java.awt.event.MouseEvent(mf, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                        System.currentTimeMillis() + 30, java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                        bc.x, bc.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); } catch (Exception ignore) { }
+                assert bgHits[0] == 1 : "D2① 模态期背景按钮不得触发（穿透根因）, hits=" + bgHits[0];
+                // ② 未关闭首卡再 show：新卡子件应已布局
+                final AstDialog[] dlg2 = new AstDialog[1];
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    AstDialog.show(mf, "D2 二次", new javax.swing.JLabel("第二张正文"), null);
+                }});
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); } catch (Exception ignore) { }
+                Component card2 = (Component) mf.getRootPane().getClientProperty(
+                        mf.getRootPane().getClientProperty("swelement.dialog.card") == null ? "nokey" : "swelement.dialog.card");
+                // 经 CARD_KEY 通用名取不到时退回遍历 glass pane
+                if (card2 == null) {
+                    Component gp = mf.getRootPane().getGlassPane();
+                    if (gp instanceof Container && ((Container) gp).getComponentCount() > 0) {
+                        card2 = ((Container) gp).getComponent(0);
+                    }
+                }
+                assert card2 != null : "D2② 前置：应找到弹框卡";
+                int laid = 0;
+                for (Component c : ((Container) card2).getComponents()) {
+                    if (c.getBounds().width > 0 && c.getBounds().height > 0) laid++;
+                }
+                assert ((Container) card2).getComponentCount() > 0 && laid == ((Container) card2).getComponentCount()
+                        : "D2② 二次 show 卡内子件应全部布局（修复前 0×0 白板）: laid=" + laid
+                          + "/" + ((Container) card2).getComponentCount();
+                AstDialog.close(mf);
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { } }); } catch (Exception ignore) { }
+            } finally {
+                final JFrame f2 = mf;
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() { f2.dispose(); } }); }
+                catch (Exception ignore) { }
+            }
+        } catch (Throwable t) { d2Err[0] = t; }
+        if (d2Err[0] != null) throw new RuntimeException(d2Err[0]);
 
         // A3 守卫：close/isShowing/setUserCloseEnabled 的 null owner → IAE；非法 resultCode → IAE；
         // 非 RPC owner：close 无操作、isShowing 返回 false

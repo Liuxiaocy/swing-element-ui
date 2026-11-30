@@ -212,6 +212,9 @@ public class AstCrudPage extends AstListPage {
         dirtyBar.setVisible(false);
         // W17-T2 加载卡（theme 依赖 → 构造体建；AstMasterDetailView 同款二态卡形态）
         loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        // D6（2026-11-30 用户裁定）：骨架行数随内容几何——固定 6 行与少行内容差大，
+        // CardLayout 取 max 导致加载过后高度塌缩。同步见 syncLoadingSkeletonRows()。
+
         loadingCard = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, theme().getSpaceMd()));
         loadingCard.setOpaque(false);
         loadingCard.add(loadingSkeleton);
@@ -687,6 +690,7 @@ public class AstCrudPage extends AstListPage {
     /** 加载态卡切换落地（幂等早退在 {@link #setLoading}；换表重灌兜底亦走此处）。 */
     private void applyLoadingCard() {
         loadingSkeleton.setAnimated(loading);  // 循环随加载卡启停（离开即零帧零时钟）
+        syncLoadingSkeletonRows();             // D6：骨架行数跟随页大小（加载态占位≈内容占位）
         ((CardLayout) tableZone.getLayout()).show(tableZone, loading ? ZONE_LOADING : ZONE_CONTENT);
         revalidate();
         repaint();
@@ -1239,6 +1243,37 @@ public class AstCrudPage extends AstListPage {
         return this;
     }
 
+    /** D1a（2026-11-30 用户实测：详情按钮与更新日期列重叠）：追加内部操作列预留钮空间。
+     * 原实现钮锚定表右缘（getWidth() - rightPad），数据列恰好铺满时钮覆在最后一列文字上。
+     * 现在表格最右追加一个固定宽度「操作」列（不可排序、无漏斗），钮锚定操作列内。 */
+    /** 操作列预留宽（D1a：行操作钮空间——不追加真列，扩展内层表首选宽预留）。 */
+    private int rowActionExtraWidth;
+
+    private void ensureRowActionColumn() {
+        if (innerTable == null || rowActionLabels == null) { rowActionExtraWidth = 0; return; }
+        int btnW = 0;
+        for (String label : rowActionLabels) {
+            btnW += new AstButton(label, AstButton.Type.DEFAULT, false).getPreferredSize().width;
+        }
+        rowActionExtraWidth = btnW + (rowActionLabels.size() - 1) * theme().getSpaceInline()
+                + theme().getSpaceMd() * 2;
+        innerTable.revalidate();
+        innerTable.repaint();
+    }
+
+    private void removeRowActionColumn() {
+        rowActionExtraWidth = 0;
+        if (innerTable != null) { innerTable.revalidate(); innerTable.repaint(); }
+    }
+
+
+    /** 摘除操作列（setRowActions(null) / 卸载路径）。 */
+  /** D6：骨架行数跟随页大小（钳制 [1, 12]——空/极端页不炸）。 */
+    private void syncLoadingSkeletonRows() {
+        int rows = getPagination() != null ? Math.max(1, Math.min(12, getPagination().getPageSize())) : 6;
+        loadingSkeleton.setRows(rows);
+    }
+
     /**
      * 行操作钮装配（配置/换表两路汇入）：覆盖层惰性建（内层表子件；contains 穿透 +
      * 绘制期几何同步）→ 几何同步监听挂载（视口滚动/内层表尺寸）→ 钮集按当前可见行重建。
@@ -1249,8 +1284,10 @@ public class AstCrudPage extends AstListPage {
         if (rowActionLabels == null) {         // 未配置（含换表后）：覆盖层卸载
             if (actionsOverlay != null) { actionsOverlay.getParent().remove(actionsOverlay); }
             actionsOverlay = null;
+            removeRowActionColumn();
             return;
         }
+        ensureRowActionColumn();               // D1a（2026-11-30）：追加操作列预留钮空间
         if (actionsOverlay == null) {
             actionsOverlay = new JPanel(null) {
                 /** 钮区外事件穿透（行选择/双击编辑等表格既有交互不受遮罩影响）。 */
@@ -1336,7 +1373,10 @@ public class AstCrudPage extends AstListPage {
             int viewRow = innerViewRowOf(k);
             if (viewRow < 0) break;
             java.awt.Rectangle band = innerTable.getCellRect(viewRow, 0, true);
-            int x = innerTable.getWidth() - rightPad;
+            // D1a（2026-11-30）：钮锚定数据列右缘 + 预留空间（非表右缘）——
+            // 扩展内层表首选宽预留行操作钮空间，钮不覆数据列文字。
+            int dataRight = innerTable.getColumnModel().getTotalColumnWidth();
+            int x = dataRight + rowActionExtraWidth - rightPad;
             // 同行内自右向左排布（标签序从右往左：首标签最靠右）
             for (int li = labels - 1; li >= 0; li--) {
                 Component b = btns.get(idx + li);

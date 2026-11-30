@@ -746,9 +746,17 @@ public final class InputPages {
         AstSelect remote = new AstSelect(false, true);
         remote.setAllowCreate(true);
         remote.setRemoteOptionsProvider(new AstSelect.RemoteOptionsProvider() {
-            /** 模拟服务端：300ms 延迟，含关键词的工单号候选。 */
+            /** 模拟服务端：键入检索 300ms 延迟；空关键词（面板初开）免延迟直接回池——
+             * 2026-11-30 用户实测：面板先显示、数据隔一会才到；本地即可给的初屏数据直接显示，
+             * 键入检索仍保留模拟延迟以演示去抖/取数态。 */
             public java.util.List<AstSelect.Option> fetch(String keyword) throws Exception {
+                if (keyword == null || keyword.isEmpty()) return pool(keyword);
                 Thread.sleep(300);
+                return pool(keyword);
+            }
+
+            /** 候选池：空关键词全量，键入按包含过滤。 */
+            private java.util.List<AstSelect.Option> pool(String keyword) {
                 java.util.List<AstSelect.Option> out = new java.util.ArrayList<AstSelect.Option>();
                 String[] pool = {"WO-2609-021", "WO-2609-022", "WO-2610-001", "MT-轴承-6204", "MT-轴承-6205"};
                 for (String s : pool) {

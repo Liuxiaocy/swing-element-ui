@@ -1490,7 +1490,11 @@ public final class CompositePages {
                 w17Echo.setText(AstMessages.get("demo.w17.wo.echo-async-on"));
             }
         });
-        fixed(page, 880, 660);
+        // 2026-11-30 用户实测缺陷修复：原 fixed(page, 880, 660) 把页面钉死在 660 高——
+        // 页面自然首选高 ~891（报工表单三段），CENTER 段被压到 175，表单下部（合格数量等）
+        // 被裁掉半行。改为钉宽不钉高：高度取当时自然首选（数据变化经 setPreferredSize 钉住
+        // 是演示意图——防 BoxLayout 拉伸；高度随内容走不再截断）。
+        fixed(page, 880, page.getPreferredSize().height);
         JPanel p = vstack();
         p.add(section(AstMessages.get("demo.woreport.section"),
                 row(null, lblWrap(AstMessages.get("demo.woreport.hint-wo"))),

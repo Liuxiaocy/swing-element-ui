@@ -87,6 +87,12 @@ public class GlassPane extends JPanel {
     /** 创建透明玻璃面板（默认不透明度 0，配合 {@link #setActive(boolean)} 使用）。 */
     public GlassPane() {
         setOpaque(false);
+        // 2026-11-30 用户实测缺陷修复（模态穿透）：AWT 轻量派发器只把鼠标事件派给「有监听或
+        // enableEvents」的最深组件——玻璃面板此前零监听零掩码，派发器直接跳过它点到背后组件，
+        // processMouseEvent/processMouseMotionEvent 里的 consume() 从未被调用（死代码），模态只剩
+        // 键盘半边。启用三掩码使本面板成为事件目标（子件更深仍优先命中，弹层/按钮不受影响）。
+        enableEvents(AWTEvent.MOUSE_EVENT_MASK | AWTEvent.MOUSE_MOTION_EVENT_MASK
+                | AWTEvent.MOUSE_WHEEL_EVENT_MASK);
     }
 
     /**

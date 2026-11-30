@@ -265,6 +265,7 @@ public class AstRecordList extends AstContainerComponent {
     /** 构造记录列表：滚动行区（三态卡）+ 分页器（右对齐）。 */
     public AstRecordList() {
         loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟，构造即 goLoop 的教训）
+        // D6（2026-11-30）：骨架行数随数据行数（同步见 syncLoadingSkeletonRows）
         setLayout(new BorderLayout(0, Space.SM.resolve(theme())));
         rowsPanel.setLayout(new BoxLayout(rowsPanel, BoxLayout.Y_AXIS));
         rowsPanel.setOpaque(false);

@@ -2889,6 +2889,7 @@ public final class AstMessages {
         DEFAULTS.put("transfer.accessible.name", "{0}/{1}");
         DEFAULTS.put("table.accessible.name", "表格：{0} 行 × {1} 列");
         DEFAULTS.put("table.filter.clear", "清除");
+        DEFAULTS.put("table.row-action-col", "操作");
         DEFAULTS.put("table.filter.contains", "包含…");
         DEFAULTS.put("table.filter.title", "筛选");
         DEFAULTS.put("table.paste.rejected", "粘贴被拒绝：第 {0} 行第 {1} 格「{2}」与列「{3}」类型不符");
