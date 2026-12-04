@@ -551,6 +551,9 @@ public class AstTabs extends AstAbstractComponent {
      */
     public int getSelectedIndex() { return selected; }
 
+    /** 页签数（2026-11-30 演示页新增的公开读口；titles 与 panels 恒等长）。 */
+    public int getTabCount() { return titles.size(); }
+
     /** M3-14 无障碍基础（批四十回填）：语义名 = 选中页签名（每次取用即刷新——选择动态）。 */
     @Override
     public javax.accessibility.AccessibleContext getAccessibleContext() {
@@ -795,6 +798,22 @@ public class AstTabs extends AstAbstractComponent {
         // 卡片底走主题 token：light 下 fillBlank=白色（逐像素不变），dark 下为深色
         g2.setColor(theme().getFillBlank());
         g2.fillRect(0, 0, getWidth(), getHeight());
+        // 2026-11-30 审计挂账清偿：零页签空态占位（paint 级——不引入子件，
+        // SectionCard「切页签后无散落 JLabel」契约保持）
+        if (titles.isEmpty()) {
+            g2.setColor(theme().getTextPlaceholder());
+            g2.setFont(theme().getFontSmall());
+            FontMetrics efm = g2.getFontMetrics();
+            String hint = org.swelement.framework.util.AstMessages.get("tabs.empty");
+            String hint2 = org.swelement.framework.util.AstMessages.get("tabs.empty-desc");
+            g2.drawString(hint, (getWidth() - efm.stringWidth(hint)) / 2f,
+                    getHeight() / 2f - 4f);
+            g2.setFont(theme().getFontSmall());
+            g2.drawString(hint2, (getWidth() - g2.getFontMetrics().stringWidth(hint2)) / 2f,
+                    getHeight() / 2f + 16f);
+            g2.dispose();
+            return;
+        }
         g2.setFont(theme().getFontSmall()); // S-9：标签为行文字 → small 档 14
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();

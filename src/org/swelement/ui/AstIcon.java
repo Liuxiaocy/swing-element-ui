@@ -807,6 +807,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             g2.rotate(spin, half, half);
         }
         g2.setColor(c);
+        // 2026-11-30 审计（挂账清偿）：字形坐标系 0..1s、描边半宽 0.75px（12px 盒占 6%）——
+        // ~40 型墨迹贴边（margin=0，父组件按盒裁剪时剃 1px）。统一安全内缩 5%（居中缩放），
+        // 12px 盒留白 ~0.6px、48px 盒 ~2.4px；字形间距观感不变，"全型墨迹不出盒"守护钉仍成立
+        double insetHalf = size * 0.025;
+        g2.scale((size - 2 * insetHalf) / (double) size, (size - 2 * insetHalf) / (double) size);
+        g2.translate(insetHalf, insetHalf);
         draw(g2, t, (float) size, drawProgress);
         g2.dispose();
     }
@@ -1407,7 +1413,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         a.lineTo(cx(s), tip);
         a.lineTo(s * 0.72f, wing);
         g2.draw(a);
-        g2.draw(new Line2D.Float(cx(s), tip, cx(s), up ? s * 0.62f : s * 0.78f));
+        // 2026-11-30 二次修正（用户实测：杆挂到了箭头下方）——download 的杆应与 upload
+        // 同构：自盒顶 0.12 垂直下探到箭头尖 0.62（穿入箭头内），托盘线保持 0.78
+        g2.draw(new Line2D.Float(cx(s), s * 0.12f, cx(s), s * 0.62f));
         // 托盘
         g2.draw(new Line2D.Float(s * 0.16f, s * 0.78f, s * 0.34f, s * 0.78f));
         g2.draw(new Line2D.Float(s * 0.66f, s * 0.78f, s * 0.84f, s * 0.78f));

@@ -255,13 +255,17 @@ public class AstCloseButton extends AstInteractiveComponent {
         // × 颜色：启用态在 color↔hoverColor 间插值；禁用态用主题占位灰
         Color c = enabled ? lerp(color, hoverColor, hover) : theme().getTextPlaceholder();
         g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), a));
-        // 字形以实际尺寸为准，绘制与布局解耦（父组件拉伸也不变形/不偏心）
+        // 2026-11-30 审计挂账清偿：× 字形统一走 AstIcon.CLOSE 单一语言（原自绘 1.2px/臂 0.34
+        // 与 AstIcon.CLOSE 1.875px/臂 0.5 双语言并存）——以 0.72 盒宽居中绘制，臂长观感与旧版
+        // 相近（0.45×0.72≈0.32）但描边/比例与库内 CLOSE 图标一致
         int eff = Math.min(w, h);
-        float len = eff * 0.34f; // × 半臂长，约占盒子 1/3，留白克制
+        int glyph = Math.max(12, Math.round(eff * 0.72f));   // AstIcon 合法域 [12,64]
         float cx = w / 2f, cy = h / 2f;
-        g2.setStroke(new BasicStroke(Math.max(1.2f, eff / 16f)));
-        g2.drawLine(Math.round(cx - len), Math.round(cy - len), Math.round(cx + len), Math.round(cy + len));
-        g2.drawLine(Math.round(cx - len), Math.round(cy + len), Math.round(cx + len), Math.round(cy - len));
+        Graphics2D gg = (Graphics2D) g2.create();
+        gg.translate(Math.round(cx - glyph / 2f), Math.round(cy - glyph / 2f));
+        AstIcon.paintIcon(gg, AstIcon.Type.CLOSE,
+                new Color(c.getRed(), c.getGreen(), c.getBlue(), a), glyph, 0f);
+        gg.dispose();
         g2.dispose();
     }
 

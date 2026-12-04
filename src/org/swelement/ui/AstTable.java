@@ -1472,6 +1472,12 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         core.refresh();
     }
     /**
+     * 行高约定（2026-11-30 审计挂账清偿）：行高由档位固定（40/32/28）或 setRowHeight
+     * 显式设定，<b>不随渲染器组件首选高自适应</b>——渲染器宿组件高于行高时超出部分被裁
+     * （JTable 契约）。宿组件请控制在行高内，或调大 setRowHeight。
+     */
+
+/**
      * 为指定列注入自定义单元格 renderer（V2 spec §8：AstTable 嵌入 Sparkline 的官方通道）。
      * <p>title 按 AstTableColumn.title 匹配（JTable 列的 identifier/headerValue——内核列由
      * 桥模型自动建出，identifier 与 headerValue 均为列标题）。未命中抛

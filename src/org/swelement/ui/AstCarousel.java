@@ -542,6 +542,16 @@ public class AstCarousel extends AstInteractiveComponent {
         Graphics2D g2 = createGraphics(g);
         int w = getWidth(), h = getHeight();
         g2.setClip(0, 0, w, h);
+        // 2026-11-30 审计挂账清偿：删空后原为纯空白——轻量占位提示（paint 级，零布局扰动）
+        if (slides.isEmpty()) {
+            g2.setColor(theme().getTextPlaceholder());
+            g2.setFont(theme().getFontSmall());
+            FontMetrics fm = g2.getFontMetrics();
+            String hint = org.swelement.framework.util.AstMessages.get("carousel.empty");
+            g2.drawString(hint, (w - fm.stringWidth(hint)) / 2f, (h - fm.getHeight()) / 2f + fm.getAscent());
+            g2.dispose();
+            return;
+        }
         // 绘制所有 slides（横向排列），整体偏移 offset
         float offset = anim.getProgress("slide");
         int sx = 0;

@@ -198,7 +198,147 @@ public final class FeedbackPages {
     private FeedbackPages() { }
 
     /** 注册本分类全部示例条目（顺序 = 原 buildRegistry 内注册顺序）。 */
+    /**
+     * 内容展示修复演示（2026-11-30 四域审计修复批次）：逐项可视化本批修复——
+     * 图标（下载杆/压力居中）、Tabs 运行时增删与溢出滚动、长消息通知、大正文弹框滚动、
+     * 选择器长选项省略、面包屑溢出折叠、步骤条槽宽省略、Markdown 代码块背景、表格日期列、
+     * Tag null 安全、递归禁用、空态占位。
+     */
+    private static JComponent demoContentAudit() {
+        JPanel p = vstack();
+
+        // ---- 图标：下载杆修正 + 压力居中 ----
+        JPanel iconRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 16, 4));
+        iconRow.setOpaque(false);
+        for (org.swelement.ui.AstIcon.Type t : new org.swelement.ui.AstIcon.Type[]{
+                org.swelement.ui.AstIcon.Type.DOWNLOAD, org.swelement.ui.AstIcon.Type.UPLOAD,
+                org.swelement.ui.AstIcon.Type.PRESSURE}) {
+            JPanel box = new javax.swing.JPanel();
+            box.setOpaque(false);
+            org.swelement.ui.AstIcon ic = new org.swelement.ui.AstIcon(t, java.awt.Color.BLACK, 24);
+            box.add(ic);
+            iconRow.add(box);
+        }
+        iconRow.add(lbl("下载（杆已补）/ 上传 / 压力（已居中）"));
+        p.add(section("图标：下载杆 + 压力居中", row(null, iconRow)));
+
+        // ---- Tabs：运行时 addTab（revalidate）+ 超宽滚动 ----
+        AstTabs auditTabs = new AstTabs(new String[]{"概览", "明细", "配置"}, 0);
+        for (int i = 0; i < 3; i++) {
+            JPanel page = new JPanel();
+            page.add(new JLabel("页 " + i + " 内容"));
+            auditTabs.addTab("页 " + i, page);
+        }
+        final int[] addSeq = {3};
+        AstButton addBtn = new AstButton("运行时 addTab（验证不白板）", AstButton.Type.PRIMARY, false);
+        addBtn.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            JPanel page = new JPanel();
+            page.add(new JLabel("运行时新增页 " + addSeq[0] + " 内容——立即可见"));
+            auditTabs.addTab("新增 " + addSeq[0], page);
+            auditTabs.setSelectedIndex(auditTabs.getTabCount() - 1);
+            addSeq[0]++;
+        }});
+        p.add(section("Tabs：运行时 addTab（修复后立即可见）+ 滚轮滚动表头",
+                row(null, auditTabs), row(null, addBtn)));
+
+        // ---- Notification：长消息 + 超长标题 ----
+        AstButton longMsgBtn = new AstButton("发长消息通知（120 字，省略号收尾）");
+        longMsgBtn.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 12; i++) sb.append("这是一段用于验证折行与省略号的中文长消息。");
+            AstNotification.show(SwingUtilities.getWindowAncestor(longMsgBtn),
+                    AstNotification.NotificationType.INFO, "长消息通知", sb.toString());
+        }});
+        AstButton longTitleBtn = new AstButton("发超长标题通知（不压 × 钮）");
+        longTitleBtn.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 60; i++) sb.append("长");
+            AstNotification.show(SwingUtilities.getWindowAncestor(longTitleBtn),
+                    AstNotification.NotificationType.WARNING, sb.toString(), "正文正常");
+        }});
+        p.add(section("通知：长消息折行+省略号 / 超长标题截断", row(null, longMsgBtn, longTitleBtn)));
+
+        // ---- AstDialog：大正文滚动 ----
+        AstButton bigBodyBtn = new AstButton("打开大正文弹框（900px 高，可滚）");
+        bigBodyBtn.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            JPanel tall = new JPanel();
+            tall.setLayout(new javax.swing.BoxLayout(tall, javax.swing.BoxLayout.Y_AXIS));
+            for (int i = 1; i <= 20; i++) tall.add(new JLabel("正文行 " + i + "——整块内容可滚动查看，不再被 640px 钳制裁掉"));
+            AstDialog.show(SwingUtilities.getWindowAncestor(bigBodyBtn), "大正文弹框（滚动兜底）", tall, null);
+        }});
+        p.add(section("弹框：大正文滚动兜底", row(null, bigBodyBtn)));
+
+        // ---- AstSelect：长选项省略 + tooltip ----
+        AstSelect longSel = new AstSelect(false, true);
+        longSel.addOption(new AstSelect.Option("这是一个非常非常非常长的选项标签用于验证下拉列表中的省略号与悬停提示行为是否正确生效", "这是一个非常非常非常长的选项标签用于验证下拉列表中的省略号与悬停提示行为是否正确生效"));
+        longSel.addOption(new AstSelect.Option("短选项", "短选项"));
+        longSel.addOption(new AstSelect.Option("另一个也相当长的选项标签用来填满弹层宽度并触发截断逻辑", "另一个也相当长的选项标签用来填满弹层宽度并触发截断逻辑"));
+        p.add(section("选择器：长选项省略号 + 悬停 tooltip", row(null, longSel)));
+
+        // ---- AstBreadcrumb：12 项溢出折叠为 … ----
+        java.util.List<String> crumbItems = new java.util.ArrayList<String>();
+        for (int i = 1; i <= 12; i++) crumbItems.add("层级" + i);
+        AstBreadcrumb crumb = new AstBreadcrumb(crumbItems);
+        crumb.setPreferredSize(new java.awt.Dimension(380, 26));
+        p.add(section("面包屑：溢出首段折叠为 …（380 宽放 12 层级）",
+                row(null, fixed(crumb, 380, 26))));
+
+        // ---- AstSteps：长标签槽宽省略 ----
+        AstSteps steps = new AstSteps(java.util.Arrays.asList(
+                "这是一个很长的第一步标签", "第二步也很长", "第三步同样不短", "完"));
+        p.add(section("步骤条：长标签按槽宽省略（不重叠）", row(null, fixed(steps, 420, 120))));
+
+        // ---- AstMarkdown：窄容器代码块背景 ----
+        org.swelement.ui.AstMarkdown md = new org.swelement.ui.AstMarkdown();
+        md.setMarkdown("## 代码块背景\n\n```java\n// 暗色主题下应有 fillLight 背景带\nSystem.out.println(\"hello\");\nint x = 1;\n```\n\n正文段落紧随其后。");
+        p.add(section("Markdown：代码块背景带（切暗色更明显）", row(null, fixed(md, 300, 220))));
+
+        // ---- AstTable：Date 列 ISO 格式化 ----
+        AstTable dateTable = new AstTable(new AstTableColumn[]{
+                new AstTableColumn("物料", 140),
+                new AstTableColumn("更新日期", 110, AstTable.Align.CENTER)});
+        dateTable.addRow("M-001", new java.util.Date(0));
+        dateTable.addRow("M-002", new java.util.Date(86400000L * 19000));
+        p.add(section("表格：Date 值 ISO 格式化（原英文长串硬裁）", row(null, fixed(dateTable, 300, 120))));
+
+        // ---- AstTag：null 文本安全 ----
+        AstTag nullTag = new AstTag((String) null, AstTag.Type.PRIMARY, false);
+        nullTag.setText(null);   // 修复前 NPE
+        nullTag.setText("null 文本已归一");
+        p.add(section("标签：setText(null) 不再 NPE", row(null, nullTag)));
+
+        // ---- 递归禁用 ----
+        AstCard disCard = new AstCard("整体禁用演示");
+        JPanel disBody = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 4));
+        disBody.setOpaque(false);
+        javax.swing.JButton inner = new javax.swing.JButton("卡内按钮");
+        disBody.add(inner);
+        disCard.setContent(disBody);
+        org.swelement.ui.AstSwitch disSw = new org.swelement.ui.AstSwitch();
+        disSw.addItemListener(new java.awt.event.ItemListener() { public void itemStateChanged(java.awt.event.ItemEvent e) {
+            boolean on = e.getStateChange() == java.awt.event.ItemEvent.SELECTED;
+            disCard.setEnabled(!on);
+            org.swelement.framework.util.EnablePropagation.setDeep(disCard, !on);
+        }});
+        p.add(section("递归禁用：EnablePropagation.setDeep（原子件仍可点）",
+                row(null, disSw, lbl("开=整体禁用"), disCard)));
+
+        // ---- 空态占位 ----
+        org.swelement.ui.AstCarousel emptyCarousel = new org.swelement.ui.AstCarousel(
+                java.util.Arrays.asList(new org.swelement.ui.AstCarousel.SlidePainter() {
+                    public void paint(java.awt.Graphics2D g, int w, int h) { }
+                }));
+        AstButton clearCar = new AstButton("删空幻灯片 → 空态提示");
+        clearCar.addActionListener(new java.awt.event.ActionListener() { public void actionPerformed(java.awt.event.ActionEvent e) {
+            while (emptyCarousel.getSlideCount() > 0) emptyCarousel.removeSlide(0);
+        }});
+        p.add(section("空态占位：Carousel 删空 / Collapse 清空", row(null, emptyCarousel, clearCar)));
+
+        return p;
+    }
     public static void register() {
+        reg(CAT_FEEDBACK, "ContentAudit", "内容展示修复演示", "内容 展示 修复 审计 下载 压力 tabs 通知 截断 省略",
+                new java.util.function.Supplier<JComponent>() { public JComponent get() { return demoContentAudit(); } });
         // ---------- 反馈 ----------
                 // 批四十五：结果页（Element 对齐——流程收口反馈）
         reg(CAT_FEEDBACK, "AstResult", AstMessages.get("demo.component.result"), AstMessages.get("demo.keywords.result"),
