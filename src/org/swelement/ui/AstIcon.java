@@ -1397,7 +1397,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
 
     private static void drawUploadDownload(Graphics2D g2, float s, boolean up) {
         stroke(g2, s);
-        // 箭头（连续折线，尖角由 JOIN_ROUND 圆化）
+        // 箭头（连续折线，尖角由 JOIN_ROUND 圆化）。2026-11-30 审计修复：down 分支 tip=0.62
+        // 与杆终点 0.62 相等 → 零长线段不渲染（箭头无杆、与 UPLOAD 不对称）——杆自 tip 延到
+        // 托盘上方 0.78，与 up 分支镜像等长
         Path2D a = new Path2D.Float();
         float tip = up ? s * 0.12f : s * 0.62f;
         float wing = up ? s * 0.42f : s * 0.32f;
@@ -1405,7 +1407,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         a.lineTo(cx(s), tip);
         a.lineTo(s * 0.72f, wing);
         g2.draw(a);
-        g2.draw(new Line2D.Float(cx(s), tip, cx(s), s * 0.62f));
+        g2.draw(new Line2D.Float(cx(s), tip, cx(s), up ? s * 0.62f : s * 0.78f));
         // 托盘
         g2.draw(new Line2D.Float(s * 0.16f, s * 0.78f, s * 0.34f, s * 0.78f));
         g2.draw(new Line2D.Float(s * 0.66f, s * 0.78f, s * 0.84f, s * 0.78f));
@@ -1885,14 +1887,16 @@ public class AstIcon extends AstDisplayComponent implements Icon {
     /** 压力表：上半圆表盘 + 底弦线 + 45° 指针 + 实心轴心。 */
     private static void drawPressure(Graphics2D g2, float s) {
         stroke(g2, s);
-        g2.draw(new Arc2D.Float(s * 0.12f, s * 0.16f, s * 0.76f, s * 0.76f, 0f, 180f, Arc2D.OPEN));
+        // 2026-11-30 审计修复：原墨迹 y≈0.16..0.58 偏上（48px 时下缘 40% 全空）——整体下移
+        // 0.16 使弧顶/基线/指针在盒内垂直居中（墨迹 y≈0.28..0.74）
+        g2.draw(new Arc2D.Float(s * 0.12f, s * 0.28f, s * 0.76f, s * 0.76f, 0f, 180f, Arc2D.OPEN));
         Path2D p = new Path2D.Float();
-        p.moveTo(s * 0.12f, s * 0.54f);
-        p.lineTo(s * 0.88f, s * 0.54f);
-        p.moveTo(s * 0.50f, s * 0.54f);
-        p.lineTo(s * 0.70f, s * 0.30f);
+        p.moveTo(s * 0.12f, s * 0.66f);
+        p.lineTo(s * 0.88f, s * 0.66f);
+        p.moveTo(s * 0.50f, s * 0.66f);
+        p.lineTo(s * 0.70f, s * 0.42f);
         g2.draw(p);
-        g2.fill(new Ellipse2D.Float(s * 0.46f, s * 0.50f, s * 0.08f, s * 0.08f));
+        g2.fill(new Ellipse2D.Float(s * 0.46f, s * 0.62f, s * 0.08f, s * 0.08f));
     }
 
     /** 流量：三条水平波线（quadTo 圆滑波峰波谷）。 */

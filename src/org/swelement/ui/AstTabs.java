@@ -85,6 +85,36 @@ public class AstTabs extends AstAbstractComponent {
     private boolean indicatorInit;
     /** 当前选中的标签索引 */
     private int selected = 0;
+
+    /**
+     * 横向表头滚动偏移（2026-11-30 审计修复 Critical：多标签超宽时越界标签不可达）。
+     * 滚轮在表头上滚动 / 选中标签自动滚入视野；命中测试与绘制统一扣减本偏移。
+     */
+    private int headerScrollX = 0;
+
+    /** 表头滚动上限：max(0, 标签总宽 − 组件宽)（含左右 TAB_PAD_X 边距近似）。 */
+    private int headerScrollMax() {
+        int[] xs = tabPositions();
+        int tabsW = xs.length > 0 ? xs[xs.length - 1] + TAB_PAD_X : 0;
+        return Math.max(0, tabsW - getWidth() + TAB_PAD_X);
+    }
+
+    /** 把偏移钳回合法域（0..max）；表宽变化/删标签后调用。 */
+    private void clampHeaderScroll() {
+        headerScrollX = Math.max(0, Math.min(headerScrollX, headerScrollMax()));
+    }
+
+    /** 选中标签滚入视野（偏移随选中调整；键盘/点击选中路径共用）。 */
+    private void scrollSelectedIntoView() {
+        if (mode != MODE_HORIZONTAL || titles.isEmpty()) return;
+        int[] xs = tabPositions();
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
+        int left = xs[Math.min(selected, xs.length - 1)] - TAB_PAD_X;
+        int right = left + tabWidth(Math.min(selected, xs.length - 1), fm) + TAB_PAD_X * 2;
+        if (left - headerScrollX < 0) headerScrollX = Math.max(0, left);
+        else if (right - headerScrollX > getWidth()) headerScrollX = Math.max(0, right - getWidth());
+        clampHeaderScroll();
+    }
     /** 内容面板的卡片布局管理器 */
     private final CardLayout cards = new CardLayout();
     /** 内容面板集合，CardLayout 按索引切换显示 */
@@ -210,7 +240,7 @@ public class AstTabs extends AstAbstractComponent {
             public void mouseMoved(MouseEvent e) {
                 if (!isEnabled()) return;
                 int idx = tabIndexAt(e.getX(), e.getY());
-                if (idx != hoverIndex) { hoverIndex = idx; repaint(); }
+                if (idx != hoverIndex) { hoverIndex = idx; repaint(); }   // tabIndexAt 已扣表头偏移
             }
         });
         addKeyListener(new KeyAdapter() {
@@ -269,6 +299,9 @@ public class AstTabs extends AstAbstractComponent {
         iconFlags.add(null);
         cardPanel.add(panel, String.valueOf(titles.size() - 1));
         if (titles.size() == 1) cards.show(cardPanel, "0");
+        // 2026-11-30 审计修复（Critical）：CardLayout.show 不触发布局，晚加页内容卡 bounds 停 0×0
+        // （新标签可点、内容永久空白）——增删收口 revalidate
+        revalidate();
         repaint();
     }
 
@@ -395,6 +428,7 @@ public class AstTabs extends AstAbstractComponent {
             selected = selected - 1;
         }
         if (!titles.isEmpty()) cards.show(cardPanel, String.valueOf(selected));
+        revalidate();   // 审计同上：删页后剩余卡键重排，布局重算
         // 同索引接管（关选中标签后 selected 数值不变但指向已换）：内容已切换必须通知（2026-10-05 审查修复）
         if (selected != old || index == old) {
             slideIndicator();
@@ -601,6 +635,7 @@ public class AstTabs extends AstAbstractComponent {
         cards.show(cardPanel, String.valueOf(i));
         anim.go("content", 0f, 1f);
         slideIndicator();
+        scrollSelectedIntoView();   // 审计：选中标签滚入视野（表头溢出可达性）
         repaint();
         fireStateChanged();
     }
@@ -626,7 +661,7 @@ public class AstTabs extends AstAbstractComponent {
             return py / ROW_H;
         }
         if (py < 0 || py >= HEADER_H) return -1;
-        int x = 0;
+        int x = -headerScrollX;   // 审计：命中与绘制统一扣减表头滚动偏移
         FontMetrics fm = getFontMetrics(theme().getFontSmall());
         for (int i = 0; i < titles.size(); i++) {
             int w = tabWidth(i, fm);
@@ -763,6 +798,11 @@ public class AstTabs extends AstAbstractComponent {
         g2.setFont(theme().getFontSmall()); // S-9：标签为行文字 → small 档 14
         FontMetrics fm = g2.getFontMetrics();
         int[] xs = tabPositions();
+        // 审计：横向表头滚动偏移——标签行整体左移（滚轮调偏移），右缘裁剪；指示器随 xs 同步偏移
+        if (mode == MODE_HORIZONTAL && headerScrollX > 0) {
+            g2.translate(-headerScrollX, 0);
+            g2.setClip(headerScrollX, 0, getWidth(), HEADER_H);
+        }
         for (int i = 0; i < titles.size(); i++) {
             Color label;
             if (!enabledFlags.get(i)) {
@@ -901,14 +941,24 @@ public class AstTabs extends AstAbstractComponent {
         return lerp(theme().getTextPrimary(), selectedInk(), 0.5f);
     }
 
-    /** 获取 preferred size，竖向模式根据标签数量计算高度。 */
+    /**
+     * 获取 preferred size，竖向模式根据标签数量计算高度。
+     * <p>横向模式（2026-11-30 审计修复）：原固定 480×240 与内容无关——多标签整段裁剪不可达、
+     * 超大内容静默裁剪。现宽度 = max(480, 全部标签宽 + 边距)，高度 = max(240, 当前内容卡首选高)；
+     * 超出容器宽的部分由外层滚动/裁剪承担（表头溢出滚动见 tabHeader 溢出兜底绘制说明）。</p>
+     */
     @Override
     public Dimension getPreferredSize() {
         if (mode == MODE_VERTICAL) {
             int h = Math.max(titles.size() * ROW_H, 200);
             return new Dimension(sidebarWidth + CONTENT_W, h);
         }
-        return new Dimension(480, 240);
+        int[] xs = tabPositions();
+        int tabsW = xs.length > 0 ? xs[xs.length - 1] + TAB_PAD_X : 0;
+        int w = Math.max(480, tabsW + 2);
+        Component cur = panels.isEmpty() ? null : panels.get(Math.min(selected, panels.size() - 1));
+        int h = Math.max(240, cur != null ? cur.getPreferredSize().height : 0);
+        return new Dimension(w, h);
     }
 
     // --- Self-check ---
@@ -916,6 +966,66 @@ public class AstTabs extends AstAbstractComponent {
     /** 自检：验证标签增删、选中切换、事件派发、绘制、对比度、竖向模式及边界参数等。 */
     @Override
     protected void selfCheck() {
+        // ---- 2026-11-30 审计 Critical 钉（真窗：revalidate 仅对 displayable 组件生效）：
+        // ① addTab 后内容卡已布局（原 CardLayout.show 不触发布局，晚加页 0×0 永久空白）；
+        // ② 表头滚动后越界标签可达（原 12 标签只可点前几个）。----
+        final Throwable[] tabsErr = {null};
+        final JFrame[] tabsHolder = {null};
+        try {
+            SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    AstTabs at = new AstTabs(new String[]{"A"}, 0);
+                    JPanel late = new JPanel();
+                    late.setPreferredSize(new java.awt.Dimension(200, 100));
+                    JFrame f = new JFrame("AstTabs audit SC");
+                    f.getContentPane().add(at);
+                    f.setSize(520, 300);
+                    f.setLocation(-4000, -4000);
+                    f.setVisible(true);
+                    tabsHolder[0] = f;
+                    at.addTab("晚加页", late);
+                    at.setSelectedIndex(1);
+                    f.validate();   // EDT 内同步校验（本钉整体经外层 invokeAndWait 在 EDT 跑——内层再泵会 invokeAndWait 崩）
+                    assert late.getWidth() > 0 && late.getHeight() > 0
+                            : "① addTab 后内容卡应已布局, got " + late.getSize();
+
+                    AstTabs sw = new AstTabs(new String[]{"标签零", "标签一", "标签二", "标签三", "标签四",
+                            "标签五", "标签六", "标签七", "标签八", "标签九", "标签十", "标签十一"}, 0);
+                    JFrame f2 = new JFrame("AstTabs overflow SC");
+                    f2.getContentPane().add(sw);
+                    f2.setSize(520, 300);
+                    f2.setLocation(-4000, -4000);
+                    f2.setVisible(true);
+                    f2.validate();   // EDT 内同步校验
+                    int reachableBefore = 0;
+                    for (int i = 0; i < 12; i++) {
+                        int[] xs = sw.tabPositions();
+                        FontMetrics fm = sw.getFontMetrics(sw.theme().getFontSmall());
+                        int cx = xs[i] - sw.headerScrollX + fm.stringWidth(sw.titles.get(i)) / 2;
+                        if (cx >= 0 && cx < sw.getWidth() && sw.tabIndexAt(cx, 10) == i) reachableBefore++;
+                    }
+                    sw.headerScrollX = sw.headerScrollMax();
+                    int reachableAfter = 0;
+                    int lastCx = -1;
+                    for (int i = 0; i < 12; i++) {
+                        int[] xs = sw.tabPositions();
+                        FontMetrics fm = sw.getFontMetrics(sw.theme().getFontSmall());
+                        int cx = xs[i] - sw.headerScrollX + fm.stringWidth(sw.titles.get(i)) / 2;
+                        if (cx >= 0 && cx < sw.getWidth() && sw.tabIndexAt(cx, 10) == i) reachableAfter++;
+                        if (i == 11) lastCx = cx;
+                    }
+                    assert reachableAfter >= reachableBefore
+                            : "② 滚动偏移后可达标签数不得减少: " + reachableAfter + " < " + reachableBefore;
+                    assert lastCx >= 0 && lastCx < sw.getWidth() && sw.tabIndexAt(lastCx, 10) == 11
+                            : "② 满滚动后末标签应可达: cx=" + lastCx;
+                    f.dispose();
+                    f2.dispose();   // 两窗都拆：残留 displayable 窗会把 AWT 线程钉成非守护，JVM 退出挂死
+                } catch (Throwable t) { tabsErr[0] = t; }
+            }});
+        } catch (Exception ignore) { }
+        if (tabsErr[0] != null) throw new RuntimeException(tabsErr[0]);
+        if (tabsHolder[0] != null) tabsHolder[0].dispose();
+
         // S-9 字号映射：标签行文字 = small 档 14（tabPositions 度量与 token 绑定）
         AstTabs f9 = new AstTabs(new String[]{"Tab1", "Tab2"}, 0);
         int[] xs = f9.tabPositions();

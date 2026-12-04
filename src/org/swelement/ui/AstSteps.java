@@ -825,7 +825,15 @@ public class AstSteps extends AstAbstractComponent {
         int labelTop = labelTopY();
         for (int i = 0; i < n; i++) {
             int cx = hNodeCenterX(i, w);
-            paintNodeAndLabel(g2, i, cx, centerY, cx, labelTop, true);
+            // 2026-11-30 审计修复（Important：长标签居中绘制越出槽位与相邻标签重叠）——
+            // 槽宽 = 组件宽/步数，标签/描述按槽宽 ellipsize（含边距钳制）
+            int slotW = Math.max(NODE_D, (getWidth() - 2 * hLabelEdgePad()) / Math.max(1, steps.size()));
+            String lbl = steps.get(i);
+            String lblDraw = ellipsizeFm(getFontMetrics(theme().getFontBase()), lbl, slotW - 8);
+            String descDraw = hasDescription() && descriptions.get(i) != null
+                    ? ellipsizeFm(getFontMetrics(theme().getFontSmall()), descriptions.get(i), slotW - 8)
+                    : null;
+            paintNodeAndLabel(g2, i, cx, centerY, cx, labelTop, true, lblDraw, descDraw);
             // 连接线（到下一节点）
             if (i < n - 1) {
                 int x1 = cx + NODE_D / 2 + NODE_GAP;
@@ -874,7 +882,24 @@ public class AstSteps extends AstAbstractComponent {
      * @param ly         标签起始 Y 坐标
      * @param labelCenter 标签是否居中（横向布局时为 true）
      */
+    /** FontMetrics 省略号截断（审计修复辅助；AstAlert.truncate 同式）。 */
+    private static String ellipsizeFm(FontMetrics fm, String text, int maxW) {
+        if (text == null) return null;
+        if (fm.stringWidth(text) <= maxW) return text;
+        String ell = "…";
+        int ellW = fm.stringWidth(ell);
+        String t = text;
+        while (t.length() > 0 && fm.stringWidth(t) + ellW > maxW) t = t.substring(0, t.length() - 1);
+        return t + ell;
+    }
+
     private void paintNodeAndLabel(Graphics2D g2, int i, int cx, int cy, int lx, int ly, boolean labelCenter) {
+        paintNodeAndLabel(g2, i, cx, cy, lx, ly, labelCenter, null, null);
+    }
+
+    /** 带槽宽截断文本的绘制（2026-11-30 审计：横向长标签重叠修复；null = 用原 label/description）。 */
+    private void paintNodeAndLabel(Graphics2D g2, int i, int cx, int cy, int lx, int ly, boolean labelCenter,
+            String labelOverride, String descOverride) {
         Status st = resolveStatus(i);
         boolean waiting = st == Status.WAIT;
         if (simple) {
@@ -885,7 +910,7 @@ public class AstSteps extends AstAbstractComponent {
         // 标签
         g2.setFont(theme().getFontBase().deriveFont(waiting ? Font.PLAIN : Font.BOLD));
         FontMetrics fmL = g2.getFontMetrics();
-        String label = steps.get(i);
+        String label = labelOverride != null ? labelOverride : steps.get(i);
         // 评审批 D：PROCESS/完成态标签 = primary 派生 BOLD（EP process 标签 primary 加粗）
         Color labelCol = waiting ? theme().getTextRegular() : processLabelInk();
         // 标签贴宿主面板底（fillBlank；light #FFFFFF 与旧白一致）
@@ -903,7 +928,7 @@ public class AstSteps extends AstAbstractComponent {
         // 描述槽位（W14-T2）：标签下方 fontSmall 一行，null 不画；横向以节点为中心
         // 居中（descTopY 同首选高公式），纵向跟随标签左对齐（标签文字底 + GAP）。
         // 简洁风格同画——与标签口径一致。
-        String desc = descriptions.get(i);
+        String desc = descOverride != null ? descOverride : descriptions.get(i);
         if (desc != null) {
             g2.setFont(theme().getFontSmall());
             FontMetrics fmD = g2.getFontMetrics();

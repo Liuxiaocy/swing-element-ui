@@ -3655,7 +3655,7 @@ class AstTableCore extends JComponent {
                 setToolTipText(null);
                 return this;
             }
-            String text = value == null ? "" : String.valueOf(value);
+            String text = displayText(value);   // 审计修复（#15）：日期值格式化，杜绝英文 toString 长串
             super.getTableCellRendererComponent(t, text, isSelected, hasFocus, row, column);
             configureDataCell(ct, row, mc);
             // 树模式列 0（spec §3.1）：缩进 + chevron 位 + 文本右移；省略号可用宽同步收缩
@@ -4035,6 +4035,21 @@ class AstTableCore extends JComponent {
      * 展开详情行跳过、被拖行淡染 + 插入线像素、光标复位；对比度随四主题矩阵）、
      * 四主题对比度矩阵 + 深色主题离屏绘制。
      */
+    /**
+     * 单元格值展示文本（2026-11-30 审计 #15）：java.util.Date / java.time.temporal.Temporal
+     * 按 ISO 日期（或日期时间）格式化——原 String.valueOf 对 Date 渲染英文长串
+     * （"Thu Jan 01 08:00:00 CST 1970"，窄列硬裁）；其余类型维持 String.valueOf。
+     */
+    private static String displayText(Object value) {
+        if (value == null) return "";
+        if (value instanceof java.util.Date) {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd").format((java.util.Date) value);
+        }
+        if (value instanceof java.time.LocalDate) return value.toString();
+        if (value instanceof java.time.LocalDateTime) return value.toString().replace('T', ' ');
+        return String.valueOf(value);
+    }
+
     static void selfCheck() {
         final Throwable[] err = {null};
         try {

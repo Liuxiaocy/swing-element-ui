@@ -1154,7 +1154,11 @@ public class AstMenu extends AstInteractiveComponent {
                     ig.dispose();
                     textX += isz + theme().getSpaceSm();
                 }
-                g2.drawString(en.label, textX, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                // 2026-11-30 审计修复（中高：竖向 200px 侧栏长标签贴缘中字截断）——按可用宽 ellipsize + 行级 tooltip
+                int labelAvail = Math.max(40, getWidth() - textX - (en.isSub() ? 24 : theme().getSpaceMd()));
+                String labelDraw = AstSelect.ellipsize(fm, en.label, labelAvail);
+                setToolTipText(en.label.equals(labelDraw) ? null : en.label);
+                g2.drawString(labelDraw, textX, y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
                 if (en.isSub()) paintCaret(g2, y, anim.getProgress(expandKeys[i]),
                         i == active || isExpanded(i));
                 y += ROW_H;

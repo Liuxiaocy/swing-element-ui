@@ -170,6 +170,7 @@ public class AstStatistic extends AstDisplayComponent {
      */
     public void setLabel(String label) {
         this.label = label;
+        revalidate();   // 审计：首选宽随标签变化，布局重算（原只 repaint）
         repaint();
     }
 
@@ -197,6 +198,7 @@ public class AstStatistic extends AstDisplayComponent {
      */
     public void setFormat(java.text.Format f) {
         format = f == null ? NumberFormat.getNumberInstance(Locale.CHINA) : f;
+        revalidate();   // 审计：格式化文本宽随 format 变化
         repaint();
     }
 
@@ -208,6 +210,7 @@ public class AstStatistic extends AstDisplayComponent {
     /** >0 ▲ success、<0 ▼ danger、0 无角标。 */
     public void setDelta(double percent) {
         delta = percent;
+        revalidate();   // 审计：趋势角标宽随文本变化
         repaint();
     }
 

@@ -286,6 +286,42 @@ public class AstBreadcrumb extends AstAbstractComponent {
     /**
      * 绘制面包屑：依次绘制各路径项文字、hover 下划线和分隔符。
      */
+    /**
+     * 溢出可见起点（2026-11-30 审计修复）：总宽 ≤ 组件宽返回 0；溢出时从末项向前累计，
+     * 尽量多留近端项，被跳过的最前段折叠为一个 "…"（Element 同款语义）。首项保留优先——
+     * 只有首项本身也放不下时才返回 1（直接从第二项画起）。
+     */
+    private int visibleFrom(FontMetrics fm) {
+        int width = Math.max(60, getWidth());
+        // 全量宽（与 paint/itemIndexAt 同式度量）
+        int total = 0;
+        for (int i = 0; i < items.size(); i++) {
+            boolean isLast = i == items.size() - 1;
+            FontMetrics m = isLast ? getFontMetrics(lastSegmentFont()) : fm;
+            String clipped = clip(m, items.get(i), 200);
+            total += m.stringWidth(clipped) + 2 * ITEM_PAD
+                    + (i < iconFlags.size() && iconFlags.get(i) != null ? itemIconSize() + theme().getSpaceXs() : 0);
+            if (i < items.size() - 1) total += m.stringWidth(separator) + 2 * SEP_PAD;
+        }
+        if (total <= width) return 0;
+        int ellW = fm.stringWidth("…") + 2 * ITEM_PAD + fm.stringWidth(separator) + 2 * SEP_PAD;
+        int budget = width - ellW;
+        // 从末项向前累计到放不下为止
+        int acc = 0;
+        int from = items.size();   // 全部放不下 → 从 1 起（首项也折叠）
+        for (int i = items.size() - 1; i >= 1; i--) {
+            boolean isLast = i == items.size() - 1;
+            FontMetrics m = isLast ? getFontMetrics(lastSegmentFont()) : fm;
+            String clipped = clip(m, items.get(i), 200);
+            acc += m.stringWidth(clipped) + 2 * ITEM_PAD
+                    + (i < iconFlags.size() && iconFlags.get(i) != null ? itemIconSize() + theme().getSpaceXs() : 0);
+            if (i < items.size() - 1) acc += m.stringWidth(separator) + 2 * SEP_PAD;
+            if (acc > budget) { from = i + 1; break; }
+            from = i;
+        }
+        return Math.min(items.size(), Math.max(1, from));
+    }
+
     @Override protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float hoverAlpha = anim.getProgress("hover");
@@ -293,7 +329,13 @@ public class AstBreadcrumb extends AstAbstractComponent {
         FontMetrics fm = g2.getFontMetrics();
         int x = 0;
         int y = (ROW_H - fm.getHeight()) / 2 + fm.getAscent();
-        for (int i = 0; i < items.size(); i++) {
+        int from = visibleFrom(fm);
+        if (from > 0) {   // 溢出折叠：跳过的前段以 "…" 呈现（提示有更多层级）
+            g2.setColor(theme().getTextPlaceholder());
+            g2.drawString("…", ITEM_PAD, y);
+            x = ITEM_PAD * 2 + fm.stringWidth("…") + fm.stringWidth(separator) + 2 * SEP_PAD;
+        }
+        for (int i = from; i < items.size(); i++) {
             boolean isLast = (i == items.size() - 1);
             boolean isHovered = (i == hoverIndex && !isLast && hoverAlpha > 0.01f);
             Color textColor;
@@ -368,7 +410,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
         FontMetrics fm = g2.getFontMetrics();
         int x = 0;
         int idx = -1;
-        for (int i = 0; i < items.size(); i++) {
+        int from = visibleFrom(fm);
+        if (from > 0) {
+            x = ITEM_PAD * 2 + fm.stringWidth("…") + fm.stringWidth(separator) + 2 * SEP_PAD;
+            if (p.x < x) return -1;   // "…" 区
+        }
+        for (int i = from; i < items.size(); i++) {
             boolean isLast = (i == items.size() - 1);
             FontMetrics m = isLast ? g2.getFontMetrics(lastSegmentFont()) : fm; // S-4：末段 BOLD 度量
             String clipped = clip(m, items.get(i), 200);

@@ -150,7 +150,8 @@ public class AstTag extends AstDisplayComponent {
     public AstTag(String text, int type, boolean closable) {
         if (type < 0 || type >= 5) // 批 C 范围校验：5 = Type.values().length，防 LIGHT_BG[type] 等 AIOOBE
             throw new IllegalArgumentException("type must be 0-4: " + type);
-        this.text = text;
+        this.text = text == null ? "" : text;   // 2026-11-30 审计：null 文本曾致 getPreferredSize/paint NPE（AstCheckbox 同款归一）
+
         this.type = type;
         this.closable = closable;
         setLayout(null); // AstCloseButton 绝对定位，doLayout 摆放
@@ -322,7 +323,7 @@ public class AstTag extends AstDisplayComponent {
      * @param t 新文本
      */
     public void setText(String t) {
-        text = t;
+        text = t == null ? "" : t;   // 审计：null 归一空串（防度量/绘制 NPE）
         revalidate();
         repaint();
     }
@@ -479,6 +480,19 @@ public class AstTag extends AstDisplayComponent {
     /** 自检：验证对比度、预禁用状态同步、preferredSize 尊重、尺寸三档、关闭按钮位置、点击关闭回调等。 */
     @Override
     protected void selfCheck() {
+        // ---- null 文本归一（2026-11-30 审计：曾致 getPreferredSize/paint NPE）----
+        {
+            AstTag nt = new AstTag((String) null, AstTag.Type.PRIMARY, false);
+            assert "".equals(nt.getText()) : "null 文本应归一空串, got " + nt.getText();
+            nt.getPreferredSize();   // 不抛即过（修复前 FontDesignMetrics.stringWidth NPE）
+            java.awt.image.BufferedImage nimg = new java.awt.image.BufferedImage(
+                    60, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D ng = nimg.createGraphics();
+            try { nt.paint(ng); } finally { ng.dispose(); }   // 不抛即过（修复前 drawString NPE）
+            nt.setText(null);
+            assert "".equals(nt.getText()) : "setText(null) 应归一空串";
+        }
+
         // M3-12 枚举⇄int 常量逐值一致（int 保持字面量供 switch-case，漂移在此拦截）
         assert Type.values().length == 5 && Type.PRIMARY.ordinal() == PRIMARY
                 && Type.SUCCESS.ordinal() == SUCCESS && Type.WARNING.ordinal() == WARNING

@@ -2168,6 +2168,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     : (isSel ? selectedInk() : theme().getTextRegular()));
             FontMetrics fm = g2.getFontMetrics();
             String text = option.label + (multiple && isSel ? "  \u221a" : "");
+            // 2026-11-30 审计修复（高：长选项硬裁无省略无 tooltip）——按行宽 ellipsize + 行级 tooltip
+            int availW = getWidth() - theme().getSpaceMd() * 2;
+            if (fm.stringWidth(text) > availW) text = AstSelect.ellipsize(fm, text, availW);
+            setToolTipText(option.label);
             g2.drawString(text, theme().getSpaceMd(), (getHeight() - fm.getHeight()) / 2f + fm.getAscent()); // S1：选项行左缘 12→16（md token）
             g2.dispose();
         }

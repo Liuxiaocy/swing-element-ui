@@ -56,6 +56,7 @@ public class AstEllipsis extends AstAbstractComponent {
         if (t == null) throw new IllegalArgumentException("text must not be null");
         this.text = t;
         setToolTipText(t);
+        revalidate();   // 2026-11-30 审计：首选宽随文字长度变化，布局须重算（原只 repaint 遗留陈旧尺寸）
         repaint();
     }
 
@@ -76,6 +77,7 @@ public class AstEllipsis extends AstAbstractComponent {
     @Override public void setFont(Font f) {
         userFont = f;
         super.setFont(f == null ? theme().getFontBase() : f);   // swing 字体与有效基准对齐
+        revalidate();   // 审计：字体变化 → 度量变化 → 首选尺寸重算
         repaint();
     }
 

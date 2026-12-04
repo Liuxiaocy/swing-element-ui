@@ -685,13 +685,52 @@ public class AstNotification {
             int w = 330; // 评审批 D：340→330（EP 惯例 330）
             int h = PAD + 22; // padding + title line
             if (message != null && !message.isEmpty()) {
-                // 评审批 D：高度封顶 3 行——绘制只画前 3 行（见 paintComponent），估算行数须同步封顶，
-                // 否则长文本时卡片比内容高出一截空白
-                int lines = Math.min(3, (message.length() + 27) / 28);
-                h += 8 + lines * 18;
+                // 2026-11-30 审计修复（Critical：原按「每字符 14px」估宽，120 字消息只绘出 57 字
+                // 且无省略号——内容静默丢失）：行数与绘制同源（wrapMessageLines，FontMetrics 逐字
+                // 折行 + 末行省略号），封顶仍 3 行
+                h += 8 + wrappedMessageLines().length * 18;
             }
             h += PAD;
             return new Dimension(w, h);
+        }
+
+        /** 消息折行（FontMetrics 逐字折行 + 封顶 3 行 + 末行省略号）——pref 与绘制共用同一结果。 */
+        private String[] wrappedMessageLines() {
+            FontMetrics mfm = getFontMetrics(theme().getFontSmall());
+            int avail = Math.max(40, 330 - (PAD + ICON_SIZE + ICON_GAP) - 12);   // 与 paintComponent 同宽口径（tx 起点至右留 12）
+            return wrapLines(mfm, message == null ? "" : message, avail, 3);
+        }
+
+        /** FontMetrics 逐字折行，超 maxLines 时末行省略号截断（AstAlert.wrapLines 同式）。 */
+        private static String[] wrapLines(FontMetrics fm, String text, int maxW, int maxLines) {
+            if (text == null || text.isEmpty()) return new String[]{""};
+            java.util.List<String> raw = new java.util.ArrayList<String>();
+            StringBuilder cur = new StringBuilder();
+            for (int i = 0; i < text.length(); i++) {
+                char ch = text.charAt(i);
+                if (ch == '\n') { raw.add(cur.toString()); cur.setLength(0); continue; }
+                String t = cur.toString() + ch;
+                if (fm.stringWidth(t) > maxW && cur.length() > 0) { raw.add(cur.toString()); cur = new StringBuilder(String.valueOf(ch)); }
+                else cur.append(ch);
+            }
+            if (cur.length() > 0) raw.add(cur.toString());
+            if (raw.size() <= maxLines) return raw.toArray(new String[0]);
+            String[] out = new String[maxLines];
+            for (int i = 0; i < maxLines - 1; i++) out[i] = raw.get(i);
+            StringBuilder sb = new StringBuilder(raw.get(maxLines - 1));
+            for (int i = maxLines; i < raw.size(); i++) sb.append(raw.get(i));
+            out[maxLines - 1] = truncate(fm, sb.toString(), maxW);
+            return out;
+        }
+
+        /** 省略号截断（AstAlert.truncate 同式）。 */
+        private static String truncate(FontMetrics fm, String s, int maxW) {
+            if (s == null) return "";
+            if (fm.stringWidth(s) <= maxW) return s;
+            String ell = "…";
+            int ellW = fm.stringWidth(ell);
+            while (s.length() > 0 && fm.stringWidth(s) + ellW > maxW) s = s.substring(0, s.length() - 1);
+            return s + ell;
         }
         @Override public Dimension getMinimumSize() { return new Dimension(280, 64); }
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
@@ -749,7 +788,9 @@ public class AstNotification {
             assertContrast(theme().getTextPrimary(), overlaySurface, "AstNotification title");
             g2.setColor(new Color(theme().getTextPrimary().getRed(), theme().getTextPrimary().getGreen(), theme().getTextPrimary().getBlue(), a));
             g2.setFont(tf);
-            g2.drawString(title != null ? title : "", tx, ty);
+            // 2026-11-30 审计（D-16）：超长标题原样 drawString 画穿右缘压到 × 钮——按可用宽截断加省略号
+            int titleAvail = getWidth() - tx - 12 - 24;   // 右留 12 + 关闭钮带 24
+            g2.drawString(truncate(tfm, title != null ? title : "", Math.max(40, titleAvail)), tx, ty);
 
             // 描述
             if (message != null && !message.isEmpty()) {
@@ -759,13 +800,9 @@ public class AstNotification {
                 g2.setFont(mf);
                 FontMetrics mfm = g2.getFontMetrics(mf);
                 int my = ty + 8 + mfm.getAscent();
-                int avail = getWidth() - tx - 12;
-                int per = Math.max(8, avail / 14);
-                int i = 0, line = 0;
-                while (i < message.length() && line < 3) {
-                    int end = Math.min(message.length(), i + per);
-                    g2.drawString(message.substring(i, end), tx, my + line * 18);
-                    i = end; line++;
+                String[] lines = wrappedMessageLines();   // 与 pref 同源（FontMetrics 折行 + 末行省略号）
+                for (int line = 0; line < lines.length; line++) {
+                    g2.drawString(lines[line], tx, my + line * 18);
                 }
             }
 
@@ -796,6 +833,41 @@ public class AstNotification {
 
     // ---------------- self-check ----------------
     static void selfCheck() {
+        // ---- 长消息折行/省略（2026-11-30 审计 Critical：原按每字符 14px 估宽，120 字消息
+        // 只绘出 57 字且无省略号——内容静默丢失）契约：120 字消息折行结果 ≤3 行、末行以省略号
+        // 收尾（全部非空行前缀可拼接覆盖原文前缀）；标题超长截断到卡宽内。----
+        {
+            NotificationCard mc = new NotificationCard(
+                    NotificationType.INFO, Position.TOP_RIGHT, "标题",
+                    "这是一条很长很长的通知消息用于验证折行与省略号截断逻辑修复后的行为是否正确"
+                            + "包括中文字符逐字折行不丢字以及末行省略号标记内容被截断共一百二十个字符左右");
+            mc.setSize(330, mc.getPreferredSize().height);
+            mc.doLayout();
+            String[] lines = mc.wrappedMessageLines();
+            assert lines.length <= 3 : "折行应 ≤3 行, got " + lines.length;
+            StringBuilder joined = new StringBuilder();
+            for (String l : lines) joined.append(l.replace("…", ""));
+            assert joined.length() >= 40 : "折行应保留大部分内容（修复前 57/120）, got " + joined.length();
+            assert lines[lines.length - 1].contains("…") : "超长消息末行应以省略号收尾: " + lines[lines.length - 1];
+            // 标题截断：200 字标题离屏绘制，墨迹不得越过卡右缘
+            NotificationCard tc = new NotificationCard(
+                    NotificationType.INFO, Position.TOP_RIGHT,
+                    new String(new char[200]).replace(" ", "超"), null);
+            tc.setSize(330, 80);
+            tc.doLayout();
+            java.awt.image.BufferedImage timg = new java.awt.image.BufferedImage(
+                    330, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D tg = timg.createGraphics();
+            try { tc.paint(tg); } finally { tg.dispose(); }
+            int maxX = -1;
+            for (int y = 0; y < 80; y++) {
+                for (int x = 320; x < 330; x++) {
+                    if (((timg.getRGB(x, y) >>> 24) & 0xFF) > 60) { maxX = Math.max(maxX, x); break; }
+                }
+            }
+            assert maxX < 0 : "D-16 超长标题墨迹不得越过 x=320（× 钮区）, got " + maxX;
+        }
+
         ThemeManager.ensureDefaultTheme();
         boolean threw = false;
         try { AstNotification.show(null, NotificationType.INFO, "t", "m"); } catch (IllegalArgumentException iae) { threw = true; }

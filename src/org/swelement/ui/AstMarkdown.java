@@ -72,6 +72,9 @@ public class AstMarkdown extends AstDisplayComponent {
     private final List<int[]> quoteRanges = new ArrayList<int[]>();
     /** 分隔线段落的文档偏移区间 [start,end)（水平线绘制用；重渲时重建）。 */
     private final List<int[]> hrRanges = new ArrayList<int[]>();
+    /** 代码块背景带区间（2026-11-30 审计修复：ParagraphView 不绘段背景——fillLight 段属性
+     *  从未被画，暗色主题下代码块与正文无区分；改自绘带，几何同 quote/hr 管线）。 */
+    private final List<int[]> codeRanges = new ArrayList<int[]>();
 
     /** 内嵌只读文本面板（组合原生件，AstInput 同构先例）。 */
     private final JTextPane pane;
@@ -116,6 +119,12 @@ public class AstMarkdown extends AstDisplayComponent {
             }
         });
         add(pane, BorderLayout.CENTER);
+        // D8：宽度变化 → pref 高随折行重算（revalidate 触发外层重布局，消除底部裁切）
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                revalidate();
+            }
+        });
         LIVE_THEME_LISTENERS.incrementAndGet();
         rerender();
     }
@@ -630,8 +639,18 @@ public class AstMarkdown extends AstDisplayComponent {
     private void rebuildDecorRanges() {
         quoteRanges.clear();
         hrRanges.clear();
+        codeRanges.clear();
         List<Block> bs = parsed.blocks();
         for (int i = 0; i < blockDecor.size() && i < bs.size(); i++) {
+            if (bs.get(i).kind == BlockKind.CODE) {
+                // 代码块背景带：块起始偏移 → 下一块起始前（末块到文档尾）
+                int startOff = (Integer) blockOffsets.get(i);
+                int endOff = i + 1 < blockOffsets.size() && blockOffsets.get(i + 1) != null
+                        ? (Integer) blockOffsets.get(i + 1) - 1
+                        : pane.getDocument().getLength();
+                if (endOff > startOff) codeRanges.add(new int[]{startOff, endOff});
+                continue;
+            }
             for (int[] r : blockDecor.get(i)) {
                 if (bs.get(i).kind == BlockKind.QUOTE) quoteRanges.add(r);
                 else hrRanges.add(r);
@@ -1069,6 +1088,19 @@ public class AstMarkdown extends AstDisplayComponent {
     public Dimension getPreferredSize() {
         Dimension d = super.getPreferredSize();
         if (d.width > PREF_MAX_W) d.width = PREF_MAX_W;
+        // 2026-11-30 审计修复（D8）：原 pref 高为无限宽布局值——容器定宽折行后底部整段被裁
+        //（实测 300 宽时 ~85% 内容在 pref 高之外）。定宽后按当前宽重算折行高（标准
+        // View.setSize + PreferredSpan 手法；未定宽时保持 super 值）。
+        if (getWidth() > 0) {
+            try {
+                javax.swing.text.View v = pane.getUI().getRootView(pane);
+                Insets pi = pane.getInsets();
+                v.setSize(getWidth() - pi.left - pi.right, Integer.MAX_VALUE);
+                int h = (int) Math.ceil(v.getPreferredSpan(javax.swing.text.View.Y_AXIS))
+                        + pi.top + pi.bottom;
+                if (h > 0 && Math.abs(h - d.height) > 1) d.height = h;
+            } catch (Exception ignored) { }
+        }
         return d;
     }
 
@@ -1094,6 +1126,20 @@ public class AstMarkdown extends AstDisplayComponent {
      * @param g2 绘制上下文（组件坐标系）
      */
     private void paintBlockDecorations(Graphics2D g2) {
+        // 代码块背景带（2026-11-30 审计修复）：横贯文本区宽、覆盖块内全部行
+        if (!codeRanges.isEmpty()) {
+            Insets bi = pane.getInsets();
+            int baseX = pane.getX() + bi.left;
+            int right = getWidth() - (pane.getX() + bi.right);
+            g2.setColor(theme().getFillLight());
+            for (int[] r : codeRanges) {
+                Rectangle top = modelRect(r[0]);
+                Rectangle bot = modelRect(Math.max(r[0], r[1] - 1));
+                if (top == null || bot == null) continue;
+                g2.fillRect(baseX, top.y, Math.max(0, right - baseX),
+                        bot.y + bot.height - top.y);
+            }
+        }
         if (quoteRanges.isEmpty() && hrRanges.isEmpty()) return;
         Insets bi = pane.getInsets();
         int baseX = pane.getX() + bi.left;

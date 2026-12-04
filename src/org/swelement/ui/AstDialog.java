@@ -542,11 +542,19 @@ public class AstDialog {
             add(titleBar, BorderLayout.NORTH);
 
             // Body: CENTER, padding 24 top/bottom, 24 left/right
+            // 2026-11-30 审计修复（Critical）：大正文原被 720×640 卡片钳制静默裁掉底部/右侧
+            //（无滚动无指示）——包 JScrollPane 兜底（AstDrawer 同款做法）；小正文无滚动条不显
+            final JScrollPane bodyScroll = new JScrollPane(this.body,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+            bodyScroll.setBorder(null);
+            bodyScroll.setOpaque(false);
+            bodyScroll.getViewport().setOpaque(false);
+            bodyScroll.getVerticalScrollBar().setUnitIncrement(16);
             final JPanel bodyWrap = new JPanel(new BorderLayout());
             int pad = theme().getSpaceGroup(); // 语义 group → lg=24，与 AstDrawer 同源
             bodyWrap.setBorder(new EmptyBorder(pad, pad, pad, pad));
             bodyWrap.setOpaque(false);
-            bodyWrap.add(this.body, BorderLayout.CENTER);
+            bodyWrap.add(bodyScroll, BorderLayout.CENTER);
             add(bodyWrap, BorderLayout.CENTER);
 
             // Footer: SOUTH, height 64, right-aligned buttons, separator line at top, 24px right pad

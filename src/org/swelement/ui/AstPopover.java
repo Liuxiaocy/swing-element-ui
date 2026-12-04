@@ -606,7 +606,13 @@ public class AstPopover extends AstAbstractComponent {
             JPanel bodyWrap = new JPanel(new BorderLayout());
             bodyWrap.setBorder(new EmptyBorder(theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd())); // 归档：16→spaceMd（spec §9.3）
             bodyWrap.setOpaque(false);
-            bodyWrap.add(body, BorderLayout.CENTER);
+            // 2026-11-30 审计修复（与 AstDialog 同族）：超 520×480 钳制的正文原被静默裁剪——包滚动兜底
+            JScrollPane bodyScroll = new JScrollPane(body,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+            bodyScroll.setBorder(null);
+            bodyScroll.setOpaque(false);
+            bodyScroll.getViewport().setOpaque(false);
+            bodyWrap.add(bodyScroll, BorderLayout.CENTER);
             add(bodyWrap, BorderLayout.CENTER);
         }
 
