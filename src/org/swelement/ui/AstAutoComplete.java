@@ -676,7 +676,7 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             int x = theme().getSpaceMd(); // S1：候选项左缘 12→16（md token；下方 (x - startX) 同源换算）
             int startX = x;
-            int maxW = getWidth() - theme().getSpaceMd(); // S1：右侧预留 24→16（与左缘同档 md，对称）
+            int maxW = getWidth() - theme().getSpaceMd() * 2;   // 2026-11-30 间距审计：省略量宽自 x=md 起——右端同样预留 md（原只扣一侧，省略行右墨 2px 贴缘） // S1：右侧预留 24→16（与左缘同档 md，对称）
             // 三段绘制（2026-10-05 修复：contains 匹配后高亮错位——输入 "va" 时 "JavaFX"
             // 高亮的是头部 "Ja" 而非索引 2 处的 "va"；旧实现 substring(0, prefixLen) 永远取头部）
             String before = matchStart > 0 ? value.substring(0, matchStart) : "";

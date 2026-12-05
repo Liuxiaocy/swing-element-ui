@@ -5,6 +5,7 @@ import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstContainerComponent;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
@@ -55,8 +56,14 @@ public class AstSection extends AstContainerComponent {
         this.desc.setText(this.descVisible ? description : "");
         this.desc.setVisible(this.descVisible);
         head.add(this.desc);
+        // 2026-11-30 间距审计（用户裁定「开箱即用」）：标题/正文原左右下全 0 贴边——
+        // 本组件是 AstFormList/AstSpcAnalysisPage/AstWorkOrderReportPage 的公共宿主，
+        // 一处 padding 全片呼吸。左右/下 = spaceMd(16)（与页面 nav 路径口径一致）
+        head.setBorder(new EmptyBorder(0, theme().getSpaceMd(), 0, theme().getSpaceMd()));
         super.add(head, BorderLayout.NORTH); // super：约束式 add 已公开劫持为委托内容列
         content = new AstColumn(Space.MD); // 内容块间 element(16)
+        // 间距审计：正文左右/下 spaceMd(16)（标题与正文左沿对齐）
+        content.setBorder(new EmptyBorder(0, theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd()));
         super.add(content, BorderLayout.CENTER);
     }
 

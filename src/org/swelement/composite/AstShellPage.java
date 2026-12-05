@@ -376,6 +376,10 @@ public class AstShellPage extends AstContainerComponent {
         currentPageId = null;           // 直内容模式无页语义（不触发回调）
         contentStack.removeAll();
         directWrap = new JPanel(new BorderLayout());
+        // 2026-11-30 间距审计：setContent 直内容路径原四面全裸（nav PageCard 路径已有 md16）——
+        // 统一 md(16) 外沿
+        directWrap.setBorder(new EmptyBorder(theme().getSpaceMd(), theme().getSpaceMd(),
+                theme().getSpaceMd(), theme().getSpaceMd()));
         directWrap.add(c, BorderLayout.CENTER);
         contentStack.add(directWrap, DIRECT_CARD);
         ((CardLayout) contentStack.getLayout()).show(contentStack, DIRECT_CARD);

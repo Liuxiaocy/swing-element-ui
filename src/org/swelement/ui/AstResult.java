@@ -94,11 +94,18 @@ public class AstResult extends AstContainerComponent {
         JPanel iconWrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
         iconWrap.setOpaque(false);
         iconWrap.add(iconPanel);
+        // 2026-11-30 间距审计修复：原 pref 下限 280 > 自然高 ~150，BoxLayout 把全部余量
+        // 塞进 icon→title 之间（实测 71px）而 title→副文仅 7px——节奏失衡。现以固定 gap
+        // 定元素间节奏（icon→title 24 / title→sub 8 / sub→actions 20），余量交给首尾 glue
+        // 均分（容器拉伸时整体垂直居中，不再挤压单侧）
+        center.add(javax.swing.Box.createVerticalGlue());
         center.add(iconWrap);
+        center.add(javax.swing.Box.createVerticalStrut(24));
         titleLabel.setFont(theme().getFontTitle());
         titleLabel.setForeground(theme().getTextPrimary());
         titleLabel.setAlignmentX(0.5f);
         center.add(titleLabel);
+        center.add(javax.swing.Box.createVerticalStrut(8));
         subtitleLabel.setFont(theme().getFontBase());
         subtitleLabel.setForeground(theme().getTextSecondary());
         subtitleLabel.setAlignmentX(0.5f);
@@ -107,6 +114,7 @@ public class AstResult extends AstContainerComponent {
         actionsPanel.setOpaque(false);
         actionsPanel.setAlignmentX(0.5f);
         center.add(actionsPanel);
+        center.add(javax.swing.Box.createVerticalGlue());
         add(center, BorderLayout.CENTER);
         syncView();
     }

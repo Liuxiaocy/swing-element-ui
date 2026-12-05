@@ -134,7 +134,9 @@ public class AstTransfer extends AstContainerComponent {
         cellFont = theme().getFontSmall();
         applyTier();
         setLayout(new BorderLayout(8, 0));
-        add(buildLeftPanel(), BorderLayout.WEST);
+
+        // 2026-11-30 间距审计：外沿原 0 贴边——md(16) 呼吸
+        setBorder(new javax.swing.border.EmptyBorder(theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd()));        add(buildLeftPanel(), BorderLayout.WEST);
         add(buildCenterPanel(), BorderLayout.CENTER);
         add(buildRightPanel(), BorderLayout.EAST);
         refreshModels();

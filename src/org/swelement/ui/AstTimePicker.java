@@ -882,6 +882,10 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         private JComponent buildColumns() {
             JPanel cols = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 8));
             cols.setOpaque(false);
+            // 2026-11-30 间距审计：列区原距弹层左右仅 4/5px 贴边——补 md(16) 内衬（对齐
+            // DatePicker gridPad 口径）
+            cols.setBorder(new javax.swing.border.EmptyBorder(0, theme().getSpaceMd(),
+                    0, theme().getSpaceMd()));
             int cols2 = showSeconds ? 3 : 2;
             for (int c = 0; c < cols2; c++) {
                 final int col = c;

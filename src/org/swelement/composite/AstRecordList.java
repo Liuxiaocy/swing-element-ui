@@ -994,9 +994,13 @@ public class AstRecordList extends AstContainerComponent {
         JPanel textCol = new JPanel();
         textCol.setLayout(new BoxLayout(textCol, BoxLayout.Y_AXIS));
         textCol.setOpaque(false);
+        // 2026-11-30 间距审计：BoxLayout 下 JLabel 默认 alignmentX=0.5 被水平居中、无界
+        // maximumSize 被均分（标题→描述纵向涂抹 ~70px）——统一左对齐 + 自然高
+        textCol.setAlignmentX(Component.LEFT_ALIGNMENT);
         // 标题行：标题（加粗）+ 标签
         JPanel titleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, sm, 0));
         titleRow.setOpaque(false);
+        titleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel title = new JLabel(r.getTitle());
         title.setFont(t.getFontBase().deriveFont(Font.BOLD));
         title.setForeground(t.getTextPrimary());
@@ -1012,6 +1016,7 @@ public class AstRecordList extends AstContainerComponent {
             d.setFont(t.getFontBase());
             // W18-T1 清偿：textSecondary 在 light 卡面 3.08 不达 AA 禁用 → textRegular
             d.setForeground(t.getTextRegular());
+            d.setAlignmentX(Component.LEFT_ALIGNMENT);
             textCol.add(d);
         }
         lead.add(textCol, BorderLayout.CENTER);

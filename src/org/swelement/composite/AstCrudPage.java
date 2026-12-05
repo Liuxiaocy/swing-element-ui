@@ -223,6 +223,8 @@ public class AstCrudPage extends AstListPage {
         pager.addPageChangeListener(new IntConsumer() {
             public void accept(int page) { onPageChanged(page); }
         });
+        // 2026-11-30 间距审计：页面槽位原左右/下全裸——根容器 md(16) 外沿（顶沿归宿主/工具栏间距）
+        setBorder(new EmptyBorder(0, theme().getSpaceMd(), theme().getSpaceMd(), theme().getSpaceMd()));
     }
 
     // ==================== 列与表格槽 ====================

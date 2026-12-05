@@ -105,6 +105,10 @@ public class AstMasterDetailView extends AstContainerComponent {
     private final JPanel masterHolder = new JPanel(new BorderLayout());
     /** detail 换装容器（BorderLayout CENTER 整体替换）。 */
     private final JPanel detailPane = new JPanel(new BorderLayout());
+
+    /** 详情栏外沿（2026-11-30 间距审计：原四面全裸——md(16)，与 master 侧列表沿一致）。 */
+    private static final java.awt.Insets DETAIL_PAD = java.awt.Insets.class.cast(
+            new java.awt.Insets(16, 16, 16, 16));
     /** 无选择占位（默认 AstEmpty(masterview.placeholder)，可换装）。 */
     private JComponent placeholder;
     /** 当前右侧内容（详情组件或占位）。 */
@@ -162,6 +166,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         setOpaque(false);
         masterHolder.setOpaque(false);
         detailPane.setOpaque(false);
+        detailPane.setBorder(new EmptyBorder(new java.awt.Insets(16, 16, 16, 16)));   // 间距审计：详情栏 md(16) 外沿
         placeholder = new AstEmpty(AstMessages.get("masterview.placeholder"));
         installMaster(new AstTable(new AstTableColumn[]{ new AstTableColumn("", 120) }));
         showPlaceholder();

@@ -599,14 +599,14 @@ public class AstTraceabilityView extends AstContainerComponent {
         // 期望色与 AstTree.kindDotInk 同式派生（kindColor(token) 对 fillBlank ensureContrastMemo 3.0f）
         v.tree.setSize(360, 4 * 26 + 4);
         BufferedImage treeImg = renderComponent(v.tree);
-        assert nearColor(new Color(treeImg.getRGB(27, 2 + 13)), dotColor(AstTree.NodeKind.SUCCESS))
-                : "根行（成品）应出现 SUCCESS 类型点, px=" + new Color(treeImg.getRGB(27, 15))
+        assert nearColor(new Color(treeImg.getRGB(31, 2 + 13)), dotColor(AstTree.NodeKind.SUCCESS))
+                : "根行（成品）应出现 SUCCESS 类型点, px=" + new Color(treeImg.getRGB(31, 15))
                   + " expected=" + dotColor(AstTree.NodeKind.SUCCESS);
-        assert nearColor(new Color(treeImg.getRGB(47, 2 + 26 + 13)), dotColor(AstTree.NodeKind.PRIMARY))
-                : "上工序行应出现 PRIMARY 类型点";
-        assert nearColor(new Color(treeImg.getRGB(67, 2 + 2 * 26 + 13)), dotColor(AstTree.NodeKind.INFO))
+        assert nearColor(new Color(treeImg.getRGB(51, 2 + 26 + 13)), dotColor(AstTree.NodeKind.PRIMARY))
+                : "上工序行应出现 PRIMARY 类型点";   // dotX +4：caret→文字 gap 8 同步
+        assert nearColor(new Color(treeImg.getRGB(71, 2 + 2 * 26 + 13)), dotColor(AstTree.NodeKind.INFO))
                 : "二层来料行应出现 INFO 类型点";
-        assert nearColor(new Color(treeImg.getRGB(47, 2 + 3 * 26 + 13)), dotColor(AstTree.NodeKind.INFO))
+        assert nearColor(new Color(treeImg.getRGB(51, 2 + 3 * 26 + 13)), dotColor(AstTree.NodeKind.INFO))
                 : "第二来料行应出现 INFO 类型点";
         // 类型墨：行带内出现类型语义深墨像素（同式派生 4.5f——根行 SUCCESS 墨）
         Color rootInk = org.swelement.core.ElementTheme.ensureContrastMemo(

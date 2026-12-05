@@ -733,12 +733,15 @@ public class AstTabs extends AstAbstractComponent {
 
     /** 根据当前模式为 cardPanel 设置对应的边距。 */
     private void applyModeBorders() {
+        // 2026-11-30 间距审计：结构偏移（HEADER_H/sidebarWidth，非间距 token）之外，
+        // 内容页统一 md(16) 左右/下呼吸（内容不再贴组件左右下缘）
         if (mode == MODE_VERTICAL) {
             // 结构尺寸豁免（spec §9.3）：左内距=sidebarWidth 布局偏移量，非间距 token。
-            cardPanel.setBorder(new EmptyBorder(0, sidebarWidth, 0, 0));
+            cardPanel.setBorder(new EmptyBorder(0, sidebarWidth, theme().getSpaceMd(), theme().getSpaceMd()));
         } else {
             // 结构尺寸豁免（spec §9.3）：上内距=HEADER_H 标题栏高度常量，非间距 token。
-            cardPanel.setBorder(new EmptyBorder(HEADER_H, 0, 0, 0));
+            cardPanel.setBorder(new EmptyBorder(HEADER_H, theme().getSpaceMd(),
+                    theme().getSpaceMd(), theme().getSpaceMd()));
         }
     }
 

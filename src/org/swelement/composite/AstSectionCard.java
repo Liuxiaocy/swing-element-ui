@@ -114,6 +114,9 @@ public class AstSectionCard extends AstContainerComponent {
             throw new IllegalArgumentException("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
+        // 2026-11-30 间距审计：AstCard 带 hover 阴影时常驻内缩 10px（SHADOW_PAD 环带），
+        // 叠加默认正文 24 → 实际 34，与 Card/Dialog/Drawer 的 24 口径不齐——补偿回 24
+        card.setBodyPadding(new java.awt.Insets(14, 14, 14, 14));
         loadingSkeleton.setAnimated(false);   // 仅加载态期间开动画（零空闲时钟）
         singleHost.setOpaque(false);
         anim.register(CHANNEL_COLLAPSE, theme().getAnimBase(), Easing::easeInOut);

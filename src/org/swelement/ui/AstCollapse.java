@@ -138,8 +138,8 @@ public class AstCollapse extends AstAbstractComponent {
     public void refreshItem(int idx) {
         if (idx < 0 || idx >= items.size()) throw new IndexOutOfBoundsException("idx " + idx);
         CollapseItem it = items.get(idx);
-        // 与构造同式：内容首选高钳 40 下限（构造期 contentH 赋值同式）
-        it.contentH = Math.max(it.content.getPreferredSize().height, 40);
+        // 与构造同式：内容首选高钳 40 下限 + 16 上下呼吸（间距审计，构造期同式）
+        it.contentH = Math.max(it.content.getPreferredSize().height, 40) + 16;
         revalidate(); repaint();
     }
 
@@ -352,7 +352,10 @@ public class AstCollapse extends AstAbstractComponent {
             this.content = content;
             setLayout(new BorderLayout());
             // 内容高度
-            contentH = Math.max(content.getPreferredSize().height, 40);
+            // 2026-11-30 间距审计（用户点名：展开内容文字贴左右缘）：内容区包
+            // spaceLg(24) 左右边距 + spaceSm(8) 上下呼吸（左缘对齐标题文字），
+            // contentH 同步计入上下呼吸防裁底
+            contentH = Math.max(content.getPreferredSize().height, 40) + 16;
             // 标题栏作为 NORTH
             JPanel header = new JPanel(new BorderLayout()) {
                 @Override protected void paintComponent(Graphics g) {
@@ -417,10 +420,16 @@ public class AstCollapse extends AstAbstractComponent {
             header.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             header.add(arrowPanel, BorderLayout.EAST);
             // 首选宽度：标题（已含左侧 16px 内边距）+ 箭头 28 + 右侧留白 16，再与内容取较大者
-            this.prefW = Math.max(lbl.getPreferredSize().width + 44, content.getPreferredSize().width);
+            this.prefW = Math.max(lbl.getPreferredSize().width + 44,
+                    content.getPreferredSize().width + 48);   // 间距审计：+左右 spaceLg×2
             add(header, BorderLayout.NORTH);
             // 内容区
             JPanel contentWrap = new JPanel(new BorderLayout()) {
+                {
+                    // 间距审计：左缘对齐标题文字（spaceLg=24），上下 spaceSm(8) 呼吸，右 spaceLg
+                    setBorder(new EmptyBorder(theme().getSpaceSm(), theme().getSpaceLg(),
+                            theme().getSpaceSm(), theme().getSpaceLg()));
+                }
                 @Override public Dimension getPreferredSize() {
                     int h = Math.round(contentH * anim.getProgress("open"));
                     return new Dimension(0, h); // 宽度交给父容器（避免 Short.MAX_VALUE 污染首选宽度）
@@ -871,8 +880,8 @@ public class AstCollapse extends AstAbstractComponent {
             try {
                 cl.expand(0);
                 int hOpenBefore = w15item.getPreferredSize().height;
-                assert hOpenBefore == CollapseItem.HEADER_H + 40
-                        : "钉前提：展开态 = 头高+40, got " + hOpenBefore;
+                assert hOpenBefore == CollapseItem.HEADER_H + 40 + 16
+                        : "钉前提：展开态 = 头高+40+16（上下 spaceSm 呼吸）, got " + hOpenBefore;
                 // 懒加载内容就绪：内容首选高 40 → 180
                 lazy.setPreferredSize(new Dimension(200, 180));
                 int hStale = w15item.getPreferredSize().height;
@@ -889,13 +898,13 @@ public class AstCollapse extends AstAbstractComponent {
                 lazy.setPreferredSize(new Dimension(200, 260));
                 cl.refreshItem(0);
                 cl.expand(0);
-                assert w15item.getPreferredSize().height == CollapseItem.HEADER_H + 260
+                assert w15item.getPreferredSize().height == CollapseItem.HEADER_H + 260 + 16
                         : "收起态重测后再展开应按 260 生效, got " + w15item.getPreferredSize().height;
                 // 40px 下限钳（与构造同式）：内容首选高 10 → 钳 40
                 lazy.setPreferredSize(new Dimension(200, 10));
                 cl.refreshItem(0);
-                assert w15item.getPreferredSize().height == CollapseItem.HEADER_H + 40
-                        : "refreshItem 应与构造同式钳 40 下限, got " + w15item.getPreferredSize().height;
+                assert w15item.getPreferredSize().height == CollapseItem.HEADER_H + 40 + 16
+                        : "refreshItem 应与构造同式钳 40 下限 + 16 呼吸, got " + w15item.getPreferredSize().height;
                 cl.collapse(0);
                 // 越界 IOOBE
                 boolean clThrew = false;

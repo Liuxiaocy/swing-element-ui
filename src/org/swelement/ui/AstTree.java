@@ -1367,7 +1367,7 @@ public class AstTree extends AstInteractiveComponent {
         g2.setColor(labelInk);
         g2.setFont(nodeFont);
         FontMetrics fm = g2.getFontMetrics();
-        int labelX = expX + EXPANDER_W + 4;
+        int labelX = expX + EXPANDER_W + 8;   // 2026-11-30 间距审计：caret→文字 gap 4→8（对齐 AstButton SIZE_ICON_GAP，消除与同类控件的 gap 不一致）
         // 复选模式：展开图标与标签之间绘制三态复选框
         if (checkable) {
             paintCheckBox(g2, row.node, checkboxX(depth), y + (rowH - CHECK_BOX) / 2);
@@ -2292,7 +2292,7 @@ public class AstTree extends AstInteractiveComponent {
                     kW, kH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
             Graphics2D kg3 = kTyped.createGraphics();
             try { b1.paint(kg3); } finally { kg3.dispose(); }
-            int dotX = LEFT_PAD + 1 * INDENT + EXPANDER_W + 4 + KIND_DOT_D / 2;   // 深度 1 行标签前缀位圆心
+            int dotX = LEFT_PAD + 1 * INDENT + EXPANDER_W + 8 + KIND_DOT_D / 2;   // 深度 1 行标签前缀位圆心（caret→文字 gap 8 同步）
             Color expWarnDot = b1.kindDotInk(NodeKind.WARNING, theme().getFillBlank());
             Color expInfoDot = b1.kindDotInk(NodeKind.INFO, theme().getFillBlank());
             assert nearColor8(new Color(kTyped.getRGB(dotX, 2 + 26 + 13)), expWarnDot)
@@ -2488,7 +2488,7 @@ public class AstTree extends AstInteractiveComponent {
                     dt.getWidth(), dt.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
             Graphics2D dg = dImg.createGraphics();
             try { dt.paint(dg); } finally { dg.dispose(); }
-            int labelX = LEFT_PAD + INDENT + EXPANDER_W + 4;
+            int labelX = LEFT_PAD + INDENT + EXPANDER_W + 8;   // caret→文字 gap 8 同步
             int offDark = countDarkInk(dImg, labelX, 2 * dt.getRowHeight() + 2, 120, dt.getRowHeight());
             int okDark = countDarkInk(dImg, labelX, 1 * dt.getRowHeight() + 2, 120, dt.getRowHeight());
             assert offDark == 0 : "禁用行标签应静音渲染（无常规墨色像素）, dark=" + offDark;

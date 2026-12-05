@@ -334,6 +334,19 @@ public final class FeedbackPages {
         }});
         p.add(section("空态占位：Carousel 删空 / Collapse 清空", row(null, emptyCarousel, clearCar)));
 
+        // ---- AstCollapse：展开内容内边距（用户点名贴边修复） ----
+        AstCollapse padCollapse = new AstCollapse();
+        JPanel padBody = new JPanel();
+        padBody.setLayout(new javax.swing.BoxLayout(padBody, javax.swing.BoxLayout.Y_AXIS));
+        padBody.setOpaque(false);
+        padBody.add(new JLabel("展开面板内容——左缘对齐标题文字（24px），不再贴边"));
+        padBody.add(new JLabel("第二行内容。上下各 8px 呼吸，右缘 24px。"));
+        padCollapse.addItem("折叠项（展开看内容内边距）", padBody);
+        padCollapse.expandAll();
+        p.add(section("折叠面板：展开内容内边距 24/8（用户点名贴边修复）",
+                row(null, fixed(padCollapse, 460, 156))));
+
+
         return p;
     }
     public static void register() {
