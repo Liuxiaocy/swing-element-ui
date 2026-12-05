@@ -35,3 +35,5 @@ build/
 
 # MCP server 调用日志（运行产物，7 天自动轮转，agent-ready P2 Task 4）
 .agent-logs/
+# Python 字节码缓存（tools/*.py 本地运行产物）
+__pycache__/

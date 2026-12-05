@@ -37,6 +37,10 @@
 - 主题 token（明/暗两份，Figma Tokens 兼容）：`docs/generated/tokens-light.json` / `tokens-dark.json`
 - 查组件用法的顺序：`components.json` 定位 → 读 `docs/components/<name>.md`（示例经真编译校验）→ 需要实现细节再读 `src/org/swelement/**`
 - 权威自检清单：`run-checks.bat`（跨平台等价入口 `python3 tools/run-checks.py`）；**不要引用任何写死的项数**
+- 开发迭代快检（小改动免全量）：`python3 tools/quick-checks.py`（默认未提交变更；
+  `--since <ref>` 验证某基线以来；`--files` 显式指定）——增量编译 + 只跑变更类自身
+  自检与文档/资源检查，秒级回路。**快检≠全量**：只覆盖变更类自身、不覆盖引用方，
+  提交/合并/推送前仍必须跑全量 `run-checks.bat`
 - 历史设计/计划存档在 `docs/superpowers/`（豁免文档门禁的历史稿，非现行 API 依据）
 
 ## 工作流
