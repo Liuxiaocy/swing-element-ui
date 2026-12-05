@@ -144,7 +144,7 @@ public interface Theme {
      *
      * @return 常态阴影基础 alpha（30）
      */
-    default int getShadowAlphaSm() { return 30; }
+    default int getShadowAlphaSm() { return 22; }
 
     /**
      * 悬浮阴影基础 alpha（阴影 token，md 档：AntD boxShadow 第二级对应物）。
@@ -154,7 +154,7 @@ public interface Theme {
      *
      * @return 悬浮阴影基础 alpha（52）
      */
-    default int getShadowAlphaMd() { return 52; }
+    default int getShadowAlphaMd() { return 40; }
 
     /**
      * 深色 tooltip 表面（Effect.DARK 专用）：明暗主题同取深底——AntD dark tooltip 惯例

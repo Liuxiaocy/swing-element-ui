@@ -455,6 +455,7 @@ public class AnimatedPopup extends JComponent {
 
     /** 开动画启动：布局 → 截快照 → 内容不可见 → 纯合成淡入（原点朝宿主）。 */
     private void beginOpen(Direction d) {
+        mountGen++;   // hide→show 竞态守卫：新挂载使此前 hide 的收尾回调失效
         snapshotOpening = true;   // 快照态方向=开（PRESSED 跳终态的适用域，见字段注释）
         // registerGlobal 过的弹层重新展示时再入栈：hidePopup/show 前置关闭会把条目
         // 摘掉，不重入栈则「栈=存活弹层」失真。三条 show 路径（坐标/方向/外部承载）
@@ -480,6 +481,26 @@ public class AnimatedPopup extends JComponent {
 
     /** 展开完成回调（单次消费，见 {@link #setAfterOpen}）。 */
     private Runnable afterOpen;
+
+    /**
+     * 撤销进行中的关闭淡出（2026-11-30 用户实测修复）：hide→show 竞态的第二形态——
+     * 调用方（如自动补全的删旧+插新事件对）在关闭淡出未完成时又刷新出非空候选，
+     * 若放任 closeAnim 走完，收尾回调会把弹层整体摘除（弹层闪断）。挂载未拆除时停掉
+     * closeAnim 并恢复 alpha/内容可见；已摘除（getParent()==null）则无操作——真重开走 show。
+     */
+    public void cancelClose() {
+        if (getParent() == null) return;
+        closeAnim.stop();
+        if (snapshot != null) { snapshot.flush(); snapshot = null; }
+        content.setVisible(true);
+        alpha = 1f;
+        repaint();
+    }
+
+    /** 挂载代际（2026-11-30 用户实测修复）：每次 show/beginOpen 递增——hide 的收尾回调
+     *  比对代际，代际已变（hide→show 竞态中新 show 已重挂）则跳过旧挂载点的摘除/清理，
+     *  防止陈旧回调拆掉新挂载。 */
+    private int mountGen;
 
     /**
      * 登记展开完成回调（2026-11-28）：入场快照期 content 被临时置为不可见——其间对内容里的组件
@@ -793,6 +814,10 @@ public class AnimatedPopup extends JComponent {
 
     /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
     private void hidePopup() {
+        if (Boolean.getBoolean("ac.debug") && getParent() != null) {
+            new Exception("[AC-UNMOUNT] hidePopup called while mounted").printStackTrace();
+        }
+
         unregisterGlobal();   // 关闭路径统一出栈：不残留僵尸条目（globalRegistered 标志保留）
         openAnim.stop();
         closeAnim.stop();
@@ -1128,6 +1153,7 @@ public class AnimatedPopup extends JComponent {
         alpha = 1f;
         final Container parent = getParent();
         final Rectangle r = getBounds();
+        final int gen = mountGen;   // 挂载代际捕获（hide→show 竞态守卫）
         validate();
         captureSnapshot();
         content.setVisible(false);
@@ -1141,6 +1167,10 @@ public class AnimatedPopup extends JComponent {
                 }};
         repaint();
         closeAnim.go(0f, 1f, new Runnable() { public void run() {
+            // 2026-11-30 用户实测守卫：hide 期间 show 重挂（mountGen 已变）→ 本回调整体作废：
+            // 不冲快照/不摘除/不卸监听（那会拆掉新挂载），仅作废旧回调
+            if (gen != mountGen) { Runnable cb = pendingAfterHidden; pendingAfterHidden = null;
+                if (cb != null) cb.run(); return; }
             if (snapshot != null) { snapshot.flush(); snapshot = null; }
             lastSnapshotHoverTarget = null;
             content.setVisible(true);

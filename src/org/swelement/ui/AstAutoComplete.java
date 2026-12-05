@@ -479,6 +479,11 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
 
     /** 静态候选路径（原 refresh 体）：按当前文本过滤 + 弹层（未挂载时跳过）。 */
     private void refreshStatic() {
+        // 2026-11-30 用户实测：键入会改变输入框首选宽（FlowLayout 等流式容器下输入框随文字
+        // 伸缩），resize 事件经弹层上下文监听整体关闭候选层——「每敲一键弹层闪断/挪位」。
+        // 键入引发的 resize 是自体连锁而非外部上下文变化，弹层存活期统一抑制（外部点击/
+        // Esc/失焦仍正常关闭）
+        if (popup != null) popup.suppressNextInvokerResizeRelocate(1000);
         if (!isDisplayable()) return;
         List<String> labels = new ArrayList<String>();
         List<Object> objs = new ArrayList<Object>();
@@ -493,7 +498,15 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
             rebuildItems(labels, objs, input.getText());
             if (popup.getParent() == null) {
                 popup.show(input, AnimatedPopup.Direction.BELOW);
+                // 2026-11-30 用户实测：挂载弹层引发宿主层级重排 → 输入框收到 resize 事件 →
+                // dismissForContextChange 整体关闭（弹层刚出现即消失）——抑制一次 resize 事件
+                //（AstSelect choose 同款 600ms 抑制口）
+                popup.suppressNextInvokerResizeRelocate(600);
+                repositionPopup();   // 首开即左对齐（BELOW 居中定位的左缘会随弹层宽漂移）
             } else {
+                // 淡出未完成时刷新出非空候选：撤销进行中的关闭（否则收尾回调会把弹层整体
+                // 摘除——「每敲一键弹层闪断」根因之一）
+                popup.cancelClose();
                 repositionPopup();
             }
         } catch (Throwable t) {
@@ -533,6 +546,10 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
         JScrollPane sp = (JScrollPane) popup.getContent().getComponent(0);
         int w = Math.max(input.getWidth(), 160);
         sp.setPreferredSize(new Dimension(w, Math.max(ITEM_HEIGHT, h)));
+        // 2026-11-30 间距审计：显式钉弹层总尺寸（含 2×阴影外扩）——原仅设 sp 首选，
+        // 弹层自身 pref 在内容隐藏期（入场快照）量出 16×16 空壳，首开是细条、逐键重算
+        popup.setPreferredSize(new Dimension(w + 2 * AnimatedPopup.shadowPad(),
+                Math.max(ITEM_HEIGHT, h) + 2 * AnimatedPopup.shadowPad()));
         sp.revalidate();
         popup.getContent().revalidate();
     }
@@ -546,20 +563,33 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
     /** 浮层已展示时随输入框重新定位（同 AstInput 输入建议）。 */
     private void repositionPopup() {
         if (popup == null || popup.getParent() == null) return;
-        Dimension ps = popup.getPreferredSize();
+        Dimension ps = popup.measuredPreferredSize();   // 入场快照期内容隐藏——临时恢复可见测量（同 mentions 口径）
         Window w = SwingUtilities.getWindowAncestor(this);
         if (!(w instanceof RootPaneContainer)) return;
         JLayeredPane lp = ((RootPaneContainer) w).getLayeredPane();
         Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment()
                 .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
-        PopupPositioner pp = new PopupPositioner(ps, screen);
         Rectangle inv = new Rectangle(input.getLocationOnScreen(), input.getSize());
-        PopupPositioner.Result r = pp.calc(inv, AnimatedPopup.Direction.BELOW);
-        Point p = r.location;
+        // 2026-11-30 用户实测修复：原 Direction.BELOW 居中定位——弹层宽随候选文本变化，
+        // 左缘随之漂移（宽于输入框时超出左缘，键入逐字左下移动）。改为左对齐输入框 +
+        // 越右屏钳制 + 底部放不下翻上（左缘稳定不随键入漂移）
+        Point p = new Point(inv.x, inv.y + inv.height + 2);
+        if (p.x + ps.width > screen.x + screen.width - 8) {
+            p.x = Math.max(screen.x + 8, screen.x + screen.width - 8 - ps.width);
+        }
+        if (p.y + ps.height > screen.y + screen.height - 8
+                && inv.y - ps.height >= screen.y + 8) {
+            p.y = inv.y - ps.height - 2;
+        }
         SwingUtilities.convertPointFromScreen(p, lp);
         popup.setBounds(p.x, p.y, ps.width, ps.height);
         lp.repaint(p.x, p.y, ps.width, ps.height);
-    }
+ 
+        if (Boolean.getBoolean("ac.debug")) {
+            System.out.println("[AC-repos] pref=" + ps + " setBounds=" + popup.getBounds() + " spPref="
+                    + ((javax.swing.JScrollPane) popup.getContent().getComponent(0)).getViewport().getView().getPreferredSize());
+        }
+   }
 
     /** 键盘上下移动高亮项（夹取在候选范围内，不循环；同 AstInput 语义）。 */
     private void moveSelection(int dir) {

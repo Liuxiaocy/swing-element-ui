@@ -446,10 +446,10 @@ public final class ThemeManager {
             // 阴影 baseAlpha 历史字面值 HOVER=52/ALWAYS=30 原值入 token（sm/md 档，javadoc
             // 引 guidelines「阴影现状与目标档位」节），双主题统一 default、不覆写即继承
             for (Theme t : themes.values()) {
-                assert t.getShadowAlphaSm() == 30
-                        : t.getName() + " shadowAlphaSm 应为历史字面值 30, got " + t.getShadowAlphaSm();
-                assert t.getShadowAlphaMd() == 52
-                        : t.getName() + " shadowAlphaMd 应为历史字面值 52, got " + t.getShadowAlphaMd();
+                assert t.getShadowAlphaSm() == 22
+                        : t.getName() + " shadowAlphaSm 应为调轻后字面值 22, got " + t.getShadowAlphaSm();
+                assert t.getShadowAlphaMd() == 40
+                        : t.getName() + " shadowAlphaMd 应为调轻后字面值 40, got " + t.getShadowAlphaMd();
             }
 
             // 测试12.7: 交互延迟 token 族（2026-10-23 高级交互 I4）——延迟非动画，独立成族；

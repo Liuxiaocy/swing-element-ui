@@ -259,6 +259,8 @@ public class AstTree extends AstInteractiveComponent {
     public AstTree(TreeNode root) {
         if (root == null) throw new IllegalArgumentException("root must not be null");
         this.root = root;
+        // 根节点默认展开（仅首次挂根——与 setRoot 同口径；rebuild 不再强制，见 rebuildFlatRows）
+        if (this.root.hasChildren()) this.root.setExpanded(true);
         invalidateCheckCache();
         rebuildFlatRows();
         applyTier();
@@ -422,6 +424,10 @@ public class AstTree extends AstInteractiveComponent {
     public void setRoot(TreeNode root) {
         if (root == null) throw new IllegalArgumentException("root must not be null");
         this.root = root;
+        // 根节点默认展开（仅首次挂根时——此后用户的折叠/展开状态在 rebuild 间保留；
+        // 2026-11-30 用户实测缺陷修复：原 rebuildFlatRows 每次强制 root 展开，
+        // 导致最上面的节点点了折叠又被弹回去、永远无法收起）
+        if (this.root.hasChildren()) this.root.setExpanded(true);
         invalidateCheckCache();
         rebuildFlatRows();
         revalidate(); repaint();
@@ -1509,8 +1515,8 @@ public class AstTree extends AstInteractiveComponent {
     /** 重新构建可见节点扁平列表，root 默认自动展开；过滤谓词激活时走过滤分支（W14-T3）。 */
     private void rebuildFlatRows() {
         flatRows.clear();
-        // root 默认展开（保证显示）
-        if (root.hasChildren() && !root.isExpanded()) root.setExpanded(true);
+        // 2026-11-30 审计修复：root 展开态不再被强制——折叠/展开完全尊重用户状态
+        // （首次挂根的默认展开移至 setRoot）
         if (labelFilter != null) {
             // W14-T3：子树命中数后序累计一次（IdentityMap——TreeNode 无 equals 语义按实例
             // 定位，nodeColors 同款），避免过滤 DFS 逐节点重复递归计数的 O(n²)

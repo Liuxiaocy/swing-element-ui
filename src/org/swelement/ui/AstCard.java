@@ -537,7 +537,7 @@ public class AstCard extends AstDisplayComponent {
             // 阴影 token 单源（视觉轮 2026-09-28，值不变迁移）：HOVER=md 档 α52 / ALWAYS=sm 档 α30，
             // 历史字面值原值入 Theme token（见 Theme.getShadowAlphaSm/Md javadoc 引规范节）
             int baseAlpha = shadow == Shadow.HOVER ? theme().getShadowAlphaMd() : theme().getShadowAlphaSm();
-            int layers = 4;
+            int layers = 6;   // 2026-11-30 间距审计：层数 4→6 逐层更薄，消除同心矩形 banding
             for (int i = layers; i >= 1; i--) {
                 int grow = pad * i / layers;       // 外扩量
                 int alpha = Math.round(baseAlpha * shadowFactor / i); // 外层更淡
@@ -691,7 +691,7 @@ public class AstCard extends AstDisplayComponent {
                 sh.anim.setProgress("hover", 1f);
                 int aShHover = paintBandAlpha(sh, shadowX, shadowY);
                 sh.anim.setProgress("hover", 0f);
-                assert aSa > 10 : "ALWAYS 应有可见浅阴影, α=" + aSa;
+                assert aSa > 6 : "ALWAYS 应有可见浅阴影（调轻后阈值同步 10→6）, α=" + aSa;
                 assert aSn > 200 : "NEVER 本体应占满 bounds（环带区为白体）, α=" + aSn;
                 assert aShIdle == 0 : "HOVER 静止态不应有投影, α=" + aShIdle;
                 assert aShHover > aSa : "HOVER 悬停深阴影应深于 ALWAYS 浅阴影: "
@@ -760,7 +760,7 @@ public class AstCard extends AstDisplayComponent {
                     int contentNever = dflt.getContent().getHeight();
                     dflt.setShadow(Shadow.ALWAYS);
                     dflt.doLayout(); // revalidate 异步，测试内手动重跑布局验证几何同步
-                    assert paintBandAlpha(dflt, shadowX, shadowY) > 10 : "切到 ALWAYS 应恢复阴影";
+                    assert paintBandAlpha(dflt, shadowX, shadowY) > 6 : "切到 ALWAYS 应恢复阴影（调轻后阈值 10→6）";
                     assert paintBandAlpha(dflt, bodyX, bodyY) > 200 : "带阴影态本体中心仍为白体";
                     // 带阴影态内容区高 = NEVER 内容高 - 2*SHADOW_PAD（上下各内缩 10）
                     assert dflt.getContent().getHeight() == contentNever - 2 * AstCard.SHADOW_PAD
