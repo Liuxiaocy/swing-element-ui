@@ -1,5 +1,29 @@
 ## [未发布]
 
+- **feat(ui,demo,docs,tools): 新组件 AstPageHeader 页头（el-page-header 同款）+ AstMenu 竖向收起态
+  （Ant inlineCollapsed 交互逻辑 / Element 64px 视觉）+ demo 导航折叠开关——门禁新增 AstPageHeader
+  自检（223 → 224），AstIcon 新增 BACK 带杆左箭头字形（112 → 113，插入位在 legacy int 契约锁
+  ordinal 0–19 之后）**——①**AstPageHeader**：返回区（BACK 箭头 + 标题整区可点，hover 文字与箭头
+  渐变 AA 派生墨 hoverInk）+ 竖向分隔线（borderBase 16px 居中）+ 内容标题（fontLarge 18px BOLD
+  textPrimary，Element content 同款）+ extra 右侧附加槽（右对齐垂直居中，null 清除）；默认标题随
+  locale 动态取 pageheader.back（未显式 setTitle 时每次绘制即刷新，无需监听器）；back 回调 A5 弱
+  引用多播；内建 md(16) 呼吸（开箱即用间距裁定）+ 底部 1px 分隔线；无 disabled 态（Element 同款）；
+  docs/components/pageheader.md（示例真编译校验）+ demo「导航」分类交互示例页（返回/extra 刷新
+  回显 + 显式标题变体 + 主题对比）；②**AstMenu.setCollapsed(boolean)/isCollapsed**（仅 VERTICAL
+  生效，横向记录标志但几何忽略）：窄条 64px、根级项只留图标（无图标退化首字居中）、有子项的父项
+  hover 停驻 getDelayMenuOpen(300ms)/点击向右弹出 flyout（复用横向模式 AnimatedPopup subPopup +
+  SubMenuItem，锚定窄条右缘+行顶，换行先收旧层防同弹层叠开）、叶子项 hover 出 tooltip（父项以
+  flyout 承载不给）、选中传导父项行 activeFill 高亮、指针离场 250ms 延迟关层（复核指针落入窄条/
+  弹层屏幕区则不关——跨缝隙移动不闪断）；切换收起态关 flyout 与瞬态（命中缓存/tooltip/待展开与
+  离场定时器），选中与展开状态保留（Ant 同款）；selfCheck 收起态十二组钉（几何 64×N×40/横向
+  no-op/hitTest 边界/flyout 弹出与子项数/叶子选中/选中传导像素/图标居中与左缘无墨/首字退化/
+  切换关层与选中保留/叶子 tooltip/离场定时器状态/明暗两主题对比度矩阵）+ 异常路径 finally 清场
+  （flyout/定时器跨 frame dispose 泄漏挂死防护——AstTabs 门禁挂死同族坑）；③**demo 导航折叠**：
+  ComponentShowcase 工具条左端折叠开关（DOUBLE_CHEVRON 字形随态切换 + tooltip i18n），折叠态经
+  rebuildMenuWith 统一重放（语言/主题/搜索三条重建路径都过），侧栏列宽随菜单首选宽自动收放；
+  菜单 demo 页补收起窄条样例区（悬停 flyout/叶子 tooltip/选中传导可现场体验）；selfCheck 新增
+  ⑤e 折叠钉（开关→64px/重建重放/展开回原宽/tooltip 随态）。
+
 - **fix(ui,core,framework,demo,docs): 用户实测第二批缺陷修复 + 全库配色统一提亮（用户裁定）——
   ①**输入框清空钮移入即消失**：JDK 轻量派发器只把 mouse enter/exit 发给光标下最深叶子、不发给祖先，
   悬停监听只挂组件自身与部分子件时光标移到清空钮/眼睛钮/插槽组件上即被 EXITED 清掉悬停——新增

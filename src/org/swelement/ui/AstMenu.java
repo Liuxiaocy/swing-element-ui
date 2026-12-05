@@ -30,6 +30,12 @@ import java.util.List;
  * 切换为手风琴语义——展开新项时自动收起已展开项，同一时刻只展开一项。
  * 横向顶栏保持弹层式子菜单。
  *
+ * <p>竖向收起态（2026-12-05，{@link #setCollapsed(boolean)}）：交互逻辑仿 Ant Design
+ * {@code inlineCollapsed}——窄条 64px（Element el-menu collapse 同款宽），根级项只留
+ * 图标（无图标退化首字），有子项的父项 hover 停驻/点击向右弹出 flyout 子菜单，叶子项
+ * hover 出 tooltip，选中传导父项行高亮（activeFill），指针离场延迟关层；仅 VERTICAL
+ * 生效，横向记录标志但几何忽略。</p>
+ *
  * <p>用法示例：
  * <pre>
  *   // 水平菜单
@@ -170,6 +176,24 @@ public class AstMenu extends AstInteractiveComponent {
     private Timer subHoverTimer;
     /** hover 待展开锁定的父项索引（-1=无）。 */
     private int subHoverPendingIdx = -1;
+    /** 当前 flyout 已弹出的父项索引（收起态）；-1=无。用于「换行先收旧弹层」（同一 subPopup 复用）。 */
+    private int flyoutParentIdx = -1;
+    /** 收起态 flyout 离场自动关闭定时器（指针离开窄条与弹层后延迟关闭；null=无）。 */
+    private Timer flyoutLeaveTimer;
+
+    /**
+     * 收起态开关（2026-12-05 导航折叠）：交互逻辑仿 Ant Design inlineCollapsed——
+     * 根级项只留图标，有子项的父项 hover/点击右侧弹出 flyout，叶子项 hover 出 tooltip，
+     * 选中传导父项行高亮；视觉宽度走 Element el-menu collapse 同款 64px。
+     * <b>仅 VERTICAL 模式生效</b>：HORIZONTAL 下字段仍记录（isCollapsed 如实返回），
+     * 但几何/绘制/命中全部忽略（Element collapse 属性同口径——横向无收起态）。
+     */
+    private boolean collapsed = false;
+    /** 收起态窄条宽度（Element el-menu collapse 同款 64px）。 */
+    private static final int COLLAPSED_W = 64;
+
+    /** 当前是否呈收起窄条几何（VERTICAL 且 collapsed）。 */
+    private boolean railCollapsed() { return mode == MODE_VERTICAL && collapsed; }
 
     /**
      * 构造菜单组件：注册动画通道，初始化鼠标/键盘事件监听。
@@ -219,6 +243,12 @@ public class AstMenu extends AstInteractiveComponent {
                 lastHitParent = -2;
                 lastHitSub = -2;
                 cancelSubmenuHoverOpen();   // I4：移出即取消待展开的子菜单
+                if (railCollapsed()) {
+                    // 收起窄条：移出即武装离场关闭（250ms 后复核指针——落入窄条/弹层则不关，
+                    // 跨缝隙移动途中不闪断）；离开叶子行同时清 tooltip
+                    setToolTipText(null);
+                    armFlyoutLeaveClose();
+                }
                 for (int i = 0; i < entries.size(); i++) {
                     anim.goTo("hover_" + i, 0f);
                     Entry en = entries.get(i);
@@ -247,7 +277,18 @@ public class AstMenu extends AstInteractiveComponent {
                 if (hit[0] == lastHitParent && hit[1] == lastHitSub) return;
                 lastHitParent = hit[0];
                 lastHitSub = hit[1];
-                scheduleSubmenuHoverOpen(hit[0]);   // I4：横向 hover 延迟展开（命中变化重排定时器）
+                // 收起窄条（Ant inlineCollapsed）：叶子 hover 出 tooltip（父项以 flyout 承载
+                // 子项不给 tooltip）；换行先收旧 flyout（同一 subPopup 复用，避免叠层）
+                if (railCollapsed()) {
+                    Entry hen = hit[0] >= 0 && hit[0] < entries.size() ? entries.get(hit[0]) : null;
+                    setToolTipText(hen != null && hit[1] < 0 && !hen.isSub() && hen.enabled
+                            ? hen.label : null);
+                    if (flyoutParentIdx >= 0 && flyoutParentIdx != hit[0]) {
+                        subPopup.setVisible(false);
+                        flyoutParentIdx = -1;
+                    }
+                }
+                scheduleSubmenuHoverOpen(hit[0]);   // I4：横向/收起态 hover 延迟展开（命中变化重排定时器）
                 for (int i = 0; i < entries.size(); i++) {
                     float t = (i == hit[0] && hit[1] < 0) ? 1f : 0f;
                     if (Math.abs(anim.getProgress("hover_" + i) - t) > 0.01f) {
@@ -495,10 +536,7 @@ public class AstMenu extends AstInteractiveComponent {
      * 已展开子菜单全部收起（索引键通道在结构变化后不保平移语义）。
      */
     private void resetTransientState() {
-        cancelSubmenuHoverOpen();
-        subPopup.setVisible(false);
-        lastHitParent = -2;
-        lastHitSub = -2;
+        closeFlyoutTransient();
         for (int i = 0; i < entries.size(); i++) {
             anim.goTo("hover_" + i, 0f);
             Entry en = entries.get(i);
@@ -732,7 +770,11 @@ public class AstMenu extends AstInteractiveComponent {
     public void setMode(int m) {
         if (m != MODE_HORIZONTAL && m != MODE_VERTICAL) throw new IllegalArgumentException("invalid mode: " + m);
         this.mode = m;
-        if (m != MODE_VERTICAL) { expandedSet.clear(); activeSub = -1; }
+        if (m != MODE_VERTICAL) {
+            expandedSet.clear();
+            activeSub = -1;
+            closeFlyoutTransient();   // 收起态 flyout 只属竖向窄条——切横向即收
+        }
         recomputePreferredSize();
         repaint();
     }
@@ -763,6 +805,91 @@ public class AstMenu extends AstInteractiveComponent {
     }
 
     /**
+     * 设置收起态（2026-12-05 导航折叠，Ant inlineCollapsed 交互 / Element 64px 视觉）。
+     * 仅 VERTICAL 模式呈收起几何：窄条 64px、根级项仅图标/首字、父项 hover/点击右侧
+     * 弹出 flyout、叶子项 hover tooltip、选中传导父项行高亮。横向模式本字段如实记录
+     * 但几何/绘制/命中忽略（Element collapse 属性同口径）。切换时关闭 flyout 与全部
+     * 瞬态（命中缓存/tooltip/待展开定时器），选中与展开状态保留（Ant 同款）。
+     *
+     * @param b true = 收起窄条
+     */
+    public void setCollapsed(boolean b) {
+        if (collapsed == b) return;
+        collapsed = b;
+        closeFlyoutTransient();
+        recomputePreferredSize();
+        repaint();
+    }
+
+    /**
+     * 当前收起态标志（如实返回；是否呈收起几何另见 {@link #railCollapsed()}——
+     * 横向模式下标志可为 true 但几何不收起）。
+     *
+     * @return 收起态标志
+     */
+    public boolean isCollapsed() { return collapsed; }
+
+    /**
+     * 关闭 flyout 与全部瞬态（命中缓存/tooltip/待展开定时器/离场定时器）——
+     * 收起切换、条目结构重建、模式切换共用。保留选中与展开状态（setCollapsed 语义）。
+     */
+    private void closeFlyoutTransient() {
+        cancelSubmenuHoverOpen();
+        cancelFlyoutLeaveClose();
+        subPopup.setVisible(false);
+        flyoutParentIdx = -1;
+        lastHitParent = -2;
+        lastHitSub = -2;
+        setToolTipText(null);
+    }
+
+    /**
+     * 武装收起态 flyout 离场关闭：指针离开窄条后延迟 250ms 关闭弹层——回调内复核
+     * 指针是否已落入窄条或弹层屏幕区（跨缝隙移动途中不关，Ant 收起态同款体验）。
+     */
+    private void armFlyoutLeaveClose() {
+        cancelFlyoutLeaveClose();
+        if (!subPopup.isVisible()) return;
+        flyoutLeaveTimer = new Timer(250, new java.awt.event.ActionListener() {
+            /** 到期：指针仍在窄条/弹层内则续命语义（不关），否则收层。 */
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                flyoutLeaveTimer = null;
+                if (!subPopup.isVisible()) return;
+                if (pointerOverRailOrFlyout()) return;
+                subPopup.setVisible(false);
+                flyoutParentIdx = -1;
+            }
+        });
+        flyoutLeaveTimer.setRepeats(false);
+        flyoutLeaveTimer.start();
+    }
+
+    /** 取消离场关闭定时器（幂等）。 */
+    private void cancelFlyoutLeaveClose() {
+        if (flyoutLeaveTimer != null) {
+            flyoutLeaveTimer.stop();
+            flyoutLeaveTimer = null;
+        }
+    }
+
+    /**
+     * 指针是否仍在窄条或 flyout 弹层的屏幕区内（离场关闭复核）。
+     * 弹层为 lightweight（无自身 Window 坐标）——经父容器换算屏幕矩形。
+     */
+    private boolean pointerOverRailOrFlyout() {
+        java.awt.Point ptr = java.awt.MouseInfo.getPointerInfo() == null
+                ? null : java.awt.MouseInfo.getPointerInfo().getLocation();
+        if (ptr == null) return false;
+        if (new Rectangle(getLocationOnScreen(), getSize()).contains(ptr)) return true;
+        if (subPopup.getParent() != null) {
+            java.awt.Point p0 = subPopup.getLocation();
+            SwingUtilities.convertPointToScreen(p0, subPopup.getParent());
+            if (new Rectangle(p0, subPopup.getSize()).contains(ptr)) return true;
+        }
+        return false;
+    }
+
+    /**
      * 计算主轴上的条目尺寸：水平=宽度，垂直=行高。
      *
      * @param en 菜单项
@@ -785,7 +912,7 @@ public class AstMenu extends AstInteractiveComponent {
      * @return 子块高度（px）
      */
     private int subBlockHeight(int i) {
-        if (mode != MODE_VERTICAL) return 0;
+        if (mode != MODE_VERTICAL || railCollapsed()) return 0;   // 收起窄条：无内联子块
         Entry en = entries.get(i);
         if (!en.isSub()) return 0;
         return Math.round(anim.getProgress("expand_" + i) * en.subLabels.length * SUB_ROW_H);
@@ -817,6 +944,7 @@ public class AstMenu extends AstInteractiveComponent {
      * @return 总高度（px）
      */
     private int verticalHeight() {
+        if (railCollapsed()) return entries.size() * ROW_H;   // 收起窄条：无子块高
         int h = 0;
         for (int i = 0; i < entries.size(); i++) h += entryExtentV(i);
         return h;
@@ -827,7 +955,7 @@ public class AstMenu extends AstInteractiveComponent {
         int[] miss = {-1, -1};
         if (entries.isEmpty()) return miss;
         if (mode == MODE_VERTICAL) {
-            if (px < 0 || px >= sidebarWidth) return miss;
+            if (px < 0 || px >= (railCollapsed() ? COLLAPSED_W : sidebarWidth)) return miss;
             int y = 0;
             for (int i = 0; i < entries.size(); i++) {
                 if (py >= y && py < y + ROW_H) return new int[]{i, -1};
@@ -873,7 +1001,7 @@ public class AstMenu extends AstInteractiveComponent {
     @Override
     public Dimension getPreferredSize() {
         if (isPreferredSizeSet()) return super.getPreferredSize();
-        if (mode == MODE_VERTICAL) return new Dimension(sidebarWidth, verticalHeight());
+        if (mode == MODE_VERTICAL) return new Dimension(railCollapsed() ? COLLAPSED_W : sidebarWidth, verticalHeight());
         int total = 0;
         for (Entry en : entries) total += entryExtent(en);
         return new Dimension(total, HEADER_H);
@@ -886,13 +1014,21 @@ public class AstMenu extends AstInteractiveComponent {
             if (a != null) a.run();
             return;
         }
+        // 收起窄条父项点击（Ant inlineCollapsed）：只弹 flyout，不改选中——须在通用
+        // setActive(i,-1) 之前拦截，否则选中子项会被误清
+        if (mode == MODE_VERTICAL && railCollapsed() && en.isSub()) {
+            cancelSubmenuHoverOpen();
+            openSubmenuAt(i);
+            return;
+        }
         setActive(i, -1);
         if (!en.isSub()) {
             subPopup.setVisible(false);
+            flyoutParentIdx = -1;   // 叶子路径同步收层：flyout 追踪随之复位（收起态换行收层口径一致）
             if (en.action != null) en.action.run();
             return;
         }
-        // 竖向：内联手风琴，不再弹层
+        // 竖向：内联手风琴，不再弹层（收起窄条父项已在上方提前拦截——叶子走通用叶子路径）
         if (mode == MODE_VERTICAL) {
             toggleExpanded(i);
             return;
@@ -917,10 +1053,22 @@ public class AstMenu extends AstInteractiveComponent {
         // M3-14 无障碍基础：子菜单弹层容器 AccessibleName = 父项标签（标题语义）
         subList.getAccessibleContext().setAccessibleName(en.label);
         subList.revalidate();
-        int x = 0;
-        for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
+        // 锚定几何：横向 = 父项左缘下方（向下弹出）；收起窄条 = 窄条右缘 + 触发行顶
+        // （Ant inlineCollapsed flyout 同款——右弹、顶对齐行）
+        int ax;
+        int ay;
+        if (railCollapsed()) {
+            ax = COLLAPSED_W;
+            ay = rowY(i);
+            if (flyoutParentIdx != i) flyoutParentIdx = i;
+        } else {
+            ax = 0;
+            for (int k = 0; k < i; k++) ax += entryExtent(entries.get(k));
+            ay = HEADER_H;
+        }
         subPopup.getContent().setPreferredSize(new Dimension(140, subList.getPreferredSize().height));
-        subPopup.show(this, x, HEADER_H);            // 向下弹出
+        subPopup.show(this, ax, ay);            // 向下弹出（横向）/ 向右弹出（收起窄条）
+        if (railCollapsed()) armFlyoutLeaveClose();
     }
 
     /**
@@ -931,7 +1079,9 @@ public class AstMenu extends AstInteractiveComponent {
      */
     private void scheduleSubmenuHoverOpen(int parentIdx) {
         cancelSubmenuHoverOpen();
-        if (mode != MODE_HORIZONTAL || parentIdx < 0 || parentIdx >= entries.size()) return;
+        // flyout 弹层模式：横向顶栏 / 竖向收起窄条（2026-12-05，Ant inlineCollapsed 同款）
+        boolean flyoutMode = mode == MODE_HORIZONTAL || railCollapsed();
+        if (!flyoutMode || parentIdx < 0 || parentIdx >= entries.size()) return;
         final Entry en = entries.get(parentIdx);
         if (!en.isSub()) return;
         final int idx = parentIdx;
@@ -1091,7 +1241,8 @@ public class AstMenu extends AstInteractiveComponent {
      */
     Rectangle entryHoverDirtyBounds(int i) {
         if (getWidth() <= 0 || getHeight() <= 0 || i < 0 || i >= entries.size()) return null;
-        if (mode == MODE_VERTICAL) return new Rectangle(0, rowY(i), sidebarWidth, ROW_H);
+        if (mode == MODE_VERTICAL) return new Rectangle(0, rowY(i),
+                railCollapsed() ? COLLAPSED_W : sidebarWidth, ROW_H);
         int x = 0;
         for (int k = 0; k < i; k++) x += entryExtent(entries.get(k));
         return new Rectangle(x, 0, entryExtent(entries.get(i)), HEADER_H);
@@ -1104,7 +1255,8 @@ public class AstMenu extends AstInteractiveComponent {
     Rectangle subHoverDirtyBounds(int i, int s) {
         if (getWidth() <= 0 || getHeight() <= 0 || i < 0 || i >= entries.size()
                 || !entries.get(i).isSub() || s < 0 || s >= entries.get(i).subLabels.length) return null;
-        return new Rectangle(0, rowY(i) + ROW_H + s * SUB_ROW_H, sidebarWidth, SUB_ROW_H);
+        return new Rectangle(0, rowY(i) + ROW_H + s * SUB_ROW_H,
+                railCollapsed() ? COLLAPSED_W : sidebarWidth, SUB_ROW_H);
     }
 
     /**
@@ -1129,6 +1281,34 @@ public class AstMenu extends AstInteractiveComponent {
             for (int i = 0; i < entries.size(); i++) {
                 Entry en = entries.get(i);
                 float hover = anim.getProgress(hoverKeys[i]);
+                // 收起窄条（2026-12-05，Ant inlineCollapsed 逻辑 / Element 64px 视觉）：
+                // 仅图标/首字居中——无文字行、无 caret、无 paint 级 tooltip（tooltip 由
+                // mouseMoved 管理，叶子行才给）；选中传导：active 父项行用 activeFill 底
+                if (railCollapsed()) {
+                    boolean railSel = i == active;
+                    g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover)
+                            : (railSel ? activeFill() : rowFill()));
+                    g2.fillRect(0, y, COLLAPSED_W, ROW_H);
+                    Color railInk = railSel ? activeInk()
+                            : (!en.enabled ? disabledInk() : theme().getTextRegular());
+                    if (en.icon != null) {
+                        int isz = ROW_H - theme().getSpaceMd();
+                        Graphics2D ig = (Graphics2D) g2.create();
+                        ig.translate((COLLAPSED_W - isz) / 2, y + (ROW_H - isz) / 2);
+                        AstIcon.paintIcon(ig, en.icon, railInk, isz, 0f);
+                        ig.dispose();
+                    } else {
+                        // 无图标项退化：首字居中（可辨识度兜底）
+                        g2.setColor(railSel ? activeInk()
+                                : (!en.enabled ? disabledInk() : theme().getTextPrimary()));
+                        g2.setFont(mainFont);
+                        String ch = en.label.substring(0, 1);
+                        g2.drawString(ch, (COLLAPSED_W - fm.stringWidth(ch)) / 2f,
+                                y + (ROW_H - fm.getHeight()) / 2f + fm.getAscent());
+                    }
+                    y += ROW_H;
+                    continue;
+                }
                 // 行底 = fillBlank；悬停淡染 → fillBase 灰底（评审批 D：与选中 #ECF5FF 蓝底分层）
                 g2.setColor(hover > 0 ? lerp(rowFill(), theme().getFillBase(), hover) : rowFill());
                 g2.fillRect(0, y, sidebarWidth, ROW_H);
@@ -2066,6 +2246,179 @@ public class AstMenu extends AstInteractiveComponent {
             assert en.getAccessibleContext().getAccessibleName() == null : "clear 后容器 AccessibleName 座标应清空";
             en.clearMenuItems();   // 幂等
             en.anim.stopAll();
+        }
+
+        // ==================== 收起窄条（2026-12-05，Ant inlineCollapsed 逻辑） ====================
+        {
+            final AstMenu cmenu = new AstMenu();
+            cmenu.setMode(AstMenu.Mode.VERTICAL);
+            cmenu.addMenuItem("概览", AstIcon.Type.COLLECTION, null);
+            cmenu.addSubMenu("基础", AstIcon.Type.SETTING, new String[]{"按钮", "输入框"},
+                    new Runnable[]{null, null});
+            cmenu.addMenuItem("帮助", null, null);   // 无图标叶子 → 首字退化
+            final Throwable[] cmErr = {null};
+            try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                JFrame cjf = new JFrame("MENU COLLAPSED SC");
+                cjf.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                try {
+                    cjf.getContentPane().setLayout(new FlowLayout());
+                    cjf.getContentPane().add(cmenu);
+                    cjf.pack();
+                    int n = cmenu.entries.size();
+                    // ① 几何：收起后 pref = (64, N×ROW_H)；展开态回 (sidebarWidth, N×ROW_H)（全收起子块）
+                    Dimension before = cmenu.getPreferredSize();
+                    cmenu.setCollapsed(true);
+                    Dimension after = cmenu.getPreferredSize();
+                    assert after.width == 64 : "① 收起 pref 宽应 64, got " + after.width;
+                    assert after.height == n * 40 : "① 收起 pref 高应 N×40, got " + after.height;
+                    assert cmenu.isCollapsed() : "① isCollapsed 标志";
+                    cmenu.setCollapsed(false);
+                    assert cmenu.getPreferredSize().width == before.width : "① 展开回原宽";
+                    cmenu.setCollapsed(true);
+                    // ② 横向 no-op 几何：setMode(HORIZONTAL) 后 pref 高=HEADER_H、宽不按 64
+                    cmenu.setMode(AstMenu.Mode.HORIZONTAL);
+                    Dimension hPref = cmenu.getPreferredSize();
+                    assert hPref.height == 40 : "② 横向无收起几何, got " + hPref.height;
+                    assert cmenu.isCollapsed() : "② 横向标志如实记录";
+                    cmenu.setMode(AstMenu.Mode.VERTICAL);
+                    assert cmenu.getPreferredSize().width == 64 : "② 回竖向恢复收起几何";
+                    // ③ hitTest：窄条宽 64 内命中、64 外未命中
+                    cmenu.setSize(64, cmenu.getPreferredSize().height);
+                    assert cmenu.entryIndexAt(30, 20) == 0 : "③ 行 0 命中";
+                    assert cmenu.entryIndexAt(70, 20) == -1 : "③ 窄条外未命中";
+                    assert cmenu.subIndexAt(30, 60) == -1 : "③ 收起态子项不可内联命中";
+                    // ④ 父项点击 → flyout 右弹（同一 subPopup 复用），flyoutParentIdx 记录；
+                    //    AnimatedPopup 是 JComponent（isVisible 恒真）——在层与否以 getParent() 为准
+                    cmenu.onEntryClick(1, -1, cmenu.entries.get(1));
+                    assert cmenu.subPopup.getParent() != null : "④ 父项点击应弹 flyout（已入层）";
+                    assert cmenu.flyoutParentIdx == 1 : "④ flyout 父项索引记录";
+                    assert cmenu.subList.getComponentCount() == 2 : "④ flyout 含 2 个子项";
+                    // ⑤ 叶子点击 → 选中 + 同步收层（hidePopup 走淡出异步摘除——摘除完成在
+                    //    EDT 块外以 AwaitUtil 等待，此处断言同步可观测状态）
+                    cmenu.onEntryClick(2, -1, cmenu.entries.get(2));
+                    assert cmenu.getActiveIndex() == 2 : "⑤ 叶子点击选中";
+                    assert cmenu.flyoutParentIdx == -1 : "⑤ 叶子路径复位 flyoutParentIdx";
+                    // ⑦ 选中传导：setActive(1, 0) 后行 1 像素含 activeFill 底（窄条几何）
+                    cmenu.setActive(1, 0);
+                    java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(
+                            64, cmenu.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D gg = img.createGraphics();
+                    gg.setColor(Color.WHITE); gg.fillRect(0, 0, 64, img.getHeight());
+                    try { cmenu.paint(gg); } finally { gg.dispose(); }
+                    Color af = cmenu.activeFill();
+                    int row1Top = 40;   // 行 1（概览 0 / 基础 1）
+                    int selHits = 0;
+                    for (int x = 0; x < 64; x++)
+                        for (int yy = row1Top; yy < row1Top + 40; yy++) {
+                            Color c = new Color(img.getRGB(x, yy));
+                            int d = Math.abs(c.getRed() - af.getRed()) + Math.abs(c.getGreen() - af.getGreen())
+                                    + Math.abs(c.getBlue() - af.getBlue());
+                            if (d <= 12) selHits++;
+                        }
+                    assert selHits > 200 : "⑦ 选中父项行应为 activeFill 底, hits=" + selHits;
+                    // ⑧ 图标居中像素：行 0（概览 COLLECTION）墨迹应在中央带（x 18..46），
+                    //    左缘 0..10 无墨（文字/贴边均不存在）
+                    int centerInk = 0, edgeInk = 0;
+                    for (int yy = 0; yy < 40; yy++)
+                        for (int x = 0; x < 64; x++) {
+                            if ((img.getRGB(x, yy) & 0xFFFFFF) != 0xFFFFFF) {
+                                if (x >= 18 && x <= 46) centerInk++;
+                                if (x < 10) edgeInk++;
+                            }
+                        }
+                    assert centerInk > 3 : "⑧ 行 0 图标应居中绘出, hits=" + centerInk;
+                    assert edgeInk == 0 : "⑧ 左缘 0..10 应无墨（贴边回归）, hits=" + edgeInk;
+                    // ⑨ 无图标叶子行首字退化：行 2（帮助）中央带应有墨
+                    int ch2Ink = 0;
+                    for (int yy = 80; yy < 120; yy++)
+                        for (int x = 18; x <= 46; x++)
+                            if ((img.getRGB(x, yy) & 0xFFFFFF) != 0xFFFFFF) ch2Ink++;
+                    assert ch2Ink > 3 : "⑨ 无图标叶子首字应居中绘出, hits=" + ch2Ink;
+                    // ⑩ setCollapsed 关 flyout：弹层在开 → 收回展开态后同步复位追踪/保选中
+                    //    （摘除是淡出异步——parent==null 在 EDT 块外 AwaitUtil 等待）
+                    cmenu.onEntryClick(1, -1, cmenu.entries.get(1));
+                    assert cmenu.subPopup.getParent() != null : "⑩ 前置：flyout 已入层";
+                    cmenu.setCollapsed(false);
+                    assert cmenu.flyoutParentIdx == -1 : "⑩ flyoutParentIdx 复位";
+                    assert cmenu.getActiveIndex() == 1 && cmenu.getActiveSubIndex() == 0
+                            : "⑩ 选中状态在切换后保留（Ant 同款）";
+                } catch (Throwable t) { cmErr[0] = t; } finally {
+                    // 异常路径同样清场（flyout/定时器跨 dispose 泄漏挂死防护）
+                    cmenu.cancelSubmenuHoverOpen();
+                    cmenu.cancelFlyoutLeaveClose();
+                    cmenu.subPopup.setVisible(false);
+                    cmenu.flyoutParentIdx = -1;
+                    cmenu.anim.stopAll();
+                    cjf.dispose();
+                }
+            }}); } catch (Throwable t) { cmErr[0] = t; }
+            if (cmErr[0] != null) throw new RuntimeException(cmErr[0]);
+            // 淡出摘除收尾（hidePopup 异步）：等弹层出层再继续，防跨 frame 挂层
+            AwaitUtil.edtAwait(() -> cmenu.subPopup.getParent() == null, 3000,
+                    "④/⑩ flyout 淡出摘除完成");
+            // ⑪ 叶子 tooltip / 父项无 tooltip（mouseMoved 路径，EDT 真实事件）
+            {
+                final Throwable[] ttErr = {null};
+                try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    JFrame tjf = new JFrame("MENU TT SC");
+                    tjf.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+                    try {
+                        tjf.getContentPane().setLayout(new FlowLayout());
+                        tjf.getContentPane().add(cmenu);
+                        tjf.pack();
+                        cmenu.setCollapsed(true);
+                        cmenu.setSize(64, cmenu.getPreferredSize().height);
+                        // 叶子行 0（概览）→ tooltip = 标签
+                        cmenu.dispatchEvent(new MouseEvent(cmenu, MouseEvent.MOUSE_MOVED,
+                                System.currentTimeMillis(), 0, 30, 20, 0, false));
+                        assert "概览".equals(cmenu.getToolTipText())
+                                : "⑪ 叶子 hover 出 tooltip, got " + cmenu.getToolTipText();
+                        // 父项行 1 → 无 tooltip（flyout 承载）
+                        cmenu.dispatchEvent(new MouseEvent(cmenu, MouseEvent.MOUSE_MOVED,
+                                System.currentTimeMillis(), 0, 30, 60, 0, false));
+                        assert cmenu.getToolTipText() == null
+                                : "⑪ 父项 hover 无 tooltip, got " + cmenu.getToolTipText();
+                        // 移出 → tooltip 清 + 离场定时器武装
+                        cmenu.dispatchEvent(new MouseEvent(cmenu, MouseEvent.MOUSE_EXITED,
+                                System.currentTimeMillis(), 0, -1, -1, 0, false));
+                        assert cmenu.getToolTipText() == null : "⑪ 移出清 tooltip";
+                        assert cmenu.flyoutLeaveTimer != null
+                                : "⑪ 移出应武装离场关闭定时器";
+                    } catch (Throwable t) { ttErr[0] = t; } finally {
+                        // 清场先行于 dispose（AstTabs 门禁挂死同族坑）：hover 展开定时器/离场
+                        // 定时器若跨 frame dispose 触发，flyout 会挂到已拆除的窗上——AWT 活动
+                        // 窗口数永不归零，JVM 永不退出
+                        cmenu.cancelSubmenuHoverOpen();
+                        cmenu.cancelFlyoutLeaveClose();
+                        cmenu.subPopup.setVisible(false);
+                        cmenu.flyoutParentIdx = -1;
+                        cmenu.anim.stopAll();
+                        tjf.dispose();
+                    }
+                }}); } catch (Throwable t) { ttErr[0] = t; }
+                if (ttErr[0] != null) throw new RuntimeException(ttErr[0]);
+            }
+            // ⑫ 收起态四主题对比度矩阵：rail 图标墨 textRegular / 首字 textPrimary / railSel
+            //   activeInk on activeFill / hover 行底 lerp 终点 fillBase（行墨不变）
+            {
+                String savedCmenu = cmenu.theme().getName();
+                try {
+                    for (String tn : new String[]{"element-light", "element-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        cmenu.assertContrast(cmenu.theme().getTextRegular(), cmenu.theme().getFillBlank(),
+                                tn + " AstMenu 收起 rail 图标墨");
+                        cmenu.assertContrast(cmenu.theme().getTextPrimary(), cmenu.theme().getFillBlank(),
+                                tn + " AstMenu 收起首字墨");
+                        cmenu.assertContrast(cmenu.activeInk(), cmenu.activeFill(),
+                                tn + " AstMenu 收起选中墨 on activeFill");
+                    }
+                } finally {
+                    org.swelement.core.theme.ThemeManager.setCurrent(savedCmenu);
+                }
+                assert savedCmenu.equals(cmenu.theme().getName()) : "收起态矩阵后主题现场应恢复";
+            }
+            cmenu.setCollapsed(false);
+            cmenu.anim.stopAll();
         }
 
 System.out.println("AstMenu self-check OK");

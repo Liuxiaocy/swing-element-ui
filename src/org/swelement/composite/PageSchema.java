@@ -119,7 +119,7 @@ public final class PageSchema {
     static final Set<String> ICON_NAMES = allowedKeys(
             "CHECK", "CLOSE", "ARROW_UP", "ARROW_DOWN", "ARROW_LEFT", "ARROW_RIGHT",
             "PLUS", "MINUS", "SEARCH", "INFO", "SUCCESS", "WARNING", "ERROR",
-            "SETTING", "USER", "EYE", "REFRESH", "EDIT", "DELETE", "EYE_OFF",
+            "SETTING", "USER", "EYE", "REFRESH", "EDIT", "DELETE", "EYE_OFF", "BACK",
             "CALENDAR", "CLOCK", "STAR", "STAR_FILLED", "BELL", "MESSAGE", "MORE",
             "MENU", "LINK", "LOCATION", "PHONE", "CAMERA", "COLLECTION", "UPLOAD",
             "DOWNLOAD", "LOCK", "UNLOCK", "SORT", "FILTER_FILLED", "FULL_SCREEN",

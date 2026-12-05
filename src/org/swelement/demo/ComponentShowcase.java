@@ -285,6 +285,8 @@ public class ComponentShowcase {
             "AstSplitButton", "AstSteps", "AstSegmented",
             // 导航（MES 扩展批：右键菜单 / 向导）
             "AstContextMenu", "AstWizard",
+            // 导航（页头，2026-12-05：el-page-header 同款）
+            "AstPageHeader",
             // 其他
             "AstEmpty", "AstCloseButton", "AstFloatButton", "AstBacktop",
             // 其他（AI 组件族 B5：聊天气泡列表）
@@ -387,6 +389,10 @@ public class ComponentShowcase {
     private static AstInput searchBox;
     private static AstSegmented themeSeg;
     private static javax.swing.Timer searchTimer;
+    /** 导航折叠开关按钮（工具条左端，2026-12-05；字形随态切换）。 */
+    private static AstButton collapseBtn;
+    /** 导航折叠态：语言/主题 chrome 整体重建后经 {@link #applyNavCollapsed()} 重放（静态字段即现场）。 */
+    private static boolean navCollapsed = false;
 
     /** 当前生效的搜索过滤串（已应用进菜单的）。 */
     private static String appliedFilter = "";
@@ -528,6 +534,17 @@ public class ComponentShowcase {
                 .fg(ThemeManager.getCurrent().getPrimary()).bold().build());
         JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         west.setOpaque(false);
+        // 导航折叠开关（2026-12-05）：双箭头字形随态切换（收起=向右指向展开方向，
+        // 展开=向左指向收起方向）+ tooltip；AstIcon 实例随态重建（setIcon(Icon)）
+        collapseBtn = new AstButton("", AstButton.Type.DEFAULT, true);
+        collapseBtn.setIcon(new AstIcon(navCollapsed ? AstIcon.Type.DOUBLE_CHEVRON_RIGHT
+                : AstIcon.Type.DOUBLE_CHEVRON_LEFT));
+        collapseBtn.setToolTipText(AstMessages.get(navCollapsed
+                ? "demo.menu.expand" : "demo.menu.collapse"));
+        collapseBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { toggleNavCollapsed(); }
+        });
+        west.add(collapseBtn);
         west.add(title);
         toolbar.add(west, BorderLayout.WEST);
 
@@ -595,7 +612,35 @@ public class ComponentShowcase {
             menuHost.revalidate();
             menuHost.repaint();
         }
+        // 折叠态重放（2026-12-05）：语言/主题/搜索三条重建路径都过这里——
+        // 新 AstMenu 实例不带旧 collapsed 现场，统一由 applyNavCollapsed 重放
+        applyNavCollapsed();
         syncMenuActive(currentKey);
+    }
+
+    /**
+     * 切换导航折叠态（工具条开关回调，2026-12-05）。
+     * 收起/展开仅作用于菜单本体（AstMenu.setCollapsed，Ant inlineCollapsed 逻辑），
+     * 侧栏列宽随菜单首选宽自动收放（viewport 视图 pref 驱动）。
+     */
+    private static void toggleNavCollapsed() {
+        navCollapsed = !navCollapsed;
+        applyNavCollapsed();
+    }
+
+    /** 把折叠现场应用到当前菜单与开关按钮（重建路径与开关回调共用）。 */
+    private static void applyNavCollapsed() {
+        if (menu != null) menu.setCollapsed(navCollapsed);
+        if (collapseBtn != null) {
+            collapseBtn.setIcon(new AstIcon(navCollapsed ? AstIcon.Type.DOUBLE_CHEVRON_RIGHT
+                    : AstIcon.Type.DOUBLE_CHEVRON_LEFT));
+            collapseBtn.setToolTipText(AstMessages.get(navCollapsed
+                    ? "demo.menu.expand" : "demo.menu.collapse"));
+        }
+        if (menuHost != null) {
+            menuHost.revalidate();
+            menuHost.repaint();
+        }
     }
 
     /**
@@ -1123,12 +1168,12 @@ public class ComponentShowcase {
                     // ---- ④ 首页概览 ----
                     paintOffscreen(buildOverview());
 
-                    // ---- ④b AstIcon 方块网格：112 格 / 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
+                    // ---- ④b AstIcon 方块网格：113 格（BACK 入册）/ 每行 10 枚换行 / 图标格内四向居中 / 无横向溢出 ----
                     JPanel iconGrid = createIconGrid();
-                    assert AstIcon.Type.values().length == 112
-                            : "图标总数应为 112, got types=" + AstIcon.Type.values().length;
-                    assert iconGrid.getComponentCount() == 112
-                            : "图标网格格数应 = 112, got " + iconGrid.getComponentCount();
+                    assert AstIcon.Type.values().length == 113
+                            : "图标总数应为 113（BACK 入册）, got types=" + AstIcon.Type.values().length;
+                    assert iconGrid.getComponentCount() == 113
+                            : "图标网格格数应 = 113, got " + iconGrid.getComponentCount();
                     Theme thm = ThemeManager.getCurrent();
                     GridLayout iconLayout = (GridLayout) iconGrid.getLayout();
                     assert iconLayout.getHgap() == thm.getSpaceSm() && iconLayout.getVgap() == thm.getSpaceSm()
@@ -1226,7 +1271,7 @@ public class ComponentShowcase {
                         assert ink >= 3 : "第 " + i + " 格（" + expect + "）方块内应检出图标墨迹, ink=" + ink;
                     }
                     // 抽样 3 格中文名文字正确（独立字面量，防映射数组整体错位）
-                    int[] iconSampleIdx = {0, 8, 59};
+                    int[] iconSampleIdx = {0, 8, 60};   // BACK 插 ordinal 20 → 后段索引整体 +1（实心删除 59→60）
                     String[] iconSampleZh = {"对勾", "搜索", "实心删除"};
                     for (int si = 0; si < iconSampleIdx.length; si++) {
                         IconGridCell cell = (IconGridCell) iconGrid.getComponent(iconSampleIdx[si]);
@@ -1339,6 +1384,28 @@ public class ComponentShowcase {
                             : "清空应恢复全量且恰好再重建一次, appliedFilter=" + appliedFilter
                             + " rebuildCounter=" + rebuildCounter;
                     assert navPositions.size() == 1 + totalEntries() : "清空后导航键应恢复全量";
+
+                    // ---- ⑤e 导航折叠（2026-12-05）：工具条开关 → AstMenu 收起窄条 + 重建重放 ----
+                    {
+                        navCollapsed = false;
+                        applyNavCollapsed();
+                        assert menu != null && !menu.isCollapsed() : "⑤e 前置：菜单展开态";
+                        int wOpen = menu.getPreferredSize().width;
+                        toggleNavCollapsed();
+                        assert menu.isCollapsed() : "⑤e 开关后应收起";
+                        assert menu.getPreferredSize().width == 64
+                                : "⑤e 收起窄条宽应 64, got " + menu.getPreferredSize().width;
+                        assert collapseBtn != null
+                                && AstMessages.get("demo.menu.expand").equals(collapseBtn.getToolTipText())
+                                : "⑤e 开关 tooltip 随态切换";
+                        rebuildMenuWith("");      // 重建路径重放折叠态（新实例不带现场）
+                        assert menu.isCollapsed() : "⑤e 重建后应重放收起态";
+                        assert menu.getPreferredSize().width == 64 : "⑤e 重建后宽应 64";
+                        toggleNavCollapsed();
+                        assert !menu.isCollapsed() : "⑤e 再切回展开";
+                        assert menu.getPreferredSize().width == wOpen
+                                : "⑤e 展开应回原宽 " + wOpen + ", got " + menu.getPreferredSize().width;
+                    }
 
                     // ---- ⑧ 双主题切换往返（setCurrent 即时生效 + 绘制 + 对比度）----
                     String saved = ThemeManager.getCurrent().getName();

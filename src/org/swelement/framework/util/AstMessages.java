@@ -192,6 +192,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.date-picker.advint-title", "滚轮翻月");
                 DEFAULTS.put("demo.date-picker.advint-hint", "弹层：滚轮翻月 · ←→↑↓ 移日 · PgUp/PgDn 翻月 · Enter 选定（单值模式）");
         DEFAULTS.put("demo.menu.advint-title", "子菜单 hover 延迟展开");
+        DEFAULTS.put("demo.menu.collapse", "收起导航");
+        DEFAULTS.put("demo.menu.collapse-section", "收起窄条（悬停父项右弹 flyout / 叶子 tooltip / 选中传导高亮）");
+        DEFAULTS.put("demo.menu.expand", "展开导航");
         DEFAULTS.put("demo.menu.advint-hint", "横向模式：悬停带子菜单的父项约 0.3 秒自动展开（扫过不误开、移开取消）；点击父项仍即时展开。");
         DEFAULTS.put("demo.search.advint-title", "实时去抖搜索");
         DEFAULTS.put("demo.search.advint-hint", "键入停顿约 0.2 秒触发一次回调（只触发末次）；回车与按钮仍即时提交。");
@@ -599,6 +602,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.component.message", "消息提示");
         DEFAULTS.put("demo.component.message-box", "弹框");
         DEFAULTS.put("demo.component.notification", "通知");
+        DEFAULTS.put("demo.component.page-header", "页头");
         DEFAULTS.put("demo.component.pagination", "分页");
         DEFAULTS.put("demo.component.pareto", "帕累托图");
         DEFAULTS.put("demo.component.pie", "饼图");
@@ -879,6 +883,7 @@ public final class AstMessages {
         DEFAULTS.put("model.status.error", "出错，请重试");
         DEFAULTS.put("model.status.cancelled", "已取消");
         DEFAULTS.put("model.status.thought", "思考 {0}s");
+        DEFAULTS.put("pageheader.back", "返回");
         DEFAULTS.put("model.status.stats", "{0} tok · {1} tok/s · {2}");
         // AI 组件族 B5 Showcase 演示页（2026-11-02；三包 + DEFAULTS 四源同步）
         DEFAULTS.put("demo.component.typewriter", "流式打字机");
@@ -1496,6 +1501,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.icon.arrow-left", "向左箭头");
         DEFAULTS.put("demo.icon.arrow-right", "向右箭头");
         DEFAULTS.put("demo.icon.arrow-up", "向上箭头");
+        DEFAULTS.put("demo.icon.back", "返回");
         DEFAULTS.put("demo.icon.barcode", "条码");
         DEFAULTS.put("demo.icon.bell", "铃铛");
         DEFAULTS.put("demo.icon.bypass", "跳站");
@@ -1720,6 +1726,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.keywords.message", "message 消息提示 toast 全局");
         DEFAULTS.put("demo.keywords.message-box", "message box 弹框 alert confirm");
         DEFAULTS.put("demo.keywords.notification", "notification 通知 角落");
+        DEFAULTS.put("demo.keywords.page-header", "pageheader 页头 page header 返回 back");
         DEFAULTS.put("demo.keywords.pagination", "pagination 分页 页码");
         DEFAULTS.put("demo.keywords.pareto", "pareto chart 帕累托图 不良分类 主次 排列 80% 累积");
         DEFAULTS.put("demo.keywords.pie", "pie chart 饼图 环形 donut 引导线标签 label");
@@ -1955,6 +1962,14 @@ public final class AstMessages {
         DEFAULTS.put("demo.notification.tl-desc", "TOP_LEFT 角弹出");
         DEFAULTS.put("demo.overview.desc", "共 {0} 个组件 · 点击组件名查看示例 · 顶部搜索框可实时过滤左侧菜单");
         DEFAULTS.put("demo.overview.title", "全部组件概览");
+        DEFAULTS.put("demo.pageheader.content", "组件详情");
+        DEFAULTS.put("demo.pageheader.echo-back", "已点击「返回」");
+        DEFAULTS.put("demo.pageheader.echo-init", "点击返回或刷新：—");
+        DEFAULTS.put("demo.pageheader.echo-refresh", "已点击 extra「刷新」");
+        DEFAULTS.put("demo.pageheader.extra-refresh", "刷新");
+        DEFAULTS.put("demo.pageheader.section", "页头（返回区回调 + 内容标题 + extra 右侧操作槽）");
+        DEFAULTS.put("demo.pageheader.title-explicit", "返回列表");
+        DEFAULTS.put("demo.pageheader.title-section", "显式标题（setTitle 后不再随语言切换）");
         DEFAULTS.put("demo.pagination.echo", "当前页：{0}");
         DEFAULTS.put("demo.pagination.echo-init", "当前页：3");
         DEFAULTS.put("demo.pagination.section", "分页（默认 / 小号，页码变化回显）");

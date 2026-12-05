@@ -125,6 +125,12 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         DELETE,
         /** 闭眼（带斜线）：不可见 / 隐藏密码 */
         EYE_OFF,
+        /**
+         * 返回（带杆左箭头）：页头返回、上级导航（el-icon-back 同款字形）。
+         * 插入位在 legacy int 契约锁（ordinal 0–19，见 selfCheck 断言）之后——
+         * 新增图标一律从 20 段起插，不得推移已锁定序号。
+         */
+        BACK,
         /** 日历：日期选择、日程 */
         CALENDAR,
         /** 时钟：时间选择、耗时 */
@@ -825,6 +831,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             case ARROW_DOWN: drawArrow(g2, s, 1); break;
             case ARROW_LEFT: drawArrow(g2, s, 2); break;
             case ARROW_RIGHT: drawArrow(g2, s, 3); break;
+            case BACK: drawBack(g2, s); break;
             case PLUS: drawPlusMinus(g2, s, true); break;
             case MINUS: drawPlusMinus(g2, s, false); break;
             case SEARCH: drawSearch(g2, s); break;
@@ -1419,6 +1426,18 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 托盘
         g2.draw(new Line2D.Float(s * 0.16f, s * 0.78f, s * 0.34f, s * 0.78f));
         g2.draw(new Line2D.Float(s * 0.66f, s * 0.78f, s * 0.84f, s * 0.78f));
+    }
+
+    private static void drawBack(Graphics2D g2, float s) {
+        stroke(g2, s);
+        // el-icon-back 同款：左向带杆箭头（箭头尖 + 折线翼 + 水平杆；
+        // 杆两端均非零长线段——DOWNLOAD 零长杆教训：端点必须错开）
+        Path2D head = new Path2D.Float();
+        head.moveTo(s * 0.44f, s * 0.24f);
+        head.lineTo(s * 0.16f, s * 0.5f);
+        head.lineTo(s * 0.44f, s * 0.76f);
+        g2.draw(head);
+        g2.draw(new Line2D.Float(s * 0.16f, s * 0.5f, s * 0.84f, s * 0.5f));
     }
 
     private static void drawLock(Graphics2D g2, float s, boolean open) {
@@ -2599,7 +2618,7 @@ public class AstIcon extends AstDisplayComponent implements Icon {
         // 旧 int 构造器与枚举构造器等价
         assert new AstIcon(CLOSE).getTypeEnum() == Type.CLOSE : "int ctor must map to enum";
         assert new AstIcon(Type.LOADING).getType() == Type.LOADING.ordinal() : "enum ctor ordinal";
-        assert TYPES.length == 112 : "icon count, got " + TYPES.length;
+        assert TYPES.length == 113 : "icon count, got " + TYPES.length;
 
         // 每个图标绘制非空（对比白底，非白像素 > 3）
         final Throwable[] err = {null};

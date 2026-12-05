@@ -13,7 +13,7 @@
      ComponentShowcase --selfcheck）以特判表标注。
   3. --junit：编译 test/ 并跑 JUnitCore 全部测试（数据层单测体系入口）。
 
-计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/223] 编号段（call :chk
+计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/224] 编号段（call :chk
 展开行与独立 java 校验行）；-version 探测、javac 编译行是前置步骤不计数——
 parse_bat_commands() 返回条数与 bat 计数器 TOTAL 同源，两入口尾行
 ALL N CHECKS PASSED 同数。前置不计数≠不受跟踪：编译步失败计入失败总数
@@ -86,7 +86,7 @@ JAVA, JAVAC = find_java()
 def parse_bat_commands():
     """解析 run-checks.bat 的自检命令（与 bat 逐条等价）。
 
-    W8-T2 计数口径：返回条数=bat 的 [n/223] 编号段数——call :chk 展开行与独立
+    W8-T2 计数口径：返回条数=bat 的 [n/224] 编号段数——call :chk 展开行与独立
     %JRUN% 校验行各计 1 条检查；-version 探测与全部 %JAVAC% 编译行是前置步骤，
     不计数（bat 侧同样不编号），编译前置由 bat_compile_steps() 收集执行。
     两入口尾行 ALL N CHECKS PASSED 的 N 同源于此。"""

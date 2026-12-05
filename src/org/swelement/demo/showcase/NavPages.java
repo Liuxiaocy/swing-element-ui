@@ -113,6 +113,7 @@ import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
 import org.swelement.ui.AstPagination;
+import org.swelement.ui.AstPageHeader;
 import org.swelement.ui.AstPanel;
 import org.swelement.ui.AstParetoChart;
 import org.swelement.ui.AstPieChart;
@@ -210,6 +211,9 @@ public final class NavPages {
                 new Supplier<JComponent>() { public JComponent get() { return demoAnchor(); } });
         reg(CAT_NAV, "AstBreadcrumb", AstMessages.get("demo.component.breadcrumb"), AstMessages.get("demo.keywords.breadcrumb"),
                 new Supplier<JComponent>() { public JComponent get() { return demoBreadcrumb(); } });
+        // 页头（2026-12-05）：el-page-header 同款——返回区回调 + 内容标题 + extra 右侧操作槽
+        reg(CAT_NAV, "AstPageHeader", AstMessages.get("demo.component.page-header"), AstMessages.get("demo.keywords.page-header"),
+                new Supplier<JComponent>() { public JComponent get() { return demoPageHeader(); } });
         reg(CAT_NAV, "AstPagination", AstMessages.get("demo.component.pagination"), AstMessages.get("demo.keywords.pagination"),
                 new Supplier<JComponent>() { public JComponent get() { return demoPagination(); } }, CODE_SAMPLE_PAGINATION);
         reg(CAT_NAV, "AstDropdown", AstMessages.get("demo.component.dropdown"), AstMessages.get("demo.keywords.dropdown"),
@@ -526,6 +530,21 @@ public final class NavPages {
                 row(null, fixed(v, 220, 6 * 40))
         ));
 
+        // 收起窄条（2026-12-05，Ant inlineCollapsed 逻辑）：hover 父项右弹 flyout、
+        // 叶子 tooltip、选中传导父项高亮——左侧示例栏的交互开关见工具条折叠按钮
+        AstMenu c = new AstMenu();
+        c.setMode(AstMenu.Mode.VERTICAL);
+        c.addMenuItem(AstMessages.get("demo.menu.v-home"), AstIcon.Type.COLLECTION, null);
+        c.addSubMenu(AstMessages.get("demo.menu.v-components"), AstIcon.Type.SETTING,
+                new String[]{AstMessages.get("demo.menu.v-basic"), AstMessages.get("demo.menu.v-input"), AstMessages.get("demo.menu.v-feedback")},
+                new Runnable[]{null, null, null});
+        c.addMenuItem(AstMessages.get("demo.menu.v-settings"), AstIcon.Type.STAR, null);
+        c.setActive(1, 0);   // 选中传导：父项行 activeFill 高亮
+        c.setCollapsed(true);
+        p.add(section(AstMessages.get("demo.menu.collapse-section"),
+                row(null, fixed(c, 64, 3 * 40))
+        ));
+
         // ---- 展示矩阵 rollout 批 2：明暗对照
         //     （AstMenu 无 setSize(SizeTier) 档位 API，无尺寸档位区）----
         p.add(ShowcaseSections.themeCompare("AstMenu", new Supplier<JComponent>() {
@@ -749,6 +768,41 @@ public final class NavPages {
         }));
         return p;
     }
+    /** 页头（2026-12-05）：返回区点击回调回显 + 内容标题 + extra 右侧操作槽 + 显式标题变体 + 主题对比。 */
+    private static JComponent demoPageHeader() {
+        JPanel p = vstack();
+        final JLabel echo = lbl(AstMessages.get("demo.pageheader.echo-init"));
+        AstPageHeader ph = new AstPageHeader(AstMessages.get("demo.pageheader.content"));
+        final Runnable onBack = new Runnable() {
+            public void run() { echo.setText(AstMessages.get("demo.pageheader.echo-back")); }
+        };
+        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
+        ph.putClientProperty("demo.a5.pageheaderBack", onBack);
+        ph.addBackListener(onBack);
+        // extra 槽：右侧操作区（刷新按钮回显——证明 extra 已挂接且可交互）
+        AstButton refresh = new AstButton(AstMessages.get("demo.pageheader.extra-refresh"),
+                AstButton.Type.DEFAULT, true);
+        refresh.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                echo.setText(AstMessages.get("demo.pageheader.echo-refresh"));
+            }
+        });
+        ph.setExtra(refresh);
+        p.add(section(AstMessages.get("demo.pageheader.section"), ph, echo));
+
+        // 显式标题变体：setTitle 后不随 locale（无内容标题——纯返回条）
+        AstPageHeader ph2 = new AstPageHeader("");
+        ph2.setTitle(AstMessages.get("demo.pageheader.title-explicit"));
+        p.add(section(AstMessages.get("demo.pageheader.title-section"), ph2));
+
+        p.add(ShowcaseSections.themeCompare("AstPageHeader", new Supplier<JComponent>() {
+            public JComponent get() {
+                return new AstPageHeader(AstMessages.get("demo.pageheader.content"));
+            }
+        }));
+        return p;
+    }
+
     private static JComponent demoPagination() {
         JPanel p = vstack();
         final JLabel echo = lbl(AstMessages.get("demo.pagination.echo-init"));
