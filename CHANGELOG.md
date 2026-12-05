@@ -1,5 +1,17 @@
 ## [未发布]
 
+- **fix(ui,demo): 用户实测三缺陷修复——①**导航折叠后侧栏宽度不随菜单收窄**：AstContainer.setAside
+  把 aside 槽 pref 宽钉在 ASIDE_W（定宽槽设计，显式 pref 永远覆盖内容驱动宽度），菜单收成 64px
+  后槽不跟随——demo 侧 applyNavCollapsed 显式同步槽宽（64 ↔ ASIDE_W，navScroll 持为字段），
+  ⑤g 回归钉（展开=ASIDE_W/收起=64）；②**收起态 flyout 内已选子项无选中态**：SubMenuItem 原只
+  画 hover 淡染（横向模式从未承载选中语义），现携带 parentIdx/subIdx，active/activeSub 命中走
+  activeFill 底 + activeInk 墨（与竖向内联子项同律），⑩b 像素钉（选中行 activeFill>200 命中、
+  未选中行零命中）；③**页头接入 demo 导航（AstPageHeader 实用化）**：中央页头 content=当前
+  组件页名、back=返回上一个使用页面（当前页退出历史落新末尾，空则回概览）、extra=历史浏览
+  chips（点击跳转=去重移末、× 关闭=移除历史，关当前页等价返回）；HOME 不入历史、概览无页头；
+  历史封顶 10 裁最旧；主题/语言重建经 navigate 重挂页头；⑤f 十四断言钉（记录/追加/去重移末/
+  back/关闭非当前/关闭当前/封顶/空回概览/页头存在性与内容随页刷新）。
+
 - **feat(ui,demo,docs,tools): 新组件 AstPageHeader 页头（el-page-header 同款）+ AstMenu 竖向收起态
   （Ant inlineCollapsed 交互逻辑 / Element 64px 视觉）+ demo 导航折叠开关——门禁新增 AstPageHeader
   自检（223 → 224），AstIcon 新增 BACK 带杆左箭头字形（112 → 113，插入位在 legacy int 契约锁

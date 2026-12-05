@@ -1047,7 +1047,7 @@ public class AstMenu extends AstInteractiveComponent {
         subList.removeAll();
         for (int s = 0; s < en.subLabels.length; s++) {
             final Runnable a = en.subActions[s];
-            SubMenuItem item = new SubMenuItem(en.subLabels[s], a);
+            SubMenuItem item = new SubMenuItem(en.subLabels[s], a, i, s);
             subList.add(item);
         }
         // M3-14 无障碍基础：子菜单弹层容器 AccessibleName = 父项标签（标题语义）
@@ -1111,10 +1111,15 @@ public class AstMenu extends AstInteractiveComponent {
     private class SubMenuItem extends AstInteractiveComponent {
         private final String text;
         private final Runnable action;
+        /** 所属父项/自身子项索引（选中态判定：active/activeSub 命中即高亮——收起态 flyout 选中传导）。 */
+        final int parentIdx;
+        final int subIdx;
 
-        SubMenuItem(String text, Runnable action) {
+        SubMenuItem(String text, Runnable action, int parentIdx, int subIdx) {
             this.text = text;
             this.action = action;
+            this.parentIdx = parentIdx;
+            this.subIdx = subIdx;
             anim.register("hover", theme().getAnimFast(), Easing::easeInOut);
             setPreferredSize(new Dimension(140, 32));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -1145,15 +1150,22 @@ public class AstMenu extends AstInteractiveComponent {
         }
 
         /**
-         * 子菜单项绘制：hover 行底 fillBlank→fillBase 淡染 + small 档文字（禁用走淡化墨）。
+         * 子菜单项绘制：选中（active/activeSub 命中）走 activeFill 底 + activeInk 墨
+         * （与竖向内联子项同律——收起态 flyout 选中传导，Ant/Element 同款）；未选中
+         * hover 行底 fillBlank→fillBase 淡染 + small 档文字（禁用走淡化墨）。
          *
          * @param g 画布
          */
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = createGraphics(g);
+            boolean sel = parentIdx == active && subIdx == activeSub;
             float hover = anim.getProgress("hover");
-            if (hover > 0) {
+            if (sel) {
+                // 选中底（与竖向内联子项 sel 分支同款 activeFill，与 hover 灰底分层）
+                g2.setColor(activeFill());
+                g2.fillRect(0, 0, getWidth(), getHeight());
+            } else if (hover > 0) {
                 // 悬停淡染（评审批 D）：行底 fillBlank → fillBase 灰底（与选中 #ECF5FF 蓝底分层）
                 g2.setColor(lerp(rowFill(), theme().getFillBase(), hover));
                 g2.fillRect(0, 0, getWidth(), getHeight());
@@ -1161,7 +1173,7 @@ public class AstMenu extends AstInteractiveComponent {
             // 弹出子菜单项与竖向内联子项同级：统一走主题 small 档（原 getFont() 继承
             // 组件字体，改前是 LAF 12pt、若非显式覆盖会随主项一起变 base 档而层级错乱）
             g2.setFont(theme().getFontSmall());
-            g2.setColor(isEnabled() ? theme().getTextRegular() : disabledInk());
+            g2.setColor(!isEnabled() ? disabledInk() : (sel ? activeInk() : theme().getTextRegular()));
             FontMetrics fm = g2.getFontMetrics();
             // 行内边距 = element 档（语义层：组件内边距基准，→ md 档；T3 间距 token 化；
             // 原 16 与 token 本就一致，零视觉变化）
@@ -2338,6 +2350,35 @@ public class AstMenu extends AstInteractiveComponent {
                     //    （摘除是淡出异步——parent==null 在 EDT 块外 AwaitUtil 等待）
                     cmenu.onEntryClick(1, -1, cmenu.entries.get(1));
                     assert cmenu.subPopup.getParent() != null : "⑩ 前置：flyout 已入层";
+                    // ⑩b flyout 内选中传导（active=(1,0)，收起态弹层开着）：子项 0 绘制含
+                    //    activeFill 底（选中态可见），子项 1 无
+                    {
+                        cmenu.subList.setSize(140, 64);
+                        java.awt.image.BufferedImage sImg = new java.awt.image.BufferedImage(
+                                140, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D sg = sImg.createGraphics();
+                        sg.setColor(Color.WHITE);
+                        sg.fillRect(0, 0, 140, 64);
+                        try { cmenu.subList.paint(sg); } finally { sg.dispose(); }
+                        Color af2 = cmenu.activeFill();
+                        int selRow = 0, plainRow = 0;
+                        for (int x = 0; x < 140; x++) {
+                            for (int yy = 0; yy < 32; yy++) {
+                                Color c = new Color(sImg.getRGB(x, yy));
+                                if (Math.abs(c.getRed() - af2.getRed())
+                                        + Math.abs(c.getGreen() - af2.getGreen())
+                                        + Math.abs(c.getBlue() - af2.getBlue()) <= 12) selRow++;
+                            }
+                            for (int yy = 32; yy < 64; yy++) {
+                                Color c = new Color(sImg.getRGB(x, yy));
+                                if (Math.abs(c.getRed() - af2.getRed())
+                                        + Math.abs(c.getGreen() - af2.getGreen())
+                                        + Math.abs(c.getBlue() - af2.getBlue()) <= 12) plainRow++;
+                            }
+                        }
+                        assert selRow > 200 : "⑩b flyout 选中子项应为 activeFill 底, hits=" + selRow;
+                        assert plainRow == 0 : "⑩b 未选中子项不得染选中底, hits=" + plainRow;
+                    }
                     cmenu.setCollapsed(false);
                     assert cmenu.flyoutParentIdx == -1 : "⑩ flyoutParentIdx 复位";
                     assert cmenu.getActiveIndex() == 1 && cmenu.getActiveSubIndex() == 0

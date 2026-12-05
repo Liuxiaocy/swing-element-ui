@@ -112,6 +112,7 @@ import org.swelement.ui.AstMenu;
 import org.swelement.ui.AstMessage;
 import org.swelement.ui.AstMessageBox;
 import org.swelement.ui.AstNotification;
+import org.swelement.ui.AstPageHeader;
 import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstPanel;
 import org.swelement.ui.AstParetoChart;
@@ -393,6 +394,15 @@ public class ComponentShowcase {
     private static AstButton collapseBtn;
     /** 导航折叠态：语言/主题 chrome 整体重建后经 {@link #applyNavCollapsed()} 重放（静态字段即现场）。 */
     private static boolean navCollapsed = false;
+    /** 侧栏滚动宿主（aside 槽）。AstContainer.setAside 会把槽 pref 宽钉在 ASIDE_W——
+     *  折叠窄条 64px 须由 {@link #applyNavCollapsed()} 显式同步槽宽（库语义是定宽槽，不改）。 */
+    private static JScrollPane navScroll;
+    /** 页头当前实例（navigate 重建；selfCheck 断言存在性/内容用）。 */
+    private static AstPageHeader currentPageHeader;
+    /** 浏览历史（最近访问的组件键，末尾=当前页；HOME 不入列）。去重移末 + 封顶 {@link #HISTORY_CAP}。 */
+    private static final java.util.List<String> pageHistory = new java.util.ArrayList<String>();
+    /** 历史封顶条数（超出裁最旧）。 */
+    private static final int HISTORY_CAP = 10;
 
     /** 当前生效的搜索过滤串（已应用进菜单的）。 */
     private static String appliedFilter = "";
@@ -493,16 +503,16 @@ public class ComponentShowcase {
         // 左侧：AstMenu 竖向导航（2.0 多开：多个分类可同时展开）
         menuHost = new JPanel(new BorderLayout());
         menuHost.setBackground(ThemeManager.getCurrent().getFillBlank());
-        JScrollPane menuScroll = new JScrollPane(menuHost,
+        navScroll = new JScrollPane(menuHost,
                 ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
                 ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        menuScroll.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1,
+        navScroll.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1,
                 ThemeManager.getCurrent().getBorderBase()));
-        menuScroll.getViewport().setBackground(ThemeManager.getCurrent().getFillBlank());
+        navScroll.getViewport().setBackground(ThemeManager.getCurrent().getFillBlank());
         // 滚轮/箭头单位增量对齐中央区 20px 口径（JPanel 默认 1px/格——菜单几十项时
         // 滚动极慢，用户反馈「垂直滚动很小」；与下方 centerScroll 同款）
-        menuScroll.getVerticalScrollBar().setUnitIncrement(20);
-        rootContainer.setAside(menuScroll);
+        navScroll.getVerticalScrollBar().setUnitIncrement(20);
+        rootContainer.setAside(navScroll);
 
         // 中央：JScrollPane 包裹示例面板
         centerHost = new JPanel(new BorderLayout());
@@ -628,7 +638,7 @@ public class ComponentShowcase {
         applyNavCollapsed();
     }
 
-    /** 把折叠现场应用到当前菜单与开关按钮（重建路径与开关回调共用）。 */
+    /** 把折叠现场应用到当前菜单/开关按钮/侧栏槽宽（重建路径与开关回调共用）。 */
     private static void applyNavCollapsed() {
         if (menu != null) menu.setCollapsed(navCollapsed);
         if (collapseBtn != null) {
@@ -636,6 +646,14 @@ public class ComponentShowcase {
                     : AstIcon.Type.DOUBLE_CHEVRON_LEFT));
             collapseBtn.setToolTipText(AstMessages.get(navCollapsed
                     ? "demo.menu.expand" : "demo.menu.collapse"));
+        }
+        // 侧栏槽宽同步（宽度缺陷修复 2026-12-05）：AstContainer.setAside 把槽 pref 宽钉在
+        // ASIDE_W（定宽槽设计，显式 pref 永远覆盖内容驱动的宽度）——菜单收成 64px 后槽
+        // 不跟随即「折叠后菜单宽度没变」的根因；槽宽由 demo 侧显式同步（64 ↔ ASIDE_W）
+        if (navScroll != null) {
+            int w = navCollapsed ? 64 : AstContainer.ASIDE_W;
+            navScroll.setPreferredSize(new Dimension(w,
+                    navScroll.getPreferredSize().height));
         }
         if (menuHost != null) {
             menuHost.revalidate();
@@ -732,14 +750,97 @@ public class ComponentShowcase {
         currentKey = key;
         ExampleEntry e = HOME_KEY.equals(key) ? null : findEntry(key);
         JComponent content = e == null ? buildOverview() : buildSection(e);
+        recordPageVisit(key);
+        JComponent header = buildPageHeader();   // HOME 返回 null（概览不挂页头）
         if (centerHost != null) {
             centerHost.removeAll();
+            if (header != null) centerHost.add(header, BorderLayout.NORTH);
             centerHost.add(content, BorderLayout.CENTER);
             centerHost.revalidate();
             centerHost.repaint();
             if (centerScroll != null) centerScroll.getVerticalScrollBar().setValue(0);
         }
         syncMenuActive(key);
+    }
+
+    // ==================== 页头导航历史（AstPageHeader 实用接入，2026-12-05） ====================
+
+    /**
+     * 记录一次页面访问：去重移末（重访即置顶到末尾）+ 封顶裁最旧；HOME 不入列
+     * （概览是导航基点，历史里都是组件页，back 走空即回概览）。
+     */
+    private static void recordPageVisit(String key) {
+        if (HOME_KEY.equals(key)) return;
+        pageHistory.remove(key);
+        pageHistory.add(key);
+        while (pageHistory.size() > HISTORY_CAP) pageHistory.remove(0);
+    }
+
+    /** 组件键 → 展示名（chips/页头内容共用）。 */
+    private static String displayNameOf(String key) {
+        ExampleEntry e = findEntry(key);
+        return e == null ? key : e.displayName;
+    }
+
+    /**
+     * 返回上一个使用页面：当前页退出历史，落到新的末尾项；历史空了回概览。
+     * （navigate 会把目标重新移末——本就在末尾，顺序不变。）
+     */
+    private static void navigateBack() {
+        pageHistory.remove(currentKey);
+        String target = pageHistory.isEmpty() ? HOME_KEY
+                : pageHistory.get(pageHistory.size() - 1);
+        navigate(target);
+    }
+
+    /** 关闭历史条目（chip 的 × ）：移出历史；关的是当前页则等价返回上一页。 */
+    private static void closeHistoryEntry(String key) {
+        pageHistory.remove(key);
+        if (HOME_KEY.equals(currentKey) || key.equals(currentKey)) {
+            navigateBack();
+            return;
+        }
+        navigate(currentKey);   // 重建页头（chip 消失），页面内容原样重挂
+    }
+
+    /**
+     * 构建中央页头（AstPageHeader 实用接入）：内容标题 = 当前组件页名；back = 返回
+     * 上一个使用页面；extra = 历史浏览 chips（点击跳转、× 关闭）。HOME 无页头。
+     * A5 弱引用纪律：back 回调经 client property 挂事件源强持。
+     */
+    private static JComponent buildPageHeader() {
+        if (HOME_KEY.equals(currentKey)) {
+            currentPageHeader = null;
+            return null;
+        }
+        final AstPageHeader ph = new AstPageHeader(displayNameOf(currentKey));
+        Runnable backAction = new Runnable() {
+            public void run() { navigateBack(); }
+        };
+        ph.putClientProperty("demo.a5.pageBack", backAction);
+        ph.addBackListener(backAction);
+        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        chips.setOpaque(false);
+        for (final String k : pageHistory) {
+            JPanel chip = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+            chip.setOpaque(false);
+            boolean current = k.equals(currentKey);
+            AstButton jump = new AstButton(displayNameOf(k), AstButton.Type.DEFAULT, !current);
+            // 当前页 chip 高亮（实心态）；其余朴素描边
+            jump.addActionListener(new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) { navigate(k); }
+            });
+            AstCloseButton close = new AstCloseButton(14);
+            close.setOnClose(new Runnable() {
+                public void run() { closeHistoryEntry(k); }
+            });
+            chip.add(jump);
+            chip.add(close);
+            chips.add(chip);
+        }
+        ph.setExtra(chips);
+        currentPageHeader = ph;
+        return ph;
     }
 
     // ==================== 页面构建 ====================
@@ -1405,6 +1506,71 @@ public class ComponentShowcase {
                         assert !menu.isCollapsed() : "⑤e 再切回展开";
                         assert menu.getPreferredSize().width == wOpen
                                 : "⑤e 展开应回原宽 " + wOpen + ", got " + menu.getPreferredSize().width;
+                        // ⑤g 侧栏槽宽随折叠同步（宽度缺陷回归钉：setAside 钉 pref 宽 ASIDE_W，
+                        // 槽不跟随菜单 64px 即「折叠后菜单宽度没变」）
+                        assert navScroll != null : "⑤g navScroll 已挂";
+                        assert navScroll.getPreferredSize().width == AstContainer.ASIDE_W
+                                : "⑤g 展开槽宽应回 ASIDE_W, got " + navScroll.getPreferredSize().width;
+                        toggleNavCollapsed();
+                        assert navScroll.getPreferredSize().width == 64
+                                : "⑤g 收起槽宽应 64, got " + navScroll.getPreferredSize().width;
+                        toggleNavCollapsed();
+                    }
+
+                    // ---- ⑤f 页头导航历史（AstPageHeader 实用接入）：记录/返回/跳转/关闭/去重/封顶 ----
+                    {
+                        pageHistory.clear();
+                        navigate(HOME_KEY);
+                        assert currentPageHeader == null : "⑤f 概览无页头";
+                        navigate("AstButton");
+                        assert pageHistory.equals(java.util.Arrays.asList("AstButton"))
+                                : "⑤f 记录首访, got " + pageHistory;
+                        assert currentPageHeader != null
+                                && displayNameOf("AstButton").equals(currentPageHeader.getContent())
+                                : "⑤f 页头内容 = 当前组件页名";
+                        navigate("AstTable");
+                        assert pageHistory.equals(java.util.Arrays.asList("AstButton", "AstTable"))
+                                : "⑤f 顺序追加, got " + pageHistory;
+                        navigate("AstButton");   // 重访 → 去重移末
+                        assert pageHistory.equals(java.util.Arrays.asList("AstTable", "AstButton"))
+                                : "⑤f 去重移末, got " + pageHistory;
+                        // back：当前页退出历史，落新末尾
+                        navigateBack();
+                        assert "AstTable".equals(currentKey) : "⑤f back 落上一使用页, got " + currentKey;
+                        assert pageHistory.equals(java.util.Arrays.asList("AstTable"))
+                                : "⑤f back 移除当前页, got " + pageHistory;
+                        assert currentPageHeader != null
+                                && displayNameOf("AstTable").equals(currentPageHeader.getContent())
+                                : "⑤f back 后页头随新页刷新";
+                        // 关闭非当前 chip：历史移除、页面不动
+                        navigate("AstButton");   // [AstTable, AstButton]
+                        closeHistoryEntry("AstTable");
+                        assert "AstButton".equals(currentKey) : "⑤f 关闭非当前 chip 页面不动";
+                        assert pageHistory.equals(java.util.Arrays.asList("AstButton"))
+                                : "⑤f 关闭移除条目, got " + pageHistory;
+                        assert currentPageHeader != null : "⑤f 页头仍在";
+                        // 关闭当前 chip：等价返回上一页
+                        navigate("AstTable");    // [AstButton, AstTable]
+                        closeHistoryEntry("AstTable");
+                        assert "AstButton".equals(currentKey) : "⑤f 关闭当前 chip = 返回上一页, got " + currentKey;
+                        assert pageHistory.equals(java.util.Arrays.asList("AstButton"))
+                                : "⑤f 关闭当前后历史, got " + pageHistory;
+                        // 封顶：11 个去重键连访 → size==10，最旧被裁
+                        pageHistory.clear();
+                        String[] seq = {"AstButton", "AstTable", "AstCard", "AstSwitch", "AstTag",
+                                "AstTree", "AstTabs", "AstSelect", "AstInput", "AstDialog", "AstMenu"};
+                        for (String k : seq) navigate(k);
+                        assert pageHistory.size() == HISTORY_CAP
+                                : "⑤f 历史封顶 " + HISTORY_CAP + ", got " + pageHistory.size();
+                        assert !pageHistory.contains("AstButton") : "⑤f 最旧被裁";
+                        assert "AstMenu".equals(pageHistory.get(pageHistory.size() - 1))
+                                : "⑤f 最新在末尾";
+                        // 历史空 back → 回概览且页头隐藏
+                        pageHistory.clear();
+                        navigate("AstTag");
+                        navigateBack();
+                        assert HOME_KEY.equals(currentKey) : "⑤f 历史空 back 回概览, got " + currentKey;
+                        assert currentPageHeader == null : "⑤f 概览页头隐藏";
                     }
 
                     // ---- ⑧ 双主题切换往返（setCurrent 即时生效 + 绘制 + 对比度）----
