@@ -103,6 +103,7 @@ public class AstMarkdown extends AstDisplayComponent {
     public AstMarkdown() {
         setLayout(new BorderLayout());
         pane = new JTextPane();
+        pane.setCaretColor(theme().getTextPrimary());   // 暗色主题光标不可见修复（只读场景一般无光标，防御性）
         pane.setEditable(false);
         pane.setOpaque(false);
         pane.setMargin(new Insets(0, 0, 0, 0));
@@ -586,6 +587,7 @@ public class AstMarkdown extends AstDisplayComponent {
     private void applyTextBasics() {
         pane.setBackground(theme().getFillBlank());
         pane.setForeground(theme().getTextRegular());
+        pane.setCaretColor(theme().getTextPrimary());   // 暗色主题光标不可见修复（主题热切同源刷新）
         pane.setFont(theme().getFontBase());
         pane.setBorder(BorderFactory.createEmptyBorder(pad(), pad(), pad(), pad()));
     }

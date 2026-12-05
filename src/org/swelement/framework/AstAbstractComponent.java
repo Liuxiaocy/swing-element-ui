@@ -58,6 +58,9 @@ public abstract class AstAbstractComponent extends JComponent
         this.anim = new AnimationManager(this);
         setOpaque(false);
         ThemeManager.ensureDefaultTheme();
+        // 2026-11-30 间距/暗色审计（用户实测：暗色滚动条背景仍白底）——库初始化即全局安装
+        // 主题化滚动条 UI（开箱即用；demo 的开关按钮仍可 restore 回退）。只影响之后新建的滚动条。
+        org.swelement.ui.AstScrollBarUI.installGlobally();
         this.lastThemeSeen = ThemeManager.getCurrent();
         ThemeManager.addThemeChangeListener(this);
         org.swelement.framework.util.AstMessages.addLocaleChangeListener(this);   // 批二十四 V2：语言切换自动刷新广播

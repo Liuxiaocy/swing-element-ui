@@ -211,6 +211,9 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         field.setOpaque(false);
         field.setFont(theme().getFontBase());
         field.setForeground(theme().getTextPrimary());
+        // 2026-11-30 暗色主题缺陷（用户实测）：光标色继承 LAF 默认（黑）——暗色底上不可见。
+        // 光标 = textPrimary（与文字同墨，双主题对各自底面可达标）
+        field.setCaretColor(theme().getTextPrimary());
         // M3-14 无障碍基础：焦点目标（内层文本域）AccessibleName = placeholder
         //（无 placeholder 不设；placeholder 为 final 无变化联动点，AstScanField 同口径）
         if (placeholder != null && !placeholder.isEmpty()) {
@@ -455,6 +458,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         // 须与内层文本框实际字体一致——字体一并跟随主题刷新）
         field.setFont(tierFont(tier));
         applyFieldInsets();
+        field.setCaretColor(newTheme.getTextPrimary());   // 暗色光标不可见修复：随主题刷新
     }
 
     /** 复合型输入框：前缀元素（标签或按钮），置于边框内左侧。与 `setPrefixIcon` 可并存。
