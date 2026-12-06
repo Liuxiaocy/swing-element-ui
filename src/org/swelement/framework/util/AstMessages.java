@@ -2356,7 +2356,10 @@ public final class AstMessages {
         DEFAULTS.put("demo.switch.stopped", "当前状态：已停机");
         DEFAULTS.put("demo.switch.text-off", "日间模式");
         DEFAULTS.put("demo.switch.text-on", "夜间模式");
-        DEFAULTS.put("demo.switch.text-section", "文字描述（activeText 开态居左 / inactiveText 关态居右）");
+        DEFAULTS.put("demo.switch.text-section", "文字描述（开关固定居左，文字固定居右，内容随状态切换）");
+DEFAULTS.put("demo.switch.inline-section", "内嵌文字（inlinePrompt：文字显示在轨道点内）");
+DEFAULTS.put("demo.switch.inline-on", "开");
+DEFAULTS.put("demo.switch.inline-off", "关");
         DEFAULTS.put("demo.switch.tip", "切换冷却泵开关，addItemListener 实时回显状态");
         DEFAULTS.put("demo.table.apply-filter", "应用筛选");
         DEFAULTS.put("demo.table.basic-hint", "编辑提交写覆盖层并标脏（见下方脏行区），Esc 取消");

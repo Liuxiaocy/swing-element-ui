@@ -27,6 +27,13 @@ import java.awt.geom.RoundRectangle2D;
  *       评审批 D 库内 disabled 口径）淡出，不消费 hover/focus 通道；启用/禁用立即重绘</li>
  *   <li>hover 零视觉变化（2026-12-06 用户裁定）：hover 1px 轨道描边已移除（原 S-1
  *       反馈项）——开关的视觉语义只随状态走，悬停不改任何颜色</li>
+ *   <li>文字描述（2026-12-06 变体扩展，二轮优化）：setActiveText/setInactiveText——
+ *       开关固定居左、文字固定居右、内容随状态切换（原「文字换边」跳动感已去除）；
+ *       setInlinePrompt(true) 内嵌变体：文字画在轨道点内（与滑块相反一侧白墨小字，
+ *       Element inline-prompt 口径；同侧内置图标让位）</li>
+ *   <li>加载状态（2026-12-06 二轮裁定）：setLoading(true)——滑块上 disabledInk 墨系
+ *       加载标记随 1000ms 线性循环连续旋转 + 视觉向禁用态看齐（轨道/滑块整体淡出，
+ *       与正常开关有区分）+ 交互全阻止（点击/拖拽/键盘）；程序 setSelected 不受限</li>
  *   <li>聚焦零视觉变化（2026-11-28 用户裁定）：开关不绘制任何聚焦反馈（原 1.5px 焦点
  *       描边已移除；键盘可达性由 Space 绑定直驱翻转承担）</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
@@ -404,10 +411,10 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     public AstIcon.Type getInactiveIcon() { return inactiveIcon; }
 
     /**
-     * 设置加载态（2026-12-06 变体扩展）：true 时滑块上绘制加载标记并<b>阻止一切交互
-     * 翻转</b>（点击/拖拽/键盘；程序式 {@link #setSelected} 不受约束——与 beforeChange
-     * 单次 veto、{@link #setEnabled(boolean)} 持续禁用（视觉淡出）均不同：加载态视觉
-     * 保持全彩、仅滑块叠加加载标记）。
+     * 设置加载态（2026-12-06 变体扩展）：true 时滑块上绘制<b>旋转</b>加载标记并<b>阻止
+     * 一切交互翻转</b>（点击/拖拽/键盘；程序式 {@link #setSelected} 不受约束）；视觉向
+     * 禁用态看齐（轨道/滑块整体淡出，与正常开关有区分——2026-12-06 二轮裁定）。
+     * 与 beforeChange 单次 veto、{@link #setEnabled(boolean)} 持续禁用语义相互独立。
      *
      * @param loading true = 加载中
      */
@@ -416,12 +423,34 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         if (loading) {
             dragging = false;
             dragMoved = false;
+            if (Animator.isAnimationsEnabled()) loadSpin.goLoop(1000);   // 旋转循环（动画全局禁用时不启，静态标记）
+            else loadSpin.stop();
+        } else {
+            loadSpin.stop();
         }
         repaint();
     }
 
     /** 查询加载态。 */
     public boolean isLoading() { return loading; }
+
+    /**
+     * 设置内嵌文字变体（Element inline-prompt 口径，2026-12-06）：true 时旁注文字
+     * （{@link #setActiveText}/{@link #setInactiveText}）画在<b>轨道点内</b>与滑块相反
+     * 一侧（白墨小字，典型单字「开/关」），轨道外不再绘制；同侧内置图标让位。
+     * false（默认）= 旁注模式：开关固定居左、文字固定居右、内容随状态切换。
+     *
+     * @param b true = 文字内嵌轨道
+     */
+    public void setInlinePrompt(boolean b) {
+        if (inlinePrompt == b) return;
+        inlinePrompt = b;
+        revalidate();
+        repaint();
+    }
+
+    /** 查询内嵌文字变体开关。 */
+    public boolean isInlinePrompt() { return inlinePrompt; }
 
     /** 交互是否被阻止：禁用或加载态（点击/拖拽/键盘三路共同闸门）。 */
     private boolean interactionBlocked() { return !isEnabled() || loading; }
@@ -437,11 +466,25 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * 加载态（2026-12-06 变体扩展）：true 时滑块上绘制加载标记并阻止一切交互翻转
-     * （点击/拖拽/键盘与 {@link #setBeforeChange} 的单次 veto 不同——加载是持续态，
-     * 与 {@link #setEnabled(boolean)} 的禁用视觉淡出也不同：加载态视觉保持全彩）。
+     * 加载态（2026-12-06 变体扩展）：true 时滑块上绘制旋转加载标记并阻止一切交互翻转
+     * （点击/拖拽/键盘与 {@link #setBeforeChange} 的单次 veto 不同——加载是持续态）。
+     * 二轮裁定（2026-12-06）：加载态视觉向禁用态看齐（轨道/滑块整体淡出）——与正常
+     * 开关有区分；加载标记随 {@link #loadSpin} 通道连续旋转。
      */
     private boolean loading = false;
+    /** 内嵌文字变体（Element inline-prompt 口径）：true 时旁注文字画在轨道点内
+     *  （与滑块相反一侧，白墨小字），轨道外不再绘制；同侧内置图标让位。 */
+    private boolean inlinePrompt = false;
+    /** 加载标记当前旋转角（弧度，loadSpin 循环相位映射）。 */
+    private float loadAngle = 0f;
+    /** 加载标记旋转循环（共享时钟 Animator，线性相位 0→1 映射 0→2π；AstLoading spinLoop 同式）。 */
+    private final Animator loadSpin = new Animator(1000, Easing::linear, new Animator.Listener() {
+        /** 循环相位回调：映射为 0..2π 旋转角并重绘（开关小组件全域重绘已够便宜）。 */
+        public void update(float v) {
+            loadAngle = v * 2f * (float) Math.PI;
+            repaint();
+        }
+    });
 
     /**
      * 禁用时终止拖动态，避免拖到一半被程序禁用后状态残留；
@@ -533,13 +576,13 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
 
     /**
      * 绘制开关组件。
-     * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 轨道内图标（开态左侧 activeIcon / 关态右侧
-     * inactiveIcon，白色墨）→ 白色圆形滑块 → 加载标记（加载态叠加在滑块上，track 墨系）
-     * → 旁注文字（开态 activeText 画轨道左侧 / 关态 inactiveText 画轨道右侧）。
-     * hover 零视觉变化（2026-12-06 用户裁定：hover 1px 轨道描边已移除）；
-     * 焦点零视觉变化（2026-11-28 裁定）。键盘可达性由 Space 绑定直驱翻转承担。
-     * 禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk 淡出（开关色被抽掉、
-     * on/off 差异仍可辨），不消费 hover/focus 通道。
+     * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 轨道内图标 / 内嵌文字（与滑块相反一侧，
+     * 白墨）→ 白色圆形滑块 → 加载标记（加载态：滑块变暗类禁用 + disabledInk 墨系
+     * 旋转标记）→ 旁注文字（开关固定居左、文字固定居右，内容随状态切换）。
+     * hover 零视觉变化（2026-12-06 用户裁定）；焦点零视觉变化（2026-11-28 裁定）。
+     * 加载态（2026-12-06 二轮裁定）：视觉向禁用态看齐（轨道/滑块整体淡出，与正常
+     * 开关有区分）+ disabledInk 墨系旋转加载标记；交互全阻止。
+     * 禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk 淡出，不消费 hover/focus 通道。
      *
      * @param g 图形上下文
      */
@@ -547,57 +590,69 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float slide = anim.getProgress("slide");
-        // 布局：轨道固定 48 宽（默认档）；旁注文字开态画轨道左侧（轨道右移）、
-        // 关态画轨道右侧（Element active-text/inactive-text 同款摆位）
+        // 布局：轨道固定居左（48 宽默认档）；旁注文字固定居右、内容随状态切换
+        // （2026-12-06 用户裁定优化：去掉原「文字换边」的跳动感）
         FontMetrics fm = g2.getFontMetrics(theme().getFontSmall());
         int pillW = 48;
         int h = getHeight() - 1;
         int pillX = 0;
         String sideText = isSelected() ? activeText : inactiveText;
         boolean hasText = sideText != null && !sideText.isEmpty();
-        int textW = hasText ? fm.stringWidth(sideText) + theme().getSpaceSm() : 0;
-        if (isSelected() && hasText) pillX = textW;
         int w = pillW - 1;
         // 轨道颜色：关态轨道色（controlBorder 派生墨，Wave3 ⑥ N4）到开态派生 ink 之间插值；
-        // 禁用时整条轨道向 disabledInk 淡出 0.55（评审批 D disabled 口径）
+        // 禁用与加载态均向 disabledInk 淡出 0.55（禁用评审批 D 口径；加载态类禁用区分——
+        // 2026-12-06 二轮裁定）
+        boolean dimmed = !isEnabled() || loading;
         Color track = lerp(trackOff(), trackOn(), slide);
-        if (!isEnabled()) track = lerp(track, disabledInk(), 0.55f);
+        if (dimmed) track = lerp(track, disabledInk(), 0.55f);
         g2.setColor(track);
         g2.fill(new RoundRectangle2D.Float(pillX, 0, w, h, h, h));
+        boolean inlineText = inlinePrompt && hasText;
         // 轨道内图标：开态 activeIcon 画轨道左侧空白区（thumb 在右）、关态 inactiveIcon
-        // 画右侧（thumb 在左）——白墨，开态对原色走「实心填充白字豁免」、关态对派生轨道
-        // ≥3:1（selfCheck 轨道矩阵断言面）
-        int isz = Math.max(8, h - 13);
-        AstIcon.Type innerIcon = isSelected() ? activeIcon : inactiveIcon;
-        if (innerIcon != null) {
-            int ix = pillX + (isSelected() ? 5 : pillW - isz - 5);
-            int iy = (h - isz) / 2;
-            Graphics2D ig = (Graphics2D) g2.create();
-            ig.translate(ix, iy);
-            AstIcon.paintIcon(ig, innerIcon, Color.WHITE, isz, 0f);
-            ig.dispose();
+        // 画右侧（thumb 在左）——白墨。inlinePrompt 有文字时同侧冲突，文字优先、图标让位
+        if (!inlineText) {
+            int isz = Math.max(8, h - 13);
+            AstIcon.Type innerIcon = isSelected() ? activeIcon : inactiveIcon;
+            if (innerIcon != null) {
+                int ix = pillX + (isSelected() ? 5 : pillW - isz - 5);
+                int iy = (h - isz) / 2;
+                Graphics2D ig = (Graphics2D) g2.create();
+                ig.translate(ix, iy);
+                AstIcon.paintIcon(ig, innerIcon, Color.WHITE, isz, 0f);
+                ig.dispose();
+            }
         }
-        // 滑块：白色圆形；禁用时向 disabledInk 轻淡出 0.35（保留与轨道的明度分离，不糊成一块）
+        // 滑块：白色圆形；禁用/加载时向 disabledInk 轻淡出 0.35（保留明度分离，不糊成一块）
         int knob = h - 4;
         int x = pillX + Math.round(2 + slide * (pillW - knob - 3));
-        g2.setColor(isEnabled() ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
+        g2.setColor(!dimmed ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
         g2.fillOval(x, 2, knob, knob);
-        // 加载标记（2026-12-06 变体扩展）：叠加在滑块上，track 墨系（原色/派生墨对白滑块
-        // 均可辨）；加载态交互被阻止（见 interactionBlocked）
+        // 内嵌文字（inlinePrompt 变体，2026-12-06）：文字画在轨道内与滑块相反一侧，
+        // 白墨小字（开态对原色走实心白字豁免、关态对派生轨道 ≥3:1）
+        if (inlineText) {
+            g2.setFont(theme().getFontSmall());
+            g2.setColor(!dimmed ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
+            int tw = fm.stringWidth(sideText);
+            int tx = pillX + (isSelected() ? 6 : pillW - tw - 7);
+            int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+            g2.drawString(sideText, tx, ty);
+        }
+        // 加载标记（2026-12-06 二轮裁定）：叠加在滑块上随 loadSpin 通道旋转，
+        // disabledInk 墨系（对变暗后的滑块仍可辨）；加载态交互被阻止（见 interactionBlocked）
         if (loading) {
             int lg = Math.max(8, knob - 9);
             Graphics2D lg2 = (Graphics2D) g2.create();
             lg2.translate(x + (knob - lg) / 2, 2 + (knob - lg) / 2);
-            AstIcon.paintIcon(lg2, AstIcon.Type.LOADING, track, lg, 0f);
+            lg2.rotate(loadAngle, lg / 2f, lg / 2f);
+            AstIcon.paintIcon(lg2, AstIcon.Type.LOADING, disabledInk(), lg, 0f);
             lg2.dispose();
         }
-        // 旁注文字（textRegular；禁用随 disabledInk 淡出——与轨道/滑块同步淡）
-        if (hasText) {
+        // 旁注文字（非内嵌变体）：固定居右、内容随状态切换；textRegular；禁用随 disabledInk 淡出
+        if (hasText && !inlineText) {
             g2.setFont(theme().getFontSmall());
-            g2.setColor(isEnabled() ? theme().getTextRegular() : disabledInk());
+            g2.setColor(!dimmed ? theme().getTextRegular() : disabledInk());
             int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
-            int tx = isSelected() ? 0 : pillW + theme().getSpaceSm();
-            g2.drawString(sideText, tx, ty);
+            g2.drawString(sideText, pillW + theme().getSpaceSm(), ty);
         }
         // 焦点不绘制任何视觉变化（2026-11-28 用户裁定：开关组件不需要聚焦变化）。
         g2.dispose();
@@ -613,13 +668,14 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * 获取首选尺寸：轨道 48×26（评审批 D S-14 热区）+ 旁注文字预留宽（取两侧文字
-     * 较宽者——pref 不随选中态抖动；无文字时即 48×26）。
+     * 获取首选尺寸：轨道 48×26（评审批 D S-14 热区）+ 旁注文字预留宽（旁注模式取
+     * 两侧文字较宽者——pref 不随选中态抖动；内嵌文字模式或无文字时即 48×26）。
      *
      * @return 首选尺寸
      */
     @Override
     public Dimension getPreferredSize() {
+        if (inlinePrompt) return new Dimension(48, 26);
         int extra = 0;
         FontMetrics fm = getFontMetrics(theme().getFontSmall());
         if (activeText != null && !activeText.isEmpty()) {
@@ -708,6 +764,99 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                     : "① 关态 a11y 应用 inactiveText";
             vs.setActiveText(null);
             assert vs.getActiveText() == null : "① setActiveText(null) 清除";
+            // ①b 布局（2026-12-06 二轮优化）：开关固定居左、文字固定居右——两态轨道左缘
+            //    都在 x≈0、右侧带都有文字墨（原「文字换边」跳动感回归钉）
+            {
+                final AstSwitch fs = new AstSwitch();
+                fs.setActiveText("夜间模式");
+                fs.setInactiveText("日间模式");
+                fs.setSize(fs.getPreferredSize());
+                boolean prevFa = Animator.isAnimationsEnabled();
+                Animator.setAnimationsEnabled(false);
+                final Throwable[] faErr = {null};
+                try {
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            String savedFa = fs.theme().getName();
+                            try {
+                                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                                fs.setSelected(true);
+                                java.awt.image.BufferedImage iOn = fs.paintOverFill();
+                                fs.setSelected(false);
+                                java.awt.image.BufferedImage iOff = fs.paintOverFill();
+                                // 轨道固定居左：ON 态滑块在右 → (6,13) 露轨道墨；
+                                // OFF 态滑块在左 → (6,13) 是白滑块内部（纯白）。两态共同证明
+                                // 轨道占左半、未随文字换边
+                                assert (iOn.getRGB(6, 13) & 0xFFFFFF) != 0xFFFFFF
+                                        : "①b 开态 (6,13) 应露轨道墨（滑块在右）, got "
+                                          + new Color(iOn.getRGB(6, 13));
+                                assert (iOff.getRGB(6, 13) & 0xFFFFFF) == 0xFFFFFF
+                                        : "①b 关态 (6,13) 应是白滑块内部（滑块在左）, got "
+                                          + new Color(iOff.getRGB(6, 13));
+                                int wExpect = fs.getPreferredSize().width;
+                                int inkOn = 0, inkOff = 0;
+                                for (int x = 52; x < wExpect; x++)
+                                    for (int y = 4; y < 22; y++) {
+                                        if ((iOn.getRGB(x, y) & 0xFFFFFF) < 0x909090) inkOn++;
+                                        if ((iOff.getRGB(x, y) & 0xFFFFFF) < 0x909090) inkOff++;
+                                    }
+                                assert inkOn > 3 && inkOff > 3
+                                        : "①b 两态文字都应固定居右, on=" + inkOn + " off=" + inkOff;
+                            } finally {
+                                org.swelement.core.theme.ThemeManager.setCurrent(savedFa);
+                            }
+                        } catch (Throwable t) { faErr[0] = t; }
+                    }});
+                } catch (Throwable t) { faErr[0] = t; } finally {
+                    Animator.setAnimationsEnabled(prevFa);
+                }
+                if (faErr[0] != null) throw new RuntimeException(faErr[0]);
+            }
+            // ②b 内嵌文字（inlinePrompt，2026-12-06）：pref 回 48；文字画在轨道点内与
+            //    滑块相反一侧（白墨）
+            {
+                AstSwitch inl = new AstSwitch();
+                inl.setActiveText("开");
+                inl.setInactiveText("关");
+                inl.setInlinePrompt(true);
+                assert inl.isInlinePrompt() : "②b setInlinePrompt 生效";
+                assert inl.getPreferredSize().width == 48 : "②b 内嵌模式 pref 应 48, got "
+                        + inl.getPreferredSize().width;
+                boolean prevIa = Animator.isAnimationsEnabled();
+                Animator.setAnimationsEnabled(false);
+                final Throwable[] iaErr = {null};
+                try {
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        try {
+                            String savedIa = inl.theme().getName();
+                            try {
+                                org.swelement.core.theme.ThemeManager.setCurrent("element-light");
+                                inl.setSize(48, 26);
+                                inl.setSelected(false);   // 关态：thumb 左，内嵌「关」在右侧带
+                                java.awt.image.BufferedImage ii = inl.paintOverFill();
+                                int wRight = 0;
+                                for (int x = 28; x < 45; x++)
+                                    for (int y = 6; y < 20; y++)
+                                        if ((ii.getRGB(x, y) & 0xFFFFFF) >= 0xF8F8F8) wRight++;
+                                assert wRight > 3 : "②b 关态内嵌文字应在右侧带, hits=" + wRight;
+                                inl.setSelected(true);    // 开态：thumb 右，内嵌「开」在左侧带
+                                java.awt.image.BufferedImage ii2 = inl.paintOverFill();
+                                int wLeft = 0;
+                                for (int x = 3; x < 20; x++)
+                                    for (int y = 6; y < 20; y++)
+                                        if ((ii2.getRGB(x, y) & 0xFFFFFF) >= 0xF8F8F8) wLeft++;
+                                assert wLeft > 3 : "②b 开态内嵌文字应在左侧带, hits=" + wLeft;
+                                inl.setInlinePrompt(false);
+                            } finally {
+                                org.swelement.core.theme.ThemeManager.setCurrent(savedIa);
+                            }
+                        } catch (Throwable t) { iaErr[0] = t; }
+                    }});
+                } catch (Throwable t) { iaErr[0] = t; } finally {
+                    Animator.setAnimationsEnabled(prevIa);
+                }
+                if (iaErr[0] != null) throw new RuntimeException(iaErr[0]);
+            }
             // ② 图标（离屏像素）：关态 inactiveIcon 在轨道右侧空白区绘出（白墨，thumb 在左不重叠）
             boolean prevIc = Animator.isAnimationsEnabled();
             Animator.setAnimationsEnabled(false);
@@ -740,15 +889,16 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                 Animator.setAnimationsEnabled(prevIc);
             }
             if (icErr[0] != null) throw new RuntimeException(icErr[0]);
-            // ③ 加载态：点击/键盘翻转全部阻止、滑块出现加载标记、程序 setSelected 不受限
+            // ③ 加载态：点击/键盘翻转全部阻止、滑块出现加载标记（disabledInk 深墨）、
+            //    视觉向禁用淡出（类禁用区分——2026-12-06 二轮裁定）、程序 setSelected 不受限
             boolean prevLd = Animator.isAnimationsEnabled();
             Animator.setAnimationsEnabled(false);
+            final AstSwitch ls = new AstSwitch();
+            ls.setSize(ls.getPreferredSize());
             final Throwable[] ldErr = {null};
             try {
                 SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     try {
-                        AstSwitch ls = new AstSwitch();
-                        ls.setSize(ls.getPreferredSize());
                         ls.setLoading(true);
                         assert ls.isLoading() : "③ setLoading(true) 生效";
                         int lw = ls.getWidth() - 2, lh = ls.getHeight() - 1;
@@ -761,13 +911,19 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                         assert !ls.isSelected() : "③ 加载态点击不得翻转";
                         ls.doClick();
                         assert !ls.isSelected() : "③ 加载态 doClick 不得翻转";
-                        // 加载标记像素：thumb 区（左侧）出现非白墨（白滑块上的 track 墨系标记）
+                        // 加载标记像素：thumb 区（左侧）出现 disabledInk 深墨（变暗滑块上的旋转标记）
                         java.awt.image.BufferedImage lImg = ls.paintOverFill();
                         int mark = 0;
                         for (int x = 4; x < 21; x++)
                             for (int y = 4; y < 21; y++)
-                                if ((lImg.getRGB(x, y) & 0xFFFFFF) < 0xE8E8E8) mark++;
-                        assert mark > 4 : "③ 加载标记应在滑块上绘出, hits=" + mark;
+                                if ((lImg.getRGB(x, y) & 0xFFFFFF) < 0xC0C0C0) mark++;
+                        assert mark > 4 : "③ 加载标记应在滑块上绘出（disabledInk 墨系）, hits=" + mark;
+                        // 类禁用区分：加载态轨道向 disabledInk 淡出，与正常开关轨道有像素差
+                        AstSwitch nl2 = new AstSwitch();
+                        nl2.setSize(nl2.getPreferredSize());
+                        java.awt.image.BufferedImage nImg = nl2.paintOverFill();
+                        int tDiff = chDiff(new Color(lImg.getRGB(44, 13)), new Color(nImg.getRGB(44, 13)));
+                        assert tDiff >= 6 : "③ 加载态轨道应向禁用淡出（与正常开关有区分）, diff=" + tDiff;
                         ls.setSelected(true);
                         assert ls.isSelected() : "③ 程序 setSelected 不受加载约束";
                         ls.setLoading(false);
@@ -779,6 +935,43 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                 Animator.setAnimationsEnabled(prevLd);
             }
             if (ldErr[0] != null) throw new RuntimeException(ldErr[0]);
+            // ③c 加载标记旋转（2026-12-06 二轮裁定）：动画启用下 loadSpin 循环推进 loadAngle
+            //（循环模式按 perf-idle 门控只在宿主可显示时 tick——ls 须挂真实窗口）
+            boolean prevRot = Animator.isAnimationsEnabled();
+            Animator.setAnimationsEnabled(true);
+            final float[] a0 = {0f};
+            final float[] a1 = {0f};
+            final Throwable[] rotErr = {null};
+            final JFrame[] rotHolder = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        JFrame rjf = new JFrame("AstSwitch spin SC");
+                        rotHolder[0] = rjf;
+                        rjf.getContentPane().setLayout(new FlowLayout());
+                        rjf.getContentPane().add(ls);
+                        rjf.pack();
+                        rjf.setVisible(true);
+                        ls.setLoading(true);
+                        a0[0] = ls.loadAngle;
+                    } catch (Throwable t) { rotErr[0] = t; }
+                }});
+                if (rotErr[0] == null) {
+                    Thread.sleep(300);
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() { a1[0] = ls.loadAngle; }});
+                    assert Math.abs(a1[0] - a0[0]) > 0.05f
+                            : "③c 加载标记应随时间旋转, a0=" + a0[0] + " a1=" + a1[0];
+                }
+            } catch (Throwable t) { rotErr[0] = t; } finally {
+                try {
+                    SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                        ls.setLoading(false);
+                        if (rotHolder[0] != null) { rotHolder[0].dispose(); rotHolder[0] = null; }
+                    }});
+                } catch (Throwable ignored) { /* 不掩盖原始断言 */ }
+                Animator.setAnimationsEnabled(prevRot);
+            }
+            if (rotErr[0] != null) throw new RuntimeException(rotErr[0]);
         }
         // 对比度：白色滑块 vs 选中轨道色（PRIMARY）
         // 滑块为图形元素，WCAG 2.1 非文本对比度（1.4.11）要求 3:1

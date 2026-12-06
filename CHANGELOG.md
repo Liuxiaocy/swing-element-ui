@@ -21,6 +21,15 @@
   图标模式（AstIcon 64px 钳制返工修正）、AstSteps setStepIcon 自定义步骤图标、AstPopconfirm
   setIconType 警告/危险变体、AstResult setIcon 自定义图标+色、AstEmpty setIconSize 尺寸对比；
   新 i18n 键 15 个（开关 6 + 清偿 9）三包 + DEFAULTS 四处同步。
+  **二轮实测优化（2026-12-06 用户反馈四点）**：Ⓐ旁注文字固定居右——开关不再与文字
+  换边（跳动感去除），内容随状态切换（①b 布局钉两态共同断言轨道占左半）；Ⓑ内嵌文字
+  变体 setInlinePrompt（Element inline-prompt：文字画在轨道点内与滑块相反一侧白墨小字，
+  pref 回 48，同侧内置图标让位，②b 像素钉双向断言）；Ⓒ加载标记连续旋转（loadSpin
+  1000ms 线性循环 Animator，AstLoading spinLoop 同式；③c 挂宿主窗口时序钉——循环模式
+  perf-idle 门控只在宿主可显示时 tick）；Ⓓ加载态视觉向禁用看齐（轨道/滑块整体淡出 +
+  标记改 disabledInk 墨系，③ 类禁用区分像素差钉）；demo 开关页补内嵌文字变体区、
+  文字区文案更新；switch.md 同步（inline-prompt 属性/方法/示例 + loading 旋转/类禁用
+  语义）；i18n 键值更新 1 + 新增 3（三包 + DEFAULTS 同步）。
 
 - **fix(ui,demo): 用户实测三缺陷修复——①**导航折叠后侧栏宽度不随菜单收窄**：AstContainer.setAside
   把 aside 槽 pref 宽钉在 ASIDE_W（定宽槽设计，显式 pref 永远覆盖内容驱动宽度），菜单收成 64px

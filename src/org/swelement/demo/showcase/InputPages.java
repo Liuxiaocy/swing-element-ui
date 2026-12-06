@@ -1232,8 +1232,9 @@ public final class InputPages {
                         lbl(AstMessages.get("demo.switch.draggable")))
         ));
 
-        // ---- 变体扩展（2026-12-06）：文字描述 / 自定义图标 / 加载状态 ----
-        // 文字描述：activeText 开态居左 / inactiveText 关态居右（Element 同款摆位）
+        // ---- 变体扩展（2026-12-06，二轮优化）：文字描述 / 内嵌文字 / 自定义图标 / 加载状态 ----
+        // 文字描述（旁注模式）：开关固定居左、文字固定居右、内容随状态切换
+        //（二轮裁定：去掉原「文字换边」跳动感）
         AstSwitch withText = new AstSwitch();
         withText.setActiveText(AstMessages.get("demo.switch.text-on"));
         withText.setInactiveText(AstMessages.get("demo.switch.text-off"));
@@ -1243,6 +1244,20 @@ public final class InputPages {
         withTextOff.setInactiveText(AstMessages.get("demo.switch.text-off"));
         p.add(section(AstMessages.get("demo.switch.text-section"),
                 row(null, withText, withTextOff)
+        ));
+
+        // 内嵌文字（inlinePrompt 变体）：文字显示在轨道点内与滑块相反一侧（白墨小字）
+        AstSwitch inlineOn = new AstSwitch();
+        inlineOn.setInlinePrompt(true);
+        inlineOn.setActiveText(AstMessages.get("demo.switch.inline-on"));
+        inlineOn.setInactiveText(AstMessages.get("demo.switch.inline-off"));
+        inlineOn.setSelected(true);
+        AstSwitch inlineOff = new AstSwitch();
+        inlineOff.setInlinePrompt(true);
+        inlineOff.setActiveText(AstMessages.get("demo.switch.inline-on"));
+        inlineOff.setInactiveText(AstMessages.get("demo.switch.inline-off"));
+        p.add(section(AstMessages.get("demo.switch.inline-section"),
+                row(null, inlineOn, inlineOff)
         ));
 
         // 自定义图标：内置轨道内白色墨（开态 EYE 居左空白区 / 关态 EYE_OFF 居右空白区）
@@ -1257,8 +1272,9 @@ public final class InputPages {
                 row(null, withIcon, withIconOff)
         ));
 
-        // 加载状态：交互阻止（点击/拖拽/键盘）+ 滑块加载标记；程序 setSelected 不受限。
-        // 静态展示景（不挂异步 Timer——离页即弃的演示页不带定时器纪律负担）
+        // 加载状态（二轮裁定）：标记连续旋转 + 视觉向禁用态看齐（与正常开关有区分）+
+        // 交互阻止（点击/拖拽/键盘）；程序 setSelected 不受限。静态展示景（不挂异步
+        // Timer——离页即弃的演示页不带定时器纪律负担；旋转由组件内部 loadSpin 驱动）
         AstSwitch loadingOn = new AstSwitch();
         loadingOn.setSelected(true);
         loadingOn.setLoading(true);
