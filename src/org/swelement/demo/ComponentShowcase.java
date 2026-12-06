@@ -838,9 +838,18 @@ public class ComponentShowcase {
             chip.add(close);
             chips.add(chip);
         }
-        ph.setExtra(chips);
+        // 二轮布局优化（2026-12-06 用户反馈）：①历史 chips 从页头 far-right extra 槽移到
+        // 标题右侧固定流式排布——不同页面标题宽度不同，chips 挂 extra 右对齐时视觉上挂在
+        // 远端、随页面切换内容宽度变化观感漂移；AstPageHeader 组件保持 Element 右对齐
+        // extra 语义不变，demo 侧改用组合式：[页头(返回+标题)] + [chips] 左对齐紧凑成条。
+        // ②条不再随 BorderLayout NORTH 拉伸成全页宽——FlowLayout 按内容收敛（页头保持
+        // 自身首选宽），视觉上是独立工具条组件而非通栏页带
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        bar.setOpaque(false);
+        bar.add(ph);
+        bar.add(chips);
         currentPageHeader = ph;
-        return ph;
+        return bar;
     }
 
     // ==================== 页面构建 ====================

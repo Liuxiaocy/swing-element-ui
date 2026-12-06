@@ -143,6 +143,9 @@ public final class AstMessages {
         DEFAULTS.put("demo.ellipsis.section", "文本省略（超宽自动截断 + tooltip 显示全文）");
         DEFAULTS.put("demo.image.hint", "点击缩略图打开全屏预览；滚轮缩放 / 拖拽移动 / 方向键旋转 / Esc 关闭");
         DEFAULTS.put("demo.image.icon-section", "图标模式（Icon 构造 / setIcon(Icon) 运行时换装 · 失败占位见上方 W15 行）");
+        DEFAULTS.put("demo.image.multi-hint", "←→ 或屏侧箭头翻页 · 底部计数条 · 右上角关闭钮 / 点击图外背景关闭");
+        DEFAULTS.put("demo.image.multi-open", "打开 3 图画廊");
+        DEFAULTS.put("demo.image.multi-section", "多图预览（setPreviewImages 程序化通道）");
         DEFAULTS.put("demo.image.section", "图片预览（点击开全屏 · 滚轮缩放 · 拖拽平移 · ←→ 旋转 · Esc 关）");
         DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
         DEFAULTS.put("demo.keywords.colorpicker", "color picker 颜色 色板");

@@ -1,5 +1,13 @@
 ## [未发布]
 
+- **fix(demo): 二轮实测优化两则——①图片 demo 补多图预览模式展示（此前仅单图点击预览）：
+  「打开 3 图画廊」按钮走 setPreviewImages 程序化通道，←→/屏侧箭头翻页 + 底部计数条 +
+  右上角关闭钮 + 点击图外背景关闭全链路可视；②页头历史 chips 二轮布局（用户反馈：chips
+  挂 far-right extra 槽随页面切换内容宽度观感漂移、页头又被 BorderLayout NORTH 拉成全页
+  宽不像独立组件）——chips 移到标题右侧固定流式排布（AstPageHeader 组件 Element 右对齐
+  extra 语义不变，demo 侧改 [页头(返回+标题)] + [chips] 左对齐组合式）；条随内容收敛不再
+  拉伸全页宽，视觉上是独立工具条组件；i18n 新增 3 键三包 + DEFAULTS 同步**。
+
 - **fix(ui,feat-progress,demo): 图片预览查看逻辑优化（关闭钮/背景点击关闭/多图翻页+计数）+
   AstProgress 语义状态色 setStatus 新 API + 颜色变体 demo 清偿（审计驱动 11 项）**——
   ①**AstImage 预览**（用户实测：打开图片无关闭按钮只能 Esc 退出）：右上角关闭钮（白 × +

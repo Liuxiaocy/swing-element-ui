@@ -291,6 +291,31 @@ public final class DataPages {
                 row(null, w10Img, w10ImgBtn, w10ImgEcho)
         ));
 
+        // ---- 多图预览（2026-12-06 查看逻辑优化展示）：setPreviewImages 程序化通道——
+        //      打开即画廊：←→ / 屏侧箭头翻页、底部计数条、右上角关闭钮与图外背景点击关闭
+        final BufferedImage third = new BufferedImage(180, 120, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gGal = third.createGraphics();
+        gGal.setPaint(new GradientPaint(0, 0, new Color(0x909399), 180, 120, new Color(0x303133)));
+        gGal.fillRect(0, 0, 180, 120);
+        gGal.setColor(Color.WHITE);
+        gGal.setFont(gGal.getFont().deriveFont(Font.BOLD, 18f));
+        gGal.drawString("GALLERY", 34, 66);
+        gGal.dispose();
+        AstButton multiBtn = new AstButton(AstMessages.get("demo.image.multi-open"),
+                AstButton.Type.PRIMARY, false);
+        multiBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                java.util.List<Image> gallery = new java.util.ArrayList<Image>();
+                gallery.add(src);
+                gallery.add(alt);
+                gallery.add(third);
+                thumb.setPreviewImages(gallery, 0);   // 程序化通道：调用即开（不受 previewEnabled 影响）
+            }
+        });
+        p.add(section(AstMessages.get("demo.image.multi-section"),
+                row(null, multiBtn, lbl(AstMessages.get("demo.image.multi-hint")))
+        ));
+
         // ---- 异步加载状态机（W15-T2）：setSource(URL) 后台 worker 只跑 ImageIO.read、
         //      回填全经 invokeLater 路由（三态回调恒在 EDT）；失败落 errorPlaceholder +
         //      FAILED 回调；慢源返回时代次不匹配即 EDT 丢弃。素材用本地临时文件 URL
