@@ -25,7 +25,8 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>白色圆形滑块在轨道内滑动</li>
  *   <li>禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk（fadeUntilContrast 派生，
  *       评审批 D 库内 disabled 口径）淡出，不消费 hover/focus 通道；启用/禁用立即重绘</li>
- *   <li>hover 反馈（S-1 终审悬空项）：1px 轨道描边（primary 派生 ≥3.0 非文本）</li>
+ *   <li>hover 零视觉变化（2026-12-06 用户裁定）：hover 1px 轨道描边已移除（原 S-1
+ *       反馈项）——开关的视觉语义只随状态走，悬停不改任何颜色</li>
  *   <li>聚焦零视觉变化（2026-11-28 用户裁定）：开关不绘制任何聚焦反馈（原 1.5px 焦点
  *       描边已移除；键盘可达性由 Space 绑定直驱翻转承担）</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
@@ -184,10 +185,11 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     /**
      * 键盘激活（Space/Enter 键绑定动作）与程序点击共用入口（W13-T3）：进入交互翻转
      * 窗口后走基类 doClick——翻转经 {@link #setSelected(boolean)} 统一拦截点，
-     * beforeChange 在此判定。
+     * beforeChange 在此判定。加载态下不进入窗口（交互被阻止，程序 setSelected 仍可用）。
      */
     @Override
     public void doClick() {
+        if (loading) return;   // 加载态阻止键盘/程序点击路径的交互翻转
         interactionToggle = true;
         try {
             super.doClick();
@@ -233,7 +235,14 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
      */
     @Override
     protected void processMouseEvent(MouseEvent e) {
-        if (isEnabled() && draggable && SwingUtilities.isLeftMouseButton(e)) {
+        // 加载态吞掉一切点击（不派发基类——点击翻转/按压视觉均不发生；程序 setSelected 不经此路）
+        if (loading && (e.getID() == MouseEvent.MOUSE_PRESSED
+                || e.getID() == MouseEvent.MOUSE_RELEASED
+                || e.getID() == MouseEvent.MOUSE_CLICKED)) {
+            e.consume();
+            return;
+        }
+        if (!interactionBlocked() && draggable && SwingUtilities.isLeftMouseButton(e)) {
             int id = e.getID();
             if (id == MouseEvent.MOUSE_PRESSED && inThumb(e.getX(), e.getY())) {
                 dragging = true;
@@ -265,7 +274,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                 return;
             }
         }
-        if (beforeChange != null && isEnabled()
+        if (beforeChange != null && !interactionBlocked()
                 && e.getID() == MouseEvent.MOUSE_RELEASED && SwingUtilities.isLeftMouseButton(e)) {
             // W13-T3：普通点击（非拖拽）释放——交互翻转窗口内走基类 mouseReleased→
             // performAction→setSelected，beforeChange 在统一拦截点判定（拒绝即不翻转，
@@ -285,7 +294,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
      *  draggable=false（默认）时拖动手势不进入拖动逻辑。 */
     @Override
     protected void processMouseMotionEvent(MouseEvent e) {
-        if (draggable && dragging && isEnabled() && e.getID() == MouseEvent.MOUSE_DRAGGED) {
+        if (draggable && dragging && !interactionBlocked() && e.getID() == MouseEvent.MOUSE_DRAGGED) {
             if (Math.abs(e.getX() - pressX) > 2) dragMoved = true;
             updateDragFactor(e.getX());
             e.consume();
@@ -323,6 +332,100 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         anim.setProgress("slide", dragFactor);
     }
 
+    // ==================== 变体扩展（2026-12-06）：文字描述 / 自定义图标 / 加载状态 ====================
+
+    /** 选中态旁注文字（Element active-text 口径：开态显示在开关左侧）；null = 无。 */
+    private String activeText;
+    /** 未选中态旁注文字（Element inactive-text 口径：关态显示在开关右侧）；null = 无。 */
+    private String inactiveText;
+    /** 选中态内置图标（开态画在轨道左侧空白区，白色墨）；null = 无。 */
+    private AstIcon.Type activeIcon;
+    /** 未选中态内置图标（关态画在轨道右侧空白区，白色墨）；null = 无。 */
+    private AstIcon.Type inactiveIcon;
+
+    /**
+     * 设置选中态旁注文字（开态显示在开关左侧；Element active-text 同款）。
+     * 传 {@code null} 清除。
+     *
+     * @param t 旁注文字（null = 清除）
+     */
+    public void setActiveText(String t) {
+        this.activeText = t;
+        updateAccessibleName();
+        revalidate();
+        repaint();
+    }
+
+    /** 查询选中态旁注文字（null = 无）。 */
+    public String getActiveText() { return activeText; }
+
+    /**
+     * 设置未选中态旁注文字（关态显示在开关右侧；Element inactive-text 同款）。
+     * 传 {@code null} 清除。
+     *
+     * @param t 旁注文字（null = 清除）
+     */
+    public void setInactiveText(String t) {
+        this.inactiveText = t;
+        updateAccessibleName();
+        revalidate();
+        repaint();
+    }
+
+    /** 查询未选中态旁注文字（null = 无）。 */
+    public String getInactiveText() { return inactiveText; }
+
+    /**
+     * 设置选中态内置图标（开态画在轨道左侧空白区，白色墨——白对开态轨道原色走
+     * 「实心填充白字豁免」）。传 {@code null} 清除。
+     *
+     * @param icon 图标类型（null = 清除）
+     */
+    public void setActiveIcon(AstIcon.Type icon) {
+        this.activeIcon = icon;
+        repaint();
+    }
+
+    /** 查询选中态内置图标（null = 无）。 */
+    public AstIcon.Type getActiveIcon() { return activeIcon; }
+
+    /**
+     * 设置未选中态内置图标（关态画在轨道右侧空白区，白色墨——白对关态轨道派生墨
+     * ≥3:1（1.4.11），selfCheck 轨道矩阵已断言）。传 {@code null} 清除。
+     *
+     * @param icon 图标类型（null = 清除）
+     */
+    public void setInactiveIcon(AstIcon.Type icon) {
+        this.inactiveIcon = icon;
+        repaint();
+    }
+
+    /** 查询未选中态内置图标（null = 无）。 */
+    public AstIcon.Type getInactiveIcon() { return inactiveIcon; }
+
+    /**
+     * 设置加载态（2026-12-06 变体扩展）：true 时滑块上绘制加载标记并<b>阻止一切交互
+     * 翻转</b>（点击/拖拽/键盘；程序式 {@link #setSelected} 不受约束——与 beforeChange
+     * 单次 veto、{@link #setEnabled(boolean)} 持续禁用（视觉淡出）均不同：加载态视觉
+     * 保持全彩、仅滑块叠加加载标记）。
+     *
+     * @param loading true = 加载中
+     */
+    public void setLoading(boolean loading) {
+        this.loading = loading;
+        if (loading) {
+            dragging = false;
+            dragMoved = false;
+        }
+        repaint();
+    }
+
+    /** 查询加载态。 */
+    public boolean isLoading() { return loading; }
+
+    /** 交互是否被阻止：禁用或加载态（点击/拖拽/键盘三路共同闸门）。 */
+    private boolean interactionBlocked() { return !isEnabled() || loading; }
+
     /**
      * 禁用统一淡出墨（S-1 终审悬空项）：textRegular 沿"淡向底面"方向派生到刚好 ≥4.5:1
      * （评审批 D 同款口径，与 AstRadio/AstSelect/AstPagination disabled 一致）。禁用控件
@@ -334,11 +437,11 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * hover 描边 ink（S-1 终审悬空项）：primary 派生到对 fillBlank ≥3.0（WCAG 1.4.11 非文字）。
+     * 加载态（2026-12-06 变体扩展）：true 时滑块上绘制加载标记并阻止一切交互翻转
+     * （点击/拖拽/键盘与 {@link #setBeforeChange} 的单次 veto 不同——加载是持续态，
+     * 与 {@link #setEnabled(boolean)} 的禁用视觉淡出也不同：加载态视觉保持全彩）。
      */
-    private Color hoverInk() {
-        return focusInk();
-    }
+    private boolean loading = false;
 
     /**
      * 禁用时终止拖动态，避免拖到一半被程序禁用后状态残留；
@@ -377,12 +480,14 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName = 开关状态键（构造器无 label 参数，
-     * a11y.state-on / a11y.state-off），构造与切换处联动更新。
+     * M3-14 无障碍基础：AccessibleName = 旁注文字（设置了 activeText/inactiveText 时
+     * 优先用对应侧文字），否则开关状态键（a11y.state-on / a11y.state-off），
+     * 构造与切换处联动更新。
      */
     private void updateAccessibleName() {
-        getAccessibleContext().setAccessibleName(
-                AstMessages.get(isSelected() ? "a11y.state-on" : "a11y.state-off"));
+        String byText = isSelected() ? activeText : inactiveText;
+        getAccessibleContext().setAccessibleName(byText != null && !byText.isEmpty()
+                ? byText : AstMessages.get(isSelected() ? "a11y.state-on" : "a11y.state-off"));
     }
 
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
@@ -428,8 +533,11 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
 
     /**
      * 绘制开关组件。
-     * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 白色圆形滑块 → hover 1px 描边 → 焦点 1.5px 描边。
-     * 滑块的 X 坐标由动画进度控制，实现平滑滑动效果。
+     * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 轨道内图标（开态左侧 activeIcon / 关态右侧
+     * inactiveIcon，白色墨）→ 白色圆形滑块 → 加载标记（加载态叠加在滑块上，track 墨系）
+     * → 旁注文字（开态 activeText 画轨道左侧 / 关态 inactiveText 画轨道右侧）。
+     * hover 零视觉变化（2026-12-06 用户裁定：hover 1px 轨道描边已移除）；
+     * 焦点零视觉变化（2026-11-28 裁定）。键盘可达性由 Space 绑定直驱翻转承担。
      * 禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk 淡出（开关色被抽掉、
      * on/off 差异仍可辨），不消费 hover/focus 通道。
      *
@@ -439,29 +547,59 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = createGraphics(g);
         float slide = anim.getProgress("slide");
-        int w = getWidth() - 1, h = getHeight() - 1;
+        // 布局：轨道固定 48 宽（默认档）；旁注文字开态画轨道左侧（轨道右移）、
+        // 关态画轨道右侧（Element active-text/inactive-text 同款摆位）
+        FontMetrics fm = g2.getFontMetrics(theme().getFontSmall());
+        int pillW = 48;
+        int h = getHeight() - 1;
+        int pillX = 0;
+        String sideText = isSelected() ? activeText : inactiveText;
+        boolean hasText = sideText != null && !sideText.isEmpty();
+        int textW = hasText ? fm.stringWidth(sideText) + theme().getSpaceSm() : 0;
+        if (isSelected() && hasText) pillX = textW;
+        int w = pillW - 1;
         // 轨道颜色：关态轨道色（controlBorder 派生墨，Wave3 ⑥ N4）到开态派生 ink 之间插值；
         // 禁用时整条轨道向 disabledInk 淡出 0.55（评审批 D disabled 口径）
         Color track = lerp(trackOff(), trackOn(), slide);
         if (!isEnabled()) track = lerp(track, disabledInk(), 0.55f);
         g2.setColor(track);
-        g2.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
+        g2.fill(new RoundRectangle2D.Float(pillX, 0, w, h, h, h));
+        // 轨道内图标：开态 activeIcon 画轨道左侧空白区（thumb 在右）、关态 inactiveIcon
+        // 画右侧（thumb 在左）——白墨，开态对原色走「实心填充白字豁免」、关态对派生轨道
+        // ≥3:1（selfCheck 轨道矩阵断言面）
+        int isz = Math.max(8, h - 13);
+        AstIcon.Type innerIcon = isSelected() ? activeIcon : inactiveIcon;
+        if (innerIcon != null) {
+            int ix = pillX + (isSelected() ? 5 : pillW - isz - 5);
+            int iy = (h - isz) / 2;
+            Graphics2D ig = (Graphics2D) g2.create();
+            ig.translate(ix, iy);
+            AstIcon.paintIcon(ig, innerIcon, Color.WHITE, isz, 0f);
+            ig.dispose();
+        }
         // 滑块：白色圆形；禁用时向 disabledInk 轻淡出 0.35（保留与轨道的明度分离，不糊成一块）
         int knob = h - 4;
-        int x = Math.round(2 + slide * (w - knob - 3));
+        int x = pillX + Math.round(2 + slide * (pillW - knob - 3));
         g2.setColor(isEnabled() ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
         g2.fillOval(x, 2, knob, knob);
-        // S-1 hover 反馈：1px 轨道描边（同批 A 焦点描边语言：primary 派生 ≥3.0 非文本；
-        // 禁用不消费 hover 通道——基类禁用时已停 hover，此处再以 isEnabled 双保险）
-        float hover = isEnabled() ? hoverProgress() : 0f;
-        if (hover > 0.01f) {
-            g2.setColor(hoverInk());
-            g2.setStroke(new BasicStroke(1f));
-            g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, h - 1f, h - 1f));
+        // 加载标记（2026-12-06 变体扩展）：叠加在滑块上，track 墨系（原色/派生墨对白滑块
+        // 均可辨）；加载态交互被阻止（见 interactionBlocked）
+        if (loading) {
+            int lg = Math.max(8, knob - 9);
+            Graphics2D lg2 = (Graphics2D) g2.create();
+            lg2.translate(x + (knob - lg) / 2, 2 + (knob - lg) / 2);
+            AstIcon.paintIcon(lg2, AstIcon.Type.LOADING, track, lg, 0f);
+            lg2.dispose();
         }
-        // 焦点不绘制任何视觉变化（2026-11-28 用户裁定：开关组件不需要聚焦变化）——
-        // 原实现聚焦时画 1.5px primary 派生描边（S-3），已按裁定移除；hover 1px 描边保留
-        //（与原焦点描边同墨）。键盘可达性由 Space 绑定直驱翻转承担（W12-T1 口径）。
+        // 旁注文字（textRegular；禁用随 disabledInk 淡出——与轨道/滑块同步淡）
+        if (hasText) {
+            g2.setFont(theme().getFontSmall());
+            g2.setColor(isEnabled() ? theme().getTextRegular() : disabledInk());
+            int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+            int tx = isSelected() ? 0 : pillW + theme().getSpaceSm();
+            g2.drawString(sideText, tx, ty);
+        }
+        // 焦点不绘制任何视觉变化（2026-11-28 用户裁定：开关组件不需要聚焦变化）。
         g2.dispose();
     }
 
@@ -475,12 +613,23 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * 获取默认首选尺寸（48×26px，评审批 D S-14 热区）。
+     * 获取首选尺寸：轨道 48×26（评审批 D S-14 热区）+ 旁注文字预留宽（取两侧文字
+     * 较宽者——pref 不随选中态抖动；无文字时即 48×26）。
      *
      * @return 首选尺寸
      */
     @Override
-    public Dimension getPreferredSize() { return new Dimension(48, 26); }
+    public Dimension getPreferredSize() {
+        int extra = 0;
+        FontMetrics fm = getFontMetrics(theme().getFontSmall());
+        if (activeText != null && !activeText.isEmpty()) {
+            extra = Math.max(extra, fm.stringWidth(activeText) + theme().getSpaceSm());
+        }
+        if (inactiveText != null && !inactiveText.isEmpty()) {
+            extra = Math.max(extra, fm.stringWidth(inactiveText) + theme().getSpaceSm());
+        }
+        return new Dimension(48 + extra, 26);
+    }
 
     /**
      * 运行组件自检：验证默认状态、选中切换、对比度和键盘可访问性。
@@ -536,6 +685,101 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         boolean swB6 = false;
         try { fvpSw.addChangeListener(null); } catch (IllegalArgumentException e) { swB6 = true; }
         assert swB6 : "B6：null 监听器应 IAE";
+
+        // ---- 变体扩展（2026-12-06）：文字描述 / 自定义图标 / 加载状态 ----
+        {
+            AstSwitch vs = new AstSwitch();
+            assert vs.getActiveText() == null && vs.getInactiveText() == null : "默认无旁注文字";
+            assert vs.getActiveIcon() == null && vs.getInactiveIcon() == null : "默认无内置图标";
+            assert !vs.isLoading() : "默认非加载态";
+            // ① 文字：pref 随较宽侧增长（不随选中抖动）、a11y 随态切换旁注、null 清除
+            vs.setActiveText("夜间模式");
+            vs.setInactiveText("日间模式");
+            FontMetrics vfm = vs.getFontMetrics(vs.theme().getFontSmall());
+            int expectW = 48 + Math.max(vfm.stringWidth("夜间模式"), vfm.stringWidth("日间模式"))
+                    + vs.theme().getSpaceSm();
+            assert vs.getPreferredSize().width == expectW
+                    : "① pref 应 48+较宽旁注, got " + vs.getPreferredSize().width + " expect " + expectW;
+            vs.setSelected(true);
+            assert "夜间模式".equals(vs.getAccessibleContext().getAccessibleName())
+                    : "① 开态 a11y 应用 activeText, got " + vs.getAccessibleContext().getAccessibleName();
+            vs.setSelected(false);
+            assert "日间模式".equals(vs.getAccessibleContext().getAccessibleName())
+                    : "① 关态 a11y 应用 inactiveText";
+            vs.setActiveText(null);
+            assert vs.getActiveText() == null : "① setActiveText(null) 清除";
+            // ② 图标（离屏像素）：关态 inactiveIcon 在轨道右侧空白区绘出（白墨，thumb 在左不重叠）
+            boolean prevIc = Animator.isAnimationsEnabled();
+            Animator.setAnimationsEnabled(false);
+            final Throwable[] icErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        AstSwitch ic = new AstSwitch();
+                        ic.setSize(ic.getPreferredSize());
+                        ic.setInactiveIcon(AstIcon.Type.BELL);
+                        ic.anim.setProgress("slide", 0f);   // 关位：thumb 在左，图标带在右
+                        java.awt.image.BufferedImage img = ic.paintOverFill();
+                        int isz = Math.max(8, ic.getHeight() - 14);
+                        int ix0 = 48 - isz - 5;
+                        int whiteInk = 0;
+                        for (int x = ix0; x < ix0 + isz; x++)
+                            for (int y = 4; y < ic.getHeight() - 4; y++)   // 内带行：避开轨道圆角 AA 白底混入
+                                if ((img.getRGB(x, y) & 0xFFFFFF) >= 0xF8F8F8) whiteInk++;
+                        assert whiteInk > 5 : "② 关态内置图标应在右侧空白区绘出, hits=" + whiteInk;
+                        ic.setInactiveIcon(null);
+                        java.awt.image.BufferedImage img2 = ic.paintOverFill();
+                        int whiteInk2 = 0;
+                        for (int x = ix0; x < ix0 + isz; x++)
+                            for (int y = 4; y < ic.getHeight() - 4; y++)
+                                if ((img2.getRGB(x, y) & 0xFFFFFF) >= 0xF8F8F8) whiteInk2++;
+                        assert whiteInk2 == 0 : "② 清除图标后右侧不得再有白墨, hits=" + whiteInk2;
+                    } catch (Throwable t) { icErr[0] = t; }
+                }});
+            } catch (Throwable t) { icErr[0] = t; } finally {
+                Animator.setAnimationsEnabled(prevIc);
+            }
+            if (icErr[0] != null) throw new RuntimeException(icErr[0]);
+            // ③ 加载态：点击/键盘翻转全部阻止、滑块出现加载标记、程序 setSelected 不受限
+            boolean prevLd = Animator.isAnimationsEnabled();
+            Animator.setAnimationsEnabled(false);
+            final Throwable[] ldErr = {null};
+            try {
+                SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        AstSwitch ls = new AstSwitch();
+                        ls.setSize(ls.getPreferredSize());
+                        ls.setLoading(true);
+                        assert ls.isLoading() : "③ setLoading(true) 生效";
+                        int lw = ls.getWidth() - 2, lh = ls.getHeight() - 1;
+                        int lKnob = lh - 4, lMaxX = lw - lKnob - 3;
+                        int lMy = lh / 2;
+                        int lRight = Math.min(ls.getWidth() - 2, lMaxX + lKnob / 2 + 6);
+                        long lNow = System.currentTimeMillis();
+                        ls.dispatchEvent(new MouseEvent(ls, MouseEvent.MOUSE_PRESSED, lNow, 0, lRight, lMy, 1, false, MouseEvent.BUTTON1));
+                        ls.dispatchEvent(new MouseEvent(ls, MouseEvent.MOUSE_RELEASED, lNow, 0, lRight, lMy, 1, false, MouseEvent.BUTTON1));
+                        assert !ls.isSelected() : "③ 加载态点击不得翻转";
+                        ls.doClick();
+                        assert !ls.isSelected() : "③ 加载态 doClick 不得翻转";
+                        // 加载标记像素：thumb 区（左侧）出现非白墨（白滑块上的 track 墨系标记）
+                        java.awt.image.BufferedImage lImg = ls.paintOverFill();
+                        int mark = 0;
+                        for (int x = 4; x < 21; x++)
+                            for (int y = 4; y < 21; y++)
+                                if ((lImg.getRGB(x, y) & 0xFFFFFF) < 0xE8E8E8) mark++;
+                        assert mark > 4 : "③ 加载标记应在滑块上绘出, hits=" + mark;
+                        ls.setSelected(true);
+                        assert ls.isSelected() : "③ 程序 setSelected 不受加载约束";
+                        ls.setLoading(false);
+                        ls.doClick();
+                        assert !ls.isSelected() : "③ 解除加载后 doClick 恢复翻转";
+                    } catch (Throwable t) { ldErr[0] = t; }
+                }});
+            } catch (Throwable t) { ldErr[0] = t; } finally {
+                Animator.setAnimationsEnabled(prevLd);
+            }
+            if (ldErr[0] != null) throw new RuntimeException(ldErr[0]);
+        }
         // 对比度：白色滑块 vs 选中轨道色（PRIMARY）
         // 滑块为图形元素，WCAG 2.1 非文本对比度（1.4.11）要求 3:1
         // Wave3 ⑥ N4 修复：旧「2.5f 设计一致性豁免」（白滑块 on 生 primary 2.78:1）作废——
@@ -653,7 +897,8 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                         assert dhImg.getRGB(0, 13) == dbImg.getRGB(0, 13)
                                 : "禁用态不得绘制 hover 描边, got=" + new Color(dhImg.getRGB(0, 13))
                                   + " baseline=" + new Color(dbImg.getRGB(0, 13));
-                        // 3) hover（合成进入事件，AstSlider 同口径）：基类驱动 hover=1 + 1px 描边像素 ≈ hoverInk
+                        // 3) hover 零视觉变化（2026-12-06 用户裁定，hover 1px 描边已移除）：
+                        //    合成进入事件驱动 hover=1（基类通道保留）后画面与基线逐位一致
                         AstSwitch hs = new AstSwitch();
                         hs.setSize(48, 26);
                         hs.dispatchEvent(new MouseEvent(hs, MouseEvent.MOUSE_ENTERED,
@@ -665,12 +910,12 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                         hb0.setSize(48, 26);
                         java.awt.image.BufferedImage hb = hb0.paintOverFill();
                         java.awt.image.BufferedImage hn = hs.paintOverFill();
-                        Color hInk = hs.hoverInk();
-                        Color hp = new Color(hn.getRGB(0, 13));
-                        assert chDiff(hp, new Color(hb.getRGB(0, 13))) >= 6
-                                : "hover 后轨道边沿像素必须变化, got=" + hp;
-                        int hd = chDiff(hp, hInk);
-                        assert hd <= 90 : "hover 描边像素应为 hover 墨系, px=" + hp + " ink=" + hInk;
+                        for (int px = 0; px < hn.getWidth(); px++) {
+                            assert hn.getRGB(px, 13) == hb.getRGB(px, 13)
+                                    : "hover 不得产生任何像素变化 @x=" + px
+                                      + " hover=" + new Color(hn.getRGB(px, 13))
+                                      + " baseline=" + new Color(hb.getRGB(px, 13));
+                        }
                         // 4) 聚焦零视觉变化（2026-11-28 用户裁定：开关不需要聚焦变化）：
                         //    同一悬停实例上 focus 进度置 1 后与仅悬停画面逐位一致（原 1.5px 焦点描边已移除）
                         hs.anim.setProgress(AnimationManager.FOCUS, 1f);
@@ -692,17 +937,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
             Animator.setAnimationsEnabled(swDisPrevAnim);
         }
         if (disErr[0] != null) throw new RuntimeException(disErr[0]);
-        // 全主题：hover 墨 = focusInk（primary 派生）对 fillBlank ≥3.0（非文本）
-        String savedHovTheme = theme().getName();
-        try {
-            for (String tn : new String[]{"element-light", "element-dark"}) {
-                org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(hoverInk(), theme().getFillBlank(), tn + " switch hover 描边", 3.0f);
-            }
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedHovTheme);
-        }
-        assert savedHovTheme.equals(theme().getName()) : "switch hover 矩阵后主题现场应恢复";
+        // hover 描边移除（2026-12-06 用户裁定）——原「hover 墨对 fillBlank ≥3.0」矩阵随之废弃
 
         // ---- 拖动增强自检（Radiance JSwitch selection-factor 参考）----
         // 禁用全局动画：goTo/go 直接跳终值，归位断言确定性（跑完恢复原开关）

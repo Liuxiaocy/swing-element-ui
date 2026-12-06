@@ -257,6 +257,9 @@ public final class InputPages {
         JPanel p = vstack();
         final AstMentions m = new AstMentions();
         m.setItems("张三", "李四", "王五", "赵六");
+        final AstMentions mDis = new AstMentions();
+        mDis.setItems("张三", "李四");
+        mDis.setEnabled(false);
         final JLabel mentioned = lbl(AstMessages.get("demo.mentions.nobody"));
         java.util.function.Consumer<java.util.List<String>> echo = new java.util.function.Consumer<java.util.List<String>>() {
             /** 提及变更回显（DocumentListener 线程 = EDT，直接 setText 安全）。 */
@@ -270,7 +273,8 @@ public final class InputPages {
         m.putClientProperty("demo.a5.mentionEcho", echo);
         m.addMentionListener(echo);
         p.add(section(AstMessages.get("demo.mentions.section"),
-                row(null, m, mentioned, lbl(AstMessages.get("demo.mentions.hint")))
+                row(null, m, mDis, lbl(AstMessages.get("demo.common.disabled")),
+                        mentioned, lbl(AstMessages.get("demo.mentions.hint")))
         ));
 
         // ---- Enter 提交（W11-T3）：setSubmitListener(Consumer<String>)——弹层关 Enter /
@@ -492,8 +496,11 @@ public final class InputPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
         search.putClientProperty("demo.a5.searchEcho", onSearch);
         search.addSearchListener(onSearch);
+        final AstSearchInput searchDis = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
+        searchDis.setColumns(16);
+        searchDis.setEnabled(false);
         p.add(section(AstMessages.get("demo.search.section"),
-                row(null, search, echo),
+                row(null, search, searchDis, lbl(AstMessages.get("demo.common.disabled")), echo),
                 row(null, lblWrap(AstMessages.get("demo.search.hint")))
         ));
 
@@ -738,8 +745,12 @@ public final class InputPages {
                 AstMessages.get("demo.city.shanghai"), AstMessages.get("demo.city.guangzhou"),
                 AstMessages.get("demo.city.shenzhen")});
         single.setSelectedValue(AstMessages.get("demo.city.shanghai"));
+        AstSelect disSel = new AstSelect(new String[]{AstMessages.get("demo.city.beijing"),
+                AstMessages.get("demo.city.shanghai"), AstMessages.get("demo.city.guangzhou")});
+        disSel.setEnabled(false);
         p.add(section(AstMessages.get("demo.select.single-section"),
-                row(null, single, lbl(AstMessages.get("demo.select.open-hint")))
+                row(null, single, disSel, lbl(AstMessages.get("demo.common.disabled")),
+                        lbl(AstMessages.get("demo.select.open-hint")))
         ));
 
         // ---- W2-3：远程搜索 + allowCreate（模拟服务端 300ms · 去抖走主题 token；选中集随刷新保留）----
@@ -775,8 +786,9 @@ public final class InputPages {
         multi.addOption(new AstSelect.Option("Kotlin", "kotlin"));
         multi.addOption(new AstSelect.Option("Groovy", "groovy", null, true));
         multi.addOption(new AstSelect.Option("Scala", "scala"));
+        multi.setOptionDisabled("scala", true);   // 运行时禁用：按值定位后以禁用实例替换（弹层灰显不可点）
         p.add(section(AstMessages.get("demo.select.multi-section"),
-                row(null, multi)
+                row(null, multi, lbl(AstMessages.get("demo.select.opt-disable-hint")))
         ));
 
         // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
@@ -860,8 +872,13 @@ public final class InputPages {
         ac.addCompletionListener(new java.util.function.Consumer<String>() {
             public void accept(String v) { System.out.println("[ComponentShowcase] AutoComplete 选中: " + v); }
         });
+        AstInput disAcIn = new AstInput(AstMessages.get("demo.autocomplete.placeholder"));
+        disAcIn.setColumns(14);
+        AstAutoComplete acDis = new AstAutoComplete(disAcIn);
+        acDis.setSuggestions("Swing", "SWT");
+        acDis.setEnabled(false);
         p.add(section(AstMessages.get("demo.autocomplete.section"),
-                row(null, ac)
+                row(null, ac, acDis, lbl(AstMessages.get("demo.common.disabled")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
@@ -1041,8 +1058,10 @@ public final class InputPages {
         g1.add(r1);
         g1.add(r2);
         g1.add(r3);
+        AstRadio rDis = new AstRadio(AstMessages.get("demo.common.disabled"));
+        rDis.setEnabled(false);
         p.add(section(AstMessages.get("demo.radio.section"),
-                row(null, r1, r2, r3)
+                row(null, r1, r2, r3, rDis, lbl(AstMessages.get("demo.common.disabled")))
         ));
         AstRadio.Group g2 = new AstRadio.Group();
         AstRadio b1 = new AstRadio(AstMessages.get("demo.common.day"));
@@ -1128,10 +1147,14 @@ public final class InputPages {
         t2.setState(AstTriStateCheckBox.State.INDETERMINATE);
         AstTriStateCheckBox t3 = new AstTriStateCheckBox();
         t3.setState(AstTriStateCheckBox.State.SELECTED);
+        AstTriStateCheckBox t4 = new AstTriStateCheckBox();
+        t4.setState(AstTriStateCheckBox.State.INDETERMINATE);   // 半选 + 禁用叠加态
+        t4.setEnabled(false);
         p.add(section(AstMessages.get("demo.tri-state.section"),
                 row(null, t1, lbl(AstMessages.get("demo.tri-state.unchecked")), t2,
                         lbl(AstMessages.get("demo.tri-state.indeterminate")), t3,
-                        lbl(AstMessages.get("demo.tri-state.checked")))
+                        lbl(AstMessages.get("demo.tri-state.checked")), t4,
+                        lbl(AstMessages.get("demo.common.disabled")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照
@@ -1207,6 +1230,43 @@ public final class InputPages {
                         lbl(AstMessages.get("demo.common.off")), dis,
                         lbl(AstMessages.get("demo.common.disabled")), drag,
                         lbl(AstMessages.get("demo.switch.draggable")))
+        ));
+
+        // ---- 变体扩展（2026-12-06）：文字描述 / 自定义图标 / 加载状态 ----
+        // 文字描述：activeText 开态居左 / inactiveText 关态居右（Element 同款摆位）
+        AstSwitch withText = new AstSwitch();
+        withText.setActiveText(AstMessages.get("demo.switch.text-on"));
+        withText.setInactiveText(AstMessages.get("demo.switch.text-off"));
+        withText.setSelected(true);
+        AstSwitch withTextOff = new AstSwitch();
+        withTextOff.setActiveText(AstMessages.get("demo.switch.text-on"));
+        withTextOff.setInactiveText(AstMessages.get("demo.switch.text-off"));
+        p.add(section(AstMessages.get("demo.switch.text-section"),
+                row(null, withText, withTextOff)
+        ));
+
+        // 自定义图标：内置轨道内白色墨（开态 EYE 居左空白区 / 关态 EYE_OFF 居右空白区）
+        AstSwitch withIcon = new AstSwitch();
+        withIcon.setActiveIcon(AstIcon.Type.EYE);
+        withIcon.setInactiveIcon(AstIcon.Type.EYE_OFF);
+        withIcon.setSelected(true);
+        AstSwitch withIconOff = new AstSwitch();
+        withIconOff.setActiveIcon(AstIcon.Type.EYE);
+        withIconOff.setInactiveIcon(AstIcon.Type.EYE_OFF);
+        p.add(section(AstMessages.get("demo.switch.icon-section"),
+                row(null, withIcon, withIconOff)
+        ));
+
+        // 加载状态：交互阻止（点击/拖拽/键盘）+ 滑块加载标记；程序 setSelected 不受限。
+        // 静态展示景（不挂异步 Timer——离页即弃的演示页不带定时器纪律负担）
+        AstSwitch loadingOn = new AstSwitch();
+        loadingOn.setSelected(true);
+        loadingOn.setLoading(true);
+        AstSwitch loadingOff = new AstSwitch();
+        loadingOff.setLoading(true);
+        p.add(section(AstMessages.get("demo.switch.loading-section"),
+                row(null, loadingOn, lbl(AstMessages.get("demo.switch.loading-on")),
+                        loadingOff, lbl(AstMessages.get("demo.switch.loading-on")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照
@@ -1412,8 +1472,17 @@ public final class InputPages {
         AstDatePicker d2 = new AstDatePicker(LocalDate.now().plusDays(7));
         AstDatePicker d3 = new AstDatePicker();
         d3.setSize(AstDatePicker.SIZE_SMALL);
+        AstDatePicker dDis = new AstDatePicker();
+        dDis.setEnabled(false);
+        // 周末禁选（demo 补齐）：setDisabledDate(Predicate<LocalDate>) 命中日灰显不可点
+        AstDatePicker dWknd = new AstDatePicker();
+        dWknd.setDisabledDate(new java.util.function.Predicate<LocalDate>() {
+            public boolean test(LocalDate d) { return d.getDayOfWeek().getValue() >= 6; }
+        });
         p.add(section(AstMessages.get("demo.date-picker.section"),
-                row(null, d1, d2, d3, lbl(AstMessages.get("demo.date-picker.open-hint")))
+                row(null, d1, d2, d3, lbl(AstMessages.get("demo.date-picker.open-hint"))),
+                row(null, dDis, lbl(AstMessages.get("demo.common.disabled")),
+                        dWknd, lbl(AstMessages.get("demo.date-picker.weekend-disabled-hint")))
         ));
 
         // ---- 展示矩阵（T2 试点）：尺寸档位 / 明暗对照 / 交互演示 ----
@@ -1506,8 +1575,11 @@ public final class InputPages {
     }
     private static JComponent demoTimePicker() {
         JPanel p = vstack();
+        AstTimePicker disTp = new AstTimePicker(true);
+        disTp.setEnabled(false);
         p.add(section(AstMessages.get("demo.time-picker.section"),
-                row(null, new AstTimePicker(true), new AstTimePicker(false),
+                row(null, new AstTimePicker(true), new AstTimePicker(false), disTp,
+                    lbl(AstMessages.get("demo.common.disabled")),
                     lbl(AstMessages.get("demo.time-picker.open-hint")))
         ));
 
@@ -1715,7 +1787,9 @@ public final class InputPages {
         AstCascader.Option east = new AstCascader.Option(AstMessages.get("demo.region.east"));
         AstCascader.Option sh = new AstCascader.Option(AstMessages.get("demo.region.shanghai"));
         sh.addChild(new AstCascader.Option(AstMessages.get("demo.region.pudong")));
-        sh.addChild(new AstCascader.Option(AstMessages.get("demo.region.xuhui")));
+        AstCascader.Option xuhuiOpt = new AstCascader.Option(AstMessages.get("demo.region.xuhui"));
+        xuhuiOpt.setDisabled(true);   // 单项禁用（demo 补齐）：面板点击/键盘均拦截、hover 不高亮
+        sh.addChild(xuhuiOpt);
         east.addChild(sh);
         east.addChild(new AstCascader.Option(AstMessages.get("demo.region.hangzhou")));
         AstCascader.Option south = new AstCascader.Option(AstMessages.get("demo.region.south"));
@@ -1727,7 +1801,8 @@ public final class InputPages {
         opts.add(east);
         opts.add(south);
         p.add(section(AstMessages.get("demo.cascader.section"),
-                row(null, new AstCascader(opts, 3), lbl(AstMessages.get("demo.cascader.pick-hint")))
+                row(null, new AstCascader(opts, 3), lbl(AstMessages.get("demo.cascader.pick-hint")),
+                        lbl(AstMessages.get("demo.cascader.disabled-hint")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
@@ -2068,6 +2143,8 @@ public final class InputPages {
         AstInput email = new AstInput(AstMessages.get("demo.float-field.email"));
         email.setColumns(16);
         form.addField(AstMessages.get("demo.form.label-email"), email, new AstForm.RequiredRule(), new AstForm.EmailRule());
+        // 字段级禁用（demo 补齐）：setFieldEnabled(label,false) 邮箱灰显不可编辑（仍参与校验）
+        form.setFieldEnabled(AstMessages.get("demo.form.label-email"), false);
         final JLabel echo = lbl(AstMessages.get("demo.form.echo-init"));
         AstButton validate = new AstButton(AstMessages.get("demo.form.validate"), AstButton.Type.PRIMARY, false);
         validate.addActionListener(new java.awt.event.ActionListener() {
@@ -2077,7 +2154,7 @@ public final class InputPages {
             }
         });
         p.add(section(AstMessages.get("demo.form.section"),
-                row(null, form, validate, echo)
+                row(null, form, validate, echo, lbl(AstMessages.get("demo.form.field-disabled-hint")))
         ));
 
         // ---- 异步校验（M2-8）：同步规则先行，后台 120ms 模拟查重（admin 已占用）----

@@ -142,6 +142,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.ellipsis.hint", "容器变窄时文字自动截断并显示省略号；tooltip 悬停显示全文");
         DEFAULTS.put("demo.ellipsis.section", "文本省略（超宽自动截断 + tooltip 显示全文）");
         DEFAULTS.put("demo.image.hint", "点击缩略图打开全屏预览；滚轮缩放 / 拖拽移动 / 方向键旋转 / Esc 关闭");
+        DEFAULTS.put("demo.image.icon-section", "图标模式（Icon 构造 / setIcon(Icon) 运行时换装 · 失败占位见上方 W15 行）");
         DEFAULTS.put("demo.image.section", "图片预览（点击开全屏 · 滚轮缩放 · 拖拽平移 · ←→ 旋转 · Esc 关）");
         DEFAULTS.put("demo.keywords.backtop", "backtop 回顶 顶部 滚动");
         DEFAULTS.put("demo.keywords.colorpicker", "color picker 颜色 色板");
@@ -307,6 +308,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.carousel.autoplay-on", "自动轮播：开（3 秒一切换，悬停暂停）");
         DEFAULTS.put("demo.carousel.section", "走马灯（圆点指示器 / 左右箭头 / autoplay 关闭）");
         DEFAULTS.put("demo.carousel.tip", "打开开关启动 3 秒自动轮播；鼠标悬停于走马灯上暂停，移出恢复");
+        DEFAULTS.put("demo.cascader.disabled-hint", "徐汇已禁用（Option.setDisabled）");
         DEFAULTS.put("demo.cascader.not-checked", "（尚未勾选）");
         DEFAULTS.put("demo.cascader.path", "最近勾选路径：{0}");
         DEFAULTS.put("demo.cascader.pick-hint", "← 逐级点选");
@@ -715,6 +717,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.date-picker.section", "日期选择（默认 / 带初值 / 小号）");
         DEFAULTS.put("demo.date-picker.selected", "已选：{0}");
         DEFAULTS.put("demo.date-picker.tip", "点击展开日历选择日期，监听器实时回显");
+        DEFAULTS.put("demo.date-picker.weekend-disabled-hint", "周末禁选（setDisabledDate）");
         DEFAULTS.put("demo.descriptions.hint", "超宽文本省略号截断，悬停显示完整内容");
         DEFAULTS.put("demo.descriptions.ingot", "铝锭 A356");
         DEFAULTS.put("demo.descriptions.label-charge", "投料");
@@ -816,6 +819,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.empty.custom", "还没有项目，创建一个吧");
         DEFAULTS.put("demo.empty.image-section", "自定义图片空态（setImage：空料盒示意，代码生成图）");
         DEFAULTS.put("demo.empty.section", "空状态（默认 / 自定义图标 + 动作按钮）");
+        DEFAULTS.put("demo.empty.size-section", "插图尺寸对比（setIconSize 32 / 120）");
         DEFAULTS.put("demo.filter.all", "全部");
         DEFAULTS.put("demo.filter.keywords", "关键词");
         DEFAULTS.put("demo.filter.reset", "重置");
@@ -843,6 +847,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.form.date-placeholder", "格式：yyyy-MM-dd");
         DEFAULTS.put("demo.form.echo-init", "点击「校验」查看结果");
         DEFAULTS.put("demo.form.fail", "校验失败：{0}");
+        DEFAULTS.put("demo.form.field-disabled-hint", "邮箱字段 setFieldEnabled(false) 禁用（仍参与校验）");
         DEFAULTS.put("demo.form.label-date", "报工日期");
         DEFAULTS.put("demo.form.label-email", "邮箱");
         DEFAULTS.put("demo.form.label-param", "工艺参数代码");
@@ -1980,6 +1985,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.person.zhao", "赵敏");
         DEFAULTS.put("demo.popconfirm.delete-msg", "确认删除工单 WO-2609-021？此操作不可撤销。");
         DEFAULTS.put("demo.popconfirm.delete-trigger", "删除工单");
+        DEFAULTS.put("demo.popconfirm.icon-hint", "图标变体（setIconType 警告 / 危险）");
         DEFAULTS.put("demo.popconfirm.msg-cancelled", "已取消：{0}");
         DEFAULTS.put("demo.popconfirm.msg-confirmed", "已确认：{0}");
         DEFAULTS.put("demo.popconfirm.report-msg", "确认提交本班次报工？");
@@ -2041,6 +2047,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.qrcode.hint", "纯手写 QR Model 2 编码（字节模式 UTF-8 + Reed-Solomon 纠错 L/M/Q/H 四档 + 8 掩码罚分择优，零第三方依赖）；暗模块 textPrimary、亮模块透明；版本 1..10 自选，超容量 IllegalArgumentException");
         DEFAULTS.put("demo.qrcode.section", "二维码（QR Model 2 · 纠错四档 · 版本 1-10 自选 · 与一维条码/扫码框构成码制三件套）");
         DEFAULTS.put("demo.result.back", "返回列表");
+        DEFAULTS.put("demo.result.custom-icon-hint", "自定义图标与色（setIcon(STAR_FILLED, 橙)）");
         DEFAULTS.put("demo.result.hint", "大状态图标（AstIcon 圆环字形复用）+ 标题 + 副标题 + 操作钮区（居中横排）；四型固定映射 SUCCESS/WARNING/ERROR/INFO（自定义图标走 setIcon）；Element/AntD 对齐的流程收口反馈页");
         DEFAULTS.put("demo.result.print", "打印工单");
         DEFAULTS.put("demo.result.retry", "重试");
@@ -2095,6 +2102,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.select.mc", "加工中心 MC-500");
         DEFAULTS.put("demo.select.multi-section", "多选 + 可过滤 + 禁用项");
         DEFAULTS.put("demo.select.open-hint", "← 点击展开下拉");
+        DEFAULTS.put("demo.select.opt-disable-hint", "Groovy 构造期禁用 · Scala 运行时禁用（setOptionDisabled）");
         DEFAULTS.put("demo.select.read", "读取选中");
         DEFAULTS.put("demo.select.read-tip", "选择后点「读取选中」回显（AstSelect 未暴露选择监听）");
         DEFAULTS.put("demo.select.single-section", "单选（默认选中）");
@@ -2317,6 +2325,7 @@ public final class AstMessages {
         DEFAULTS.put("demo.steps.cur-next", "当前步：{0}（next）");
         DEFAULTS.put("demo.steps.cur-prev", "当前步：{0}（prev）");
         DEFAULTS.put("demo.steps.first", "已是第一步，prev() 返回 false 不动");
+        DEFAULTS.put("demo.steps.icon-hint", "第 3 步换自定义图标（setStepIcon）");
         DEFAULTS.put("demo.steps.last", "已是最后一步，next() 返回 false 不动");
         DEFAULTS.put("demo.steps.pay", "支付");
         DEFAULTS.put("demo.steps.pick", "领料");
@@ -2338,10 +2347,16 @@ public final class AstMessages {
         DEFAULTS.put("demo.styled-label.warn", "警告：磁盘空间不足（高亮背景）");
         DEFAULTS.put("demo.styled-label.warn-short", "警告：磁盘空间不足");
         DEFAULTS.put("demo.switch.draggable", "可拖拽");
+        DEFAULTS.put("demo.switch.icon-section", "自定义图标（内置轨道内白色墨：开态 EYE / 关态 EYE_OFF）");
+        DEFAULTS.put("demo.switch.loading-on", "加载中（交互已阻止）");
+        DEFAULTS.put("demo.switch.loading-section", "加载状态（交互阻止 + 滑块加载标记；程序 setSelected 不受限）");
         DEFAULTS.put("demo.switch.pump", "冷却泵");
         DEFAULTS.put("demo.switch.running", "当前状态：运行中");
         DEFAULTS.put("demo.switch.section", "开关（开 / 关 / 禁用 / 可拖拽）");
         DEFAULTS.put("demo.switch.stopped", "当前状态：已停机");
+        DEFAULTS.put("demo.switch.text-off", "日间模式");
+        DEFAULTS.put("demo.switch.text-on", "夜间模式");
+        DEFAULTS.put("demo.switch.text-section", "文字描述（activeText 开态居左 / inactiveText 关态居右）");
         DEFAULTS.put("demo.switch.tip", "切换冷却泵开关，addItemListener 实时回显状态");
         DEFAULTS.put("demo.table.apply-filter", "应用筛选");
         DEFAULTS.put("demo.table.basic-hint", "编辑提交写覆盖层并标脏（见下方脏行区），Esc 取消");

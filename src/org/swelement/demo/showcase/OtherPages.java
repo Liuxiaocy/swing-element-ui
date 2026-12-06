@@ -381,6 +381,8 @@ public final class OtherPages {
     private static JComponent demoColorPicker() {
         JPanel p = vstack();
         final AstColorPicker cp = new AstColorPicker(new java.awt.Color(0x40, 0x9E, 0xFF));
+        final AstColorPicker cpDis = new AstColorPicker(new java.awt.Color(0x90, 0x93, 0x99));
+        cpDis.setEnabled(false);
         final JPanel preview = new JPanel();
         preview.setPreferredSize(new java.awt.Dimension(80, 40));
         preview.setBackground(cp.getColor());
@@ -392,8 +394,11 @@ public final class OtherPages {
         cp.putClientProperty("demo.a5.colorPreview", onColor);
         cp.addColorListener(onColor);
         p.add(section(AstMessages.get("demo.colorpicker.section"),
-                row(null, cp, preview, lbl(AstMessages.get("demo.colorpicker.hint")))
+                row(null, cp, preview, cpDis, lbl(AstMessages.get("demo.common.disabled")),
+                        lbl(AstMessages.get("demo.colorpicker.hint")))
         ));
+        // 尺寸档位（demo 补齐）：setSize(SizeTier) LARGE/DEFAULT/SMALL 三档
+        p.add(ShowcaseSections.sizeTierRow(new AstColorPicker(new java.awt.Color(0x67, 0xC2, 0x3A))));
         return p;
     }
     /** W4-2 LLM 表单生成页：schema 编辑区 + 生成钮 + 即时渲染区（错误精确回显）。 */
@@ -896,6 +901,15 @@ public final class OtherPages {
         e3.setImage(new javax.swing.ImageIcon(emptyImg));
         p.add(section(AstMessages.get("demo.empty.image-section"),
                 row(null, fixed(e3, 280, 200))
+        ));
+
+        // ---- 插图尺寸对比（demo 补齐）：setIconSize(px) 钳制在 [24,160]，两档直观对照 ----
+        AstEmpty eSmall = new AstEmpty(AstMessages.get("demo.empty.carrier"));
+        eSmall.setIconSize(32);
+        AstEmpty eLarge = new AstEmpty(AstMessages.get("demo.empty.carrier"));
+        eLarge.setIconSize(120);
+        p.add(section(AstMessages.get("demo.empty.size-section"),
+                row(null, fixed(eSmall, 220, 150), fixed(eLarge, 220, 150))
         ));
         return p;
     }

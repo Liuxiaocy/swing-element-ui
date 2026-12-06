@@ -518,6 +518,10 @@ public final class FeedbackPages {
         });
         p.add(row(null, duo));
         p.add(row(null, swap));
+        // 自定义图标与色（demo 补齐）：setIcon(Type, Color) 覆盖四型固定映射（null 双参恢复按型）
+        AstResult customIcon = new AstResult(AstResult.Type.SUCCESS, AstMessages.get("demo.common.completed"));
+        customIcon.setIcon(AstIcon.Type.STAR_FILLED, new Color(0xE6A23C));
+        p.add(row(null, fixed(customIcon, 360, 280), lbl(AstMessages.get("demo.result.custom-icon-hint"))));
         p.add(row(null, lbl(AstMessages.get("demo.result.hint"))));
         return p;
     }
@@ -1289,8 +1293,15 @@ public final class FeedbackPages {
             /** 报工确认回显。 */
             public void run() { result[0].setText(AstMessages.getFmt("demo.popconfirm.msg-confirmed", "SHIFT-1026")); }
         });
-        p.add(section(AstMessages.get("demo.popconfirm.section"),
-                row(null, danger, result[0])
+        // 图标变体（demo 补齐）：setIconType(AstIcon.Type) 换消息行图标（null 回默认 QUESTION）
+        AstPopconfirm warnIcon = new AstPopconfirm(AstMessages.get("demo.popconfirm.report-msg"),
+                AstMessages.get("demo.popconfirm.report-trigger"));
+        warnIcon.setIconType(AstIcon.Type.WARNING);
+        AstPopconfirm dangerIcon = new AstPopconfirm(AstMessages.get("demo.popconfirm.delete-msg"),
+                AstMessages.get("demo.popconfirm.delete-trigger"));
+        dangerIcon.setIconType(AstIcon.Type.ERROR);
+        p.add(section(AstMessages.get("demo.popconfirm.section2"),
+                row(null, normal, warnIcon, dangerIcon, lbl(AstMessages.get("demo.popconfirm.icon-hint")))
         ));
         p.add(section(AstMessages.get("demo.popconfirm.section2"),
                 row(null, normal)

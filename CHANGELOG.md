@@ -1,5 +1,27 @@
 ## [未发布]
 
+- **feat(ui,demo,docs): 开关 hover 描边移除（用户裁定）+ AstSwitch 变体扩展（文字描述/自定义图标/
+  加载状态）+ demo 开关页全变体 + 18 组件 demo 变体缺口清偿（审计驱动）**——①**hover 零视觉变化**
+  （2026-12-06 用户裁定）：hover 1px 轨道描边移除（原 S-1 反馈项），开关视觉只随状态走——paint
+  删描边分支 + javadoc 修订 + 自检反转（hover=1 与基线逐位一致，聚焦零变化同款钉式）+ 废弃
+  hover 墨对比度矩阵；②**变体扩展三 API**：`setActiveText/setInactiveText`（旁注文字，开态居左/
+  关态居右 Element 同款摆位，pref 预留较宽侧不随选中抖动，null 清除，a11y 名优先读当前侧旁注）、
+  `setActiveIcon/setInactiveIcon`（轨道内白墨图标：开态左侧空白区/关态右侧空白区——开态对原色走
+  实心白字豁免、关态对派生轨道 ≥3:1 走既有轨道矩阵面）、`setLoading`（滑块加载标记〔track 墨系
+  叠加白滑块〕+ 点击/拖拽/键盘交互全阻止——processMouseEvent 顶部吞点击、doClick 与拖拽闸门
+  拦截；程序 setSelected 不受限；与 beforeChange 单次 veto、setEnabled 禁用淡出语义三分）；
+  selfCheck 新增六组钉（pref 较宽侧/a11y 随态/图标像素双向/加载交互三路阻止+标记像素/解除恢复）
+  + DEFAULTS 哨兵表同步；③**demo 开关页**新增文字/图标/加载三变体区（静态加载展示景不挂
+  Timer）；switch.md 文档（属性表 5 行 + 方法表 6 行 + 三段示例）；④**变体缺口清偿**（Explore
+  审计 18 项全补，禁用态家族为主）：AstSelect 组件级禁用+setOptionDisabled 运行时选项禁用/
+  AstDatePicker 禁用+setDisabledDate 周末禁选/AstForm setFieldEnabled 字段级禁用/AstUpload/
+  AstTimePicker/AstRadio/AstCascader Option.setDisabled/AstAutoComplete/AstMentions/
+  AstTriStateCheckBox 半选+禁用叠加/AstSearchInput 禁用样例、AstTree 整树禁用（行级禁用谓词
+  包内可见非 public 按约定跳过）、AstColorPicker 尺寸档入列（sizeTierRow 漏网）+禁用、AstImage
+  图标模式（AstIcon 64px 钳制返工修正）、AstSteps setStepIcon 自定义步骤图标、AstPopconfirm
+  setIconType 警告/危险变体、AstResult setIcon 自定义图标+色、AstEmpty setIconSize 尺寸对比；
+  新 i18n 键 15 个（开关 6 + 清偿 9）三包 + DEFAULTS 四处同步。
+
 - **fix(ui,demo): 用户实测三缺陷修复——①**导航折叠后侧栏宽度不随菜单收窄**：AstContainer.setAside
   把 aside 槽 pref 宽钉在 ASIDE_W（定宽槽设计，显式 pref 永远覆盖内容驱动宽度），菜单收成 64px
   后槽不跟随——demo 侧 applyNavCollapsed 显式同步槽宽（64 ↔ ASIDE_W，navScroll 持为字段），

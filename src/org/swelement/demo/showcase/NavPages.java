@@ -1013,8 +1013,9 @@ public final class NavPages {
         // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
         s.putClientProperty("demo.a5.stepsClick", onStepClick);
         s.addStepClickListener(onStepClick);
+        s.setStepIcon(2, AstIcon.Type.MESSAGE);   // 自定义步骤图标（demo 补齐）：优先于序号/对勾/叉绘制
         p.add(section(AstMessages.get("demo.steps.section"),
-                row(null, s),
+                row(null, s, lbl(AstMessages.get("demo.steps.icon-hint"))),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.steps.click-echo-init"), stepClickEcho)
         ));
         AstSteps simple = new AstSteps(Arrays.asList(AstMessages.get("demo.steps.place-order"), AstMessages.get("demo.steps.pay"),

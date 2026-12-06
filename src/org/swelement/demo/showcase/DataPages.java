@@ -338,6 +338,17 @@ public final class DataPages {
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.image.w15-tip"),
                 row(null, w15Img, w15LoadGood, w15LoadBad, w15Preview, w15State)
         ));
+
+        // ---- 图标模式（demo 补齐）：Icon 构造与 setIcon(Icon) 运行时换装——Icon 栅格化
+        //      为 Image 后走 setImage 通道（缩略框 120×80 构造契约不动）；加载失败占位
+        //      setErrorPlaceholder(Icon) 的实景见上方 W15 异步加载行（红色占位图）----
+        java.awt.Color imgInk = ThemeManager.getCurrent().getTextRegular();
+        AstImage iconImg = new AstImage(new AstIcon(AstIcon.Type.CAMERA, imgInk, 64), 120, 80);
+        AstImage iconSwap = new AstImage(src, 120, 80);
+        iconSwap.setIcon(new AstIcon(AstIcon.Type.FILE, imgInk, 64));   // Icon 通道换装
+        p.add(section(AstMessages.get("demo.image.icon-section"),
+                row(null, iconImg, iconSwap)
+        ));
         return p;
     }
     /** W15-T2 演示素材：BufferedImage → 本地临时 PNG（deleteOnExit）→ file 协议 URL（不触网）。 */
@@ -1004,7 +1015,11 @@ public final class DataPages {
         });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.upload.section")));
-        p.add(row(null, fixed(upload, 440, 200)));
+        // 整体禁用实例（demo 补齐，W13-T4 级联契约）：setEnabled(false) 面板内上传钮/拖拽全拦截
+        AstUpload uploadDis = new AstUpload();
+        uploadDis.setEnabled(false);
+        p.add(row(null, fixed(upload, 440, 200), fixed(uploadDis, 220, 200),
+                lbl(AstMessages.get("demo.common.disabled"))));
         p.add(row(AstMessages.get("demo.common.ops"), addMore, echo,
                 lbl(AstMessages.get("demo.upload.drag-hint"))));
         // ---- 类型过滤演示行：白名单外（如 .tmp）被静默忽略；白名单为常见办公/图片/日志/压缩类型 ----
@@ -1629,7 +1644,8 @@ public final class DataPages {
         });
         p.add(section(AstMessages.get("demo.tree.section"),
                 row(null, fixed(tree, 280, 220)),
-                row(AstMessages.get("demo.common.ops"), addBtn, removeBtn)
+                row(AstMessages.get("demo.common.ops"), addBtn, removeBtn),
+                row(null, disTree(), lbl(AstMessages.get("demo.common.disabled")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
@@ -1741,6 +1757,17 @@ public final class DataPages {
         AstTree unit = new AstTree(treeSampleRoot());
         unit.expandAll();
         return fixed(unit, 260, 180);
+    }
+    /**
+     * 整树禁用实例（demo 补齐）：setEnabled(false) 全树行静默、点击/展开/勾选全拦截。
+     * 行级禁用谓词 setRowDisabledPredicate 为包内可见 API（供 AstTreeSelect 弹层用），
+     * demo 页不作展示。
+     */
+    private static JComponent disTree() {
+        AstTree dis = new AstTree(treeSampleRoot());
+        dis.expandAll();
+        dis.setEnabled(false);
+        return fixed(dis, 240, 180);
     }
     private static JComponent demoProgress() {
         JPanel p = vstack();
