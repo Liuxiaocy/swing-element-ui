@@ -21,7 +21,9 @@ import java.util.function.Consumer;
 
 /**
  * Image 图片预览（F6 · 2026-10-26）——Element el-image 对齐。缩略图常态 + 点击弹全屏预览
- * （滚轮缩放 / 拖拽平移 / ←→ 旋转 / Esc 关闭）。
+ * （滚轮缩放 / 拖拽平移 / ←→ 旋转 / Esc 关闭）。查看逻辑（2026-12-06 优化）：右上角
+ * 关闭钮 + 点击图外背景关闭（位移 <4px 判点击，与拖拽平移区分）；多图模式增左右翻页
+ * 箭头与底部计数条（←→ 键同源 previewStep）。
  *
  * <pre>
  * AstImage img = new AstImage(icon, 120, 80);   // 缩略图 120×80
@@ -416,6 +418,16 @@ public class AstImage extends AstAbstractComponent {
 
     /** 全屏预览画布。 */
     private final class PreviewPane extends JComponent {
+        /** 右上角关闭钮热区（paint 与命中同源）。 */
+        final Rectangle closeRect = new Rectangle(0, 0, 32, 32);
+        /** 多图模式左右翻页箭头热区（竖直居中）；null = 单图无。 */
+        Rectangle leftRect;
+        Rectangle rightRect;
+        /** 当前图片绘制矩形（paint 缓存——背景点击判定「点在图外」用）。 */
+        Rectangle imageRect;
+        /** 按下点（区分拖拽平移与点击）。 */
+        final int[] pressPt = {-1, -1};
+
         PreviewPane() {
             setOpaque(true);
             setBackground(new Color(0, 0, 0, 200));
@@ -429,11 +441,32 @@ public class AstImage extends AstAbstractComponent {
                 zoom = Math.max(0.1, Math.min(10.0, zoom + (e.getWheelRotation() < 0 ? 0.2 : -0.2)));
                 repaint();
             });
-            // 拖拽平移
+            // 拖拽平移；点击（位移 <4px）关闭钮/背景空白关闭——2026-12-06 查看逻辑优化：
+            // 原先只有 Esc 一条退出通路（无任何可见 UI）
             final int[] lastX = {0}, lastY = {0};
             addMouseListener(new MouseAdapter() {
-                @Override public void mousePressed(MouseEvent e) { lastX[0] = e.getX(); lastY[0] = e.getY(); }
-                @Override public void mouseReleased(MouseEvent e) { panX += e.getX() - lastX[0]; panY += e.getY() - lastY[0]; repaint(); }
+                @Override public void mousePressed(MouseEvent e) {
+                    lastX[0] = e.getX(); lastY[0] = e.getY();
+                    pressPt[0] = e.getX(); pressPt[1] = e.getY();
+                }
+                @Override public void mouseReleased(MouseEvent e) {
+                    panX += e.getX() - lastX[0]; panY += e.getY() - lastY[0];
+                    boolean click = Math.abs(e.getX() - pressPt[0]) < 4
+                            && Math.abs(e.getY() - pressPt[1]) < 4;
+                    if (click) {
+                        // 命中优先级：关闭钮 > 翻页箭头 > 背景空白关闭 > 图片区（平移）
+                        //（大图铺满弹层时箭头/计数条叠在图上——chrome 恒优先于 imageRect 判定）
+                        if (closeRect.contains(e.getPoint())) { previewDialog.dispose(); return; }
+                        if (leftRect != null && leftRect.contains(e.getPoint())) { previewStep(-1); return; }
+                        if (rightRect != null && rightRect.contains(e.getPoint())) { previewStep(+1); return; }
+                        Rectangle r = imageRect;
+                        if (r == null || !r.contains(e.getPoint())) {
+                            previewDialog.dispose();   // 点击图外背景 = 关闭
+                            return;
+                        }
+                    }
+                    repaint();
+                }
             });
             addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
                 @Override public void mouseDragged(MouseEvent e) {
@@ -467,6 +500,20 @@ public class AstImage extends AstAbstractComponent {
             setFocusable(true);
         }
 
+        /** 白墨单色描画小图标（关闭 ×/翻页 ‹ ›，遮罩上恒白——与主题无关）。 */
+        private void drawGlyph(Graphics2D g2, int cx, int cy, int kind) {
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (kind == 0) {   // ×
+                g2.drawLine(cx - 7, cy - 7, cx + 7, cy + 7);
+                g2.drawLine(cx + 7, cy - 7, cx - 7, cy + 7);
+            } else if (kind == 1) {   // ‹
+                g2.drawPolyline(new int[]{cx + 4, cx - 4, cx + 4}, new int[]{cy - 7, cy, cy + 7}, 3);
+            } else {   // ›
+                g2.drawPolyline(new int[]{cx - 4, cx + 4, cx - 4}, new int[]{cy - 7, cy, cy + 7}, 3);
+            }
+        }
+
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setColor(getBackground());
@@ -483,6 +530,40 @@ public class AstImage extends AstAbstractComponent {
                     Math.toRadians(rotation), cx + dw / 2.0, cy + dh / 2.0);
             g2.setTransform(tx);
             g2.drawImage(cur, cx, cy, dw, dh, null);
+            g2.dispose();
+            g2 = (Graphics2D) g.create();   // 遮罩层 UI 恒屏幕对齐（不随图片旋转/平移变换）
+            // 关闭钮：右上角白 × + 半透明圆底（悬停语义简化为恒显——遮罩上恒白可辨）
+            closeRect.setBounds(getWidth() - 44, 12, 32, 32);
+            g2.setColor(new Color(255, 255, 255, 40));
+            g2.fillOval(closeRect.x, closeRect.y, closeRect.width, closeRect.height);
+            drawGlyph(g2, closeRect.x + closeRect.width / 2, closeRect.y + closeRect.height / 2, 0);
+            // 多图模式：左右翻页箭头（竖直居中）+ 底部计数条
+            boolean multi = previewList != null && !previewList.isEmpty();
+            leftRect = null;
+            rightRect = null;
+            if (multi) {
+                int aY = getHeight() / 2 - 16;
+                leftRect = new Rectangle(12, aY, 32, 32);
+                rightRect = new Rectangle(getWidth() - 44, aY, 32, 32);
+                g2.setColor(new Color(255, 255, 255, 40));
+                g2.fillOval(leftRect.x, leftRect.y, 32, 32);
+                g2.fillOval(rightRect.x, rightRect.y, 32, 32);
+                drawGlyph(g2, leftRect.x + 16, leftRect.y + 16, 1);
+                drawGlyph(g2, rightRect.x + 16, rightRect.y + 16, 2);
+                g2.setFont(theme().getFontSmall());
+                FontMetrics fm = g2.getFontMetrics();
+                String counter = (previewIndex + 1) + " / " + previewList.size();
+                g2.setColor(Color.WHITE);
+                g2.drawString(counter, (getWidth() - fm.stringWidth(counter)) / 2,
+                        getHeight() - 18);
+            }
+            // 图片绘制矩形缓存（背景点击判定）：旋转时取外接框（保守——点击图角误关概率低）
+            double rad = Math.toRadians(rotation);
+            double absCos = Math.abs(Math.cos(rad)), absSin = Math.abs(Math.sin(rad));
+            int bw = (int) Math.round(dw * absCos + dh * absSin);
+            int bh = (int) Math.round(dw * absSin + dh * absCos);
+            imageRect = new Rectangle(getWidth() / 2 + panX - bw / 2,
+                    getHeight() / 2 + panY - bh / 2, bw, bh);
             g2.dispose();
         }
     }
@@ -516,8 +597,72 @@ public class AstImage extends AstAbstractComponent {
                         jf.getContentPane().setLayout(new FlowLayout());
                         jf.getContentPane().add(pi);
                         jf.validate();
+                        // ---- 预览查看逻辑（2026-12-06 优化）：关闭钮 / 背景点击关闭 / 多图翻页+计数 ----
                         pi.showPreview();
                         assert pi.previewDialog != null && pi.previewDialog.isVisible() : "预览弹窗应打开";
+                        final JComponent pane = (JComponent) pi.previewDialog.getContentPane();
+                        int pw = pane.getWidth(), ph = pane.getHeight();
+                        java.awt.image.BufferedImage pimg = new java.awt.image.BufferedImage(
+                                pw, ph, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D pg = pimg.createGraphics();
+                        try { pane.paint(pg); } finally { pg.dispose(); }
+                        Rectangle closeR = ((PreviewPane) pane).closeRect;
+                        // ① 关闭钮白墨绘出（右上角区域白像素）
+                        int whiteClose = 0;
+                        for (int x = closeR.x; x < closeR.x + closeR.width; x++)
+                            for (int y = closeR.y; y < closeR.y + closeR.height; y++)
+                                if ((pimg.getRGB(x, y) & 0xFFFFFF) >= 0xF0F0F0) whiteClose++;
+                        assert whiteClose > 5 : "① 关闭钮 × 应在右上角绘出白墨, hits=" + whiteClose;
+                        // ② 点击关闭钮 → 关闭
+                        int ccx = closeR.x + closeR.width / 2, ccy = closeR.y + closeR.height / 2;
+                        long now2 = System.currentTimeMillis();
+                        pane.dispatchEvent(new MouseEvent(pane, MouseEvent.MOUSE_PRESSED, now2, 0, ccx, ccy, 1, false));
+                        pane.dispatchEvent(new MouseEvent(pane, MouseEvent.MOUSE_RELEASED, now2, 0, ccx, ccy, 1, false));
+                        assert !pi.previewDialog.isShowing() : "② 点击关闭钮应关闭预览";
+                        // ③ 点击图外背景 → 关闭
+                        pi.showPreview();
+                        assert pi.previewDialog.isVisible() : "③ 前置：重开预览";
+                        final JComponent pane3 = (JComponent) pi.previewDialog.getContentPane();
+                        java.awt.image.BufferedImage pimg3 = new java.awt.image.BufferedImage(
+                                pane3.getWidth(), pane3.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D pg3 = pimg3.createGraphics();
+                        try { pane3.paint(pg3); } finally { pg3.dispose(); }
+                        Rectangle imgR = ((PreviewPane) pane3).imageRect;
+                        assert imgR != null : "③ 前置：imageRect 已缓存";
+                        int bx = 5, by = 5;   // 左上角：图外背景（图像居中约 (20,32) 起）
+                        assert !imgR.contains(bx, by) : "③ 前置：采样点应在图外";
+                        long now3 = System.currentTimeMillis();
+                        pane3.dispatchEvent(new MouseEvent(pane3, MouseEvent.MOUSE_PRESSED, now3, 0, bx, by, 1, false));
+                        pane3.dispatchEvent(new MouseEvent(pane3, MouseEvent.MOUSE_RELEASED, now3, 0, bx, by, 1, false));
+                        assert !pi.previewDialog.isShowing() : "③ 点击图外背景应关闭预览";
+                        // ④ 多图模式：翻页箭头 + 计数条
+                        java.util.List<Image> imgs = new java.util.ArrayList<Image>();
+                        for (int i = 0; i < 3; i++) imgs.add(img);
+                        pi.setPreviewImages(imgs, 0);
+                        pi.showPreview();
+                        assert pi.previewDialog.isVisible() : "④ 前置：多图预览打开";
+                        assert pi.previewIndex == 0 : "④ 前置：起始索引 0";
+                        final JComponent pane4 = (JComponent) pi.previewDialog.getContentPane();
+                        java.awt.image.BufferedImage mimg = new java.awt.image.BufferedImage(
+                                pane4.getWidth(), pane4.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D mg = mimg.createGraphics();
+                        try { pane4.paint(mg); } finally { mg.dispose(); }
+                        Rectangle rightR = ((PreviewPane) pane4).rightRect;
+                        Rectangle leftR = ((PreviewPane) pane4).leftRect;
+                        assert rightR != null && leftR != null : "④ 多图模式应绘翻页箭头";
+                        // 计数条白墨（底部中央带）
+                        int counterInk = 0;
+                        int cbY = pane4.getHeight() - 30;
+                        for (int x = pane4.getWidth() / 2 - 40; x < pane4.getWidth() / 2 + 40; x++)
+                            for (int y = cbY; y < cbY + 20; y++)
+                                if ((mimg.getRGB(x, y) & 0xFFFFFF) >= 0xF0F0F0) counterInk++;
+                        assert counterInk > 3 : "④ 计数条应绘出白墨, hits=" + counterInk;
+                        // 右箭头点击 → 步进到 1
+                        int rcx = rightR.x + 16, rcy = rightR.y + 16;
+                        long now4 = System.currentTimeMillis();
+                        pane4.dispatchEvent(new MouseEvent(pane4, MouseEvent.MOUSE_PRESSED, now4, 0, rcx, rcy, 1, false));
+                        pane4.dispatchEvent(new MouseEvent(pane4, MouseEvent.MOUSE_RELEASED, now4, 0, rcx, rcy, 1, false));
+                        assert pi.previewIndex == 1 : "④ 右箭头点击应步进到 1, got " + pi.previewIndex;
                         pi.previewDialog.dispose();
                     } finally { jf.dispose(); }
                 } catch (Throwable t) { err[0] = t; }

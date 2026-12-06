@@ -62,6 +62,19 @@ public class AstProgress extends AstDisplayComponent {
      */
     private java.util.SortedMap<Float, Color> colorStops;
     /**
+     * 语义状态覆盖（2026-12-06 颜色变体扩展，Element el-progress status 口径；null =
+     * 无 → ink 走既有优先级）。优先级 {@code colorStops > barColor > status > 主题派生}
+     * （用户显式给色/渐变优先于状态色——显式覆盖语义与 {@link #barColor} 一致：
+     * 跨主题持续优先直至清除）。
+     */
+    private Status status;
+
+    /**
+     * 语义状态（Element el-progress status 同族；与 {@link AstCircularProgress.Status}
+     * 并列——线性条补齐三态，圆环已有 SUCCESS/EXCEPTION）。
+     */
+    public enum Status { SUCCESS, WARNING, EXCEPTION }
+    /**
      * 文案格式化覆盖（W15-T4；null = 默认 {@code v + "%"}）。文字带仍按 48px 预留
      * （既有口径）——超长自定义文案可能被裁，需要更宽时请配合 preferredSize。
      */
@@ -274,8 +287,28 @@ public class AstProgress extends AstDisplayComponent {
     private Paint barInkResolved(int fillW) {
         if (colorStops != null && colorStops.size() >= 2) return buildGradientPaint(fillW);
         if (barColor != null) return barColor;
+        if (status != null) {
+            org.swelement.core.theme.Theme t = theme();
+            return status == Status.SUCCESS ? t.getSuccess()
+                    : status == Status.WARNING ? t.getWarning() : t.getDanger();
+        }
         return barInk();
     }
+
+    /**
+     * 设置语义状态色（2026-12-06 颜色变体扩展，Element el-progress status 口径）：
+     * SUCCESS=成功绿 / WARNING=警告橙 / EXCEPTION=危险红（语义 token 原色，与
+     * 「进度填充对轨道 ≥2:1」契约同族、白字/原色豁免族一致）。
+     * <p>优先级 {@code colorStops > barColor > status > 主题派生}——用户显式
+     * setColor/setColorStops 优先于状态色；{@code null} 清除回落主题派生。
+     * 状态色为语义 token 原色、跨主题切换自动跟随（不经缓存）。</p>
+     *
+     * @param s 语义状态（null 清除）
+     */
+    public void setStatus(Status s) { this.status = s; repaint(); }
+
+    /** 查询语义状态（null = 无）。 */
+    public Status getStatus() { return status; }
 
     /**
      * 构建水平渐变（colorStops 已校验：≥2 个、偏移 [0,1] 互异有序；端外延展按
@@ -749,6 +782,57 @@ public class AstProgress extends AstDisplayComponent {
             } finally {
                 org.swelement.core.Animator.setAnimationsEnabled(prevT4);
             }
+        }
+
+        // ---- 语义状态色（2026-12-06 颜色变体扩展）：status token 原色等值断言（防派生
+        //      回潮）+ 显式色优先于状态色 + null 清除回落主题派生（明暗双主题矩阵）----
+        {
+            AstProgress sp = new AstProgress(60);
+            assert sp.getStatus() == null : "默认无语义状态";
+            String savedSp = theme().getName();
+            boolean prevSp = org.swelement.core.Animator.isAnimationsEnabled();
+            org.swelement.core.Animator.setAnimationsEnabled(false);
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                    org.swelement.core.theme.Theme t = theme();
+                    // 等值断言走宿主实例（barInkResolved 为私有、读本实例字段）
+                    setStatus(AstProgress.Status.SUCCESS);
+                    assert barInkResolved(100).equals(t.getSuccess())
+                            : tn + " SUCCESS 应为语义 token 原色, got " + barInkResolved(100);
+                    setStatus(AstProgress.Status.WARNING);
+                    assert barInkResolved(100).equals(t.getWarning())
+                            : tn + " WARNING 应为语义 token 原色, got " + barInkResolved(100);
+                    setStatus(AstProgress.Status.EXCEPTION);
+                    assert barInkResolved(100).equals(t.getDanger())
+                            : tn + " EXCEPTION 应为语义 token 原色, got " + barInkResolved(100);
+                    // 显式色优先于状态色（colorStops > barColor > status > 派生）
+                    setColor(Color.MAGENTA);
+                    assert barInkResolved(100).equals(Color.MAGENTA) : tn + " 显式色应压过状态色";
+                    setColor(null);
+                    assert barInkResolved(100).equals(t.getDanger()) : tn + " 清显式色回落状态色";
+                    setStatus(null);
+                    assert getStatus() == null : tn + " setStatus(null) 清除";
+                    assert !barInkResolved(100).equals(t.getSuccess()) : tn + " 清除后回落非语义墨";
+                    // 填充像素等值（独立实例走真实绘制路径，防「解析对、绘制漏」）
+                    sp.setStatus(AstProgress.Status.SUCCESS);
+                    sp.setValue(60);
+                    sp.setSize(200, 20);
+                    java.awt.image.BufferedImage sImg = new java.awt.image.BufferedImage(
+                            200, 20, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    Graphics2D sg = sImg.createGraphics();
+                    sg.setColor(Color.WHITE);
+                    sg.fillRect(0, 0, 200, 20);
+                    try { sp.paintComponent(sg); } finally { sg.dispose(); }
+                    assert sImg.getRGB(60, 10) == t.getSuccess().getRGB()
+                            : tn + " 填充像素应为 SUCCESS 原色, got " + new Color(sImg.getRGB(60, 10));
+                    sp.setStatus(null);
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(savedSp);
+                org.swelement.core.Animator.setAnimationsEnabled(prevSp);
+            }
+            assert savedSp.equals(theme().getName()) : "语义状态矩阵后主题现场应恢复";
         }
 
         System.out.println("AstProgress self-check OK");

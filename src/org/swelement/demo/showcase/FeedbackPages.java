@@ -1010,10 +1010,25 @@ public final class FeedbackPages {
         tc.add(lbl(AstMessages.get("demo.loading.conv")));
         target.setContent(tc);
         final AstLoading loading = new AstLoading(AstLoading.Mode.WRAP, target);
+        // ---- 自定义纱罩底色（颜色变体展示批）：setBgColor 遮罩底色（含 alpha；null 回落模式默认色
+        //      WRAP=主题 fillBlank）——danger token 半透明纱示例，构建时取主题 token（明暗各自可读）----
+        Theme ldTint = ThemeManager.getCurrent();
+        AstCard tintTarget = new AstCard(AstMessages.get("demo.loading.panel"));
+        JPanel tintContent = new JPanel(new GridLayout(2, 1, 0, 4));
+        tintContent.setOpaque(false);
+        tintContent.add(lbl(AstMessages.get("demo.loading.orders")));
+        tintContent.add(lbl(AstMessages.get("demo.loading.conv")));
+        tintTarget.setContent(tintContent);
+        final AstLoading tintLoading = new AstLoading(AstLoading.Mode.WRAP, tintTarget);
+        Color ldDanger = ldTint.getDanger();
+        tintLoading.setBgColor(new Color(ldDanger.getRed(), ldDanger.getGreen(), ldDanger.getBlue(), 0x50));
         p.add(section(AstMessages.get("demo.loading.section"),
                 row(null, fixed(loading, 260, 130),
                     trigger(AstMessages.get("demo.loading.start"), new Runnable() { public void run() { loading.showLoading(AstMessages.get("demo.loading.text")); }}),
-                    trigger(AstMessages.get("demo.loading.stop"), new Runnable() { public void run() { loading.hideLoading(); }}))
+                    trigger(AstMessages.get("demo.loading.stop"), new Runnable() { public void run() { loading.hideLoading(); }})),
+                row(null, fixed(tintLoading, 260, 130),
+                    trigger(AstMessages.get("demo.loading.start"), new Runnable() { public void run() { tintLoading.showLoading(AstMessages.get("demo.loading.text")); }}),
+                    lbl(AstMessages.get("demo.loading.bg-hint")))
         ));
         // ---- 展示矩阵 rollout 批 2：themeCompare 豁免——AstLoading 为局部加载遮罩
         //      （WRAP / FULLSCREEN 两档均为「叠于宿主面板之上的遮罩」形态），遮罩内为旋转

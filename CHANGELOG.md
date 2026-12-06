@@ -1,5 +1,27 @@
 ## [未发布]
 
+- **fix(ui,feat-progress,demo): 图片预览查看逻辑优化（关闭钮/背景点击关闭/多图翻页+计数）+
+  AstProgress 语义状态色 setStatus 新 API + 颜色变体 demo 清偿（审计驱动 11 项）**——
+  ①**AstImage 预览**（用户实测：打开图片无关闭按钮只能 Esc 退出）：右上角关闭钮（白 × +
+  半透明圆底，遮罩上恒白不随主题）+ 点击图外背景关闭（位移 <4px 判点击、与拖拽平移区分）
+  + 多图模式左右翻页箭头与底部计数条；命中优先级 chrome（关闭钮 > 箭头 > 背景空白）恒先于
+  imageRect 判定（大图铺满弹层时控件叠在图上不失效）；图片绘制矩形缓存按旋转角取保守外接框；
+  Esc 既有通路保留；自检四组新钉（关闭钮白墨/点击关闭/背景点击关闭/箭头步进+计数条）；
+  ②**AstProgress.Status 语义状态色新 API**（Element el-progress status 口径；圆环已有
+  SUCCESS/EXCEPTION、线性条补齐三态）：setStatus(SUCCESS/WARNING/EXCEPTION) → 语义 token
+  原色（getSuccess/getWarning/getDanger，跨主题自动跟随），优先级 **stops > color > status >
+  主题派生**（显式色优先于状态色），null 清除回落；自检明暗双主题矩阵钉（token 等值断言防
+  派生回潮 + 显式色压制 + 独立实例填充像素等值防「解析对绘制漏」）；progress.md 同步（新节 +
+  方法表行 + 顺手修既有未闭合代码围栏）；③**颜色变体 demo 清偿**（Explore 审计 11 项全补，
+  「API 已有、demo 缺展示」型）：AstProgress 静态色矩阵六实例（默认/三语义状态/自定义紫/
+  蓝紫渐变——用户点名「只有默认蓝」实为缺静态并排矩阵）、AstCircularProgress setStatus 静态
+  三环对照、AstTable setCellForeground/setCellBackground/setRowBackground/setRowForeground
+  四口着色、AstGauge setColor、AstDivider setLineColor/setTextColor、AstTree setNodeColor、
+  AstCloseButton setColor/setHoverColor、AstSparkline 三色实例、AstLoading setBgColor、
+  AstGantt/AstWaferMap setCategory 自定义类目色覆盖；新 i18n 键 12 个三包 + DEFAULTS 四处
+  同步；审计顺带逮住既有真实缺陷：AstDivider 离屏快照挖底落 Swing 默认灰致文字 4.24:1
+  不达 AA——自定义色实例显式 setBackground(fillLight) 修复。
+
 - **feat(ui,demo,docs): 开关 hover 描边移除（用户裁定）+ AstSwitch 变体扩展（文字描述/自定义图标/
   加载状态）+ demo 开关页全变体 + 18 组件 demo 变体缺口清偿（审计驱动）**——①**hover 零视觉变化**
   （2026-12-06 用户裁定）：hover 1px 轨道描边移除（原 S-1 反馈项），开关视觉只随状态走——paint

@@ -638,10 +638,20 @@ public final class BasicPages {
     }
     private static JComponent demoDivider() {
         JPanel p = vstack();
+        // ---- 自定义线色/文字色（颜色变体展示批）：setLineColor/setTextColor（均非 null，传 null 抛 IAE）；
+        //      文字为消费方全责——ensureContrast 对 section 底（fillLight）推到 ≥4.5 AA，线色同色随行；
+        //      显式背景随宿主 section 卡（挖底「显式背景优先」，离屏快照无宿主底，同 dividerCompareUnit 口径）----
+        Color divInk = ElementTheme.ensureContrast(ThemeManager.getCurrent().getPrimary(),
+                ThemeManager.getCurrent().getFillLight(), 4.5f);
+        AstDivider customDiv = new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-center"));
+        customDiv.setBackground(ThemeManager.getCurrent().getFillLight());
+        customDiv.setLineColor(divInk);
+        customDiv.setTextColor(divInk);
         p.add(section(AstMessages.get("demo.divider.horizontal"),
                 row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-left"), AstDivider.Alignment.LEFT), 280, 24)),
                 row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-center")), 280, 24)),
-                row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-right"), AstDivider.Alignment.RIGHT), 280, 24))
+                row(null, fixed(new AstDivider(AstDivider.Direction.HORIZONTAL, AstMessages.get("demo.divider.align-right"), AstDivider.Alignment.RIGHT), 280, 24)),
+                row(null, fixed(customDiv, 280, 24), lbl(AstMessages.get("demo.divider.color-hint")))
         ));
         p.add(section(AstMessages.get("demo.divider.vertical"),
                 row(null, new AstButton(AstMessages.get("demo.divider.prev-page")), new AstDivider(AstDivider.Direction.VERTICAL),

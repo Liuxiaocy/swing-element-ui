@@ -940,8 +940,15 @@ public final class OtherPages {
         });
         AstCloseButton cbDisabled = new AstCloseButton(32);
         cbDisabled.setEnabled(false);
+        // ---- 自定义色（颜色变体展示批）：setColor × 符号默认色 / setHoverColor 悬停色（均非 null）——
+        //      主色常态、danger 悬停，语义 token 随主题重建取构建时值 ----
+        Theme cbTint = ThemeManager.getCurrent();
+        AstCloseButton cbColor = new AstCloseButton();
+        cbColor.setColor(cbTint.getPrimary());
+        cbColor.setHoverColor(cbTint.getDanger());
         p.add(section(AstMessages.get("demo.closebutton.section"),
-                row(null, new AstCloseButton(), new AstCloseButton(32)),
+                row(null, new AstCloseButton(), new AstCloseButton(32), cbColor,
+                    lbl(AstMessages.get("demo.closebutton.color-hint"))),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.closebutton.tip"),
                     row(null, cb, cbDisabled, lbl(AstMessages.get("demo.closebutton.disabled-hint")), closeEcho))
         ));

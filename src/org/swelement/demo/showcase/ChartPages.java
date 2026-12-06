@@ -860,6 +860,13 @@ public final class ChartPages {
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstGauge", gauge),
                 fixed(gaugeSlider, 200, 36), gaugeEcho, lbl(AstMessages.get("demo.chart.gauge.hint"))));
 
+        // ---- 单色覆盖（颜色变体展示批）：setColor 弧与指针恒为自定义紫（88 已越 danger 阈值
+        //      仍保持单色，证明覆盖优先于分段变色）；传 null 回落阈值三段语义配色 ----
+        AstGauge monoGauge = new AstGauge(88, 0, 100);
+        monoGauge.setColor(new Color(0x9254DE));
+        monoGauge.setLabel(AstMessages.get("demo.chart.gauge.label"));
+        p.add(row(null, fixed(monoGauge, 240, 200), lbl(AstMessages.get("demo.chart.gauge.color-hint"))));
+
         // ---- 运行时 setRange（W10 批次 D）：刻度标签缓存按新量程重建；当前值出界钳制
         //     （按 setValue 语义滚动过去）；warn/danger 阈值不随量程联动——绝对值 60/85
         //     保持，量程切到 0-250 后分段占比缩小（可见阈值带整体左移）。
@@ -1170,6 +1177,21 @@ public final class ChartPages {
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstSparkline", line),
                 lbl(AstMessages.get("demo.chart.sparkline.hint"))));
         p.add(row(AstMessages.get("demo.chart.w16"), lbl(AstMessages.get("demo.chart.sparkline.w16-range")), fixedRange, sparkEcho));
+
+        // ---- 三色静态行（颜色变体展示批）：setColor 描线/柱显式色（null 回落主题 primary），
+        //      success / warning / danger 语义 token（页面随主题重建，取构建时 token 值）----
+        Theme spTint = ThemeManager.getCurrent();
+        AstSparkline spOk = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);
+        spOk.setColor(spTint.getSuccess());
+        spOk.setPreferredSize(new Dimension(160, 40));
+        AstSparkline spWarn = new AstSparkline(14, 11, 13, 9, 12, 8, 10, 7);
+        spWarn.setColor(spTint.getWarning());
+        spWarn.setPreferredSize(new Dimension(160, 40));
+        AstSparkline spBad = new AstSparkline(8, 5, 7, 4, 6, 3, 5, 2);
+        spBad.setType(AstSparkline.SparklineType.BAR);
+        spBad.setColor(spTint.getDanger());
+        spBad.setPreferredSize(new Dimension(160, 40));
+        p.add(row(null, spOk, spWarn, spBad, lbl(AstMessages.get("demo.chart.sparkline.color-hint"))));
         p.add(chartCompare("AstSparkline", new Supplier<JComponent>() {
             public JComponent get() {
                 AstSparkline s = new AstSparkline(5, 8, 6, 11, 9, 14, 12, 17);
@@ -1402,7 +1424,8 @@ public final class ChartPages {
         // 派生墨回注，仅换中文标签、配色与默认逐值一致（构建时解析，主题切换随整页重建）
         w.setCategory(1, AstMessages.get("demo.chart.wafer.good"), w.categoryColor(1));
         w.setCategory(2, AstMessages.get("demo.chart.wafer.defect"), w.categoryColor(2));
-        w.setCategory(3, AstMessages.get("demo.chart.wafer.edge"), w.categoryColor(3));
+        // 类目 3 自定义覆盖色（颜色变体展示批）：边缘环显式橙不参与主题派生（其余类目默认回注）
+        w.setCategory(3, AstMessages.get("demo.chart.wafer.edge"), new Color(0xE6A23C));
         w.setNotch(AstWaferMap.NotchType.FLAT, AstWaferMap.Orientation.S);
         w.setWaferData(newWaferCodes(0));
         return w;
@@ -1454,6 +1477,7 @@ public final class ChartPages {
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstWaferMap", wafer),
                 lbl(AstMessages.get("demo.chart.wafer.compare")), compare,
                 lbl(AstMessages.get("demo.chart.wafer.hint")), setDie, dieEcho, setEcho));
+        p.add(row(null, lbl(AstMessages.get("demo.chart.category-color-hint"))));
         p.add(chartCompare("AstWaferMap", new Supplier<JComponent>() {
             public JComponent get() { return newWaferComponent(); }
         }, 320, 300));
@@ -1478,6 +1502,7 @@ public final class ChartPages {
         p.add(row(null, fixed(gantt, CHART_W, 300)));
         p.add(row(AstMessages.get("demo.common.ops"), exportPngButton("AstGantt", gantt),
                 lbl(AstMessages.get("demo.chart.gantt.hint")), taskEcho));
+        p.add(row(null, lbl(AstMessages.get("demo.chart.category-color-hint"))));
 
         // ---- 选择三件+滚动定位+时间范围（W15-T5）：索引 = 行优先展平（-1 清除、越界 IOOBE）；
         //      选中环 = 条可视矩形外扩 3px focusRing；getBarBounds 组件坐标可视矩形；
@@ -1768,7 +1793,8 @@ public final class ChartPages {
         g.setCategory(1, AstMessages.get("demo.chart.gantt.in-progress"), g.categoryColor(1));   // 色取默认 token 派生墨回注（setCategory 须非 null）
         g.setCategory(2, AstMessages.get("demo.chart.gantt.delayed"), g.categoryColor(2));
         g.setCategory(3, AstMessages.get("demo.common.completed"), g.categoryColor(3));
-        g.setCategory(4, AstMessages.get("demo.chart.gantt.pending"), g.categoryColor(4));
+        // 类目 4 自定义覆盖色（颜色变体展示批）：显式紫不参与主题派生（其余类目保持默认派生回注）
+        g.setCategory(4, AstMessages.get("demo.chart.gantt.pending"), new Color(0x9254DE));
         g.setNowLine(Long.valueOf(t0 + 14 * H));
         return g;
     }

@@ -394,9 +394,29 @@ public final class DataPages {
             table.addRow(AstMessages.getFmt("demo.table.staff", i), 1000 + i, depts[i % depts.length], "2023-0" + (i % 9 + 1) + "-15");
         }
         fixed(table, 860, 190);
+        // ---- 行/单元格自定义色（颜色变体展示批）：setRowBackground / setCellBackground /
+        //      setCellForeground / setRowForeground 各一例。底色配语义 token（格墨由内核对
+        //      实效底 composite 派生 AA）；自定义墨为消费方全责——getDangerText() /
+        //      ensureContrast(primary, fillBlank, 4.5) 保证对格底 ≥4.5 ----
+        Theme tint = ThemeManager.getCurrent();
+        AstTable colored = new AstTable(new AstTableColumn[]{
+                new AstTableColumn(AstMessages.get("demo.table.col-name"), 150),
+                new AstTableColumn(AstMessages.get("demo.table.col-id"), 110, AstTable.Align.CENTER),
+                new AstTableColumn(AstMessages.get("demo.table.col-dept"), 180),
+        });
+        for (int i = 1; i <= 4; i++) {
+            colored.addRow(AstMessages.getFmt("demo.table.staff", i), 2000 + i, depts[i % depts.length]);
+        }
+        colored.setRowBackground(1, tint.getSuccess());   // 整行底色（success 语义高亮）
+        colored.setCellBackground(2, 1, tint.getWarning());   // 单格底色（warning）
+        colored.setCellForeground(2, 2, tint.getDangerText());   // 单格墨色（danger 文本安全档）
+        colored.setRowForeground(3, ElementTheme.ensureContrast(
+                tint.getPrimary(), tint.getFillBlank(), 4.5f));   // 整行墨色（主色推到 AA）
         p.add(section(AstMessages.get("demo.table.basic-section"),
                 row(null, table),                       // 860 表独占一行（排版审查：表+提示同排撑宽 1227 出横向滚动）
-                row(null, lbl(AstMessages.get("demo.table.basic-hint")))
+                row(null, lbl(AstMessages.get("demo.table.basic-hint"))),
+                row(null, colored),
+                row(null, lbl(AstMessages.get("demo.table.color-hint")))
         ));
 
         // ---- 列筛选 + 空状态：setFilter 按列包含匹配；筛到 0 行时 setEmptyComponent 显示于视口中央 ----
@@ -1622,6 +1642,10 @@ public final class DataPages {
         root.addChild(data);
         final AstTree tree = new AstTree(root);
         tree.expandAll();
+        // ---- 节点自定义色（颜色变体展示批）：setNodeColor(节点, 色) 走 B1 前置色点同通道渲染，
+        //      文字墨对实际行底派生 AA（消费方选色无需自保对比度）；null = 清除该节点设置 ----
+        tree.setNodeColor(basic, ThemeManager.getCurrent().getWarning());
+        tree.setNodeColor(data, ThemeManager.getCurrent().getSuccess());
         // ---- 运行时增量增删（W7 批次 B）：appendChild(父, 子)/removeNode(节点)——模型变更
         //      直接触发扁平行重建，不必再 setRoot(同根) 绕路；兄弟节点的展开/选中态按
         //      节点身份保留（栈式进出：先增的后删）----
@@ -1645,7 +1669,8 @@ public final class DataPages {
         p.add(section(AstMessages.get("demo.tree.section"),
                 row(null, fixed(tree, 280, 220)),
                 row(AstMessages.get("demo.common.ops"), addBtn, removeBtn),
-                row(null, disTree(), lbl(AstMessages.get("demo.common.disabled")))
+                row(null, disTree(), lbl(AstMessages.get("demo.common.disabled"))),
+                row(null, lbl(AstMessages.get("demo.tree.node-color-hint")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：尺寸档位 / 明暗对照 ----
@@ -1778,6 +1803,35 @@ public final class DataPages {
         p2.setEnabled(false);
         p.add(section(AstMessages.get("demo.progress.section"),
                 row(null, fixed(p1, 240, 20), fixed(p2, 240, 20), lbl(AstMessages.get("demo.progress.hint")))
+        ));
+
+        // ---- 静态色变体矩阵（颜色变体展示批）：六实例并排一眼对照——默认派生 / setStatus
+        //      三语义态 / setColor 单色 / setColorStops 渐变；显式覆盖优先级 stops > color >
+        //      状态色 > 主题派生（与下方 W15 交互区的按钮循环切换互补，静态各占一槽）----
+        AstProgress cDef = new AstProgress(70);
+        cDef.setShowText(true);
+        AstProgress cOk = new AstProgress(100);
+        cOk.setShowText(true);
+        cOk.setStatus(AstProgress.Status.SUCCESS);
+        AstProgress cWarn = new AstProgress(80);
+        cWarn.setShowText(true);
+        cWarn.setStatus(AstProgress.Status.WARNING);
+        AstProgress cErr = new AstProgress(45);
+        cErr.setShowText(true);
+        cErr.setStatus(AstProgress.Status.EXCEPTION);
+        AstProgress cCustom = new AstProgress(60);
+        cCustom.setShowText(true);
+        cCustom.setColor(new Color(0x9254DE));
+        LinkedHashMap<Float, Color> gradStops = new LinkedHashMap<Float, Color>();
+        gradStops.put(Float.valueOf(0f), new Color(0x409EFF));
+        gradStops.put(Float.valueOf(1f), new Color(0x9254DE));
+        AstProgress cGrad = new AstProgress(88);
+        cGrad.setShowText(true);
+        cGrad.setColorStops(gradStops);
+        p.add(section(AstMessages.get("demo.progress.color-section"),
+                row(null, fixed(cDef, 200, 20), fixed(cOk, 200, 20), fixed(cWarn, 200, 20)),
+                row(null, fixed(cErr, 200, 20), fixed(cCustom, 200, 20), fixed(cGrad, 200, 20)),
+                row(null, lbl(AstMessages.get("demo.progress.color-hint")))
         ));
 
         // ---- 展示矩阵 rollout 批 1：明暗对照
@@ -1937,6 +1991,26 @@ public final class DataPages {
         });
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.circular.w15-tip"),
                 row(null, w15Circ, w15ShowBtn, w15Ok, w15Bad, w15Revert)
+        ));
+
+        // ---- 语义状态色静态行（颜色变体展示批）：三环并排——默认主色派生 / setStatus(SUCCESS) /
+        //      setStatus(EXCEPTION)；环心文字开（内建百分比）静态对照，null 回落见上方交互区 ----
+        AstCircularProgress sDef = new AstCircularProgress();
+        sDef.setValue(70);
+        sDef.setDiameter(72);
+        sDef.setShowText(true);
+        AstCircularProgress sOk = new AstCircularProgress();
+        sOk.setValue(100);
+        sOk.setDiameter(72);
+        sOk.setShowText(true);
+        sOk.setStatus(AstCircularProgress.Status.SUCCESS);
+        AstCircularProgress sErr = new AstCircularProgress();
+        sErr.setValue(40);
+        sErr.setDiameter(72);
+        sErr.setShowText(true);
+        sErr.setStatus(AstCircularProgress.Status.EXCEPTION);
+        p.add(section(AstMessages.get("demo.circular-progress.status-section"),
+                row(null, sDef, sOk, sErr, lbl(AstMessages.get("demo.circular.status-hint")))
         ));
         return p;
     }
