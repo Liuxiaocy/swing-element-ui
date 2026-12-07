@@ -4,7 +4,7 @@
 
 **Element UI 风格的 Java Swing 组件库**
 
- JDK 8 · 零依赖 · 130 组件 · Maven Central
+ JDK 8 · 零依赖 · Maven Central
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.liuxiaocy/swing-element-ui.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.liuxiaocy/swing-element-ui)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -30,7 +30,7 @@
 
 ## 特性亮点
 
-- **130 个组件**——表单 25 / 数据展示 19 / 导航 12 / 反馈 14 / 图表 21（含 K 线/SPC/晶圆图）/ 聚合业务件 24（CrudPage/安灯看板/排产看板）/ AI 组件 4（Typewriter/Markdown/ChatList/ModelStatus）
+- **组件齐全**——表单、数据展示、导航、反馈、图表（含 K 线/SPC/晶圆图）、聚合业务件（CrudPage/安灯看板/排产看板）、AI 组件（Typewriter/Markdown/ChatList/ModelStatus）；完整清单见 `docs/generated/components.json`
 - **Element 全家桶 100% 覆盖**——对照 Element Plus + Ant Design 组件清单无遗漏
 - **品牌主题热切**——`BrandTheme.overlay(base).primary(color).build()` 一行换全库品牌色
 - **全局密度档**——`setDensity(COMPACT / DEFAULT / LARGE)` 车间密集屏 / 管理驾驶舱双场景
@@ -70,7 +70,7 @@ SwingUtilities.invokeLater(() -> {
 });
 ```
 
-### 3. 运行 130 页组件演示
+### 3. 运行组件演示
 
 ```bash
 git clone https://gitee.com/liux1224/swing-element-ui.git
@@ -105,13 +105,13 @@ Typewriter（流式打字机） · Markdown（零依赖渲染） · ChatList（�
 
 Dialog · Drawer · Message · Notification · MessageBox · Popconfirm · Popover · Tooltip · Loading · ProgressOverlay · Result · Alert · Skeleton · Menu · Tabs · Breadcrumb · Pagination · Steps · Anchor · Affix · Dropdown · Segmented · CommandPalette · Backtop · Watermark · Tour · FloatButton · …
 
-> 完整 133 篇组件文档（含 API 表 + 可编译示例）→ [docs/components/](docs/components/)
+> 完整组件文档（含 API 表 + 可编译示例）→ [docs/components/](docs/components/)
 
 ## 文档
 
 | 资源 | 链接 |
 |---|---|
-| **组件文档**（133 篇） | [docs/components/](docs/components/) |
+| **组件文档** | [docs/components/](docs/components/) |
 | **入门指南** | [getting-started.md](docs/framework/getting-started.md) |
 | **主题系统**（BrandTheme / 密度档） | [theme-system.md](docs/framework/theme-system.md) |
 | **属性绑定**（单向/双向/聚合） | [binding.md](docs/framework/binding.md) |
@@ -135,8 +135,8 @@ run-visual.bat      # 视觉回归基线（同机跨版本像素漂移）
 |---|---|
 | 质量门禁 | 全绿（项数以 run-checks.bat 清单为准） |
 | JUnit 数据层 | 通过（例数/套件数以 run-tests.bat 实际结果为准） |
-| 组件文档 | **133 篇**（DocSnippetCheck 编译级校验） |
-| Demo 页 | **130 页**（ComponentShowcase） |
+| 组件文档 | 全部经 DocSnippetCheck 编译级校验（清单见 `docs/generated/components.json`） |
+| 组件演示 | ComponentShowcase（清单见 `docs/generated/components.json`） |
 | CI | Windows + macOS × JDK 8（+ 11/17/21 兼容冒烟） |
 | 性能基线 | 每日定时跑（2× 阈值告警） |
 

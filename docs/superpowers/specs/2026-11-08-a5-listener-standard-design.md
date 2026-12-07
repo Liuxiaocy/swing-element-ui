@@ -1,7 +1,9 @@
 # A5 监听器注册规范统一设计
 
+> **已被取代（2026-12-07）**：本设计确立的「组件级监听器弱引用多播」规则已被 `docs/decision-log.md` D27 取代。组件级事件改为强引用，弱引用只保留给 `ThemeManager`、`AstMessages` 两个进程级注册表；现行规则见 `component-design-guidelines.md` §8。本文正文保留作历史记录。
+
 - **日期**：2026-11-08
-- **状态**：待审阅
+- **状态**：已被 D27 取代（见顶部标注）
 - **来源**：《组件功能 API 完备性全局检查报告》批次 A 第五个（最后一个）子项目（A3/A1/A2/A4 已落地）
 - **分支**：`feat/a5-listener-standard`（自 main@e01f6d8）
 - **遵循**：`docs/superpowers/specs/component-design-guidelines.md`（本批将新增「监听器注册规范」节）

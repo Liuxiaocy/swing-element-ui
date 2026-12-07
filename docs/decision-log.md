@@ -260,3 +260,30 @@ U1 命名空间一并切回。
 **坐标**：`io.github.liuxiaocy:swing-element-ui:1.11.0`——repo1 metadata 200（latest/release=1.11.0）、jar 3,912,158 字节、SHA1 与本地逐位一致（8fbf320e…）。
 **发布链路**（全要素对齐后才过）：命名空间 Verified（portal 将 GitHub 用户名规范全小写）→ pom groupId 小写 → bundle 三段 Maven 布局（groupId/artifactId/version——首次上传丢 artifactId 段被拒）→ GPG loopback 签名（重跑须 --batch --yes，否则 Overwrite? 询问无 tty 挂）→ 公钥在 keyserver.ubuntu.com → 上传 → VALIDATED → **显式点 Publish**（10-28 失败链的最后一环）→ repo1 同步约 10 分钟。
 **教训增补**：①portal 错误消息「File path X is not valid for file Y」= 路径与 pom 坐标不一致，对着 pom 三段逐字核；②bundle 构建器 GROUP_PATH/前缀一律从 pom 派生，永不再手写路径。
+
+### D27 · 开发规范结构性修订（2026-12-07）✅
+
+**背景**：从「要用这个框架开发软件项目」的开发者视角评审整个项目后，用户要求先设计规范、再开始整改。评审发现规范缺了六块规则（线程、生命周期、无障碍语义、日志、兼容性与废弃、发布与 CI），有五处与代码不一致，并混入了历史叙述和待办。评审证据与整改路线见 `docs/superpowers/specs/2026-12-07-standards-revision-and-remediation-design.md`。
+
+**裁定**：
+
+1. **组件级监听器改为强引用**，取代 2026-11-08 A5「监听器注册规范」的弱引用多播规则。弱引用只保留给 `ThemeManager`、`AstMessages` 两个进程级注册表。A5 原裁定当时只记在 CHANGELOG 和 A5 设计文档里，没有进本日志，在此补记。整改在批次一。
+2. **禁用态的文字和图标对比度统一为对底 ≥ 3:1**。此前规范要求禁用态也达 4.5:1，实际有三种做法并存。整改在批次二，实施前先出前后对比图给用户确认。
+3. **质量优先级五级**：正确性与线程安全，可访问性，内容完整，视觉一致，性能。
+4. **发布固化手工路径为一条命令**，不迁 Maven deploy。
+5. **存量自检迁移分期**：先做第 0 期，全量迁移等试点量出成本再定。
+
+**规范本身的改动**：
+
+- `component-design-guidelines.md` 定位为唯一现行开发规范，重新组织为 16 章，新规则带「生效」或「迁移中」标注。`docs/superpowers/` 下的其余文件是历史稿。
+- 以下内容从规范移入本条，它们是待办或历史，不是规则。
+
+**移入的延期事项**：
+
+- **HiDPI**：非整数缩放下 1px 线条发虚的防护（按物理像素画），出现对应症状时再实施。动画残影一项已由 `AnimationManager` 的整绘回退落地，另见 D24。
+- **行高 token**：多行文本需要可控行距的首个组件出现时，再给 `Theme` 加 `getLineHeight()`。多行文本目前由 JTextArea 的默认行距承载。
+- **色板阶梯**：success、warning、info 的浅色和深色变体，按 `getDangerText()` 的做法在首个消费组件出现时增补，不预铺全色板。
+- **阴影三档**：sm（卡片常态）和 md（悬停）的透明度已入 `Theme.getShadowAlphaSm()`、`Theme.getShadowAlphaMd()`；lg（弹层）的参数在 `PopupShadow` 的预烘焙里，不经 Theme 令牌。三档参数的统一迁移留待视觉评审。
+- **`setHighlightOnHover` 更名**：语义上应叫 `setHoverHighlightEnabled`，因为改名成本高于收益而保留原名，留待下个主版本。
+- **分层存量例外**（不得再增加）：`framework` 引用 `ui` 的 `BenchRunner`、`MemoryProbe`、`UiLargeBench`、`AstBindings`（引用 `FormValueProvider` 接口）；已废弃的薄别名 `ui.AstListPage` 继承 `composite.AstListPage`。
+- **`pickTextColorForBg` 统一**（2026-09-28）：基类与各组件委托 `ElementTheme.pickTextColorForBg`，统一前后经全色域、双主题扫描证明渲染逐位等价。规则本身保留在规范 §3.3。

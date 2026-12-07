@@ -10,12 +10,13 @@
 
 详细规范见 `docs/superpowers/specs/component-design-guidelines.md`。
 
-### 可访问性与对比度（最高优先级）
+### 可访问性与对比度（质量优先级第 2 位，排序见规范 §1.1）
 
-**任何状态下，文字颜色与背景色的对比度必须满足 WCAG 2.1 AA 级（≥ 4.5:1）。**
+**启用状态下，文字颜色与背景色的对比度必须满足 WCAG 2.1 AA 级（≥ 4.5:1）；禁用态为 ≥ 3:1。**
 
 - 工具：`ElementTheme.assertContrast(fg, bg, where)` 在 `java -ea` 自检中断言
-- 适用状态：默认、hover、active、disabled、loading、plain、text 等所有组合
+- 适用状态：默认、hover、active、loading、plain、text 等所有组合
+- 禁用态（2026-12-07 用户裁定）：对底 ≥ 3:1，禁用墨只取 `theme().getTextDisabled()`；存量组件的统一整改排在批次二
 - 禁止：浅色背景配白色/浅色文字（如 plain 模式白字白底、disabled 浅灰字浅蓝底）
 - 每个组件的 `selfCheck()` 必须包含所有状态的对比度断言
 
@@ -36,12 +37,13 @@
   由 `tools/CatalogGen.java` 生成，`run-checks.bat` 门禁防漂移，**禁止手工编辑**；刷新：`java -cp out CatalogGen`
 - 主题 token（明/暗两份，Figma Tokens 兼容）：`docs/generated/tokens-light.json` / `tokens-dark.json`
 - 查组件用法的顺序：`components.json` 定位 → 读 `docs/components/<name>.md`（示例经真编译校验）→ 需要实现细节再读 `src/org/swelement/**`
-- 权威自检清单：`run-checks.bat`（跨平台等价入口 `python3 tools/run-checks.py`）；**不要引用任何写死的项数**
-- 开发迭代快检（小改动免全量）：`python3 tools/quick-checks.py`（默认未提交变更；
+- 权威自检清单：`run-checks.bat`（跨平台等价入口 `python tools/run-checks.py`，macOS/Linux 用 `python3`）；**不要引用任何写死的项数**
+- 开发迭代快检（小改动免全量）：`python tools/quick-checks.py`（默认未提交变更；
   `--since <ref>` 验证某基线以来；`--files` 显式指定）——增量编译 + 只跑变更类自身
   自检与文档/资源检查，秒级回路。**快检≠全量**：只覆盖变更类自身、不覆盖引用方，
   提交/合并/推送前仍必须跑全量 `run-checks.bat`
-- 历史设计/计划存档在 `docs/superpowers/`（豁免文档门禁的历史稿，非现行 API 依据）
+- **现行开发规范**：`docs/superpowers/specs/component-design-guidelines.md`——所有开发、修改、重构必须遵循；改规则先记 `docs/decision-log.md`，再改规范正文
+- 历史设计/计划存档在 `docs/superpowers/` 下除上述规范以外的文件（豁免文档门禁的历史稿，非现行 API 依据）
 
 ## 工作流
 

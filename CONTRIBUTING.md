@@ -6,22 +6,24 @@
 
 - **JDK 1.8 定向**：`build.bat` 优先使用本机 JDK 1.8（`C:\Program Files\Java\jdk1.8.0_311`），找不到则回退 PATH 上的 `javac`/`java`（高版本 JDK 编译时自动加 `--release 8` 兜底）。
 - **零第三方依赖**：纯 JDK 标准库；不引入任何外部 jar。
-- Windows 环境（构建/自检入口为 bat 脚本）；IntelliJ IDEA 首次打开需 Reload Maven 项目，见 README「构建」节。
+- 构建与自检入口是 bat 脚本；跨平台等价入口是 `python tools/run-checks.py`（macOS/Linux 用 `python3`）。IntelliJ IDEA 首次打开需 Reload Maven 项目，见 README「构建」节。
 
 ## 开发流程
 
-1. **写代码前**：遵循 `AGENTS.md` 的 Superpowers 工作流（brainstorming → writing-plans → TDD → 代码审查 → 完成前验证）。组件新建或重大修改必须有设计文档 `docs/superpowers/specs/YYYY-MM-DD-<component>-design.md`（含颜色方案与对比度验证、动画、自检方案，并引用组件设计规范）。
-2. **改动后先跑单类自检**（`-ea` 下断言生效，秒级反馈）：
+1. **写代码前**：遵循 `AGENTS.md` 的 Superpowers 工作流（brainstorming → writing-plans → TDD → 代码审查 → 完成前验证）。组件新建或重大修改必须有设计文档 `docs/superpowers/specs/YYYY-MM-DD-<component>-design.md`（含颜色方案与对比度验证、动画、自检方案，并引用组件设计规范）。修改开发规范本身时，先在 `docs/decision-log.md` 记一条，再改规范正文。
+2. **改动后先跑快检**（增量编译，只跑改动类自身的自检和文档、资源检查，秒级反馈）：
 
    ```
-   cmd /c build.bat                          # 编译到 out/（并跑一组冒烟自检）
+   python tools/quick-checks.py              # 默认检查未提交的变更
    java -ea -cp out org.swelement.ui.AstXxx  # 单组件自检：每个组件都有 main → selfCheck
    ```
 
-3. **提交前全量验证**：`build.bat` 全绿（编译 + i18n 资源拷贝 + 全部组件自检 + DocSnippetCheck 文档一致性 + SampleCodeCheck）；`run-checks.bat` 可单独重跑全量自检套件（项数以 run-checks.bat 清单为准，`tools/run-checks.py --discover` 防漏）。
+3. **提交前跑全量门禁**：`run-checks.bat` 全绿（跨平台等价入口 `python tools/run-checks.py`；编译、全部组件自检、文档一致性、示例代码漂移检查，项数以 run-checks.bat 清单为准，`tools/run-checks.py --discover` 防漏）。这是提交前的权威验证。**快检不覆盖引用方，不能代替全量**。
 4. 复杂修改先写实施计划 `docs/superpowers/plans/YYYY-MM-DD-<feature>-plan.md`，按可独立验证、独立提交的任务拆分。
 
 ## 维护规则（2026-10-26 W0-3 立档）
+
+本节是摘要，完整规则见开发规范 §7（生命周期与资源）和 §12（测试与自检规范）。
 
 - **selfCheck 禁新增 `Thread.sleep`**：条件同步一律用 `framework.util.AwaitUtil.edtAwait(condition, timeoutMs, what)`——条件满足即返回、超时必抛 `AssertionError`（把「等不够的偶发挂」变成确定性失败）、EDT 内（SecondaryLoop 嵌套泵）外（裸轮询）两路径均不阻塞事件派发；存量 sleep 按「**触碰即改**」随批替换。JUnit 数据层用例见 `AwaitUtilTest`。
 - **巨类「触碰即拆」**：单文件超 ~3000 行者（AstTableCore / AstChart / AstTable / AstSelect / AstIcon）逢触碰批次顺手抽出一个内聚类（渲染器 / 手势 / 导出协调等），纯内部重构、公共 API 零变化，像素级自检与视觉基线守护。
@@ -32,14 +34,14 @@
 
 ### 四覆盖维度（公共 API 缺一不可）
 
-- [ ] **selfCheck**：静态 `selfCheck()` + `main` 入口，`java -ea` 下断言；新文件纳入 `build.bat` 自检清单与 `run-checks.bat` 条目（自检失败即构建失败）。
+- [ ] **检查**：现有组件用类内 `selfCheck()` + `main` 入口（`java -ea` 下断言）；新增检查的写法见开发规范 §12.1。检查要挂进 `run-checks.bat` 条目（检查失败即门禁失败）。
 - [ ] **文档页** `docs/components/<name>.md`——自 B3 起新组件建库即带文档页（缺口只出不进）。
 - [ ] **README 索引**：`README.md` 组件表加行。
 - [ ] **Showcase**：`ComponentShowcase` 页内演示入口。
 
-### 对比度 AA（最高优先级）
+### 对比度（所有状态都要断言）
 
-- [ ] **任何状态下**文字与背景对比度 ≥ 4.5:1（WCAG 2.1 AA）：默认/hover/active/focus/disabled/loading/plain/text 及尺寸档组合全覆盖。
+- [ ] 文字与背景对比度：启用状态下 ≥ 4.5:1（WCAG 2.1 AA），默认/hover/active/focus/loading/plain/text 及尺寸档组合全覆盖；禁用态 ≥ 3:1（2026-12-07 裁定，见开发规范 §3.2）。
 - [ ] `selfCheck()` 必含所有状态的 `ElementTheme.assertContrast(fg, bg, where)` 断言。
 - [ ] 禁止浅色背景配白色/浅色文字（plain 白字白底、disabled 浅灰字浅蓝底均不允许）；禁用墨一律 `theme().getTextDisabled()`。
 
@@ -64,7 +66,7 @@
 详见[国际化](docs/framework/i18n.md)与 `src/org/swelement/framework/util/AstMessages.java` 类注释。
 
 - **用户可见文案零裸键**：一律经 `AstMessages.get/getFmt` 取值，任何情况下界面不得出现键名字符串。
-- **四份同源**：`messages.properties`（zh-CN 内容）、`messages_zh_CN.properties`、`messages_en.properties` 三包 + 代码内 `DEFAULTS` 中文默认表——键/值改动必须四处同步（selfCheck 双向断言 DEFAULTS ⇄ 基础包；`DEFAULTS` 由脚本运行时 dump 机械生成，**禁手抄**）。
+- **四份同源**：`messages.properties`（zh-CN 内容）、`messages_zh_CN.properties`、`messages_en.properties` 三包 + 代码内 `DEFAULTS` 中文默认表——键/值改动必须四处同步（selfCheck 双向断言 DEFAULTS ⇄ 基础包；`DEFAULTS` 原由一次性脚本生成，该脚本未入库，目前靠同步纪律维持。整改后改为两处同步，见开发规范 §11）。
 - **键命名**：全小写、多词段连字符，`组件前缀.用途段`（如 `messagebox.button.ok`、`form.validation.date-range`）；参数化文案用 `{0}`/`{1}` 占位。
 - **en 非空门禁**：`messages_en.properties` 全键非空由 completeness 自检把关（白名单仅 `pagination.page`）；新增语言包照抄基础包键位翻译值，properties 一律 UTF-8 无 BOM。
 

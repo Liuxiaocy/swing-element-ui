@@ -6,6 +6,8 @@
 > （B6 changeListeners 等）全部走它。本文剖析为什么这个 104 行的类值得
 > 一篇文档。
 
+> **状态说明（2026-12-07）**：§4.1、§4.2 描述的「组件级监听也走弱引用」是 2026-11-08 A5 的做法。该规则已被 `docs/decision-log.md` D27 取代：组件级事件改持强引用，弱引用只保留给 `ThemeManager`、`AstMessages` 两个进程级注册表。整改完成之前，代码仍是本文描述的现状。现行规则见[开发规范](../superpowers/specs/component-design-guidelines.md) §8。
+
 ## 1. 问题：Swing 监听器的三种死法
 
 | 死法 | 场景 | 后果 |
