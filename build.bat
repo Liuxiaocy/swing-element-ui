@@ -1,15 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
-rem ---- 只允许原生 Java 8 编译/运行（项目目标 JDK 1.8）----
-set "JAVA8=C:\Program Files\Java\jdk1.8.0_311"
-set "JAVAC=javac"
-set "JRUN=java"
-if exist "%JAVA8%\bin\javac.exe" (
-  set "JAVAC=%JAVA8%\bin\javac.exe"
-  set "JRUN=%JAVA8%\bin\java.exe"
-) else (
-  echo WARN: 未找到 JDK 1.8，回退使用 PATH 上的 javac/java
-)
+rem ---- JDK 8 toolchain (shared locator: JAVA8_HOME -> JAVA8 -> JAVA_HOME -> Program Files -> PATH) ----
+call "%~dp0tools\jdk8.bat"
 "%JAVAC%" -version >nul 2>nul || (echo ERROR: javac not found & exit /b 1)
 if not exist out mkdir out
 

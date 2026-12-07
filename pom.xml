@@ -43,8 +43,8 @@
     </scm>
 
     <properties>
-        <!-- M6：API 兼容性对比基线版本（发版时更新） -->
-        <api.diff.baseline>1.15.0</api.diff.baseline>
+        <!-- API 兼容性对比的基线：上一个「已发布到 Maven Central」的版本。发布后用 tools/release.py verify 核对，再手动改成刚发布的版本；可以等于工程版本，但不能比它新 -->
+        <api.diff.baseline>1.11.0</api.diff.baseline>
         <!-- 强制 Java 8 字节码，保证企业环境 JDK 8 可直接消费 -->
         <maven.compiler.release>8</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -68,12 +68,14 @@
         <sourceDirectory>src</sourceDirectory>
         <testSourceDirectory>test/java</testSourceDirectory>
         <!-- i18n properties 从 src/ 内嵌位置自动拷贝到输出目录（IDEA/Maven 均生效——
-             此前仅 build.bat 手动 cp，IDEA 编译时资源缺失导致 demo 空白） -->
+             此前仅 build.bat 手动 cp，IDEA 编译时资源缺失导致 demo 空白）。
+             PinyinTable 运行期读取 org/swelement/resources/pinyin.txt，Maven 产物也必须带上它。 -->
         <resources>
             <resource>
                 <directory>src</directory>
                 <includes>
                     <include>**/*.properties</include>
+                    <include>**/*.txt</include>
                 </includes>
             </resource>
         </resources>
@@ -82,11 +84,36 @@
              运行 Demo 会报「找不到或无法加载主类」。 -->
         <outputDirectory>${project.basedir}/out</outputDirectory>
         <plugins>
+            <!-- manifest 与 tools/release.py 写出的条目保持一致：
+                 Automatic-Module-Name 供 JPMS 消费方，版本条目供排查。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.1</version>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+                            <addDefaultSpecificationEntries>true</addDefaultSpecificationEntries>
+                        </manifest>
+                        <manifestEntries>
+                            <Implementation-Title>Swing Element UI</Implementation-Title>
+                            <Specification-Title>swing-element-ui</Specification-Title>
+                            <!-- 显式写出完整三段版本：默认 Specification 条目只取 major.minor（1.15），
+                                 与 tools/release.py 的 manifest 口径不一致 -->
+                            <Specification-Version>${project.version}</Specification-Version>
+                            <Automatic-Module-Name>org.swelement</Automatic-Module-Name>
+                            <Build-Jdk-Spec>1.8</Build-Jdk-Spec>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+
             <!-- 编译：Java 8 字节码。excludes（agent-ready P2 Task 4）：demo/agent 不进
                  编译输出——发布物与 package-jar.bat 口径统一（agent 四件套是仓库开发环境
                  工具，读 CWD 相对 docs/generated、UiRenderTool 硬引用 demo ShowcaseRegistry，
                  对 jar 消费方无意义且脱离 demo 无法独立成立）。out/ 共享目录的 demo/agent
-                 类由 build.bat / run-checks.bat [211]-[215] 另行编译，不受影响。 -->
+                 类由 `build.bat` 与 `run-checks.bat` 里针对 agent 工具类的内联编译步另行编译（`UiVerifyTool` 等），不受影响。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -187,11 +214,28 @@
                 </build>
             </profile>
         <profile>
-            <!-- Q3/N5：API 兼容性守护（japicmp）——发版前对比上一 tag 的公共 API 差异。
-                 用法：mvn -Papi-diff compile（需先 mvn install 旧版到本地仓）。 -->
+            <!-- Q3/N5：API 兼容性守护（japicmp）——对比「上一个已发布版本」与当前编译输出的公共 API。
+                 用法：mvn -Papi-diff compile（基线取 api.diff.baseline，须是 Maven Central 上已发布的
+                 版本；基线构件要联网下载）。出现二进制或源码不兼容的变更时构建失败；兼容的修改
+                 （如新增方法）不失败。CI 上先以只出报告的方式运行它，见 .github/workflows/ci.yml。 -->
             <id>api-diff</id>
             <build>
                 <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <executions>
+                            <!-- compile 阶段先出 jar（仅供 japicmp 的 newVersion 引用；
+                                 default-jar 在 package 阶段照常重打，幂等） -->
+                            <execution>
+                                <id>apidiff-newversion-jar</id>
+                                <phase>compile</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
                     <plugin>
                         <groupId>com.github.siom79.japicmp</groupId>
                         <artifactId>japicmp-maven-plugin</artifactId>
@@ -201,9 +245,18 @@
                                 <dependency>
                                     <groupId>${project.groupId}</groupId>
                                     <artifactId>${project.artifactId}</artifactId>
-                                    <version>1.8.0</version>
+                                    <version>${api.diff.baseline}</version>
                                 </dependency>
                             </oldVersion>
+                            <!-- newVersion 指向本工程的 jar。japicmp 0.21.2 的 <newVersion><file>
+                                 只收 jar 文件（指 out/ 目录报 "either not a file or is not
+                                 readable"，不写 newVersion 则报 "Please provide at least one
+                                 resolvable new version"——2026-12-07 实证）；而 compile 阶段
+                                 target/ 下还没有 jar，所以本 profile 先把 maven-jar-plugin 绑到
+                                 compile（默认绑定 compiler:compile 之后执行，同阶段按声明序），
+                                 再跑 japicmp 对比刚打出的 jar。报告由插件写出到
+                                 target/japicmp/api-diff.html、api-diff.xml、api-diff.diff
+                                 （0.21.2 没有 htmlOutputFile 参数，写了会被忽略并告警）。 -->
                             <newVersion>
                                 <file>
                                     <path>${project.build.directory}/${project.build.finalName}.jar</path>
@@ -212,9 +265,19 @@
                             <parameter>
                                 <onlyModified>false</onlyModified>
                                 <breakBuildOnModifications>false</breakBuildOnModifications>
-                                <htmlOutputFile>${project.build.directory}/api-diff.html</htmlOutputFile>
+                                <breakBuildOnBinaryIncompatibleModifications>true</breakBuildOnBinaryIncompatibleModifications>
+                                <breakBuildOnSourceIncompatibleModifications>true</breakBuildOnSourceIncompatibleModifications>
                             </parameter>
                         </configuration>
+                        <executions>
+                            <execution>
+                                <id>api-diff</id>
+                                <phase>compile</phase>
+                                <goals>
+                                    <goal>cmp</goal>
+                                </goals>
+                            </execution>
+                        </executions>
                     </plugin>
                 </plugins>
             </build>

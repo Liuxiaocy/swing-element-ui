@@ -54,8 +54,12 @@ _spec.loader.exec_module(rc)
 NONJAVA_MAP = [
     ("pinyin.txt", {"org.swelement.framework.util.PinyinTable"}),
     ("messages", {"org.swelement.framework.util.AstMessages"}),
+    # README/CHANGELOG 须放在 ".md" 通配条目之前：查找首个命中即 break，放后面会被遮蔽
+    ("README.md", {"VersionCheck", "DocSnippetCheck"}),
+    ("CHANGELOG.md", {"VersionCheck"}),
     (".md", {"DocSnippetCheck", "org.swelement.demo.SampleCodeCheck"}),
     ("docs/generated", {"CatalogGen"}),
+    ("pom.xml", {"VersionCheck"}),
 ]
 # 万向依赖（基类/主题/全局安装）：引用方遍布全部组件，快检子集无意义——直接建议
 # 全量（仍会跑变更类自身检查，但提示词升级）
@@ -107,13 +111,13 @@ def src_fqn(path):
 
 def bat_identities():
     """bat 清单检查标识（保序）：命令里的 org.swelement.* token 或默认包工具名
-    （DocSnippetCheck/CatalogGen）。返回 [(ident, cmd), ...]。"""
+    （见下方元组）。返回 [(ident, cmd), ...]。"""
     out = []
     for cmd in rc.parse_bat_commands():
         ident = None
         for a in cmd[1:]:
             if re.match(r"^org\.swelement\.[\w.]+$", a) \
-                    or a in ("DocSnippetCheck", "CatalogGen", "CompositeBoundaryCheck"):
+                    or a in ("DocSnippetCheck", "CatalogGen", "CompositeBoundaryCheck", "VersionCheck"):
                 ident = a
                 break
         if ident:

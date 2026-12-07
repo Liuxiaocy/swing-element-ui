@@ -1,19 +1,15 @@
 @echo off
 setlocal enabledelayedexpansion
 rem ---- Build the stdio MCP server (org.swelement.mcp.McpServer) against ..\out.
-rem ---- JDK8 fallback chain mirrors UiVerifyTool.defaultJava (source of truth for
-rem ----      the gate JVM): JAVA8_HOME -> JAVA8 -> C:\Program Files\Java\jdk1.8.0_311 -> PATH.
-rem ---- PATH javac on this machine is JDK26 (run-checks.py:60-64 lesson) - the
-rem ----      explicit probe order above keeps bytecode at release 8 where possible.
+rem ---- JDK 8 comes from the shared locator ..\tools\jdk8.bat (same chain as find_java()
+rem ----      in tools\run-checks.py): JAVA8_HOME -> JAVA8 -> JAVA_HOME (only when it is a JDK 8)
+rem ----      -> Program Files / Program Files (x86) -> PATH.
 rem ---- Output: mcp-server\classes. Safe to run from anywhere (cd to script dir).
 rem ---- NOTE: keep this file pure ASCII (GBK console mangles UTF-8 comments).
 
 cd /d "%~dp0"
 
-set "JAVAC=javac"
-if defined JAVA8_HOME if exist "%JAVA8_HOME%\bin\javac.exe" set "JAVAC=%JAVA8_HOME%\bin\javac.exe"
-if "%JAVAC%"=="javac" if defined JAVA8 if exist "%JAVA8%\bin\javac.exe" set "JAVAC=%JAVA8%\bin\javac.exe"
-if "%JAVAC%"=="javac" if exist "C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe" set "JAVAC=C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe"
+call "%~dp0..\tools\jdk8.bat"
 echo Using javac: %JAVAC%
 "%JAVAC%" -version >nul 2>nul || (echo ERROR: javac not found & exit /b 1)
 

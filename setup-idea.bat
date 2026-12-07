@@ -1,13 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 rem New PC setup: compile + resources + verify
-set "JAVA8=C:\Program Files\Java\jdk1.8.0_311"
-set "JAVAC=javac"
-set "JRUN=java"
-if exist "%JAVA8%\bin\javac.exe" (
-  set "JAVAC=%JAVA8%\bin\javac.exe"
-  set "JRUN=%JAVA8%\bin\java.exe"
-)
+call "%~dp0tools\jdk8.bat"
 
 echo [1/4] Compiling...
 if not exist out mkdir out

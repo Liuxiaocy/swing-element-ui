@@ -5,15 +5,15 @@
 取代旧版「写死 C:\\...\\java.exe」的沙箱专用实现。与 run-checks.bat 结果等价，并补齐
 三件长期欠账（见 docs/enterprise-readiness-assessment.md M3-17 与 2026-10-04 盘点）：
 
-  1. 依赖自动探测：PATH 上的 java/javac 优先；JAVA8_HOME 环境变量可覆盖；
-     Windows 下沿用 JAVA8=C:\\...\\jdk1.8 约定（存在则用，否则 PATH 回退）。
+  1. 依赖自动探测：JAVA8_HOME → JAVA8（旧目录约定）→ JAVA_HOME（须为 JDK 8）→
+     %ProgramFiles%\\Java\\jdk1.8*（含 ProgramFiles(x86)）→ PATH 回退（打印 WARN）。
   2. --discover 动态发现：扫描 src/ 下含 ``static void selfCheck(`` 的类，与 bat
      清单 diff——新增组件的自检**不再依赖手工登记**（此前 AnimatedPopup/
      AstFilterBar/ShowcaseSections 长期漏跑即此因）。已知参数化入口（如
      ComponentShowcase --selfcheck）以特判表标注。
   3. --junit：编译 test/ 并跑 JUnitCore 全部测试（数据层单测体系入口）。
 
-计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/224] 编号段（call :chk
+计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/T] 编号段（call :chk
 展开行与独立 java 校验行）；-version 探测、javac 编译行是前置步骤不计数——
 parse_bat_commands() 返回条数与 bat 计数器 TOTAL 同源，两入口尾行
 ALL N CHECKS PASSED 同数。前置不计数≠不受跟踪：编译步失败计入失败总数
@@ -57,26 +57,60 @@ IS_WIN = os.name == "nt"
 EXE = ".exe" if IS_WIN else ""
 
 
+def _is_jdk8(base):
+    """目录是不是 JDK 8：读 release 文件的 JAVA_VERSION（不启动进程）；没有 release 文件时看目录名。"""
+    try:
+        with open(os.path.join(base, "release"), encoding="ascii", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("JAVA_VERSION="):
+                    parts = line.split('"')
+                    # 守卫：release 出现不带引号的 JAVA_VERSION 时不采纳（对齐 bat findstr
+                    # 的引号要求），len(parts)<2 判非 8——否则 [1] 会 IndexError 崩掉模块导入
+                    return len(parts) > 1 and parts[1].startswith("1.8")
+    except OSError:
+        pass
+    return os.path.basename(os.path.normpath(base)).startswith("jdk1.8")
+
+
+def _default_jdk8_dirs():
+    """%ProgramFiles%\\Java 下的 jdk1.8* 目录（取代原先写死的 JDK 8 绝对路径）。"""
+    out = []
+    for env in ("ProgramFiles", "ProgramFiles(x86)"):
+        pf = os.environ.get(env)
+        if not pf:
+            continue
+        java_dir = os.path.join(pf, "Java")
+        if not os.path.isdir(java_dir):
+            continue
+        for name in sorted(os.listdir(java_dir)):
+            if name.startswith("jdk1.8") and os.path.isfile(os.path.join(java_dir, name, "bin", "javac" + EXE)):
+                out.append(os.path.join(java_dir, name))
+    return out
+
+
 def find_java(home_env="JAVA8_HOME"):
-    """探测 java：JAVA8_HOME → 旧 JAVA8 约定 → bat 硬编码路径 → PATH。返回 (java, javac)。"""
+    """探测 JDK 8：JAVA8_HOME → 旧 JAVA8 目录约定 → JAVA_HOME（须为 1.8）→
+    %ProgramFiles%\\Java\\jdk1.8* → PATH。返回 (java, javac)。
+    不以 PATH 优先：PATH 上的 java 可能是别的 JDK，版本敏感的自检在非 JDK 8 下会断言失败，
+    门禁的真值是 JDK 8（2026-10-29 实证）。
+    已知差异：JAVA_HOME 目录没有 release 文件时，本函数按目录名 jdk1.8* 采纳，
+    tools/jdk8.bat 不采纳（JDK 8 发行版都带 release 文件）。"""
     cands = []
-    env = os.environ.get(home_env)
-    if env:
-        cands.append(env)
-    if IS_WIN:
-        old = os.environ.get("JAVA8")  # run-checks.bat 旧约定
-        if old and os.path.isdir(old):
-            cands.append(old)
-        # bat 同款硬编码首选路径（run-checks.bat: set "JAVA8=C:\Program Files\Java\jdk1.8.0_311"）。
-        # 缺此回退时 PATH 上的 java 可能不是目标 JDK 1.8——2026-10-29 实证：javapath
-        # 指向 JDK 26，AstTable/AstLineChart 等 5 个版本敏感自检在 JDK26 下断言失败
-        #（JDK8 下全绿；此前"全链 ALL PASSED"均出自 bat，py 首次接管全链即暴露）。
-        cands.append(r"C:\Program Files\Java\jdk1.8.0_311")
+    for env in (home_env, "JAVA8"):
+        v = os.environ.get(env)
+        # 对齐 tools/jdk8.bat：这两个候选也必须有 bin/javac（指向 JRE 时不采纳）
+        if v and os.path.isdir(v) and os.path.isfile(os.path.join(v, "bin", "javac" + EXE)):
+            cands.append(v)
+    home = os.environ.get("JAVA_HOME")
+    if home and _is_jdk8(home) and os.path.isfile(os.path.join(home, "bin", "javac" + EXE)):   # 同样对齐 jdk8.bat
+        cands.append(home)
+    cands.extend(_default_jdk8_dirs())
     for base in cands:
         j = os.path.join(base, "bin", "java" + EXE)
         c = os.path.join(base, "bin", "javac" + EXE)
         if os.path.exists(j):
             return j, (c if os.path.exists(c) else j.replace("java", "javac"))
+    sys.stderr.write("WARN: JDK 8 not found; set JAVA8_HOME or JAVA_HOME; falling back to PATH javac/java\n")
     return "java" + EXE, "javac" + EXE
 
 
@@ -86,7 +120,7 @@ JAVA, JAVAC = find_java()
 def parse_bat_commands():
     """解析 run-checks.bat 的自检命令（与 bat 逐条等价）。
 
-    W8-T2 计数口径：返回条数=bat 的 [n/224] 编号段数——call :chk 展开行与独立
+    W8-T2 计数口径：返回条数=bat 的 [n/T] 编号段数——call :chk 展开行与独立
     %JRUN% 校验行各计 1 条检查；-version 探测与全部 %JAVAC% 编译行是前置步骤，
     不计数（bat 侧同样不编号），编译前置由 bat_compile_steps() 收集执行。
     两入口尾行 ALL N CHECKS PASSED 的 N 同源于此。"""

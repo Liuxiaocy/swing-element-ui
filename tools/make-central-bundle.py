@@ -11,7 +11,7 @@
 路径前缀由 pom groupId 运行时派生——D26：portal 将 GitHub 命名空间规范为
 全小写，当前为 io/github/liuxiaocy/）：
     <groupId 点换斜杠>/swing-element-ui/<VER>/
-        swing-element-ui-<VER>.jar            （主件，由 package-jar.bat 预先产出）
+        swing-element-ui-<VER>.jar            （主件，由 python tools/release.py package 产出；package-jar.bat 是它的薄包装）
         swing-element-ui-<VER>-sources.jar    （本脚本产出）
         swing-element-ui-<VER>-javadoc.jar    （本脚本产出）
         swing-element-ui-<VER>.pom            （仓库根 pom.xml 直拷）
@@ -22,13 +22,14 @@
     python tools/make-central-bundle.py --skip-sign    # 本地结构验证（12 件，无 .asc）
 
 签名模式前置条件（缺一即清晰报错退出码 2，绝不交互阻塞）：
-    * dist/swing-element-ui-<VER>.jar 已由 package-jar.bat 产出
+    * dist/swing-element-ui-<VER>.jar 已由 python tools/release.py package 产出
+      （package-jar.bat 是它的薄包装，跑它也行）
     * gpg 在 PATH，且 `gpg --list-secret-keys --keyid-format short` 至少一把密钥
       （keyid 自动取首个 sec 行）
     * 环境变量 CENTRAL_GPG_PASSPHRASE 已设（--passphrase 参数传入，
       --pinentry-mode loopback，不弹 pinentry）
 
-源清单口径与 package-jar.bat 完全一致：`for /r src` 全部 .java，
+源清单口径与 tools/release.py 的 package 完全一致：`for /r src` 全部 .java，
 排除 src/test/java、src/org/swelement/demo、src/org/swelement/agent。
 
 退出码：0 成功；1 构建/自检失败；2 前置条件/环境缺失。
@@ -36,6 +37,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -49,7 +51,13 @@ import zipfile
 # ——运行时从 pom.xml groupId 派生（见 parse_group_id）。
 ARTIFACT = "swing-element-ui"
 EXCLUDE_SUBSTRINGS = ("src/test/java", "src/org/swelement/demo", "src/org/swelement/agent")
-JAVA8_BIN = r"C:\Program Files\Java\jdk1.8.0_311\bin"  # 与 package-jar.bat 同一 JDK
+# JDK 工具目录：复用 tools/run-checks.py 的 find_java()（JAVA8_HOME → JAVA8 → JAVA_HOME →
+# %ProgramFiles%\Java\jdk1.8* → PATH），不再写死带版本号的绝对路径。
+_spec = importlib.util.spec_from_file_location(
+    "run_checks_mod", os.path.join(os.path.dirname(os.path.abspath(__file__)), "run-checks.py"))
+_rc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_rc)
+JAVA8_BIN = os.path.dirname(_rc.JAVA)
 PASSPHRASE_ENV = "CENTRAL_GPG_PASSPHRASE"
 
 
@@ -59,8 +67,8 @@ def fail(msg, code=1):
 
 
 def find_tool(name):
-    """优先 JDK8 绝对路径（与 package-jar.bat 的 JAVA8 约定一致），否则 PATH 回退。"""
-    candidate = os.path.join(JAVA8_BIN, name + ".exe")
+    """优先 JDK8 绝对路径（run-checks.py find_java() 探测结果），否则 PATH 回退。"""
+    candidate = os.path.join(JAVA8_BIN, name + _rc.EXE)
     if os.path.isfile(candidate):
         return candidate
     found = shutil.which(name)
@@ -68,7 +76,7 @@ def find_tool(name):
 
 
 def parse_version(pom_path):
-    """与 package-jar.bat 同法：取行首恰好 4 空格缩进的 <version> 行（工程版本，
+    """与 tools/release.py 同法：取行首恰好 4 空格缩进的 <version> 行（工程版本，
     依赖/插件版本缩进更深不匹配）；bat 的 for /f 循环后写覆盖 → 取最后一个匹配。"""
     ver = None
     with open(pom_path, "r", encoding="utf-8") as fh:
@@ -103,7 +111,7 @@ def pom_lines_until_dependencies(pom_path):
 
 
 def collect_sources():
-    """os.walk 等价 package-jar.bat 的 `for /r src ... findstr 排除` 口径。
+    """os.walk 等价 tools/release.py 的 `for /r src ... findstr 排除` 口径。
     返回 (相对仓库根、正斜杠) 路径列表，排序保证可复现。"""
     out = []
     for root, _dirs, files in os.walk("src"):
@@ -155,7 +163,7 @@ def main():
     args = ap.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    os.chdir(root)  # 一律仓库根执行，相对路径口径与 package-jar.bat 对齐
+    os.chdir(root)  # 一律仓库根执行，相对路径口径与 tools/release.py 对齐
 
     # ---- 1) VER + GROUP_PATH 解析（均出自 pom，杜绝硬编码漂移） --------
     ver = parse_version("pom.xml")
@@ -176,7 +184,7 @@ def main():
 
     # ---- 2) 前置条件（fail fast，退出码 2，不交互） --------------------
     if not os.path.isfile(main_jar):
-        fail("missing %s — run `cmd //c package-jar.bat` first (Step 2)" % main_jar, 2)
+        fail("missing %s — run `python tools/release.py package` first" % main_jar, 2)
 
     jar_tool = find_tool("jar")
     javadoc_tool = find_tool("javadoc")
@@ -199,7 +207,7 @@ def main():
                  "refusing to fall into interactive pinentry" % PASSPHRASE_ENV, 2)
         print("Signing with gpg key: " + keyid)
 
-    # ---- 3) sources jar（清单口径 = package-jar.bat） ------------------
+    # ---- 3) sources jar（清单口径 = tools/release.py 的 package） ------------------
     sources = collect_sources()
     if not sources:
         fail("no source files collected from src/", 2)

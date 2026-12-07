@@ -28,9 +28,12 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JAVA8 = os.environ.get("JAVA8_HOME", r"C:\Program Files\Java\jdk1.8.0_311")
-JAVAC = os.path.join(JAVA8, "bin", "javac.exe")
-JAVA = os.path.join(JAVA8, "bin", "java.exe")
+import importlib.util
+_spec = importlib.util.spec_from_file_location(
+    "run_checks_mod", os.path.join(ROOT, "tools", "run-checks.py"))
+_rc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_rc)
+JAVA, JAVAC = _rc.find_java()
 
 
 def decode(b):

@@ -47,12 +47,11 @@ public final class UiVerifyTool {
         System.out.println(MiniJson.write(verify(args[0], override != null ? override : defaultJava())));
     }
 
-    /** 子进程 JVM 解析——与门禁 tools/run-checks.py 的 find_java 同链复刻：
-     *  env JAVA8_HOME → env JAVA8（目录约定）→ Windows 硬编码
-     *  {@code C:\Program Files\Java\jdk1.8.0_311} → PATH "java"，逐级探测 bin/java(.exe)。
-     *  不走 PATH 优先的原因（run-checks.py:60-64 实证）：PATH java 本机为 JDK26，
-     *  AstTable/AstLineChart 等 5 个版本敏感自检在 JDK26 下断言失败——门禁真值是 JDK8，
-     *  取 PATH 会输出假红，侵蚀回喂闭环信任。 */
+    /** 子进程 JVM 解析——与门禁 tools/run-checks.py 的 find_java 同一条探测链：
+     *  env JAVA8_HOME → env JAVA8（目录约定）→ env JAVA_HOME（仅当它是 JDK 8，看 release 文件）
+     *  → Windows 下 %ProgramFiles%\Java\jdk1.8* → PATH "java"。
+     *  三个环境变量环节只要求 java.exe（本工具不编译）；目录扫描环节同时要求 javac。
+     *  不以 PATH 优先：PATH 上的 java 可能是别的 JDK，版本敏感的自检在非 JDK 8 下会断言失败。*/
     static String defaultJava() {
         String exe = File.separatorChar == '\\' ? "java.exe" : "java";
         String[] cands = { System.getenv("JAVA8_HOME"), System.getenv("JAVA8") };
@@ -61,11 +60,50 @@ public final class UiVerifyTool {
             File j = new File(new File(base), "bin" + File.separator + exe);
             if (j.isFile()) return j.getAbsolutePath();
         }
-        if (File.separatorChar == '\\') {   // run-checks.bat 同款硬编码首选路径
-            File j = new File("C:\\Program Files\\Java\\jdk1.8.0_311\\bin\\java.exe");
+        String home = System.getenv("JAVA_HOME");
+        if (home != null && isJdk8(new File(home))) {
+            File j = new File(new File(home), "bin" + File.separator + exe);
             if (j.isFile()) return j.getAbsolutePath();
         }
+        if (File.separatorChar == '\\') {
+            for (String env : new String[] {"ProgramFiles", "ProgramFiles(x86)"}) {
+                String pf = System.getenv(env);
+                if (pf == null) continue;
+                File[] dirs = new File(pf, "Java").listFiles();
+                if (dirs == null) continue;
+                java.util.Arrays.sort(dirs);   // 字典序取第一个（对齐 bat / find_java 的排序遍历）
+                for (File d : dirs) {
+                    if (d.getName().startsWith("jdk1.8")) {
+                        // 对齐 bat/Python：扫描同样要求 javac（只有 JRE 的目录不采纳）
+                        File j = new File(d, "bin" + File.separator + exe);
+                        File c = new File(d, "bin" + File.separator + "javac.exe");
+                        if (j.isFile() && c.isFile()) return j.getAbsolutePath();
+                    }
+                }
+            }
+        }
         return "java";   // 最后回退：PATH
+    }
+
+    /** 目录是否为 JDK 8：release 文件的 JAVA_VERSION 以 1.8 开头，或目录名以 jdk1.8 开头。 */
+    static boolean isJdk8(File home) {
+        File release = new File(home, "release");
+        if (release.isFile()) {
+            try {
+                // release 文件是纯 ASCII：显式 ISO_8859_1，不依赖平台默认字符集
+                for (String line : java.nio.file.Files.readAllLines(
+                        release.toPath(), StandardCharsets.ISO_8859_1)) {
+                    if (line.startsWith("JAVA_VERSION=")) {
+                        // 守卫：不带引号的 JAVA_VERSION 不采纳（对齐 bat/Python，防 IndexError）
+                        String[] parts = line.split("\"");
+                        return parts.length > 1 && parts[1].startsWith("1.8");
+                    }
+                }
+            } catch (java.io.IOException e) {
+                // 读不到 release 文件：退到目录名判断
+            }
+        }
+        return home.getName().startsWith("jdk1.8");
     }
 
     /** 兼容口径：verify(fqcn) 用默认 JVM 解析；--java 覆盖走重载。 */

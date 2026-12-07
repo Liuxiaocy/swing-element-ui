@@ -2,10 +2,7 @@
 rem JUnit fast lane (batch 23): data-layer tests and headless-safe component tests -
 rem no windows, no EDT pumping, any CI runner. Needs main build output out/ (run build.bat first).
 setlocal
-set JAVAC=javac
-set JRUN=java
-if exist "C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe" set JAVAC=C:\Program Files\Java\jdk1.8.0_311\bin\javac.exe
-if exist "C:\Program Files\Java\jdk1.8.0_311\bin\java.exe" set JRUN=C:\Program Files\Java\jdk1.8.0_311\bin\java.exe
+call "%~dp0tools\jdk8.bat"
 
 if not exist out\org\swelement\core\Animator.class (
   echo [pre-check] main build output out\ missing, run build.bat first
