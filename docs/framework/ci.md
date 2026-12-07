@@ -1,17 +1,20 @@
-# CI 接入 run-checks（最小样例）
+# CI 接入 run-checks
 
-阶段三收尾（B4）文档页：把 `run-checks.bat` 挂到 CI 的**最小 YAML 片段**。
-文档页性质——**非仓库 CI 配置**（零基础设施承诺）：本仓库不附带任何 CI 工作流文件，
-业务方按需复制下述片段到自己的仓库。
+本仓库自带 GitHub Actions 工作流 `.github/workflows/ci.yml`（开发规范 §14.2）：JDK 8 + Windows 跑全量门禁，
+JDK 11 / 17 / 21 与 Linux 只跑编译 + JUnit，macOS 首次跑绿之前只观察、不阻断，另有 Maven 任务验证
+`pom.xml`。仓库的远端镜像在 GitHub 上时，推送和拉取请求都会触发。
+
+下面的最小片段留给要把门禁挂到自己 CI 上的业务方，按需复制。
 
 ## 前提
 
-- run-checks.bat 是 **Windows batch**（JDK 1.8 目标），CI 必须用 Windows runner；
-- `build.bat` 先行：动态收集 `src/**/*.java` 编译到 `out/` 并跑组件 self-check 门禁；
-- `run-checks.bat` 随后执行全量 140 项自检（含 DocSnippetCheck 文档-代码一致性），
+- 全量门禁 `run-checks.bat` 是 **Windows batch**（JDK 1.8 目标），CI 必须用 Windows runner；
+  跨平台的等价入口是 `python tools/run-checks.py --all`；
+- `build.bat` 先行：动态收集 `src/**/*.java` 编译到 `out/`；
+- `run-checks.bat` 随后执行全量自检（项数以 run-checks.bat 清单为准，含 DocSnippetCheck 文档-代码一致性），
   退出码 0 = 全部通过、1 = 存在失败；
-- JDK 8：本仓库目标 JDK 1.8（`build.bat` 优先取 `C:\Program Files\Java\jdk1.8.0_311`，
-  不存在则回落 PATH 上的 javac/java——CI 上装好 Temurin 8 并保证其在 PATH 或装到该路径）。
+- JDK 8：本仓库目标 JDK 1.8（`build.bat` 等脚本经 `tools/jdk8.bat` 定位 JDK 8，
+  都找不到则回落 PATH 上的 javac/java——CI 上装好 Temurin 8 并保证其在 PATH 上）。
 
 ## GitHub Actions（windows-latest）
 

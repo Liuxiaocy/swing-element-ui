@@ -18,7 +18,7 @@ MCP 壳层（mcp-server/，不进 jar）
 
 发布边界是刻意的：壳层与门面层读 CWD 相对的 docs/generated、spawn
 `java -cp out` 子进程、探 run-checks.bat——这些是**仓库开发环境能力**，
-打包进 jar 对库使用者毫无价值且引入环境假设。pom/package-jar 双排除
+打包进 jar 对库使用者毫无价值且引入环境假设。pom 与 `tools/release.py` 双排除
 （demo/agent 同口径）。
 
 ## 2. 九工具契约（MCP 面）
@@ -94,7 +94,7 @@ varargs 组件（AstAnchor/AstTour 等）仍然走 `--example`：空数组会被
 | 协议错与业务错分离 | error 字段 vs isError |
 | 主题解析单点 resolveTheme | ThemeTool，三处消费 |
 | verify failures 语义 | UiVerifyTool javadoc（A5 澄清） |
-| 发布 jar 不含 agent/demo 包 | pom 双排除 + package-jar 验收 |
+| 发布 jar 不含 agent/demo 包 | pom 双排除 + `release.py` 验收 |
 
 ## 8. 小结
 

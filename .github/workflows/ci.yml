@@ -1,31 +1,33 @@
-# 持续集成（2026-10-04 盘点行动第 2 项；2026-10-26 W0-1 扩 JDK 矩阵）
-# GitHub Actions 语法；Gitee Go 已启用「Actions 兼容」时可直接生效，
-# 若使用 Gitee Go 原生编排，把 Build / All checks 两步的命令逐条填入即可
-# （两条命令跨平台通用，Windows runner 用 bash shell）。
+# 持续集成（开发规范 §14.2）。GitHub Actions 语法；Gitee Go 开启 Actions 兼容时可直接生效。
 #
-# JDK 矩阵口径（W0-1 决策，见 docs/decision-log.md D1）：
-# - JDK 8 双平台跑全量门禁（像素级自检按 JDK 8 字体栅格校准，是行为基准）；
-# - 11 / 17 / 21 只跑「编译 + 数据层 JUnit」——现代运行时兼容冒烟。
-#   刻意不放全量像素门禁：新 JDK 的 freetype 版本差异会带来环境性像素漂移，
-#   与产品缺陷不可区分；待首个绿跑观察后再评估放宽（本地 JDK 26 已实证编译+JUnit 可行）。
+# 矩阵口径：
+# - JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 字体栅格校准，是行为基准）；
+# - JDK 11 / 17 / 21（Windows）与 Linux（JDK 8、17）只跑「编译 + JUnit」（数据层与无头安全的组件测试）
+#   ——现代运行时兼容冒烟；
+# - macOS 用 Apple Silicon runner（macos-13 已于 2025-12-04 退役）+ Zulu 8，首次跑绿之前
+#   只观察不阻断；
+# - Maven 任务验证 pom：能打包、manifest 的关键条目在、资源齐全；API 对比先出报告不阻断。
 name: CI
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
+# 同一分支连续推送时取消还在跑的旧一轮（全量门禁约十分钟，Windows 与 macOS runner 按分钟计费）。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          # 全量门禁（行为基准）
           - os: windows-latest
             java: '8'
             suite: full
-          # macos-13 = x64（Temurin 8 无 arm64 构建）；双平台验证字体度量/焦点/键事件差异
-          - os: macos-13
-            java: '8'
-            suite: full
-          # 现代 JDK 兼容冒烟（编译 + 数据层 JUnit）
           - os: windows-latest
             java: '11'
             suite: junit
@@ -35,26 +37,70 @@ jobs:
           - os: windows-latest
             java: '21'
             suite: junit
+          - os: ubuntu-latest
+            java: '8'
+            suite: junit
+          - os: ubuntu-latest
+            java: '17'
+            suite: junit
+          - os: macos-15
+            java: '8'
+            suite: junit
+            distribution: zulu
+            experimental: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: ${{ matrix.distribution || 'temurin' }}
+          java-version: ${{ matrix.java }}
+      - name: Build
+        shell: bash
+        run: |
+          PY=python3
+          python -c "import sys" >/dev/null 2>&1 && PY=python
+          mkdir -p out/org/swelement/resources
+          find src -name "*.java" > out/sources.txt
+          javac -encoding UTF-8 -d out @out/sources.txt || javac -encoding UTF-8 --release 8 -d out @out/sources.txt
+          cp src/org/swelement/resources/* out/org/swelement/resources/
+      - name: Full checks (JDK 8)
+        if: matrix.suite == 'full'
+        shell: bash
+        run: |
+          PY=python3
+          python -c "import sys" >/dev/null 2>&1 && PY=python
+          $PY tools/run-checks.py --all
+      - name: JUnit fast lane
+        if: matrix.suite == 'junit'
+        shell: bash
+        run: |
+          PY=python3
+          python -c "import sys" >/dev/null 2>&1 && PY=python
+          $PY tools/run-checks.py --junit
+
+  maven:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ matrix.java }}
-      - name: Build
-        shell: bash
+          java-version: '17'
+      - name: Package with Maven
+        run: mvn -B -DskipTests package
+      - name: Manifest and resources parity
         run: |
-          mkdir -p out
-          find src -name "*.java" > out/sources.txt
-          javac -encoding UTF-8 -d out @out/sources.txt || javac -encoding UTF-8 --release 8 -d out @out/sources.txt
-          mkdir -p out/org/swelement/resources
-          cp src/org/swelement/resources/messages*.properties out/org/swelement/resources/
-      - name: Full checks - bat 清单 + JUnit + 动态发现 (JDK 8)
-        if: matrix.suite == 'full'
-        shell: bash
-        run: python3 tools/run-checks.py --all
-      - name: Data-layer JUnit (modern JDK compat smoke)
-        if: matrix.suite == 'junit'
-        shell: bash
-        run: python3 tools/run-checks.py --junit
+          JAR=$(ls target/swing-element-ui-*.jar | grep -Ev -- '-(sources|javadoc)\.jar$')
+          unzip -p "$JAR" META-INF/MANIFEST.MF | grep -E "Automatic-Module-Name: org.swelement|Implementation-Version"
+          unzip -l "$JAR" | grep "org/swelement/resources/pinyin.txt"
+      - name: API diff against last release (report only)
+        run: mvn -B -Papi-diff compile || echo "::warning::API diff found changes or could not run; see the api-diff artifact"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-diff
+          path: target/japicmp/api-diff.html
+          if-no-files-found: ignore

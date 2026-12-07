@@ -4,9 +4,9 @@
 
 ## 环境要求
 
-- **JDK 1.8 定向**：`build.bat` 优先使用本机 JDK 1.8（`C:\Program Files\Java\jdk1.8.0_311`），找不到则回退 PATH 上的 `javac`/`java`（高版本 JDK 编译时自动加 `--release 8` 兜底）。
+- **JDK 1.8 定向**：脚本按 JAVA8_HOME → JAVA8 → JAVA_HOME（须为 JDK 8）→ %ProgramFiles%\Java\jdk1.8*（也扫 ProgramFiles(x86)）的顺序找 JDK 8，都找不到则回退 PATH 上的 javac/java（高版本 JDK 编译时自动加 --release 8 兜底）。bat 与 Python 脚本共用同一条探测链（tools/jdk8.bat、tools/run-checks.py 的 find_java）。
 - **零第三方依赖**：纯 JDK 标准库；不引入任何外部 jar。
-- 构建与自检入口是 bat 脚本；跨平台等价入口是 `python tools/run-checks.py`（macOS/Linux 用 `python3`）。IntelliJ IDEA 首次打开需 Reload Maven 项目，见 README「构建」节。
+- 构建与自检入口是 bat 脚本；跨平台等价入口是 `python tools/run-checks.py`（macOS/Linux 用 `python3`）。IntelliJ IDEA 首次打开需 Reload Maven 项目，构建与验证的入口见下文「开发流程」。
 
 ## 开发流程
 
@@ -75,6 +75,18 @@
 - 示例代码会被 `DocSnippetCheck` 真编译：README 与 `docs/components/` 下的 ```java 语句型代码块合成包装类对照 `out/` 编译（签名漂移即失败）；`docs/framework/` 下片段做 `org.swelement.*` FQCN 存在性校验。**先写代码后写文档，以编译兜底**。
 - 文档中的 `java -cp out <类>` 命令与 markdown 相对链接均要求真实存在。
 - 组件文档页参照既有页面结构（快速开始/用法/方法表），新组件页随代码同批交付。
+
+## 发布
+
+发布用一条命令（开发规范 §14.1），细节见 `docs/decision-log.md` 的 D27：
+
+```
+python tools/release.py <版本号>            # 改版本号 + 打包 + 签名 + 出 bundle
+python tools/release.py build --skip-sign  # 只演练，不签名
+python tools/release.py verify <版本号>    # 上传并 Publish 之后核对
+```
+
+发布前先把全部改动提交掉：`bump` 要求工作树干净。签名需要环境变量 `CENTRAL_GPG_PASSPHRASE`。`package` 会先清空 `dist/` 再重建，旧的发布产物要留着的话先备份。上传到 Central Portal 和点 Publish 是手工步骤；之后打 tag，用 `verify` 核对，再把 `pom.xml` 的 `api.diff.baseline` 改成刚发布的版本，跑一遍门禁后提交。门禁里的 `VersionCheck` 保证 pom、README、CHANGELOG 的版本号和 scm tag 一致；改版本号只用 `release.py bump`。
 
 ## 提交规范
 

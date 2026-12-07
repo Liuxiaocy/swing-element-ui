@@ -1238,6 +1238,28 @@ git commit -m "docs(standards,ci): 规范 §9.3/§14 转为生效、CONTRIBUTING
 
 ---
 
+## 修订记录（执行中发现，2026-12-07）
+
+执行本计划时发现计划本身的问题，已按下表处理；以仓库里的实际代码为准。
+
+| 位置 | 问题 | 处理 |
+|---|---|---|
+| 任务 1 Step 1 | `tools/jdk8.bat` 的模板只扫 `%ProgramFiles%`，与 Python、Java 两个实现不等价 | 补 `ProgramFiles(x86)` 的扫描；Python 的 `JAVA_HOME` 候选也要求 javac |
+| 任务 2 Step 1 | `VersionCheck` 的 CHANGELOG 循环在第一个标题（`## [未发布]`）就跳出，永远报找不到版本标题 | 跳过「未发布」再取版本标题 |
+| 任务 2 Step 1 | 基线断言「不等于工程版本」会让发布之后的门禁一直红 | 改为「合法版本号且不高于工程版本」；工程版本也须是 `x.y.z` |
+| 任务 2 Step 4 | `gate-renumber.py` 只改分母，新插入的块与后面的块编号重复 | 分子按顺序重排；块数与 `set /a TOTAL+=1` 行数不一致时报错、不写文件 |
+| 任务 2 Step 6 | 三条快检映射会被前面的 `.md` 条目遮蔽 | README、CHANGELOG 条目放在 `.md` 条目之前；README 条目扩为 {VersionCheck, DocSnippetCheck}，否则改动 README 时会丢掉文档检查 |
+| `run-checks.bat` | `AstMenu` 块缺 `set /a TOTAL+=1`（上次提交起就有），bat 打印的通过数少 1 | 补上 |
+| 任务 3 Step 2 | 写 manifest 文件用了 `newline="\r\n"`，会写出双回车，JDK 8 的 `jar` 报无效头字段；`run()` 在成功时吞掉输出，与 Step 6「check 打印 VersionCheck OK」互斥 | 改为 `newline=""`；`check()` 回显输出 |
+| 任务 3 Step 2（复审） | 编译失败时吞掉第一次 `javac` 的输出，并在 JDK 8 上做无意义的 `--release 8` 重试，真正的编译错误看不到；`verify()` 不处理网络异常；`bump()` 按顺序改三个文件，中途失败会留半成品 | 回显错误尾部、仅 JDK 9+ 才重试；网络异常给出提示；三个文件先全部算好再写；清空 `dist/` 之前加护栏 |
+| 任务 4 Step 1 | `addDefaultImplementationEntries` 两项的嵌套层级不对，Maven 打包直接失败；默认的 Specification 条目只取 major.minor，与发布脚本的 manifest 不一致 | 移到 `<archive><manifest>` 下；显式写 `Specification-Version` |
+| 任务 4 Step 2 | `api-diff` profile 没有绑定执行阶段，`mvn -Papi-diff compile` 从不执行对比；新版本指向编译阶段还不存在的 jar；`breakBuildOnModifications=true` 连新增方法也会失败 | 绑定到 compile；只对不兼容变更失败 |
+| 任务 4 Step 2（修订后） | japicmp 0.21.2 的 `newVersion` 只接受 jar 文件（指向编译输出目录不行，省略也不行），也没有 `htmlOutputFile` 参数 | profile 里先把主 jar 绑到 compile 阶段打出；报告路径以插件的实际输出 `target/japicmp/` 为准 |
+| 任务 5 Step 1 | 包校验的通配符会先抓到 javadoc jar；没有超时、权限收敛、去重；报告上传路径与实际不符 | 钉死主 jar；加 `timeout-minutes`、`permissions`、`concurrency`；上传路径改为 `target/japicmp/api-diff.html` |
+| 任务 6 Step 2 | 「见下文『构建与验证』」指向不存在的章节 | 改指「开发流程」 |
+| 任务 6 Step 5 | `CONTRIBUTING.md`、`docs/framework/ci.md`、`mcp-server/README.md` 被拆在两次提交里 | 文档全部放进第二次提交 |
+
+
 ## 自检记录
 
 - 规格覆盖：设计文档 §5「批次一 · 1」列了六件事——一条命令发布（任务 3）、pom 补 `Automatic-Module-Name` 与 japicmp 基线（任务 4）、README 只写已发布版本（由 `release.py bump` 和 `VersionCheck` 保证，发布 1.16.0 时落实）、版本一致性门禁（任务 2）、脚本改用环境变量（任务 1）、CI 恢复推送与矩阵修复（任务 5）。额外发现并纳入：发布的 jar 缺 `pinyin.txt`（任务 3）。

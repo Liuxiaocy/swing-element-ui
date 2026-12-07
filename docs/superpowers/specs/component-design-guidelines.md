@@ -570,7 +570,7 @@ public void removeXxxListener(XxxListener l);
 
 - 版本号按语义化版本：兼容的新增升次版本号，破坏兼容才升主版本号。公共方法的删除和签名更改只在主版本号里做。
 - 废弃的公共方法标 `@Deprecated`，javadoc 的 `@deprecated` 说明里写明起始版本和替代方法。Java 8 的注解没有 `since` 属性，版本写在文字里。
-- 发版前做 API 差异对比（`pom.xml` 的 `api-diff` profile），基线是上一个发布版本。出现破坏性变更时构建必须失败。迁移中：对比开关在整改批次一打开。
+- 发版前做 API 差异对比：`mvn -Papi-diff compile`（`pom.xml` 的 `api-diff` profile），基线取 `api.diff.baseline`，即上一个已发布到 Maven Central 的版本。出现二进制或源码不兼容的变更时该 profile 的构建失败，兼容的新增不算。CI 上先以只出报告的方式运行它，存量差异分诊之后再转为阻断。
 - 修 bug 默认保持向后兼容。确需改变行为时，在 CHANGELOG 里单列「行为变更」。
 
 ### 9.4 体积
@@ -645,22 +645,21 @@ public void removeXxxListener(XxxListener l);
 - 组件目录 `docs/generated/components.json` 由 `tools/CatalogGen.java` 生成，不手工编辑。刷新用 `java -cp out CatalogGen`。
 - **文档里的数量一律引用目录或脚本输出，不手写数字**。要说明有多少组件、多少篇文档时，指向 `docs/generated/components.json`。
 
-## 14. 发布与 CI（2026-12-07 新增，迁移中）
+## 14. 发布与 CI（2026-12-07 新增，生效）
 
 ### 14.1 发布
 
-- 用一条命令发布：`python tools/release.py <版本号>`。它依次完成改版本号、干净编译、打 jar、出 sources 和 javadoc jar、签名、生成校验和、打包、本地校验。
-- 版本号三处一致：`pom.xml`、`README.md`、`CHANGELOG.md`，由门禁检查。
-- `README.md` 的引入片段只写已经发布到 Maven Central 的版本。
+- 用一条命令发布：`python tools/release.py <版本号>`。它先改版本号（pom、README、CHANGELOG），再干净编译、打 jar（带全部资源文件）、出 sources 和 javadoc jar、签名、生成校验和、打包、本地校验。上传 Central Portal 和点 Publish 是手工步骤，脚本会打印出来；发布后用 `python tools/release.py verify <版本号>` 核对。
+- 版本号一致：`pom.xml` 的工程版本、`README.md` 的引入片段、`CHANGELOG.md` 最新的版本标题、`pom.xml` 的 scm tag 四处一致，由门禁的 `VersionCheck` 检查。改版本号只用 `python tools/release.py bump <版本号>`。
+- 版本号只在准备发布时才改：`bump` 之后紧接着发布，所以 `README.md` 的引入片段写的就是已发布或即将发布的版本。没有发布计划时不要改版本号。
 - `CHANGELOG.md` 的每个版本分五类记录：新增、修复、行为变更、废弃、性能。
-- 发布后打 tag，并确认新版本能从仓库拉取。
-- 迁移中：`release.py` 落地之前（整改批次一），发布仍按 `docs/decision-log.md` D25 记录的手工步骤。
+- 发布后打 tag，用 `verify` 确认新版本能从 Maven Central 拉取，再把 `pom.xml` 的 `api.diff.baseline` 改成刚发布的版本，跑一遍门禁后提交。基线可以等于工程版本，但不能比它新。
 
 ### 14.2 CI
 
 - `main` 分支的门禁全绿才能合并。
-- JDK 8 跑全量门禁；JDK 11、17、21 跑编译、JUnit 和不依赖字体栅格的冒烟检查。Windows、macOS、Linux 三个平台都要跑。
-- 徽章反映真实的 CI 状态，不用固定图片。
+- JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 的字体栅格校准）。JDK 11、17、21（Windows）与 Linux（JDK 8、17）只跑编译与 JUnit 快速通道。macOS 在 Apple Silicon runner 上用 Zulu 8 跑同一通道，首次跑绿之前只观察、不阻断。另有一个 Maven 任务验证 `pom.xml` 能打包、manifest 的关键条目在、资源齐全。配置在 `.github/workflows/ci.yml`。
+- 徽章反映真实的 CI 状态，不用固定图片。过渡期：GitHub 镜像首次跑绿之前，`README.md` 的 Gate 徽章仍是固定图片。
 
 ## 15. 代码审查检查清单
 

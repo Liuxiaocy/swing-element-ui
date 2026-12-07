@@ -296,3 +296,10 @@ U1 命名空间一并切回。
 2. **`AstForm` 摘除字段时注销适配器。** `AstForm` 的输入组件是调用方传入的，字段摘除后调用方往往还持有它。弱引用时适配器靠 GC 清出，改强引用后会一直挂着，已摘除的字段继续触发值变更回调。所以字段行改为登记注销动作，`removeField`、`clearFields` 时执行，由 `AstFormFieldChangeTest` 钉住。
 
 3. **自制弱引用回调表遵守同一条。** `HoverRelay`（叶子悬停接力）的登记表对宿主回调也只留弱引用，而 `AstInput` 等七个组件把匿名回调直接传入，没有任何强引用：运行中一次垃圾回收之后悬停接力静默停摆，与本次要消除的缺陷同类。自检构造完立即派发、中间没有垃圾回收，所以一直没暴露；最终审查发现后当即修复。回调的强引用由宿主持有（`HoverRelay.track` 挂到宿主的 client property 上，`untrack` 撤下），登记表保持全弱引用——回调通常捕获宿主，登记表强持回调就等于钉住宿主。规范 §8.2 据此补了一句。复审时发现这一修法带来的回归：`AstRichTooltipManager.register` 对同一组件重复注册是覆盖语义，旧回调此前靠垃圾回收清走，改由宿主持有后就摘不掉了，注销之后仍被驱动。已改为覆盖之前先摘旧回调，由 `AstRichTooltipManagerTest` 钉住。规范 §8.2 据此再补一句：回调被持有之后不会自行消失，覆盖注册或注销时要显式摘掉。
+**D27 裁定 4 的落地记录（2026-12-07）**：发布固化为 `python tools/release.py <版本号>`，打包逻辑从 `package-jar.bat` 移入 `release.py`（bat 变成薄包装），出 bundle 仍用 `tools/make-central-bundle.py`。顺带修掉一个发布缺陷：此前打包只拷 `messages*.properties`，`PinyinTable` 运行期要读的 `pinyin.txt` 没进 jar，已发布的 1.11.0 因此拼音匹配静默失效；新的打包拷全部资源文件，并在验收里断言。JDK 8 的探测统一为 JAVA8_HOME → JAVA8 → JAVA_HOME（须为 1.8）→ Program Files 与 Program Files (x86) 下的 `Java\jdk1.8*` → PATH，bat 和 Python 各有一个实现点（`tools/jdk8.bat`、`run-checks.py` 的 `find_java`），`UiVerifyTool.defaultJava()` 用同一条链，不再写死带版本号的绝对路径。
+
+执行中发现并一并处理的三件事：
+
+1. **`api-diff` profile 此前从未执行过对比。** `pom.xml` 里的 japicmp 插件只有配置、没有绑定执行阶段，对比的新版本又指向编译阶段还不存在的 jar，基线写死在一个从未发布的版本上。现在对比绑定到 `compile` 阶段：profile 里先把主 jar 打出来供对比读取，基线取 `api.diff.baseline`（当前是 Maven Central 上实际存在的最后一个版本 1.11.0）；出现二进制或源码不兼容的变更时构建失败，兼容的新增不算。CI 上先以只出报告的方式运行。首次真实对比就发现了 1.11.0 以来的一处不兼容变更：`AstWatermark.setText(String)` 被移除。恢复它还是作为破坏性变更接受，待用户裁定；裁定之前该 profile 在本地和 CI 上都会报出这一项。
+2. **版本一致性由 `VersionCheck` 把关，基线规则是「合法版本号且不高于工程版本」。** 最初写成「基线不等于工程版本」，但一个版本发布之后、下一次改版本号之前，基线恰好应该等于工程版本，那条规则会让发完版之后的门禁一直红。这个仓库里 1.12 到 1.15 的版本号都改过却从未发布，所以基线只能跟踪真正发布过的版本，由人在发布之后更新。工程版本与基线都要求是 `x.y.z` 形式。规范 §14.1 里「README 只写已发布版本」与「三处版本一致由门禁检查」原本互相矛盾，改为「版本号只在准备发布时才改，所以 README 上的版本就是已发布或即将发布的版本」。
+3. **CI 矩阵相对 D1 的调整。** macOS 不再跑全量：`macos-13` 已退役，改用 Apple Silicon runner + Zulu 8，首次跑绿之前只观察、不阻断；增加 Linux 的编译 + JUnit，增加 Maven 任务验证 `pom.xml`。D1 里「JDK 8 × (windows, macOS) 跑全量」的安排到此被取代。

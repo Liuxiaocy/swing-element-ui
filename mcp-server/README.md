@@ -14,7 +14,7 @@ build-mcp.bat
 ```
 
 JDK8 回退链（与 `UiVerifyTool.defaultJava` / run-checks 门禁一致）：
-`JAVA8_HOME` → `JAVA8` → `C:\Program Files\Java\jdk1.8.0_311` → PATH。
+`JAVA8_HOME` → `JAVA8` → `JAVA_HOME`（须为 JDK 8）→ `%ProgramFiles%\Java\jdk1.8*`（也扫 `%ProgramFiles(x86)%`）→ PATH（由 `tools/jdk8.bat` 统一实现）。
 产物：`mcp-server\classes`。
 
 **前置条件**：仓库根的 `build.bat` 需先跑过一次（或任何填充 `out\` 的门禁，如

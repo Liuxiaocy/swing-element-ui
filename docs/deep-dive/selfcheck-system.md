@@ -15,8 +15,8 @@
 | 携带 | 测试在仓库，jar 用户没有 | selfCheck 编译进 jar——**消费方一条命令即可验收交付物** |
 | 断言对象 | 外部可见行为 | 内部契约 + 绘制像素 + 对比度 |
 
-「selfCheck 编译进 jar」是整个体系的灵魂决策：package-jar.bat 的验收段
-直接对**交付 jar** 跑三个组件 selfCheck 冒烟——交付物自带质量证明，
+「selfCheck 编译进 jar」是整个体系的灵魂决策：`tools/release.py` 的 `package` 验收段
+直接对**交付 jar** 跑打包冒烟清单（`JAR_SMOKE`）里的入口类自检——交付物自带质量证明，
 而非「仓库里测试绿 = 交付物没问题」的间接推断。
 
 ## 2. 三层结构
@@ -92,7 +92,7 @@ protected void selfCheck() {
 ## 5. 消费方视角
 
 ```bash
-# 验收交付 jar（package-jar.bat 内置）
+# 验收交付 jar（打包时由 tools/release.py 自动跑；下面是手工复跑）
 java -ea -cp dist\swing-element-ui-1.11.0.jar org.swelement.ui.AstTag
 
 # AI 编程闭环：verify 单组件（结构化回喂）

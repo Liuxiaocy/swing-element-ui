@@ -1,5 +1,17 @@
 ## [未发布]
 
+- **chore(release,ci): 发布固化为一条命令 + 修掉发布 jar 缺 pinyin.txt 的缺陷**——新增 `tools/release.py`
+  （check / bump / package / build / verify，打包逻辑从 `package-jar.bat` 移入，bat 变薄包装）；
+  **修复**：打包只拷 `messages*.properties`，`PinyinTable` 运行期读取的 `pinyin.txt` 没进 jar，
+  已发布的 1.11.0 拼音匹配静默失效——现在拷全部资源文件并在验收里断言，pom 的资源声明同步收进
+  `*.txt`；脚本不再写死 `jdk1.8.0_311`，JDK 8 探测统一为 JAVA8_HOME → JAVA8 → JAVA_HOME →
+  Program Files / Program Files (x86) 下的 `jdk1.8*` → PATH；门禁新增 `VersionCheck`（pom / README /
+  CHANGELOG / scm tag 版本一致，API 对比基线是合法版本号且不高于工程版本）与 `tools/gate-renumber.py`
+  （重排门禁编号，块数与计数行数不一致时报错）；`api-diff` profile 此前从未执行过对比，现在绑定到
+  compile 阶段、基线改用 `api.diff.baseline`，出现不兼容变更时构建失败；pom 补 manifest 条目；CI 矩阵修复
+  （Python 探测、`macos-13` 换 `macos-15` 且只观察不阻断、加 Linux 与 Maven 校验任务、钉死主 jar、
+  加超时与权限收敛）。
+
 - **行为变更 · refactor(core,ui,composite): 组件级监听器改为强引用（决策日志 D27）**——新增
   `ListenerList`（强引用，API 与 `WeakListenerList` 相同），65 处注册点迁移；弱引用只保留给
   `ThemeManager`、`AstMessages` 两个进程级注册表。效果：`addXxxListener(x -> …)` 这类匿名回调
