@@ -21,7 +21,7 @@ tw.complete();   // 流结束：停光标 + 触发完成回调
 
 ## 流式回调
 
-`addCompletionListener(Runnable)` 注册完成回调（弱引用持有，`complete()` 状态迁移时触发一次，幂等 `complete` 不重复触发）。
+`addCompletionListener(Runnable)` 注册完成回调（监听器由组件强引用持有，匿名 lambda 可直接传入；`complete()` 状态迁移时触发一次，幂等 `complete` 不重复触发）。
 
 ```java
 import org.swelement.ui.AstTypewriter;
@@ -65,7 +65,7 @@ tw.complete();
 | isStreaming | 当前是否流式态 | — | boolean |
 | setText | 整体替换文本并复位为非流式（null 视为空串；不触发完成回调） | String | — |
 | getText | 获取当前全量文本（线程安全） | — | String |
-| addCompletionListener | 注册完成回调（弱引用，null 忽略） | Runnable | — |
+| addCompletionListener | 注册完成回调（监听器由组件强引用持有，匿名 lambda 可直接传入；null 忽略） | Runnable | — |
 | removeCompletionListener | 摘除完成回调（幂等） | Runnable | — |
 | setTypingCaretEnabled | 打字光标开关（默认开） | boolean | — |
 | isTypingCaretEnabled | 查询打字光标开关 | — | boolean |

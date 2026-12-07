@@ -84,7 +84,7 @@ table.setRows(java.util.Arrays.asList(
 
 int idleRow = table.findRow(0, "IDLE");                    // 1（原始行号，排序后仍稳定）
 table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));
-table.addColumnValueListener(1, (oldVal, newVal) ->        // 数值列一变就触发（A5 弱引用多播——lambda 请保持外部引用）
+table.addColumnValueListener(1, (oldVal, newVal) ->        // 数值列一变就触发
         System.out.println(oldVal + " -> " + newVal));
 table.scrollToRow(0);                                       // 定位回首行（含翻页）
 ```

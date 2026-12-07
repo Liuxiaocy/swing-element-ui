@@ -136,6 +136,7 @@
 <a href="#" onclick="showPage('components_messagebox');return false;" class="nav-link" data-page="components_messagebox">Messagebox</a>
 <a href="#" onclick="showPage('components_modelstatus');return false;" class="nav-link" data-page="components_modelstatus">Modelstatus</a>
 <a href="#" onclick="showPage('components_notification');return false;" class="nav-link" data-page="components_notification">Notification</a>
+<a href="#" onclick="showPage('components_pageheader');return false;" class="nav-link" data-page="components_pageheader">Pageheader</a>
 <a href="#" onclick="showPage('components_pagination');return false;" class="nav-link" data-page="components_pagination">Pagination</a>
 <a href="#" onclick="showPage('components_panel');return false;" class="nav-link" data-page="components_panel">Panel</a>
 <a href="#" onclick="showPage('components_paretochart');return false;" class="nav-link" data-page="components_paretochart">Paretochart</a>
@@ -513,7 +514,7 @@ if (errs.isEmpty()) {
 import java.util.function.Consumer;
 
 AstInput input = new AstInput("用户名");
-Consumer&lt;String&gt; onChange = v -&gt; System.out.println("输入: " + v);   // 持有引用（弱引用防泄漏）
+Consumer&lt;String&gt; onChange = v -&gt; System.out.println("输入: " + v);   // 监听器由组件强引用持有，匿名 lambda 可直接传入
 input.addChangeListener(onChange);       // 任何文本变化（键入或程序 setText）
 input.setValidator(s -&gt; s.isEmpty() ? "不能为空" : null);            // 失焦校验；红时改字即时复验消红
 if (!input.validateNow()) {              // 程序即时校验（false 时 getValidationError() 带消息）
@@ -599,7 +600,7 @@ table.setRows(java.util.Arrays.asList(
 
 int idleRow = table.findRow(0, "IDLE");                    // 1（原始行号，排序后仍稳定）
 table.setRowBackground(idleRow, new Color(0xFD, 0xE7, 0xD9));
-table.addColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发（A5 弱引用多播——lambda 请保持外部引用）
+table.addColumnValueListener(1, (oldVal, newVal) -&gt;        // 数值列一变就触发
         System.out.println(oldVal + " -&gt; " + newVal));
 table.scrollToRow(0);                                       // 定位回首行（含翻页）</code></pre>
 <p>---</p>
@@ -826,7 +827,7 @@ st.setState(AstModelStatus.State.DONE);</code></pre>
 import java.util.function.Consumer;
 
 AstSwitch sw = new AstSwitch();
-Consumer&lt;Boolean&gt; on = v -&gt; System.out.println("开关=" + v);   // 持有引用（弱引用）
+Consumer&lt;Boolean&gt; on = v -&gt; System.out.println("开关=" + v);   // 监听器由组件强引用持有，可直接传入
 sw.addChangeListener(on);
 sw.setSelected(true);</code></pre>
 <p>---</p>
@@ -1681,34 +1682,14 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 </table>
 <p>完整版见 <a href="../decision-log.md">decision-log.md</a></p></div>
 <div class="page" id="page_community_contributing"><h1>贡献指南</h1>
-<h2>环境要求</h2>
+<p>完整的贡献流程、验证步骤和提交规范只在根目录维护一份：<a href="../../CONTRIBUTING.md">CONTRIBUTING.md</a>。组件设计与开发规则见<a href="../superpowers/specs/component-design-guidelines.md">开发规范</a>。</p>
+<h2>速记</h2>
 <ul>
-<li>JDK 8（目标）+ JDK 11/17/21（兼容验证）</li>
-<li>零第三方依赖（纯 JDK 标准库）</li>
-<li>Windows / macOS / Linux</li>
-</ul>
-<h2>开发流程</h2>
-<p>1. <code>git clone</code> + <code>setup-idea.bat</code></p>
-<p>2. 新建分支 <code>feat/xxx</code> 或 <code>fix/xxx</code></p>
-<p>3. 写代码 + selfCheck + 反向验证</p>
-<p>4. 全链 <code>run-checks.bat</code> 全绿</p>
-<p>5. PR（含验证证据）</p>
-<h2>硬性约定</h2>
-<ul>
-<li>所有颜色/间距/字号/动画时长走 <code>theme()</code> token</li>
-<li>所有文案走 <code>AstMessages.get()</code> i18n 键</li>
-<li>禁新增 <code>Thread.sleep</code>（用 <code>AwaitUtil.edtAwait()</code>）</li>
-<li>禁私建 <code>javax.swing.Timer</code>（动画用 <code>Animator</code>）</li>
-<li>禁自绘阴影（用 <code>AnimatedPopup</code> / <code>AstCard</code>）</li>
-<li>每个新组件交付四件套（selfCheck / 文档 / README / Demo）</li>
-</ul>
-<h2>提交规范</h2>
-<pre><code>&lt;type&gt;(&lt;scope&gt;): 中文描述
-
-feat(ui): 新增 Ctrl+K 命令面板
-fix(table): 行闪示浓度加强
-docs(readme): 展示页重写</code></pre>
-<p>详见 <a href="../../CONTRIBUTING.md">CONTRIBUTING.md</a></p></div>
+<li>JDK 8 是基准，11/17/21 做兼容验证；零第三方依赖</li>
+<li>改动后先跑快检 <code>python tools/quick-checks.py</code>，提交前跑全量门禁 <code>run-checks.bat</code></li>
+<li>颜色、间距、字号、动画时长走 <code>theme()</code> 令牌；文案走 <code>AstMessages</code></li>
+<li>提交格式 <code>&lt;type&gt;(&lt;scope&gt;): 中文描述</code></li>
+</ul></div>
 <div class="page" id="page_community_design-notes"><h1>设计取舍</h1>
 <h2>为什么自绘而不用 L&amp;F？</h2>
 <p>Swing L&amp;F（如 FlatLaf）改变原生组件外观，但：</p>
@@ -1782,7 +1763,7 @@ scrollPane.setColumnHeaderView(affix);   // Swing 列头机制 = 原生吸顶</c
 <pre><code>import org.swelement.ui.AstAlarmPanel;
 
 AstAlarmPanel panel = new AstAlarmPanel();                  // 空态显示"无报警"
-AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {   // 强引用持有（弱引用多播）
+AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {   // 监听器由组件强引用持有
     public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }         // 设备异常上报
     public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) { } // 操作员处置
     public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) { }      // 报警解除
@@ -1796,8 +1777,7 @@ panel.removeAlarm(temp);        // 报警解除移除
 int unacknowledged = panel.getUnacknowledgedCount();
 int total = panel.getAlarmCount();</code></pre>
 <p>MES 报警墙语义：设备异常 → <code>addAlarm</code>，操作员处置 → <code>acknowledge</code>，</p>
-<p>恢复 → <code>removeAlarm</code>。回调为可选：<code>addAlarmListener</code> / <code>removeAlarmListener</code>（A5 弱引用多播——</p>
-<p>监听器请保持外部引用，匿名实现直接传入且无外部引用会被 GC 后静默失效）；旧单槽</p>
+<p>恢复 → <code>removeAlarm</code>。回调为可选：<code>addAlarmListener</code> / <code>removeAlarmListener</code>（监听器由组件强引用持有，匿名实现可直接传入）；旧单槽</p>
 <p><code>setAlarmListener</code> 已弃用（行为不变，<code>setAlarmListener(null)</code> 仍为清除）。</p>
 <h2>排序规则</h2>
 <p>add/acknowledge/remove 后自动重排：<strong>未确认在前、已确认靠后</strong>；组内<strong>同级按时间倒序</strong>（新在前）；跨级取等级严格序 CRITICAL &gt; WARNING &gt; INFO（最严重优先）。</p>
@@ -1842,7 +1822,7 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 <tr><td><code>acknowledgeAll()</code></td><td>全部确认；每条未确认→已确认转移各触发一次 onAcknowledge</td></tr>
 <tr><td><code>removeAlarm(long)</code></td><td>移除条目（报警解除）；不存在 id → 无操作</td></tr>
 <tr><td><code>getUnacknowledgedCount()</code> / <code>getAlarmCount()</code></td><td>未确认数（徽标同源）/ 全部条目数</td></tr>
-<tr><td><code>addAlarmListener(AlarmListener)</code> / <code>removeAlarmListener(AlarmListener)</code></td><td>注册 / 注销生命周期监听（A5 弱引用多播，注册序触发；onAdd/onAcknowledge/onRemove 三回调与旧口同口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名实现请保持外部引用）</td></tr>
+<tr><td><code>addAlarmListener(AlarmListener)</code> / <code>removeAlarmListener(AlarmListener)</code></td><td>注册 / 注销生命周期监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；onAdd/onAcknowledge/onRemove 三回调与旧口同口径；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
 <tr><td><code>setAlarmListener(AlarmListener)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖；null 清除语义原样保留）——改用 addAlarmListener / removeAlarmListener</td></tr>
 <tr><td><code>isBreathing()</code></td><td>呼吸循环是否运行中（动画禁用时恒 false）</td></tr>
 </table>
@@ -1860,9 +1840,7 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 <p><code>addRowClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowClickListener(...)</code>：mouseReleased</p>
 <p>左键、无拖拽（&lt;4px）、命中条目行且<strong>不在行右缘「确认」按钮区</strong>时回调行序（与排序视图</p>
 <p>同空间——行序 = 点击 y ÷ 行高，事件坐标即视图坐标，滚动偏移由视口换算天然包含）。</p>
-<p>确认按钮区保留既有 mousePressed 确认语义，不派发行点击。A5 持有纪律：弱引用多播——</p>
-<p>匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源</p>
-<p>保持引用。</p>
+<p>确认按钮区保留既有 mousePressed 确认语义，不派发行点击。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstAlarmPanel;
 
 AstAlarmPanel panel = new AstAlarmPanel();
@@ -1872,7 +1850,7 @@ final java.util.function.Consumer&lt;Integer&gt; onRow = new java.util.function.
         System.out.println("点击报警行 " + row);   // 行右缘「确认」区点击不派发
     }
 };
-panel.addRowClickListener(onRow);   // onRow 须保持外部引用（A5 弱引用纪律）</code></pre>
+panel.addRowClickListener(onRow);</code></pre>
 <h2>报警读回（W15-T1）</h2>
 <p>纯读回三件：<code>getAlarms()</code> 返回<strong>排序视图行序</strong>的只读快照（未确认在前/等级降序/同级时间</p>
 <p>倒序——与界面行序一致即「读回所见」；防御性副本，清外部不伤内部）；<code>getAlarm(long)</code></p>
@@ -1945,18 +1923,18 @@ closableAlert.close(() -&gt; {
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>close</td><td>关闭提示</td><td>Runnable onClosed</td><td>void</td></tr>
-<tr><td>addCloseListener</td><td>注册 × 关闭通知（W14-T5 多播，A5 弱引用；<strong>行为变化</strong>：× 为独立通知通路——程序 close 不通知；null 抛 IAE）</td><td>Runnable l</td><td>void</td></tr>
+<tr><td>addCloseListener</td><td>注册 × 关闭通知（W14-T5 多播，监听器由组件强引用持有；<strong>行为变化</strong>：× 为独立通知通路——程序 close 不通知；null 抛 IAE）</td><td>Runnable l</td><td>void</td></tr>
 <tr><td>removeCloseListener</td><td>注销关闭通知（未注册过 no-op）</td><td>Runnable l</td><td>void</td></tr>
 </table>
 <h2>关闭通知（W14-T5）</h2>
-<p><code>addCloseListener(Runnable)</code> / <code>removeCloseListener(Runnable)</code>（A5 弱引用多播；add(null) 抛 IAE；单监听异常隔离留痕 <code>[AstAlert] close listener threw: ...</code> 不阻断）：<strong>× 点击独立通知通路</strong>——<strong>行为变化（随 W14 CHANGELOG 声明）</strong>：原实现 × 硬编码 <code>close(() -&gt; {})</code> 会把程序回调覆盖清空（程序 <code>close(myCb)</code> 退场动画进行中点 × → myCb 永不执行），现改为广播 closeListener + 不触碰 <code>onClosed</code>；已在关闭流程时 × 由「重启退场动画 + 覆盖回调」改为 no-op（closing 守卫）。程序 <code>close(Runnable)</code> <strong>不发</strong> × 通知——两通路互不串扰。匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。</p>
+<p><code>addCloseListener(Runnable)</code> / <code>removeCloseListener(Runnable)</code>（多播，监听器由组件强引用持有；add(null) 抛 IAE；单监听异常隔离留痕 <code>[AstAlert] close listener threw: ...</code> 不阻断）：<strong>× 点击独立通知通路</strong>——<strong>行为变化（随 W14 CHANGELOG 声明）</strong>：原实现 × 硬编码 <code>close(() -&gt; {})</code> 会把程序回调覆盖清空（程序 <code>close(myCb)</code> 退场动画进行中点 × → myCb 永不执行），现改为广播 closeListener + 不触碰 <code>onClosed</code>；已在关闭流程时 × 由「重启退场动画 + 覆盖回调」改为 no-op（closing 守卫）。程序 <code>close(Runnable)</code> <strong>不发</strong> × 通知——两通路互不串扰。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstAlert;
 
 AstAlert alert = new AstAlert(AstAlert.Type.WARNING, "后台同步中", "同步进行中", true);   // closable=true
 final Runnable onClose = new Runnable() {
     public void run() { System.out.println("用户点了 ×"); }   // × 通知通路（程序 close 不触发）
 };
-alert.addCloseListener(onClose);   // onClose 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+alert.addCloseListener(onClose);</code></pre></div>
 <div class="page" id="page_components_anchor"><h1>Anchor 锚点导航</h1>
 <p>长滚动页的纵向锚点条（批四十八，AntD Anchor 对齐）：锚点列表（点击滚目标入视）+</p>
 <p>滚动联动高亮（视口顶越过哪枚目标，哪枚锚点亮起 primary + 加粗）。参数文档页 /</p>
@@ -2305,7 +2283,7 @@ java.util.List&lt;org.swelement.ui.AstTransfer.Item&gt; eqs = new java.util.Arra
 eqs.add(new org.swelement.ui.AstTransfer.Item("EQ-001", "SMT 贴片机-01"));
 eqs.add(new org.swelement.ui.AstTransfer.Item("EQ-010", "AOI 检测机-01"));
 ac.setSuggestions(eqs, it -&gt; it.label);   // 弹层显示提炼文案
-// 强引用持有（A5 弱引用多播）
+// 监听器由组件强引用持有
 final java.util.function.Consumer&lt;Object&gt; onObj = v -&gt; {
     org.swelement.ui.AstTransfer.Item it = (org.swelement.ui.AstTransfer.Item) v;
     System.out.println("选中对象: " + it.key + " / " + it.label);   // 回对象本体
@@ -2349,7 +2327,7 @@ ac.setSuggestionProvider(null);   // 取消远程模式</code></pre>
 <tr><td><code>setSuggestions(List&lt;T&gt;, Function&lt;T, String&gt;)</code></td><td>对象候选（W12-T2）：弹层显示提炼文案、完成回调回对象本体（经 addObjectCompletionListener）；String 候选走恒等提炼零变化</td></tr>
 <tr><td><code>addCompletionListener(Consumer&lt;String&gt;)</code></td><td>确认选择回调（null 抛 IAE）——字符串通道，与对象通道双轨同存</td></tr>
 <tr><td><code>removeCompletionListener(Consumer&lt;String&gt;)</code></td><td>移除回调</td></tr>
-<tr><td><code>addObjectCompletionListener(Consumer&lt;Object&gt;)</code></td><td>对象完成回调（W12-T2）：确认候选回对象本体（纯字符串候选即原字符串）；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用</td></tr>
+<tr><td><code>addObjectCompletionListener(Consumer&lt;Object&gt;)</code></td><td>对象完成回调（W12-T2）：确认候选回对象本体（纯字符串候选即原字符串）；null 抛 IAE；监听器由组件强引用持有，匿名 lambda 可直接传入</td></tr>
 <tr><td><code>removeObjectCompletionListener(Consumer&lt;Object&gt;)</code></td><td>注销对象完成回调（null/未注册无操作）</td></tr>
 <tr><td><code>setSuggestionProvider(Function&lt;String, List&lt;String&gt;&gt;)</code></td><td>远程候选供给器（W12-T2）：防抖 + 后台线程取候选，EDT 按 contains 过滤回填；null 取消远程模式</td></tr>
 <tr><td><code>getInput()</code></td><td>取被包装的输入框</td></tr>
@@ -2633,9 +2611,8 @@ chart.setSecondaryAxisName("不良率%"); // 副轴名称（null = 不显示）<
 </ul>
 <p>  <code>getMouseEvent()</code> 原始鼠标事件（修饰键/坐标可查）——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
 <pre><code>import org.swelement.chart.ChartData;
 import org.swelement.chart.Series;
 import org.swelement.ui.AstBarChart;
@@ -2649,7 +2626,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中柱：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+chart.addChartClickListener(onClick);</code></pre>
 <h2>值域钉死（W16 轴范围族）</h2>
 <p><code>setYRange(double min, double max)</code>——值轴域<strong>精确</strong>钉死为 <code>[min, max]</code>：「YRange」=</p>
 <p>值域语义（horizontal 模式值轴是 X，本方法同样锚该值轴）。取代派生全程（含 0 基线、堆叠</p>
@@ -2915,9 +2892,8 @@ AstBoxPlotChart chart = new AstBoxPlotChart(data);</code></pre>
 </ul>
 <p>  <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
 <pre><code>import org.swelement.chart.BoxPlotData;
 import org.swelement.ui.AstBoxPlotChart;
 import org.swelement.ui.AstChart;
@@ -2930,7 +2906,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中箱组 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+chart.addChartClickListener(onClick);</code></pre>
 <h2>样本组压缩（W16）</h2>
 <p><code>static BoxPlotData fromSamples(String category, double[] samples)</code>——样本组工厂：对样本</p>
 <p>（防御拷贝后）升序排序，按 <strong>Tukey 四分位（hinges）</strong>压缩为单类目五数箱线装入新建数据集</p>
@@ -2954,7 +2930,7 @@ it.getOutliers(); // -&gt; [102.0]（&gt; Q3 + 1.5·IQR = 97.5 自动检出）</
 <div class="page" id="page_components_breadcrumb"><h1>Breadcrumb 面包屑</h1>
 <p>显示当前页面的路径，并支持回到任意上级页面。</p>
 <h2>基本用法</h2>
-<p>最后一段为「当前页」，不可点击；其余段点击触发 <code>addItemClickListener</code> 注册的监听（A5 弱引用多播——监听器请保持外部引用；旧单槽 <code>setItemClickListener</code> 已弃用）。分隔符默认 <code>/</code>。</p>
+<p>最后一段为「当前页」，不可点击；其余段点击触发 <code>addItemClickListener</code> 注册的监听（监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽 <code>setItemClickListener</code> 已弃用）。分隔符默认 <code>/</code>。</p>
 <pre><code>import org.swelement.ui.AstBreadcrumb;
 import java.util.Arrays;
 import java.util.function.Consumer;
@@ -2966,7 +2942,7 @@ AstBreadcrumb bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "�
 bc.setSeparator("/");
 
 // 监听某一段点击（末段不触发）
-Consumer&lt;Integer&gt; onCrumb = idx -&gt; System.out.println("跳转到第 " + idx + " 段");   // 强引用持有（弱引用多播）
+Consumer&lt;Integer&gt; onCrumb = idx -&gt; System.out.println("跳转到第 " + idx + " 段");   // 监听器由组件强引用持有
 bc.addItemClickListener(onCrumb);</code></pre>
 <h2>自定义分隔符</h2>
 <pre><code>import org.swelement.ui.AstBreadcrumb;
@@ -2992,7 +2968,7 @@ bc.setItems(Arrays.asList("首页", "订单", "详情"));   // 返回副本，�
 <tr><td>setItems</td><td>替换路径段列表（元素不可为 null）</td><td>List\&lt;String\&gt; items</td><td>void</td></tr>
 <tr><td>getItems</td><td>获取路径段列表（返回副本）</td><td>—</td><td>List\&lt;String\&gt;</td></tr>
 <tr><td>setSeparator</td><td>设置分隔符（null 抛 IllegalArgumentException）</td><td>String s</td><td>void</td></tr>
-<tr><td>addItemClickListener / removeItemClickListener</td><td>注册 / 注销段点击监听（A5 弱引用多播，注册序触发；末段不触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
+<tr><td>addItemClickListener / removeItemClickListener</td><td>注册 / 注销段点击监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；末段不触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作）</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
 <tr><td>setItemClickListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addItemClickListener / removeItemClickListener</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
 </table></div>
 <div class="page" id="page_components_bulletchart"><h1>BulletChart 子弹图</h1>
@@ -3086,15 +3062,19 @@ AstButton plainInfo = new AstButton("朴素 信息", AstButton.INFO, true);</cod
 <p>选定，hover / 按下期间不变：</p>
 <ul>
 <li>默认按钮：主色派生墨（灰边变蓝边，与输入框家族的聚焦描边一致）</li>
-<li>其余类型：取「常态 / hover / 按下三态下，聚焦前后边框颜色差都最明显」且对页面底可辨的颜色——</li>
+<li>其余类型（2026-11-28 用户裁定「用按钮颜色相关」）：聚焦环 = <strong>类型色压暗 0.7</strong>——与按钮</li>
 </ul>
-<p>  实心按钮的描边本就与底同色、朴素彩色按钮的描边 hover 时转深色变体，聚焦环须在每种状态下都</p>
-<p>  与当时的边框明显不同。浅色主题：主要按钮为深色外框、成功 / 警告 / 危险 / 信息按钮为品牌蓝；</p>
-<p>  暗色主题：实心按钮为白色外框、朴素主要按钮为中性灰、其余朴素按钮为品牌蓝</p>
+<p>  同色系，对亮色填充（类型色原色，见下）与朴素态类型色描边均明显可辨（RGB 距离 ≥60），</p>
+<p>  对页面底双主题 ≥3:1；hover / 按下期间恒定</p>
 <ul>
 <li>文字按钮与链接按钮平时无边框，聚焦时另画 1px 焦点描边（唯一焦点载体）</li>
 <li>禁用态不画聚焦描边</li>
 </ul>
+<h2>颜色（2026-11-28 用户裁定「统一提亮」）</h2>
+<p>实心类型按钮底色 = <strong>类型色原色</strong>（primary #409EFF / success #67C23A / warning #E6A23C /</p>
+<p>danger #F56C6C / info #909399）配白字——与 Element UI 观感一致；白字走「实心填充白字豁免」</p>
+<p>（视觉惯例例外，见 component-design-guidelines §1.5），不再压暗派生。hover 提亮 0.2 /</p>
+<p>按下压暗 0.78（Element 同款层次）。朴素（plain）态配色不变，仍全 AA。</p>
 <h2>禁用状态</h2>
 <p>禁用状态的按钮。</p>
 <p>!<a href="../screenshots/button-disabled.png">禁用状态</a></p>
@@ -3121,11 +3101,11 @@ disabledDefault.setEnabled(false);</code></pre>
 <div class="page" id="page_components_calendar"><h1>Calendar 日历</h1>
 <p>月份网格日历组件：6 行 × 7 列日期格，支持前后翻月 / 翻年、点击选中日期、高亮「今日」与翻月淡入动画。</p>
 <h2>基本用法</h2>
-<p>创建后默认显示当前月份，点击日期格触发监听器（<code>addDateListener</code>：A5 弱引用多播——监听器请保持外部引用；旧单槽 <code>setDateListener</code> 已弃用）。</p>
+<p>创建后默认显示当前月份，点击日期格触发监听器（<code>addDateListener</code>：监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽 <code>setDateListener</code> 已弃用）。</p>
 <pre><code>import org.swelement.ui.AstCalendar;
 
 AstCalendar calendar = new AstCalendar();
-java.util.function.Consumer&lt;int[]&gt; onDate = date -&gt; { /* date = [年, 月(0-11), 日] */ };   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;int[]&gt; onDate = date -&gt; { /* date = [年, 月(0-11), 日] */ };   // 监听器由组件强引用持有
 calendar.addDateListener(onDate);</code></pre>
 <h2>选中日期</h2>
 <p>点击本月日期格即选中并回调 <code>[year, month0, day]</code>（月份为 0-11，0 表示一月）；点击上月 / 下月补位日期会自动跳到对应月份并选中该日。今日日期以主题色描边圆框高亮，选中日期为实心底白字，非本月日期灰色显示。</p>
@@ -3150,13 +3130,13 @@ frame.getContentPane().add(calendar);
 frame.pack();
 frame.setVisible(true);</code></pre>
 <h2>显示月口与月份监听（W13-T5）</h2>
-<p><code>getDisplayedYearMonth()</code> / <code>setDisplayedMonth(YearMonth)</code> 以 <code>java.time.YearMonth</code> 直读/直达显示月（裸 int 字段换算）；<code>addMonthChangeListener(BiConsumer&lt;YearMonth, YearMonth&gt;)</code> 在显示月变化时回调 <code>(old, new)</code>——四向导航按钮（‹ › ‹‹ ››）与 <code>setDisplayedMonth</code> 单点派发，跨年导航 YearMonth 变化同样回调（A5 弱引用多播——匿名 lambda 请保持外部引用；<code>removeMonthChangeListener</code> 注销）。</p>
+<p><code>getDisplayedYearMonth()</code> / <code>setDisplayedMonth(YearMonth)</code> 以 <code>java.time.YearMonth</code> 直读/直达显示月（裸 int 字段换算）；<code>addMonthChangeListener(BiConsumer&lt;YearMonth, YearMonth&gt;)</code> 在显示月变化时回调 <code>(old, new)</code>——四向导航按钮（‹ › ‹‹ ››）与 <code>setDisplayedMonth</code> 单点派发，跨年导航 YearMonth 变化同样回调（监听器由组件强引用持有，匿名 lambda 可直接传入；<code>removeMonthChangeListener</code> 注销）。</p>
 <pre><code>import org.swelement.ui.AstCalendar;
 import java.time.YearMonth;
 
 AstCalendar cal = new AstCalendar();
 java.util.function.BiConsumer&lt;YearMonth, YearMonth&gt; onMonth =
-        (oldYm, newYm) -&gt; System.out.println(oldYm + " → " + newYm);   // 强引用持有（弱引用多播）
+        (oldYm, newYm) -&gt; System.out.println(oldYm + " → " + newYm);   // 监听器由组件强引用持有
 cal.addMonthChangeListener(onMonth);
 cal.setDisplayedMonth(YearMonth.now().plusMonths(1));   // 直达显示月（显示月变化 → 回调 (old, new)）
 YearMonth shown = cal.getDisplayedYearMonth();          // 直读显示月</code></pre>
@@ -3183,13 +3163,13 @@ cal.setDayRenderer(null);    // 回退默认三态绘制（像素零变化）</c
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>AstCalendar</td><td>创建日历，初始化为系统当前月份</td><td>—</td><td>构造器</td></tr>
-<tr><td>addDateListener / removeDateListener</td><td>注册 / 注销日期选择监听（A5 弱引用多播，注册序触发；回调 <code>[year, month0, day]</code>，每监听器独立取值；仅点日格路径回调，setSelected 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer&amp;lt;int[]&amp;gt; l</td><td>void</td></tr>
+<tr><td>addDateListener / removeDateListener</td><td>注册 / 注销日期选择监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；回调 <code>[year, month0, day]</code>，每监听器独立取值；仅点日格路径回调，setSelected 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;int[]&amp;gt; l</td><td>void</td></tr>
 <tr><td>setDateListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addDateListener / removeDateListener</td><td>Consumer&amp;lt;int[]&amp;gt; l</td><td>void</td></tr>
 <tr><td>setSelected</td><td>设置选中日期（月份越界 0-11 或日期越界 1-31 抛 IAE；跨月触发淡入）</td><td>int y, int m0, int d</td><td>void</td></tr>
 <tr><td>getSelected</td><td>获取当前选中日期</td><td>—</td><td>int[]（未选中为 null）</td></tr>
 <tr><td>prevMonth / nextMonth</td><td>切换到上一个 / 下一个月（清除选中，触发淡入）</td><td>—</td><td>void</td></tr>
 <tr><td>prevYear / nextYear</td><td>切换到上一年 / 下一年（清除选中，触发淡入）</td><td>—</td><td>void</td></tr>
-<tr><td>addMonthChangeListener / removeMonthChangeListener</td><td>显示月变化监听（W13-T5，A5 弱引用多播）：四向导航与 setDisplayedMonth 单点派发，回调 (old, new) YearMonth；add(null) 抛 IAE</td><td>BiConsumer&amp;lt;YearMonth, YearMonth&amp;gt; l</td><td>void</td></tr>
+<tr><td>addMonthChangeListener / removeMonthChangeListener</td><td>显示月变化监听（W13-T5，监听器由组件强引用持有）：四向导航与 setDisplayedMonth 单点派发，回调 (old, new) YearMonth；add(null) 抛 IAE</td><td>BiConsumer&amp;lt;YearMonth, YearMonth&amp;gt; l</td><td>void</td></tr>
 <tr><td>getDisplayedYearMonth</td><td>直读显示月（W13-T5：裸 int 字段换算 YearMonth）</td><td>—</td><td>YearMonth</td></tr>
 <tr><td>setDisplayedMonth</td><td>直达显示月（W13-T5；经单点派发触发月份监听与淡入）</td><td>YearMonth ym</td><td>void</td></tr>
 <tr><td>setFirstDayOfWeek</td><td>周起始日（W13-T5：Calendar.SUNDAY=1..SATURDAY=7，默认 SUNDAY；表头重排+首日偏移重算；超出 1..7 抛 IAE）</td><td>int weekStart</td><td>void</td></tr>
@@ -3240,8 +3220,7 @@ AstCalendarHeatmap calendar = new AstCalendarHeatmap(data, LinearColorScale.blue
 <p>mouseReleased 左键、无拖拽（&lt;4px）单击&lt;b&gt;已绘制&lt;/b&gt;日历格时回调 <code>accept(日期, 值)</code>。</p>
 <p>值口径（模型 Double → 回调 Integer）：无数据/零值日回调 0（灰底格为一等公民，点击查值</p>
 <p>语义 = 该日计数缺省 0）；有值日四舍五入取整。未来日期格（相对数据最大日期，绘制侧</p>
-<p>不画）与格间隙/标签带不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被</p>
-<p>GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>不画）与格间隙/标签带不派发。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import java.time.LocalDate;
 import org.swelement.chart.CalendarHeatmapData;
 import org.swelement.chart.LinearColorScale;
@@ -3257,7 +3236,7 @@ final java.util.function.BiConsumer&lt;LocalDate, Integer&gt; onCell =
         System.out.println("命中 " + date + " · 值 " + value);   // 7.4 → 7（四舍五入）
     }
 };
-calendar.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）</code></pre>
+calendar.addCellClickListener(onCell);</code></pre>
 <h2>悬浮提示与位点查询（W13 终审 I-1）</h2>
 <p>hover 日历格时在命中点右下偏移 12px 浮出提示浮层（ScreenLayer 屏幕级浮层——平移姊妹件</p>
 <p>AstHeatmap 同款机制，不被窗口边界裁剪）：默认文案为「ISO 日期（标题列）+ 取整值（值列）」</p>
@@ -3347,9 +3326,8 @@ chart.setZoomEnabled(true); // dataZoom 缩放滑块</code></pre>
 </ul>
 <p>  <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
 <pre><code>import org.swelement.chart.Candle;
 import org.swelement.chart.CandleData;
 import org.swelement.ui.AstCandlestickChart;
@@ -3364,7 +3342,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中 K 线：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+chart.addChartClickListener(onClick);</code></pre>
 <h2>K 线滚动窗口（W16）</h2>
 <p><code>CandleData.append(Candle)</code>——追加一根 K 线并<strong>同步追加</strong>一个自动类目名（<code>"K" + 追加前类目数 + 1</code>，1 起序）：candles 与 categories <strong>同步各 +1</strong>（每根 K 线恰对应本次新增类目，</p>
 <p>两列表长度耦合契约），成功后通知一次（组件重绘）。<code>removeOldest()</code>——移除最旧一根 K 线</p>
@@ -3624,8 +3602,7 @@ int cur = carousel.getCurrent();         // → -1（next/prev 无操作；addSl
 <h2>点击事件（W6 批次 B）</h2>
 <p><code>addSlideClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeSlideClickListener(...)</code>：mouseReleased</p>
 <p>左键、无拖拽（&lt;4px）且落点在幻灯片主体时回调当前张序；<strong>箭头手势边带与指示点带除外</strong></p>
-<p>（既有翻页手势语义优先照旧，不派发点击）。A5 持有纪律：弱引用多播——匿名 lambda 无</p>
-<p>外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>（既有翻页手势语义优先照旧，不派发点击）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstCarousel;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -3641,14 +3618,13 @@ final java.util.function.Consumer&lt;Integer&gt; onSlide = new java.util.functio
         System.out.println("点击幻灯片 " + slide);   // 箭头/指示点区点击不派发
     }
 };
-carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）</code></pre>
+carousel.addSlideClickListener(onSlide);</code></pre>
 <h2>切换事件（W11）</h2>
 <p><code>addChangeListener(BiConsumer&lt;Integer,Integer&gt;)</code> / <code>removeChangeListener(...)</code>：<strong>goTo 成功切换（旧张 ≠ 新张）后回调 <code>(旧张, 新张)</code></strong>。五路交互全经 goTo 单通道——←/→ 方向键、聚焦</p>
 <p>滚轮、自动播放走 <code>next()</code>/<code>prev()</code>（内部调 goTo），指示点点击与程序直达调 goTo——一处</p>
 <p>派发全覆盖。<strong>不派发</strong>：<code>goTo(当前张)</code>（无切换）；结构变更（<code>setSlides</code> 整体替换复位、</p>
 <p><code>removeSlide</code> 张序左移/钳制、空态）属程序性复位，索引对无「切换」语义（调用方按需在结构口</p>
-<p>自行处理）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面</p>
-<p>字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>自行处理）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstCarousel;
 import java.util.ArrayList;
 import java.util.List;
@@ -3659,7 +3635,7 @@ slides.add((g, w, h) -&gt; { });
 slides.add((g, w, h) -&gt; { });
 slides.add((g, w, h) -&gt; { });
 AstCarousel c = new AstCarousel(slides);
-// 强持有（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 静默失效）
+// 监听器由组件强引用持有
 final BiConsumer&lt;Integer, Integer&gt; onChange = (o, n) -&gt;
         System.out.println("切换：" + o + " → " + n);
 c.addChangeListener(onChange);
@@ -3685,13 +3661,13 @@ gd.addChild(new AstCascader.Option("深圳"));
 AstCascader cascader = new AstCascader(java.util.Arrays.asList(gd), 3);  // levels &gt;= 1
 cascader.setPlaceholder("请选择城市");
 java.util.function.Consumer&lt;java.util.List&lt;String&gt;&gt; onPath =
-        path -&gt; { /* 处理选中路径 */ };   // 强引用持有（弱引用多播）
-cascader.addSelectionListener(onPath);   // A5 弱引用多播；旧单槽 setSelectionListener 已弃用</code></pre>
+        path -&gt; { /* 处理选中路径 */ };   // 监听器由组件强引用持有
+cascader.addSelectionListener(onPath);   // 旧单槽 setSelectionListener 已弃用</code></pre>
 <h2>单选与路径读取</h2>
 <p>逐级点击到叶子（或到达最大层级）完成选择：触发框显示用 <code>" / "</code> 连接的路径，弹层自动关闭；中间层节点可逐级导航，<code>levels</code> 之后的层级按叶子处理不再展开。</p>
 <pre><code>AstCascader cascader = new AstCascader(
         java.util.Arrays.asList(new AstCascader.Option("全部")), 1);
-java.util.function.Consumer&lt;java.util.List&lt;String&gt;&gt; onSel = path -&gt; { /* ... */ };   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;java.util.List&lt;String&gt;&gt; onSel = path -&gt; { /* ... */ };   // 监听器由组件强引用持有
 cascader.addSelectionListener(onSel);
 
 java.util.List&lt;String&gt; path = cascader.getSelectedPath();  // 选中后如 ["广东", "广州", "天河区"]
@@ -3725,7 +3701,7 @@ cascader.hideCascader();                    // 收起</code></pre>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>AstCascader</td><td>构造级联选择器（null / 含 null 项 / levels &amp;lt; 1 抛 IAE；<strong>空列表允许</strong>——W12-T3 契约变化：进入「异步模式」空面板，setOptions 灌入后可用）</td><td>List&amp;lt;Option&amp;gt; options, int levels</td><td>构造器</td></tr>
-<tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选择监听（A5 弱引用多播，注册序触发；单选叶完成 / 多选勾选 ON 时触发，参数为完整路径；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt; l</td><td>void</td></tr>
+<tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选择监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；单选叶完成 / 多选勾选 ON 时触发，参数为完整路径；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt; l</td><td>void</td></tr>
 <tr><td>setSelectionListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener</td><td>Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt; l</td><td>void</td></tr>
 <tr><td>getSelectedPath</td><td>当前选中路径标签（多选返回首条勾选路径；未选为空表）</td><td>—</td><td>List&amp;lt;String&amp;gt;</td></tr>
 <tr><td>getSelectedPaths</td><td>全部选中路径（多选每条勾选叶一条完整路径，树先序；W12-T3 checkStrictly 下父级勾选同样入路径——父子各自独立）</td><td>—</td><td>List&amp;lt;List&amp;lt;String&amp;gt;&amp;gt;</td></tr>
@@ -3953,7 +3929,7 @@ AstScrollBarUI.install(scrollPane);   // 可选：主题化滚动条</code></pre
 <li><code>setThinking(boolean)</code> 独立思考指示行（<strong>不占 getMessageCount()</strong>——状态非消息口径）；</li>
 <li><code>addLinkListener(Consumer&lt;String&gt;)</code> 助手气泡内 Markdown 链接点击经 relay 转发（收链接</li>
 </ul>
-<p>  文本）。A5 持有纪律：匿名 lambda 需保持外部引用。</p>
+<p>  文本）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstChatList;
 import java.util.function.Consumer;
 
@@ -3969,7 +3945,7 @@ chat.setThinking(true);            // 独立思考行
 final Consumer&lt;String&gt; onChatLink = new Consumer&lt;String&gt;() {
     public void accept(String linkText) { /* -&gt; "手册"（链接文本） */ }
 };
-chat.addLinkListener(onChatLink);  // onChatLink 须保持外部引用（A5 弱引用纪律）
+chat.addLinkListener(onChatLink);
 </code></pre></div>
 <div class="page" id="page_components_checkbox"><h1>Checkbox 多选框</h1>
 <p>&gt; 📖 方法级 API 参考：<a href="../api/input-select-tree.md">input-select-tree</a></p>
@@ -4007,7 +3983,7 @@ b3.setButtonStyle(true);
 b1.setSelected(true);
 b3.setSelected(true);   // 多个可同时选中</code></pre>
 <h2>Group 多选族（W13-T5）</h2>
-<p><code>AstCheckbox.Group</code> 管理一组多选框：取值/回填为<strong>分号拼接串</strong>约定（javadoc 写死）——<code>getSelectedItems()</code> 返回已选成员标签按组内添加序以英文分号 <code>';'</code> 拼接（空选返回空串）；<code>setSelectedItems(String)</code> 按分号拆分逐项与成员标签精确匹配（列出的勾选、未列出的取消；null 视同空串=全清；无匹配项静默忽略）。<code>setMin</code> / <code>setMax</code> 达限拦截（≥0，0=不设限；矛盾入参抛 IAE）：取消后选中数将小于 min / 勾选后超过 max 时该次操作被<strong>静默阻断</strong>——无状态变化，整组回调不触发。<code>addChangeListener(Consumer&lt;String&gt;)</code> 组值每次实际变化时回调当前分号串——覆盖成员勾选/取消（交互与程序同源）、<code>setSelectedItems</code> 批量写回（逐成员生效序）、已勾选成员 <code>remove</code> 出组的组值缩减；<strong>达限阻断不触发</strong>（弱引用持有——匿名 lambda 请保持外部引用；null 抛 IAE；单监听器异常逐个隔离留痕）。</p>
+<p><code>AstCheckbox.Group</code> 管理一组多选框：取值/回填为<strong>分号拼接串</strong>约定（javadoc 写死）——<code>getSelectedItems()</code> 返回已选成员标签按组内添加序以英文分号 <code>';'</code> 拼接（空选返回空串）；<code>setSelectedItems(String)</code> 按分号拆分逐项与成员标签精确匹配（列出的勾选、未列出的取消；null 视同空串=全清；无匹配项静默忽略）。<code>setMin</code> / <code>setMax</code> 达限拦截（≥0，0=不设限；矛盾入参抛 IAE）：取消后选中数将小于 min / 勾选后超过 max 时该次操作被<strong>静默阻断</strong>——无状态变化，整组回调不触发。<code>addChangeListener(Consumer&lt;String&gt;)</code> 组值每次实际变化时回调当前分号串——覆盖成员勾选/取消（交互与程序同源）、<code>setSelectedItems</code> 批量写回（逐成员生效序）、已勾选成员 <code>remove</code> 出组的组值缩减；<strong>达限阻断不触发</strong>（监听器由组件强引用持有；null 抛 IAE；单监听器异常逐个隔离留痕）。</p>
 <p><strong>Group 不入 FormValueProvider 面（登记）</strong>：AstForm 取值不收 Group——表单场景按成员逐一 <code>addField</code> 或业务侧自行聚合分号串。同一实例同一时间只属一个 Group（换组请先 <code>remove</code>）；已勾选成员入组即计入组值（成员操作，不触发整组回调）。</p>
 <pre><code>import org.swelement.ui.AstCheckbox;
 
@@ -4018,7 +3994,7 @@ AstCheckbox c = new AstCheckbox("包装");
 grp.add(a); grp.add(b); grp.add(c);
 grp.setMax(2);   // 达限：已选 2 件再勾第 3 件被静默阻断（组值不变、回调不触发）
 java.util.function.Consumer&lt;String&gt; onGrp = items -&gt;
-        System.out.println("组值 " + items);   // 强引用持有（弱引用多播）
+        System.out.println("组值 " + items);   // 监听器由组件强引用持有
 grp.addChangeListener(onGrp);
 grp.setSelectedItems("点检;包装");   // 分号串回填（列出的勾选、未列出的取消）
 String v = grp.getSelectedItems();   // "点检;包装"</code></pre>
@@ -4033,20 +4009,20 @@ String v = grp.getSelectedItems();   // "点检;包装"</code></pre>
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>void setButtonStyle(boolean on)</code></td><td>启用/关闭按钮样式</td></tr>
 <tr><td><code>boolean isButtonStyle()</code></td><td>是否处于按钮样式</td></tr>
-<tr><td><code>void addChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注册变更监听（B6 反馈补）——任何值变化（用户交互或程序 <code>setSelected</code>/<code>setFormValue</code>）回调新值；弱引用持有（匿名 lambda 请保持外部引用）；EDT 约定同 Swing</td></tr>
+<tr><td><code>void addChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注册变更监听（B6 反馈补）——任何值变化（用户交互或程序 <code>setSelected</code>/<code>setFormValue</code>）回调新值；监听器由组件强引用持有，匿名 lambda 可直接传入；EDT 约定同 Swing</td></tr>
 <tr><td><code>void removeChangeListener(Consumer&lt;Boolean&gt; l)</code></td><td>注销变更监听</td></tr>
 <tr><td><code>Group.add(AstCheckbox)</code> / <code>Group.remove(AstCheckbox)</code></td><td>组成员登记/移出（引用置入；重复 add 幂等；已勾选成员 remove 出组触发组值缩减回调；成员保留自身勾选态）</td></tr>
 <tr><td><code>Group.getSelectedItems()</code></td><td>组值：已选标签按添加序分号拼接（空选空串——W13-T5 分号串约定）</td></tr>
 <tr><td><code>Group.setSelectedItems(String)</code></td><td>分号串回填（列出的勾选、未列出的取消；null=全清；达限项静默不生效）</td></tr>
 <tr><td><code>Group.setMin(int)</code> / <code>Group.setMax(int)</code></td><td>达限拦截（0=不设限；负数或 min/max 矛盾抛 IAE）——超额操作静默阻断、回调不触发</td></tr>
-<tr><td><code>Group.addChangeListener(Consumer&lt;String&gt;)</code></td><td>整组监听：组值每次实际变化回调当前分号串（达限阻断不触发；null 抛 IAE；弱引用）</td></tr>
+<tr><td><code>Group.addChangeListener(Consumer&lt;String&gt;)</code></td><td>整组监听：组值每次实际变化回调当前分号串（达限阻断不触发；null 抛 IAE；监听器由组件强引用持有）</td></tr>
 <tr><td><code>Group.removeChangeListener(Consumer&lt;String&gt;)</code></td><td>注销整组监听（null/未注册无操作）</td></tr>
 </table>
 <pre><code>import org.swelement.ui.AstCheckbox;
 import java.util.function.Consumer;
 
 AstCheckbox cb = new AstCheckbox("自动保存");
-Consumer&lt;Boolean&gt; onChange = v -&gt; System.out.println("开关: " + v);   // 持有引用（弱引用防泄漏）
+Consumer&lt;Boolean&gt; onChange = v -&gt; System.out.println("开关: " + v);   // 监听器由组件强引用持有
 cb.addChangeListener(onChange);
 cb.setSelected(true);   // 回调 v=true（交互点击同源触发）</code></pre></div>
 <div class="page" id="page_components_checklistcard"><h1>ChecklistCard 设备点检卡</h1>
@@ -4182,7 +4158,7 @@ big.setValue(50);</code></pre>
 <tr><td><code>getDiameter()</code> / <code>setDiameter(int)</code></td><td>环外径读写</td></tr>
 <tr><td><code>getStroke()</code> / <code>setStroke(int)</code></td><td>描边宽度读写</td></tr>
 </table>
-<p>颜色取主题 token：弧段 arcInk 派生墨（primary 派生到对轨道 ≥ 3.0:1，WCAG 1.4.11 非文字图形），轨道 <code>getTrackBg()</code>（borderLighter 派生墨，对页面底 ≥ 3.0:1）；环弧为非文字图形，豁免 4.5:1 文字对比度断言。</p>
+<p>颜色取主题 token（2026-11-28 提亮裁定）：弧段 = <strong>primary 原色</strong>、轨道 = <code>getProgressTrack()</code>（light #EBEEF5 / dark #414243 浅灰底槽）——fill-vs-track 契约 ≥2:1（「进度填充对轨道」豁免，guidelines §1.5）；极端自定义主题（&lt;2:1）自动派生兜底。</p>
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstCircularProgress</code></p>
 <h2>环心文字与状态语义色（W15-T4）</h2>
 <p><code>setShowText(boolean)</code> / <code>isShowText()</code> 环心文字开关（<strong>默认 false 零变化</strong>）；<code>setStatus(Status)</code></p>
@@ -4301,7 +4277,7 @@ c.addItem("标题二", new JLabel("内容二"));
 c.expand(0);
 c.expand(1);   // 标题一自动折叠</code></pre>
 <h2>监听变化</h2>
-<p><code>addChangeListener</code> 接收 <code>Consumer&lt;int[]&gt;</code>，回调参数为当前所有展开面板的索引数组（A5 弱引用多播：多处订阅互不覆盖，按注册序触发；每监听器独立取值一份索引数组）。<strong>弱引用持有</strong>——匿名 lambda 直接传入且无外部引用会被 GC 后静默失效，请保持外部引用；旧单槽 <code>setChangeListener</code> 已弃用（行为不变）。</p>
+<p><code>addChangeListener</code> 接收 <code>Consumer&lt;int[]&gt;</code>，回调参数为当前所有展开面板的索引数组（多播：多处订阅互不覆盖，按注册序触发；每监听器独立取值一份索引数组）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。旧单槽 <code>setChangeListener</code> 已弃用（行为不变）。</p>
 <pre><code>import org.swelement.ui.AstCollapse;
 import javax.swing.JLabel;
 import java.util.Arrays;
@@ -4310,7 +4286,7 @@ import java.util.function.Consumer;
 AstCollapse c = new AstCollapse();
 c.addItem("标题一", new JLabel("内容一"));
 c.addItem("标题二", new JLabel("内容二"));
-Consumer&lt;int[]&gt; onOpen = openIndices -&gt; System.out.println("当前展开：" + Arrays.toString(openIndices));   // 强引用持有（弱引用多播）
+Consumer&lt;int[]&gt; onOpen = openIndices -&gt; System.out.println("当前展开：" + Arrays.toString(openIndices));   // 监听器由组件强引用持有
 c.addChangeListener(onOpen);
 c.expand(0);                        // 回调 [0]
 c.removeChangeListener(onOpen);     // 成对注销</code></pre>
@@ -4349,7 +4325,7 @@ c.clearItems();                      // 全清：项面板与间距 strut 一并
 <tr><td>isOpen</td><td>指定面板是否展开</td><td>int idx</td><td>boolean</td></tr>
 <tr><td>getItemCount</td><td>面板数量</td><td>—</td><td>int</td></tr>
 <tr><td>getOpenIndices</td><td>当前展开的面板索引数组</td><td>—</td><td>int[]</td></tr>
-<tr><td>addChangeListener / removeChangeListener</td><td>注册 / 注销展开折叠变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；每监听器独立取值索引数组）</td><td>Consumer\&lt;int[]\&gt; l</td><td>void</td></tr>
+<tr><td>addChangeListener / removeChangeListener</td><td>注册 / 注销展开折叠变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；add(null) 抛 IAE、remove(null) 无操作；每监听器独立取值索引数组）</td><td>Consumer\&lt;int[]\&gt; l</td><td>void</td></tr>
 <tr><td>setChangeListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener</td><td>Consumer\&lt;int[]\&gt; l</td><td>void</td></tr>
 </table>
 <h2>懒加载单项重测（W15-T1）</h2>
@@ -4374,7 +4350,7 @@ import java.awt.Color;
 import java.util.function.Consumer;
 
 AstColorPicker cp = new AstColorPicker(new Color(0x40, 0x9E, 0xFF));
-Consumer&lt;Color&gt; onColor = c -&gt; System.out.println("picked: " + AstColorPicker.hex(c));   // 强引用持有（弱引用多播）
+Consumer&lt;Color&gt; onColor = c -&gt; System.out.println("picked: " + AstColorPicker.hex(c));   // 监听器由组件强引用持有
 cp.addColorListener(onColor);
 cp.setPresets(new Color(0xFF0000), new Color(0x00FF00));   // 覆写预设
 new javax.swing.JPanel().add(cp);</code></pre>
@@ -4409,7 +4385,7 @@ boolean open = locked.isOpen();         // false</code></pre>
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstColorPicker()</code> / <code>AstColorPicker(Color)</code></td><td>构造</td></tr>
 <tr><td><code>setColor(Color)</code> / <code>getColor()</code></td><td>当前色（null = 未选）</td></tr>
-<tr><td><code>addColorListener(Consumer&lt;Color&gt;)</code> / <code>removeColorListener(Consumer&lt;Color&gt;)</code></td><td>注册 / 注销颜色变更监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td></tr>
+<tr><td><code>addColorListener(Consumer&lt;Color&gt;)</code> / <code>removeColorListener(Consumer&lt;Color&gt;)</code></td><td>注册 / 注销颜色变更监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
 <tr><td><code>setColorListener(Consumer&lt;Color&gt;)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖；null 清除语义由 removeColorListener 承接）——改用 addColorListener / removeColorListener</td></tr>
 <tr><td><code>setPresets(Color...)</code></td><td>覆写预设（null 恢复默认）</td></tr>
 <tr><td><code>setSize(int)</code> / <code>setSize(SizeTier)</code></td><td>触发框档位（IAE 越界）</td></tr>
@@ -4797,9 +4773,8 @@ chart.setSubgroupSize(4);   // 切 X̄-R 联图；setSubgroupSize(0) 回 I 模�
 <p>  MR 副图条带（与 hover 同口径）/ <code>getMouseEvent()</code> 原始鼠标事件——悬停失控点归因、</p>
 <p>  点击下钻统计明细两不误。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
 <pre><code>import org.swelement.ui.AstChart;
 import org.swelement.ui.AstControlChart;
 
@@ -4810,7 +4785,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中样本 #" + (e.getCategory() + 1) + " · 系列槽 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+chart.addChartClickListener(onClick);</code></pre>
 <h2>增量更新（W7 批次 B）</h2>
 <p>SPC 在线采样——<code>appendSample(double)</code> + 滚动窗口 <code>setMaxSamples(int)</code>；<strong>基类 <code>appendData</code> 在本组件恒抛 UOE（陷阱封闭）</strong>：</p>
 <ul>
@@ -4846,8 +4821,7 @@ cc.appendSample(12.72);     // SPC 在线采样（Timer 周期推送实景见 de
 <p>能力摘要（Cp/Cpk）σ̂ 恒数据派生，MR 副图散布口径仍按窗口派生——fixed 只固定 I 图三线。</p>
 <p><code>clearControlLimitsFixed()</code>——清除恢复派生通道（未设时静默无操作，幂等）。</p>
 <p><code>addViolationListener(Consumer&lt;List&lt;Integer&gt;&gt;)</code>——判异违例索引快照监听：<code>appendSample</code>/</p>
-<p><code>setSamples</code> 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；<strong>其余判异重算入口不派发</strong>——派发时机钉在两个数据入口）。A5 弱引用注册——匿名 lambda 无外部引用会被</p>
-<p>GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。注销走</p>
+<p><code>setSamples</code> 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；<strong>其余判异重算入口不派发</strong>——派发时机钉在两个数据入口）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。注销走</p>
 <p><code>removeViolationListener</code>（未注册时无操作）。</p>
 <pre><code>import org.swelement.ui.AstControlChart;
 import java.util.List;
@@ -4862,7 +4836,7 @@ final java.util.function.Consumer&lt;List&lt;Integer&gt;&gt; onViolations = new 
         System.out.println("违例点：" + snap);   // 快照升序（默认 Nelson 全规则下爬升段 2..14 与越 UCL 的 20 并集）
     }
 };
-chart.addViolationListener(onViolations);   // onViolations 须保持外部引用（A5 弱引用纪律）
+chart.addViolationListener(onViolations);
 chart.setControlLimitsFixed(12.72, 12.86, 12.58);
 chart.getControlLimits();                   // -&gt; [12.72, 12.86, 12.58]（三参精确）
 chart.appendSample(12.65);                  // 数据滚动（25 样本）——限仍 [12.72, 12.86, 12.58] 不重算
@@ -5188,7 +5162,7 @@ page.setLoading(false);</code></pre>
 <div class="page" id="page_components_datepicker"><h1>DatePicker 日期选择器</h1>
 <p>当用户需要输入日期时使用，点击触发框弹出日历卡片，支持月份切换、今日高亮、选中日期；开启区间模式后可选择一段日期范围。</p>
 <h2>基本用法</h2>
-<p>默认创建一个<strong>未选中</strong>的空选择器（表单场景下不应默认预填为今天）。<code>setDate</code> 设置日期，<code>getDate</code> 取回，<code>addDateChangeListener</code> 监听选择变化（A5 弱引用多播——监听器请保持外部引用；旧单槽 <code>setDateChangeListener</code> 已弃用）。</p>
+<p>默认创建一个<strong>未选中</strong>的空选择器（表单场景下不应默认预填为今天）。<code>setDate</code> 设置日期，<code>getDate</code> 取回，<code>addDateChangeListener</code> 监听选择变化（监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽 <code>setDateChangeListener</code> 已弃用）。</p>
 <pre><code>import org.swelement.ui.AstDatePicker;
 import java.time.LocalDate;
 
@@ -5198,7 +5172,7 @@ dp.setDate(LocalDate.of(2026, 8, 21));
 LocalDate d = dp.getDate();                       // 2026-08-21
 
 // 选择变化监听（仅用户交互路径回调；setDate 等程序写值不广播）
-java.util.function.Consumer&lt;LocalDate&gt; onDate = date -&gt; System.out.println("选中: " + date);   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;LocalDate&gt; onDate = date -&gt; System.out.println("选中: " + date);   // 监听器由组件强引用持有
 dp.addDateChangeListener(onDate);
 
 // 表单值存取（ISO 格式 YYYY-MM-DD）
@@ -5285,7 +5259,7 @@ di.setEditable(false);                              // 换回按钮触发框</co
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>setDate</td><td>设置日期（非区间模式；null 抛 <code>IllegalArgumentException</code>）</td><td>LocalDate date</td><td>void</td></tr>
 <tr><td>getDate</td><td>获取日期（非区间模式；区间模式抛 <code>IllegalStateException</code>）</td><td>—</td><td>LocalDate</td></tr>
-<tr><td>addDateChangeListener / removeDateChangeListener</td><td>注册 / 注销选择变化监听（A5 弱引用多播，注册序触发；单值模式选中日期时、区间模式两端都选中时触发；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer\&lt;LocalDate\&gt; l</td><td>void</td></tr>
+<tr><td>addDateChangeListener / removeDateChangeListener</td><td>注册 / 注销选择变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；单值模式选中日期时、区间模式两端都选中时触发；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer\&lt;LocalDate\&gt; l</td><td>void</td></tr>
 <tr><td>setDateChangeListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addDateChangeListener / removeDateChangeListener</td><td>Consumer\&lt;LocalDate\&gt;</td><td>void</td></tr>
 <tr><td>clear</td><td>清空选择（单值清 selectedDate；区间清 start/end）</td><td>—</td><td>void</td></tr>
 <tr><td>setRangeMode</td><td>开启 / 关闭区间模式</td><td>boolean on</td><td>void</td></tr>
@@ -6203,7 +6177,7 @@ AstDynamicForm form = new AstDynamicForm();
 form.addFieldSpec(new AstDynamicForm.FieldSpec("批次号", AstDynamicForm.InputType.TEXT).required(true));
 form.build();
 java.util.function.BiConsumer&lt;String, String&gt; onChange =
-        (label, value) -&gt; { /* 已适配字段变化回调 */ };   // 强引用持有（弱引用多播）
+        (label, value) -&gt; { /* 已适配字段变化回调 */ };   // 监听器由组件强引用持有
 form.addFieldChangeListener(onChange);
 form.setFieldRules("批次号", new AstForm.MaxLengthRule(12));   // 继承自 AstForm：整体替换</code></pre>
 <h2>自检与门禁</h2>
@@ -6385,15 +6359,14 @@ String v = field.getText();</code></pre>
 </ul>
 <p>  boolean）；外层容器不再是 Tab 停靠点，Tab 直达输入框；点击任意区域聚焦（上文既有行为）与之合并为一套。</p>
 <ul>
-<li>两个监听通道均<strong>弱引用持有</strong>：监听器须保持强引用（实际工程存为字段），匿名 lambda 直接传入且无外部</li>
+<li>两个监听通道均由组件强引用持有监听器，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>；add(null) 抛 IllegalArgumentException。</li>
 </ul>
-<p>  引用会被 GC 后静默失效；add(null) 抛 IllegalArgumentException。</p>
 <pre><code>import java.awt.event.ActionListener;
 import java.util.function.Consumer;
 import org.swelement.ui.AstFloatField;
 
 AstFloatField account = new AstFloatField("账号");
-Consumer&lt;String&gt; onChange = text -&gt; System.out.println("当前: " + text);        // 强引用持有（弱引用多播）
+Consumer&lt;String&gt; onChange = text -&gt; System.out.println("当前: " + text);        // 监听器由组件强引用持有
 ActionListener onSubmit = e -&gt; System.out.println("提交: " + account.getText());
 account.addChangeListener(onChange);    // 键入或程序 setText 均回调新文本
 account.addActionListener(onSubmit);    // Enter 触发；e.getSource() == account
@@ -6436,8 +6409,8 @@ boolean ok = form.validateField("设备编号");   // 部分校验（失败时�
 <tr><td><code>setError(msg)</code> / <code>clearError()</code> / <code>getError()</code></td><td>错误态（null 清除）</td></tr>
 <tr><td><code>setSize(int)</code> / <code>setSize(SizeTier)</code></td><td>尺寸档位（非法档抛 IAE；SizeTier 为类型安全入口）</td></tr>
 <tr><td><code>getSizeTier()</code></td><td>查询当前尺寸档位</td></tr>
-<tr><td><code>addChangeListener(Consumer&lt;String&gt;)</code> / <code>removeChangeListener(Consumer&lt;String&gt;)</code></td><td>文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；弱引用持有（须保持强引用），add(null) 抛 IAE</td></tr>
-<tr><td><code>addActionListener(ActionListener)</code> / <code>removeActionListener(ActionListener)</code></td><td>回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE</td></tr>
+<tr><td><code>addChangeListener(Consumer&lt;String&gt;)</code> / <code>removeChangeListener(Consumer&lt;String&gt;)</code></td><td>文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；监听器由组件强引用持有，add(null) 抛 IAE</td></tr>
+<tr><td><code>addActionListener(ActionListener)</code> / <code>removeActionListener(ActionListener)</code></td><td>回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；监听器由组件强引用持有，add(null) 抛 IAE</td></tr>
 <tr><td><code>requestFocusInWindow()</code> / <code>requestFocus()</code> / <code>requestFocus(boolean)</code> / <code>isFocusOwner()</code> / <code>hasFocus()</code></td><td>焦点五件套转发内层文本组件（A1）：<code>requestFocus()</code> 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入</td></tr>
 <tr><td><code>getFormValue()</code> / <code>setFormValue(String)</code></td><td>表单值读写（W9 FormValueProvider）：机器格式 = 输入文本（与 getText 同通道，空态 ""），回填联动 label 浮动，恒不抛</td></tr>
 <tr><td><code>setInvalid(boolean)</code></td><td>校验无效红框（W9 FormInvalidMarker）：复用错误态红描边但不占错误文字行、不改首选高度；与 setError 相互独立</td></tr>
@@ -6555,7 +6528,7 @@ fill.put("全检完成", "null");        // 三态串：半选
 form.setValues(fill);                // 批量回填（未命中 label 忽略）</code></pre>
 <h2>字段规则整体替换与值变化监听（W13-T1）</h2>
 <p><code>setFieldRules(label, rules...)</code> 以给定规则数组<strong>整体替换</strong>该字段在 <code>addField</code> 时登记的规则（非追加——旧规则自此全部退场），后续 <code>validateForm()</code>/<code>validateField(...)</code>/失焦与变更复检均按新规则判定；替换时同步清除该字段既有错误态（错误行收起/红框撤除/<code>getErrors()</code> 聚合项消失——旧规则产生的错误在新规则下语义不明，服务端注入错误一并清除）。label 未命中（含 null）抛 IAE；rules 为 null 与 <code>addField</code> 同宽容口径（视为空规则数组）；必填星号按 <code>addField</code> 时的规则渲染，本方法不重渲。</p>
-<p><code>addFieldChangeListener(BiConsumer&lt;String, String&gt;)</code> 注册字段值变更监听：任一<strong>已适配 provider 字段件</strong>值变化时回调 <code>(label, 新值)</code>——新值与 <code>getValues()</code> 值面同源。适配器在 <code>addField</code> 时按字段件类型自动挂载（键入与程序赋值均触发）。<strong>适配表（7 类）</strong>：AstInput / AstTextArea / AstAutoComplete（内嵌 AstInput 通道）→ 全文文本；AstSwitch / AstCheckbox → <code>"true"/"false"</code>；AstTriStateCheckBox → <code>"true"/"false"/"null"</code>；AstRate → 数字串。<strong>不触发（口径写死）</strong>：非 provider 裸件（JTextField/JComboBox 等）与其余 provider 件（AstSelect/AstInputNumber/AstDatePicker/AstCascader/AstTimePicker/AstFloatField/AstColorPicker/AstTreeSelect/AstUpload）——后续批次按各件既有监听口扩充。监听器弱引用持有（匿名实例请保持外部引用）；单监听器异常隔离留痕（不影响其余监听器）；重名 label 各行独立触发；<code>reset()</code> 经 setFormValue 回填初值同样视为值变化。</p>
+<p><code>addFieldChangeListener(BiConsumer&lt;String, String&gt;)</code> 注册字段值变更监听：任一<strong>已适配 provider 字段件</strong>值变化时回调 <code>(label, 新值)</code>——新值与 <code>getValues()</code> 值面同源。适配器在 <code>addField</code> 时按字段件类型自动挂载（键入与程序赋值均触发）。<strong>适配表（7 类）</strong>：AstInput / AstTextArea / AstAutoComplete（内嵌 AstInput 通道）→ 全文文本；AstSwitch / AstCheckbox → <code>"true"/"false"</code>；AstTriStateCheckBox → <code>"true"/"false"/"null"</code>；AstRate → 数字串。<strong>不触发（口径写死）</strong>：非 provider 裸件（JTextField/JComboBox 等）与其余 provider 件（AstSelect/AstInputNumber/AstDatePicker/AstCascader/AstTimePicker/AstFloatField/AstColorPicker/AstTreeSelect/AstUpload）——后续批次按各件既有监听口扩充。监听器由组件强引用持有（匿名实例可直接传入）；单监听器异常隔离留痕（不影响其余监听器）；重名 label 各行独立触发；<code>reset()</code> 经 setFormValue 回填初值同样视为值变化。</p>
 <pre><code>import org.swelement.ui.AstForm;
 import org.swelement.ui.AstInput;
 
@@ -6564,7 +6537,7 @@ AstInput lot = new AstInput("如 W1024");
 form.addField("批次号", lot, new AstForm.MaxLengthRule(8));
 
 java.util.function.BiConsumer&lt;String, String&gt; onFieldChange =
-        (label, value) -&gt; { /* label=字段标签；value=新值（与 getValues() 值面同源） */ };   // 强引用持有（弱引用多播）
+        (label, value) -&gt; { /* label=字段标签；value=新值（与 getValues() 值面同源） */ };   // 监听器由组件强引用持有
 form.addFieldChangeListener(onFieldChange);   // 已适配字段（AstInput 等）键入/程序赋值均回调
 
 // 整体替换：MaxLengthRule(8) → 必填 + 工号正则（旧规则全部退场，既有错误态同步清除）
@@ -6578,7 +6551,7 @@ form.setFieldRules("批次号", new AstForm.MaxLengthRule(8));   // 换回（同
 <tr><td>AstForm</td><td>创建表单（默认单列，背景透明）</td><td>—</td><td>构造器</td></tr>
 <tr><td>addField</td><td>添加字段（规则按序执行；未知取值类型抛 IAE）</td><td>String label, JComponent input, ValidationRule... rules</td><td>void</td></tr>
 <tr><td>setFieldRules</td><td>字段校验规则<strong>整体替换</strong>（W13-T1：旧规则全部退场、既有错误态同步清除〔含服务端注入错误〕；label 未命中抛 IAE；rules null 视为空数组；必填星号不重渲）</td><td>String label, ValidationRule... rules</td><td>void</td></tr>
-<tr><td>addFieldChangeListener</td><td>字段值变更监听（W13-T1：适配表内 7 类字段变化回调 (label, 新值)，与 getValues 值面同源；弱引用——匿名实例请保持外部引用；单监听器异常隔离；裸件/未适配件不触发）</td><td>BiConsumer&amp;lt;String, String&amp;gt; listener</td><td>void</td></tr>
+<tr><td>addFieldChangeListener</td><td>字段值变更监听（W13-T1：适配表内 7 类字段变化回调 (label, 新值)，与 getValues 值面同源；监听器由组件强引用持有，匿名实例可直接传入；单监听器异常隔离；裸件/未适配件不触发）</td><td>BiConsumer&amp;lt;String, String&amp;gt; listener</td><td>void</td></tr>
 <tr><td>validateForm</td><td>校验全部字段（先清空既有错误）</td><td>—</td><td>boolean</td></tr>
 <tr><td>getErrors</td><td>当前错误聚合（标签 → 首条错误，按字段添加序）</td><td>—</td><td>Map&amp;lt;String, String&amp;gt;</td></tr>
 <tr><td>clearAllErrors</td><td>清除全部错误状态与红框（不动字段值）</td><td>—</td><td>void</td></tr>
@@ -6931,8 +6904,7 @@ AstFunnel funnel = new AstFunnel(data);</code></pre>
 <p><code>addStageClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeStageClickListener(...)</code>：mouseReleased</p>
 <p>左键、无拖拽（&lt;4px）且命中梯形段时回调段序；段间空隙/组件区外不派发；命中几何与 hover</p>
 <p>同源 <code>lastLayers</code>。注意：负值重排后绘制段序与类目序不同（含负值数据时段按 |值| 重排），</p>
-<p>业务侧按类目语义对齐。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后</p>
-<p>静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>业务侧按类目语义对齐。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import java.util.Arrays;
 import org.swelement.chart.ChartData;
 import org.swelement.chart.Series;
@@ -6946,7 +6918,7 @@ final java.util.function.Consumer&lt;Integer&gt; onStage = new java.util.functio
         System.out.println("命中漏斗段 " + stage);
     }
 };
-funnel.addStageClickListener(onStage);   // onStage 须保持外部引用（A5 弱引用纪律）</code></pre>
+funnel.addStageClickListener(onStage);</code></pre>
 <h2>组件级色板覆写（W16）</h2>
 <p><code>setPalette(Color...)</code>——组件级色板覆写（本组件不继承 <code>AstChart</code>、无基类口，自建）：</p>
 <p>槽位 = 绘制段序，超槽位循环取模同默认表；null/空参清除；元素 null 表示该槽回落主题默认</p>
@@ -7016,7 +6988,7 @@ gantt.setNowLine(1_735_690_500_000L); // 当前线（danger 派生墨 1px）；n
 <tr><td><code>setNowLine(Long ms)</code> / <code>getNowLine()</code></td><td>当前线时刻（null = 隐藏，默认隐藏——业务决定"now"语义，重放/回看友好）</td></tr>
 <tr><td><code>isBarHover()</code></td><td>是否有条悬停气泡在显示（自检/测试用）</td></tr>
 <tr><td><code>setDragEnabled(boolean)</code> / <code>isDragEnabled()</code></td><td>拖拽调度开关（默认 false = 只读）</td></tr>
-<tr><td><code>addScheduleListener(ScheduleListener)</code> / <code>removeScheduleListener(ScheduleListener)</code></td><td>注册 / 注销调度提交监听（A5 弱引用多播，注册序触发；松开且起止<strong>确有变化</strong>时恰好一次，原地点击/ESC 取消/中途关闸换数据均不触发——与旧口同口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名实现请保持外部引用）</td></tr>
+<tr><td><code>addScheduleListener(ScheduleListener)</code> / <code>removeScheduleListener(ScheduleListener)</code></td><td>注册 / 注销调度提交监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；松开且起止<strong>确有变化</strong>时恰好一次，原地点击/ESC 取消/中途关闸换数据均不触发——与旧口同口径；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
 <tr><td><code>setScheduleListener(ScheduleListener)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖；null 清除语义原样保留）——改用 addScheduleListener / removeScheduleListener</td></tr>
 <tr><td><code>getScheduleListener()</code></td><td>读 legacy 单槽（未设置为 null；<strong>不含</strong>经 addScheduleListener 注册的多播监听）</td></tr>
 </table>
@@ -7026,7 +6998,7 @@ import org.swelement.ui.AstGantt;
 
 AstGantt planner = new AstGantt();
 planner.setDragEnabled(true);   // 开启拖拽调度（默认只读）
-AstGantt.ScheduleListener onScheduled = new AstGantt.ScheduleListener() {   // 强引用持有（弱引用多播）
+AstGantt.ScheduleListener onScheduled = new AstGantt.ScheduleListener() {   // 监听器由组件强引用持有
     public void onScheduled(GanttBar bar, long oldStart, long oldEnd, long newStart, long newEnd) {
         System.out.println(bar.getLabel() + " 改期: " + newStart + " ~ " + newEnd);
     }
@@ -7057,8 +7029,7 @@ gantt.resetCategories(); // 恢复默认派生色（标签回到空 → code=N �
 <p>的不提交路径）且 <code>barAt</code> 命中条体时回调 <code>accept(行号, 行内条序)</code>；命中几何与 hover 气泡</p>
 <p>同源（msAt/xAt 同一比例尺——时间域缩放/组件变宽时坐标随域换算）。轨道空白处（行带内</p>
 <p>无条）不派发；<strong>拖拽平移/单端调整后的 release 不派发</strong>（拖拽手势 ≥4px 为仲裁例外——</p>
-<p>domain 平移不派发）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默</p>
-<p>失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>domain 平移不派发）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.GanttBar;
 import org.swelement.chart.GanttData;
 import org.swelement.ui.AstGantt;
@@ -7077,7 +7048,7 @@ final java.util.function.BiConsumer&lt;Integer, Integer&gt; onTask =
         System.out.println("命中任务条 [行 " + row + ", 条 " + bar + "]");
     }
 };
-gantt.addTaskClickListener(onTask);   // onTask 须保持外部引用（A5 弱引用纪律）</code></pre>
+gantt.addTaskClickListener(onTask);</code></pre>
 <h2>选择 / 定位 / 时间窗（W15-T5）</h2>
 <p>选择三件：<code>setSelectedBar(int)</code> / <code>getSelectedBar()</code> / <code>clearSelection()</code>——索引为<strong>行优先展平</strong>（行 0 的条按行内序在前，随后行 1……空行贡献 0）；-1 = 清除（默认 -1 零变化），</p>
 <p>其余越界/负值抛 IndexOutOfBoundsException；选中态 = 条可视矩形外扩 3px 绘 2px focusRing</p>
@@ -7368,8 +7339,7 @@ AstHeatmap qHeatmap = new AstHeatmap(data, qScale);</code></pre>
 <p>左键、无拖拽（&lt;4px）且命中已绘制格时回调 <code>cellClicked(row, col, value, mouseEvent)</code>——</p>
 <p>行/列命中与 hover 同几何（<code>cellAt</code>，本波提 public 且改按绘制节距换算：非整除尺寸下</p>
 <p>命中/绘制几何发散根治，hover 描边随正）；空格（NaN 槽位）与网格区外不派发。</p>
-<p>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</p>
-<p><code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import java.util.Arrays;
 import org.swelement.chart.HeatmapData;
 import org.swelement.chart.LinearColorScale;
@@ -7385,7 +7355,7 @@ final AstHeatmap.CellClickListener onCell = new AstHeatmap.CellClickListener() {
         System.out.println("命中格子 [行 " + row + ", 列 " + col + "] = " + value);
     }
 };
-heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）</code></pre>
+heatmap.addCellClickListener(onCell);</code></pre>
 <h2>增量更新（W7 批次 B）</h2>
 <p><code>setValue(int row, int col, double v)</code> 单格增量更新（HeatmapData 不可变——深拷贝改格</p>
 <p>后整阵替换）：</p>
@@ -7564,7 +7534,7 @@ java.awt.Dimension d = picture.getPreferredSize();  // → 120×80（首选尺�
 <p>陈旧图不闪现）；失败落 <code>setErrorPlaceholder(Icon)</code> 占位并回调 FAILED（未设占位保留当前图）。</p>
 <p><code>setPreviewEnabled(boolean)</code> 点击预览开关（<strong>默认 true 零变化</strong>，false 只守卫点击、程序化</p>
 <p>预览不受影响）；<code>setPreviewImages(List&lt;Image&gt;, int)</code> 多图预览（←→ 键切图，越界起始钳位，</p>
-<p>null/空表/含 null 抛 IAE）。A5 持有纪律：load 监听器弱引用——匿名 lambda 需保持外部引用。</p>
+<p>null/空表/含 null 抛 IAE）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>setSource</td><td>异步加载（EDT 回填；代次守卫防陈旧）</td><td>URL url</td><td>void</td></tr>
@@ -7585,7 +7555,7 @@ final java.util.function.Consumer&lt;AstImage.LoadState&gt; onState =
         new java.util.function.Consumer&lt;AstImage.LoadState&gt;() {
     public void accept(AstImage.LoadState s) { /* LOADING/LOADED/FAILED——回调恒在 EDT */ }
 };
-image.addLoadListener(onState);    // onState 须保持外部引用（A5 弱引用纪律）
+image.addLoadListener(onState);
 image.setSource(new URL("https://example.com/photo.png"));   // 后台加载 -&gt; EDT 回填
 AstImage.LoadState st = image.getLoadState();   // 构造即 LOADED；setSource 后 LOADING -&gt; LOADED/FAILED
 image.setPreviewEnabled(true);                  // 默认 true；false 时点击不开预览窗
@@ -7672,13 +7642,13 @@ tag.setSuggestions(Arrays.asList("java", "javascript", "python", "rust"));</code
 <p>  AstInput 自身；建议浮层打开且有高亮项时 Enter 先选中建议、<strong>不触发</strong>提交；密码框同样触发。</p>
 <p>  <strong>有人听才吞</strong>（Swing JTextField 原语义）：未注册监听时 Enter 不被输入框拦截，窗口默认按钮、</p>
 <p>  外层 Enter 绑定（如对话框 Enter=确认）照常生效；注册后 Enter 由监听器消费。</p>
-<p>  <strong>弱引用持有</strong>——监听器须保持强引用（实际工程存为页面/控制器字段），匿名 lambda 直接传入</p>
-<p>  且无外部引用会被 GC 后静默失效；<code>addActionListener(null)</code> 抛 IllegalArgumentException。</p>
+<p>  监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</p>
+<p>  <code>remove</code>；<code>addActionListener(null)</code> 抛 IllegalArgumentException。</p>
 <pre><code>import java.awt.event.ActionListener;
 import org.swelement.ui.AstInput;
 
 AstInput keyword = new AstInput("输入关键词后回车");
-ActionListener onSubmit = e -&gt; System.out.println("提交: " + keyword.getText());   // 强引用持有（弱引用多播）
+ActionListener onSubmit = e -&gt; System.out.println("提交: " + keyword.getText());   // 监听器由组件强引用持有
 keyword.addActionListener(onSubmit);      // Enter 触发；e.getSource() == keyword
 boolean requested = keyword.requestFocusInWindow();   // 焦点直达内层文本框
 keyword.removeActionListener(onSubmit);   // 成对注销</code></pre>
@@ -7721,7 +7691,7 @@ wo.setEditable(true);               // 恢复可编辑</code></pre>
 <tr><td>setEditable / isEditable</td><td>只读开关（W12-T1）：false 停输入不禁用——文本仍可选中复制，外观保持常态（与 setEnabled 禁用态区分）；isEditable 读回</td><td>boolean editable / —</td><td>void / boolean</td></tr>
 <tr><td>setSize</td><td>切换尺寸档位</td><td>int tier</td><td>void</td></tr>
 <tr><td>setEnabled</td><td>启用/禁用</td><td>boolean</td><td>void</td></tr>
-<tr><td>addActionListener / removeActionListener</td><td>回车提交监听（A1）：Enter 触发，事件源为 AstInput；建议浮层高亮期 Enter 选建议、不触发；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE</td><td>ActionListener l</td><td>void</td></tr>
+<tr><td>addActionListener / removeActionListener</td><td>回车提交监听（A1）：Enter 触发，事件源为 AstInput；建议浮层高亮期 Enter 选建议、不触发；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；监听器由组件强引用持有，add(null) 抛 IAE</td><td>ActionListener l</td><td>void</td></tr>
 <tr><td>requestFocusInWindow / requestFocus / isFocusOwner / hasFocus</td><td>焦点五件套转发内层文本组件（A1）；外层非 Tab 停靠点；点击装饰区即进入输入</td><td>— / boolean temporary（requestFocus 重载）</td><td>boolean（<code>requestFocus()</code> 为 void）</td></tr>
 </table></div>
 <div class="page" id="page_components_inputnumber"><h1>InputNumber 数字输入框</h1>
@@ -7736,9 +7706,9 @@ AstInputNumber weight = new AstInputNumber(0, 10, 0.5, 0.0, 1); // 精度重载�
 double v = weight.getValue();</code></pre>
 <h2>步进与监听</h2>
 <p>点击 +/- 按钮按 <code>step</code> 步进；长按 500ms 后每 100ms 自动步进（加速）；键盘上 / 下箭头同样步进。输入框失焦或回车时提交解析，非法输入恢复原值；越界值钳制到 <code>[min, max]</code>，并按 <code>precision</code> 归一（保证「显示 = 取值」）。</p>
-<p>值变化监听走 <code>addValueListener</code> / <code>removeValueListener</code>（A5 弱引用多播：多处订阅互不覆盖，按注册序触发）。<strong>弱引用持有</strong>——监听器须保持强引用（实际工程存为页面/控制器字段），匿名 lambda 直接传入且无外部引用会被 GC 后静默失效；旧单槽 <code>setValueListener</code> 已弃用（行为不变）。</p>
+<p>值变化监听走 <code>addValueListener</code> / <code>removeValueListener</code>（多处订阅互不覆盖，按注册序触发）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>；旧单槽 <code>setValueListener</code> 已弃用（行为不变）。</p>
 <pre><code>AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
-java.util.function.Consumer&lt;Double&gt; onValue = v -&gt; System.out.println("值: " + v);   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;Double&gt; onValue = v -&gt; System.out.println("值: " + v);   // 监听器由组件强引用持有
 num.addValueListener(onValue);
 num.setValue(120);      // 越界自动钳制为 100
 num.setValue(3.7);      // 精度 0 时归一为 4.0
@@ -7760,7 +7730,7 @@ num.setEnabled(true);         // 重新启用</code></pre>
 <p><code>requestFocusInWindow()</code> 等焦点五件套转发内层数字文本框（<code>requestFocus()</code> 为 void，其余返回</p>
 <p>boolean，同 Swing 原签名）；外层容器不再是 Tab 停靠点，Tab 直达文本框；点击外层空隙（内边距等装饰区）</p>
 <p>即进入输入，±步进按钮点击仍是步进语义、不转发聚焦。回车/失焦提交解析沿用既有口径，值变化走</p>
-<p><code>addValueListener</code>（弱引用多播，A5；旧单槽 <code>setValueListener</code> 已弃用），故不提供 <code>addActionListener</code>。</p>
+<p><code>addValueListener</code>（监听器由组件强引用持有；旧单槽 <code>setValueListener</code> 已弃用），故不提供 <code>addActionListener</code>。</p>
 <ul>
 <li><strong>Enter 由数字框消费</strong>：数字框获焦时 Enter 被既有回车提交通道（commitText 解析提交）消费，先于外层/窗口级</li>
 </ul>
@@ -7837,7 +7807,7 @@ num.setFormValue(null);              // null → 0（原口径不变）</code></
 <tr><td>setStep</td><td>运行时步进（W12-T1，≤ 0 抛 IAE）</td><td>double s</td><td>void</td></tr>
 <tr><td>getMin / getMax / getStep</td><td>读回量程下界 / 上界 / 步进（W12-T1）</td><td>—</td><td>double</td></tr>
 <tr><td>setPlaceholder / getPlaceholder</td><td>空态占位文字（W12-T5）：默认空白；null 抛 IAE / 读回生效占位</td><td>String s / —</td><td>void / String</td></tr>
-<tr><td>addValueListener / removeValueListener</td><td>注册 / 注销值变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer&amp;lt;Double&amp;gt; l</td><td>void</td></tr>
+<tr><td>addValueListener / removeValueListener</td><td>注册 / 注销值变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;Double&amp;gt; l</td><td>void</td></tr>
 <tr><td>setValueListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener</td><td>Consumer&amp;lt;Double&amp;gt; l</td><td>void</td></tr>
 <tr><td>setDisabled / setEnabled</td><td>禁用 / 启用（联动文本框与步进按钮）</td><td>boolean d / boolean enabled</td><td>void</td></tr>
 <tr><td>setSize</td><td>尺寸档位（int 或 SizeTier 枚举，越界抛 IAE）</td><td>int t 或 SizeTier tier</td><td>void</td></tr>
@@ -8167,9 +8137,8 @@ timer.start(); // 采样定时器/节拍由业务侧控制（V1 边界：库内�
 </ul>
 <p>  <code>getMouseEvent()</code> 原始鼠标事件（修饰键/坐标可查）——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
 <pre><code>import org.swelement.chart.ChartData;
 import org.swelement.chart.Series;
 import org.swelement.ui.AstChart;
@@ -8184,7 +8153,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中折点：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+chart.addChartClickListener(onClick);</code></pre>
 <h2>轴域钉死（W16 轴范围族）</h2>
 <p><code>setXRange(double min, double max)</code>——X 轴窗口<strong>精确</strong>钉死为 <code>[min, max)</code>（类目指数单位，</p>
 <p>排他）。<strong>钉死域为 dataZoom 分数基准</strong>：缩放窗口 = 钉死域起点 + 分数 × 钉死域宽度（先设</p>
@@ -8354,8 +8323,7 @@ md.setMarkdown(null);                        // 清空：getBlockCount()==0</cod
 <p><code>appendMarkdown(String chunk)</code> 流式追加（任意线程可调，内部落 EDT）：原文累计整体重解析、</p>
 <p>与已渲染块序列求最长稳定前缀，仅从首个差异块起截断重写——<strong>文档对象不换装</strong></p>
 <p>（<code>getStyledDocument()</code> 引用恒定），已渲染样式/链接属性保留；null/空分片 no-op；</p>
-<p><code>getMarkdown()</code> 返回累计原文。<code>addLinkListener(Consumer&lt;String&gt;)</code> 链接点击回调（收<strong>链接文本</strong>，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。A5 持有纪律：匿名 lambda 需保持</p>
-<p>外部引用。</p>
+<p><code>getMarkdown()</code> 返回累计原文。<code>addLinkListener(Consumer&lt;String&gt;)</code> 链接点击回调（收<strong>链接文本</strong>，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstMarkdown;
 import java.util.function.Consumer;
 
@@ -8367,7 +8335,7 @@ String text = md.getMarkdown();                 // -&gt; "# 标题\n\n- 列表�
 final Consumer&lt;String&gt; onLink = new Consumer&lt;String&gt;() {
     public void accept(String linkText) { /* 收链接文本（URL 不入模型） */ }
 };
-md.addLinkListener(onLink);                     // onLink 须保持外部引用（A5 弱引用纪律）
+md.addLinkListener(onLink);
 </code></pre></div>
 <div class="page" id="page_components_masterview"><h1>MasterDetailView 主从视图</h1>
 <p>组合层（<code>org.swelement.composite</code> 包）聚合组件：左 master（<a href="table.md">AstTable</a></p>
@@ -8513,7 +8481,7 @@ import java.util.function.Consumer;
 
 AstMentions mentions = new AstMentions();
 mentions.setItems("张三", "李四", "王五");
-Consumer&lt;List&lt;String&gt;&gt; onMention = names -&gt; System.out.println("提及: " + names);   // 强引用持有（弱引用多播）
+Consumer&lt;List&lt;String&gt;&gt; onMention = names -&gt; System.out.println("提及: " + names);   // 监听器由组件强引用持有
 mentions.addMentionListener(onMention);
 new javax.swing.JPanel().add(mentions);</code></pre>
 <h2>交互</h2>
@@ -8521,34 +8489,42 @@ new javax.swing.JPanel().add(mentions);</code></pre>
 <li>键入 <code>@</code> 后紧跟文字 → 弹出候选并<strong>实时过滤</strong>（每敲一个字符立即生效）：匹配口径为</li>
 </ul>
 <p>  「候选名<strong>包含</strong> @ 之后的查询词」，大小写不敏感——如候选 <code>张三</code> 键入 <code>@张</code> 命中、</p>
-<p>  键入 <code>@zs</code> / <code>@zhangsan</code> <strong>不命中</strong>（不含拼音匹配）</p>
+<p>  键入 <code>@zs</code> / <code>@zhangsan</code> <strong>命中</strong>（2026-11-28 起支持拼音匹配，见下「拼音匹配」）</p>
 <ul>
 <li>查询词无任何命中 → 弹层自动收起；退格回到有命中的查询词 → 弹层重新弹出</li>
 <li>↑/↓ 移动 / Enter 选中 / Esc 关闭 / 鼠标点击同径</li>
 <li>选中后替换 <code>@xx</code> 为 <code>@全名 </code>（含尾空格）</li>
+<li>候选弹层<strong>贴近光标所在行</strong>（2026-11-28 起）：锚点 = 光标行下缘 + 光标 x，随输入跟随；</li>
 </ul>
+<p>  屏幕下方放不下整层时翻到光标行上方（此前锚在组件底部，高输入区时光标与弹层相距过远）</p>
+<h3>拼音匹配（2026-11-28 起）</h3>
+<p>查询词为<strong>纯 ASCII 字母</strong>时，除文字包含外还按拼音双口径匹配（大小写不敏感）：</p>
+<ul>
+<li>全拼（前缀/包含）：<code>@zhangsan</code> / <code>@zhang</code> / <code>@angsan</code> 命中 <code>张三</code></li>
+<li>首字母缩写：<code>@zs</code> 命中 <code>张三</code>、<code>@ls</code> 命中 <code>李四</code></li>
+</ul>
+<p>数据为内置资源（Unicode Unihan <code>kMandarin</code> 生成，CJK 基本区 20791 字、去声调、多音字取</p>
+<p>首音；再生成工具 <code>tools/PinyinGen.java</code>）。资源被裁剪的环境自动降级为纯文字匹配。汉字查询</p>
+<p>仍走文字包含（原口径不变）。</p>
 <h2>提及监听（A5 行为修复）</h2>
-<p><code>addMentionListener</code> 为<strong>真追加</strong>的弱引用多播（按注册序触发，每监听器收独立名单拷贝），配对</p>
-<p><code>removeMentionListener</code> 注销（null/未注册无操作）。<strong>弱引用持有</strong>——监听器须保持强引用（实际工程存为</p>
-<p>页面/控制器字段），匿名 lambda 直接传入且无外部引用会被 GC 后静默失效。</p>
+<p><code>addMentionListener</code> 为<strong>真追加</strong>的多播（按注册序触发，每监听器收独立名单拷贝），配对</p>
+<p><code>removeMentionListener</code> 注销（null/未注册无操作）。监听器由组件强引用持有，匿名 lambda 可以直接传入。</p>
+<p>短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <p>A5 前该方法名为 add 实为单槽直赋，三处行为随规范修正：① 二次调用由<strong>覆盖</strong>先前监听器改为<strong>追加</strong></p>
 <p>（两个监听器都收到）；② <code>addMentionListener(null)</code> 由「清除监听」改为抛 IllegalArgumentException</p>
-<p>——注销改走 <code>removeMentionListener</code>；③ 引用强度由单槽<strong>强持</strong>改为<strong>弱引用</strong>——A5 前匿名 lambda</p>
-<p>直传长期有效，A5 后无外部强引用者会在 GC 后静默失效，须改持有（其余组件旧 setter 的 legacy 槽</p>
-<p>仍为强引用，不受影响）。</p>
+<p>——注销改走 <code>removeMentionListener</code>；③ 引用强度：A5 曾由单槽<strong>强持</strong>改为<strong>弱引用</strong>，现已改回<strong>强引用</strong>——监听器由组件强引用持有，匿名 lambda 直传长期有效。</p>
 <h2>Enter 提交（W11）</h2>
 <p><code>setSubmitListener(Consumer&lt;String&gt;)</code>：内层文本区 <strong>Enter（候选弹层关闭时）或 Ctrl+Enter（恒提交，弹层开亦然）</strong> 按下即回调当前全文；<strong>Shift+Enter 插入换行不提交</strong>（Element 惯例）；</p>
 <p><strong>@ 候选弹层开时 Enter 仍为选中候选</strong>（替换 <code>@xx</code> 为全名，既有语义优先，不提交）。</p>
 <p>独占槽语义：重复 <code>set</code> 替换先前提交监听器（含经 <code>addSubmitListener</code> 追加的），</p>
 <p><code>setSubmitListener(null)</code> 清除全部（AstScanField.setScanListener(null) 同款）；多播需求用</p>
-<p><code>addSubmitListener</code> / <code>removeSubmitListener</code>。A5 持有纪律：弱引用多播——匿名 lambda 无外部</p>
-<p>引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p><code>addSubmitListener</code> / <code>removeSubmitListener</code>。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstMentions;
 import java.util.function.Consumer;
 
 AstMentions m = new AstMentions();
 m.setItems("张三", "李四");
-// 强持有（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 静默失效）
+// 监听器由组件强引用持有
 final Consumer&lt;String&gt; onSubmit = text -&gt; System.out.println("已提交：" + text);
 m.setSubmitListener(onSubmit);   // 独占槽：重复 set 替换、null 清除
 m.setText("工单已下发");
@@ -8637,7 +8613,7 @@ m.setSearchListener(null);   // 清除</code></pre>
 <tr><td><code>getMentionedItems()</code></td><td>当前已提及<strong>对象</strong>列表（W12-T2）：对象通道下与 getMentioned() 同序逐位对应；字符串模式（setItems(String...)）无对象映射——回<strong>空列表</strong></td></tr>
 <tr><td><code>setEnabled(boolean)</code></td><td>启用 / 禁用（W12-T2 覆写级联内嵌文本区——AstForm.setFieldEnabled 真正生效）</td></tr>
 <tr><td><code>setSearchListener(BiConsumer&amp;lt;String, Consumer&amp;lt;List&amp;lt;String&amp;gt;&amp;gt;&amp;gt;)</code></td><td>远程检索监听（W12-T2，独占槽）：文本变化回调 (全文, sink)，sink 任意线程回填<strong>候选池</strong>（组件自行按 @ 查询词过滤；不回环；对象名册不变——回填候选池的子集/全量均不影响对象提及）；null 清除</td></tr>
-<tr><td><code>addMentionListener(Consumer&lt;List&lt;String&gt;&gt;)</code></td><td>注册提及变更监听（A5 真追加弱引用多播，注册序触发；null 抛 IAE——A5 前为覆盖式单槽强持、null 清除）</td></tr>
+<tr><td><code>addMentionListener(Consumer&lt;List&lt;String&gt;&gt;)</code></td><td>注册提及变更监听（A5 真追加多播，注册序触发；监听器由组件强引用持有；null 抛 IAE——A5 前为覆盖式单槽、null 清除）</td></tr>
 <tr><td><code>removeMentionListener(Consumer&lt;List&lt;String&gt;&gt;)</code></td><td>注销提及变更监听（A5；null/未注册无操作）</td></tr>
 <tr><td><code>setSubmitListener(Consumer&lt;String&gt;)</code></td><td>设置提交监听（W11，独占槽——重复 set 替换、null 清除）：Enter（弹层关）/ Ctrl+Enter 提交当前全文</td></tr>
 <tr><td><code>addSubmitListener(Consumer&lt;String&gt;)</code></td><td>追加提交监听（W11，A5 多播，注册序触发；null 抛 IAE）</td></tr>
@@ -9085,6 +9061,51 @@ JFrame frame = new JFrame();
 AstNotification.show(frame, AstNotification.NotificationType.SUCCESS, "数据同步完成", "同 key show 各自成条",
         10000, AstNotification.Position.TOP_RIGHT, null, null, "demo-sync-done");   // 第 9 参 key
 AstNotification.dismiss(frame, "demo-sync-done");   // 恰关同 key 可见条（onClose 照常）</code></pre></div>
+<div class="page" id="page_components_pageheader"><h1>PageHeader 页头</h1>
+<p>页头组件：返回区（带杆左箭头 + 标题文字，整区可点）+ 竖向分隔线 + 内容标题 + 右侧附加区（extra 槽）。典型用法：二级页顶部「返回上级 + 当前页标题 + 右侧操作」。</p>
+<h2>基本用法</h2>
+<p>返回区 hover 时文字与箭头渐变为主色系压暗墨（AA 派生）；点击触发 <code>addBackListener</code> 注册的回调（监听器由组件强引用持有，匿名 lambda 可直接传入）。默认标题随语言切换动态取值（未显式 <code>setTitle</code> 时每次绘制即刷新，无需监听器）。</p>
+<pre><code>import org.swelement.ui.AstPageHeader;
+
+// 创建页头（内容标题可为空串）
+AstPageHeader ph = new AstPageHeader("详情页面");
+
+// 监听返回
+Runnable onBack = () -&gt; System.out.println("返回上级");
+ph.addBackListener(onBack);</code></pre>
+<h2>自定义标题与内容</h2>
+<pre><code>import org.swelement.ui.AstPageHeader;
+
+AstPageHeader ph = new AstPageHeader("订单详情");
+ph.setTitle("返回列表");   // 显式设置后不再随语言切换；不设置则跟随 locale（默认「返回」）
+ph.setContent("订单详情");</code></pre>
+<h2>右侧附加区（extra 槽）</h2>
+<p>extra 组件由页头布局（右对齐、垂直居中），传 <code>null</code> 清除。</p>
+<pre><code>import org.swelement.ui.AstPageHeader;
+import javax.swing.JButton;
+
+AstPageHeader ph = new AstPageHeader("详情页面");
+JButton save = new JButton("保存");
+ph.setExtra(save);      // 右侧操作区
+// ph.setExtra(null);   // 清除</code></pre>
+<h2>PageHeader 属性</h2>
+<table class="md-table">
+<tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
+<tr><td>content</td><td>内容标题（粗体主文本）</td><td>String</td><td>—</td><td>""</td></tr>
+<tr><td>title</td><td>返回区文字（显式设置后不随 locale）</td><td>String</td><td>—</td><td>locale「返回」</td></tr>
+<tr><td>extra</td><td>右侧附加区（右对齐垂直居中）</td><td>JComponent</td><td>—</td><td>—</td></tr>
+</table>
+<h2>PageHeader 方法</h2>
+<table class="md-table">
+<tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
+<tr><td>setContent</td><td>设置内容标题（null 抛 IllegalArgumentException）</td><td>String s</td><td>void</td></tr>
+<tr><td>getContent</td><td>获取内容标题</td><td>—</td><td>String</td></tr>
+<tr><td>setTitle</td><td>显式设置返回标题（null 抛 IllegalArgumentException；设置后不随 locale）</td><td>String s</td><td>void</td></tr>
+<tr><td>getTitle</td><td>获取当前生效的返回标题（显式值或 locale 当前值）</td><td>—</td><td>String</td></tr>
+<tr><td>setExtra</td><td>设置右侧附加区（null 清除；组件交由页头布局）</td><td>JComponent c</td><td>void</td></tr>
+<tr><td>getExtra</td><td>获取右侧附加区</td><td>—</td><td>JComponent</td></tr>
+<tr><td>addBackListener / removeBackListener</td><td>注册 / 注销返回回调（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作）</td><td>Runnable r</td><td>void</td></tr>
+</table></div>
 <div class="page" id="page_components_pagination"><h1>Pagination 分页</h1>
 <p>当数据量过多时，使用分页分解数据。</p>
 <h2>基本用法</h2>
@@ -9127,11 +9148,11 @@ pagination.setPageSize(50);</code></pre>
 <tr><td>setCurrentPage</td><td>设置当前页码</td><td>int v</td><td>void</td></tr>
 <tr><td>getTotalPages</td><td>获取总页数</td><td>—</td><td>int</td></tr>
 <tr><td>addPageChangeListener</td><td>添加页码变化监听器</td><td>IntConsumer l</td><td>void</td></tr>
-<tr><td>addPageSizeChangeListener</td><td>添加每页条数变化监听器（W14-T3；A5 弱引用多播——add(null) 抛 IAE、remove(null) 无操作；回调内 getCurrentPage() 已重置回 1）</td><td>IntConsumer l</td><td>void</td></tr>
+<tr><td>addPageSizeChangeListener</td><td>添加每页条数变化监听器（W14-T3；监听器由组件强引用持有，匿名 lambda 可直接传入；add(null) 抛 IAE、remove(null) 无操作；回调内 getCurrentPage() 已重置回 1）</td><td>IntConsumer l</td><td>void</td></tr>
 <tr><td>removePageSizeChangeListener</td><td>注销每页条数变化监听器（W14-T3）</td><td>IntConsumer l</td><td>void</td></tr>
 </table>
 <h2>每页条数变化事件（W14-T3）</h2>
-<p><code>addPageSizeChangeListener(IntConsumer)</code> / <code>removePageSizeChangeListener(...)</code>（A5 弱引用多播）：载荷 = 新每页条数。<strong>行为变化（随 W14 CHANGELOG 声明）</strong>：<code>setPageSize(int)</code> 此前不重置页号（越界页码可滞留），现<strong>每次调用（含同值）重置回第 1 页并派发 size-change</strong>——重置先于派发（回调内 <code>getCurrentPage()</code> 已为 1）；页码变更监听器<strong>不</strong>因重置触发（单一 size 通知）。</p>
+<p><code>addPageSizeChangeListener(IntConsumer)</code> / <code>removePageSizeChangeListener(...)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入）：载荷 = 新每页条数。<strong>行为变化（随 W14 CHANGELOG 声明）</strong>：<code>setPageSize(int)</code> 此前不重置页号（越界页码可滞留），现<strong>每次调用（含同值）重置回第 1 页并派发 size-change</strong>——重置先于派发（回调内 <code>getCurrentPage()</code> 已为 1）；页码变更监听器<strong>不</strong>因重置触发（单一 size 通知）。</p>
 <pre><code>import org.swelement.ui.AstPagination;
 
 final AstPagination pager = new AstPagination(250, 10, 3);
@@ -9140,7 +9161,7 @@ final java.util.function.IntConsumer onSize = new java.util.function.IntConsumer
         System.out.println("size=" + size + " · page=" + pager.getCurrentPage());   // setPageSize(50) → "size=50 · page=1"
     }
 };
-pager.addPageSizeChangeListener(onSize);   // onSize 须保持外部引用（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 后静默失效）
+pager.addPageSizeChangeListener(onSize);
 pager.setPageSize(50);                     // 重置回第 1 页 + 派发 size-change（页码监听不触发）</code></pre></div>
 <div class="page" id="page_components_panel"><h1>Panel 主题安全面板</h1>
 <p>裸 Swing 组件接入 Ast* 体系的适配桥：裸 JPanel 不透明、用 L&amp;F 默认背景，暗色主题下是</p>
@@ -9237,9 +9258,9 @@ chart.addReferenceLine(30d, "抽检上限"); // 左轴频次 30 处虚线 + 右�
 <p>  系列（柱/累积折线各占系列槽）/ <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中</p>
 <p>  几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>  <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstChart;
 import org.swelement.ui.AstParetoChart;
 
@@ -9250,7 +9271,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中不良类别 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);</code></pre></div>
 <div class="page" id="page_components_piechart"><h1>PieChart 饼图</h1>
 <p>饼图/环形图。数据取第一个系列的值为各项值、类目名为各项名；扇区色按类目序</p>
 <p>取主题图表色板；图例为类目项，可逐项点击开关（至少保留一项）。</p>
@@ -9305,9 +9326,9 @@ chart.setLabelLineLength(20);   // 可选：引导线延伸长度 px（钳制 6~
 </ul>
 <p>  <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>  <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.ChartData;
 import org.swelement.chart.Series;
 import org.swelement.ui.AstChart;
@@ -9322,7 +9343,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中扇区：" + e.getCategory());   // 系列槽恒 -1（单系列）
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+chart.addChartClickListener(onClick);</code></pre>
 <h2>切片显隐与持久高亮（W16）</h2>
 <p><code>setSliceVisible(int, boolean)</code> / <code>isSliceVisible(int)</code>——类目扇区显隐的<strong>公开门面</strong>：</p>
 <p>与图例点击 / 标签点击<strong>同一状态源</strong>（<code>itemVisible</code> BitSet 单源，渲染/图例/标签三源恒一致），</p>
@@ -9560,6 +9581,7 @@ progressWithText.setShowText(true);</code></pre>
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>setColor / getColor</td><td>单色覆盖（null 回落派生；跨主题持续优先）</td><td>Color</td><td>void / Color</td></tr>
 <tr><td>setColorStops / getColorStops</td><td>渐变色标（0.0-1.0 偏移；优先级最高）</td><td>Map&amp;lt;Float,Color&amp;gt;</td><td>void / 只读视图</td></tr>
+<tr><td>setStatus / getStatus</td><td>语义状态色（SUCCESS/WARNING/EXCEPTION；stops &amp;gt; color &amp;gt; status &amp;gt; 派生；null 清除）</td><td>Status</td><td>void / Status</td></tr>
 <tr><td>setStrokeWidth / getStrokeWidth</td><td>描边宽（默认 6；0 抛 IAE）</td><td>int</td><td>void / int</td></tr>
 <tr><td>setFormat / getFormat</td><td>文案槽（全责；null 回落内建）</td><td>IntFunction&amp;lt;String&amp;gt;</td><td>void / IntFunction</td></tr>
 </table>
@@ -9578,8 +9600,22 @@ stops.put(1.0f, new Color(0x409EFF));
 bar.setColorStops(stops);                     // 渐变优先级最高（stops &gt; color &gt; 派生）
 bar.setColorStops(null);                      // 逐级 null 清除回落
 bar.setColor(null);
-bar.setFormat(null);
-</code></pre></div>
+bar.setFormat(null);</code></pre>
+<h2>语义状态色（2026-12-06）</h2>
+<p><code>setStatus(Status)</code> 设置语义状态：<code>SUCCESS</code> 成功绿 / <code>WARNING</code> 警告橙 / <code>EXCEPTION</code> 危险红</p>
+<p>（语义 token 原色，跨主题自动跟随；与 <code>AstCircularProgress.Status</code> 同族——线性条补齐三态）。</p>
+<p>优先级 <strong>stops &gt; color &gt; status &gt; 主题派生</strong>——显式 setColor/setColorStops 优先于状态色；</p>
+<p><code>setStatus(null)</code> 清除回落主题派生。</p>
+<pre><code>import org.swelement.ui.AstProgress;
+
+AstProgress bar = new AstProgress(60);
+bar.setStatus(AstProgress.Status.SUCCESS);   // 成功绿
+bar.setColor(new Color(0x9254DE));           // 显式色优先于状态色
+bar.setStatus(null);                         // 清除回落主题派生</code></pre>
+<h2>颜色（2026-11-28 提亮裁定）</h2>
+<p>填充条 = <strong>primary 原色</strong>，轨道 = <code>getProgressTrack()</code>（light #EBEEF5 / dark #414243 浅灰底槽）；</p>
+<p>fill-vs-track 契约 ≥2:1（「进度填充对轨道」豁免，guidelines §1.5）。极端自定义主题（原色对轨道</p>
+<p>&lt;2:1）自动派生兜底。<code>colorStops</code>/<code>barColor</code> 显式覆盖仍优先生效。</p></div>
 <div class="page" id="page_components_qrcode"><h1>QrCode 二维码</h1>
 <p>QR Code Model 2 的生成与展示（批二十七）：批次标签 / 追溯铭牌 / 工单卡片——与</p>
 <p><a href="barcode.md">Barcode</a>（一维码）、<a href="scanfield.md">ScanField</a>（扫码输入）构成</p>
@@ -9747,9 +9783,9 @@ radar.setMax(500); // 可选：全局锁定值域上界</code></pre>
 </ul>
 <p>  <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>  <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.ChartData;
 import org.swelement.chart.Series;
 import org.swelement.ui.AstChart;
@@ -9765,7 +9801,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中维度 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-radar.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+radar.addChartClickListener(onClick);</code></pre>
 <h2>分维值域上界（W16）</h2>
 <p><code>setMax(int dim, double max)</code>——仅锁定第 <code>dim</code> 维的值域上界，其余维度不受影响。</p>
 <p><strong>覆盖语义（显式优先三级）</strong>：分维显式（本方法）&gt; 全局锁定（<code>setMax(double)</code>）&gt; 按数据</p>
@@ -9820,7 +9856,7 @@ r2.setSelected(true);   // 默认选中项（填满主色）
 AstRadio.Group g = new AstRadio.Group();
 g.add(r1); g.add(r2); g.add(r3);</code></pre>
 <h2>整组回调与索引口（W13-T2）</h2>
-<p><code>Group.addChangeListener</code> 在组内任一成员<strong>成为选中件</strong>时回调新选中的单选按钮（互斥落定后触发——覆盖成员自身 <code>setSelected(true)</code> 与 <code>setSelectedIndex</code> 两条路径；<code>clearSelection</code> 与取消选中因无「新选中件」不回调；重复选中同一件不重复触发）。<code>setSelectedIndex(index)</code> 经成员既有 <code>setSelected(true)</code> 通道——互斥与整组回调同源；索引越界抛 <code>IndexOutOfBoundsException</code> 且不改组状态。<code>getSelectedIndex()</code> 返回当前选中件索引（add 顺序），无选中 -1（与 <code>getSelected()</code> 的 null 口径互补）。回调入参与监听器均为弱引用纪律（匿名 lambda 请保持外部引用；null 监听器抛 IAE）。</p>
+<p><code>Group.addChangeListener</code> 在组内任一成员<strong>成为选中件</strong>时回调新选中的单选按钮（互斥落定后触发——覆盖成员自身 <code>setSelected(true)</code> 与 <code>setSelectedIndex</code> 两条路径；<code>clearSelection</code> 与取消选中因无「新选中件」不回调；重复选中同一件不重复触发）。<code>setSelectedIndex(index)</code> 经成员既有 <code>setSelected(true)</code> 通道——互斥与整组回调同源；索引越界抛 <code>IndexOutOfBoundsException</code> 且不改组状态。<code>getSelectedIndex()</code> 返回当前选中件索引（add 顺序），无选中 -1（与 <code>getSelected()</code> 的 null 口径互补）。回调入参与监听器均由组件强引用持有（匿名 lambda 可直接传入；null 监听器抛 IAE）。</p>
 <pre><code>import org.swelement.ui.AstRadio;
 
 AstRadio.Group g = new AstRadio.Group();
@@ -9828,7 +9864,7 @@ g.add(new AstRadio("白班"));
 g.add(new AstRadio("中班"));
 g.add(new AstRadio("夜班"));
 java.util.function.Consumer&lt;AstRadio&gt; onShift =
-        r -&gt; System.out.println(r.getText() + " · 索引 " + g.getSelectedIndex());   // 强引用持有（弱引用多播）
+        r -&gt; System.out.println(r.getText() + " · 索引 " + g.getSelectedIndex());
 g.addChangeListener(onShift);
 g.setSelectedIndex(0);              // 索引口：互斥与回调同源（回调 r=白班）
 int idx = g.getSelectedIndex();     // 0；无选中时 -1
@@ -9844,7 +9880,7 @@ g.removeChangeListener(onShift);    // 注销（null/未注册无操作）</code
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>void setButtonStyle(boolean on)</code></td><td>启用/关闭按钮样式</td></tr>
 <tr><td><code>boolean isButtonStyle()</code></td><td>是否处于按钮样式</td></tr>
-<tr><td><code>void addChangeListener(Consumer&lt;AstRadio&gt; l)</code></td><td>整组选中变化监听（W13-T2）：成员成为选中件时回调新选中件（互斥落定后；clearSelection/取消不回调；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用）</td></tr>
+<tr><td><code>void addChangeListener(Consumer&lt;AstRadio&gt; l)</code></td><td>整组选中变化监听（W13-T2）：成员成为选中件时回调新选中件（互斥落定后；clearSelection/取消不回调；null 抛 IAE；监听器由组件强引用持有，匿名 lambda 可直接传入）</td></tr>
 <tr><td><code>void removeChangeListener(Consumer&lt;AstRadio&gt; l)</code></td><td>注销整组监听（null/未注册无操作）</td></tr>
 <tr><td><code>void setSelectedIndex(int index)</code></td><td>按索引选中（W13-T2；经成员 setSelected(true) 通道——互斥与回调同源；越界抛 IndexOutOfBoundsException 且不改组状态）</td></tr>
 <tr><td><code>int getSelectedIndex()</code></td><td>当前选中件索引（add 顺序）；无选中 -1（与 getSelected() 的 null 口径互补）</td></tr>
@@ -9863,8 +9899,8 @@ float v = half.getValue();</code></pre>
 <p>允许半星时点击星的左半 / 右半分别给 <code>x.5</code> / <code>x</code> 分；鼠标悬停实时预览目标分值（不改变实际值，离开恢复），悬停星带 1.12 倍缩放动画。星间缝隙为死区，划过或点击不会误清评分。</p>
 <pre><code>AstRate rate = new AstRate(10, true);      // 10 星制，允许半星
 rate.setValue(7.5f);                       // 半星模式下必须是 0.5 的倍数
-java.util.function.Consumer&lt;Float&gt; onScore = v -&gt; { /* 评分变化处理 */ };   // 强引用持有（弱引用多播）
-rate.addValueListener(onScore);            // A5 弱引用多播；旧单槽 setValueListener 已弃用</code></pre>
+java.util.function.Consumer&lt;Float&gt; onScore = v -&gt; { /* 评分变化处理 */ };
+rate.addValueListener(onScore);            // 旧单槽 setValueListener 已弃用</code></pre>
 <h2>只读与清除</h2>
 <p><code>setReadOnly(true)</code> 后用户交互无效（仍可程序设值）；点击当前分值同值再点一次即清除为 0。</p>
 <pre><code>AstRate rate = new AstRate(5, false, 4);
@@ -9907,8 +9943,8 @@ String value = rate.getFormValue();   // "5"</code></pre>
 <tr><td>AstRate</td><td>创建评分组件并指定初始值</td><td>int max, boolean allowHalf, float initialValue</td><td>构造器</td></tr>
 <tr><td>getValue</td><td>获取当前评分值</td><td>—</td><td>float</td></tr>
 <tr><td>setValue</td><td>设置评分值（越界或不符合步进抛 IAE，触发监听器）</td><td>float v</td><td>void</td></tr>
-<tr><td>addValueListener / removeValueListener</td><td>注册 / 注销评分变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer&amp;lt;Float&amp;gt; l</td><td>void</td></tr>
-<tr><td>setValueListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener</td><td>Consumer&amp;lt;Float&amp;gt; l</td><td>void</td></tr>
+<tr><td>addValueListener / removeValueListener</td><td>注册 / 注销评分变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;Float&amp;gt; l</td><td>void</td></tr>
+<tr><td>setValueListener</td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener</td><td>Consumer&amp;lt;Float&amp;gt; l</td><td>void</td></tr>
 <tr><td>setReadOnly</td><td>设置只读模式（false 联动清除 setDisplayValue 展示覆盖）</td><td>boolean ro</td><td>void</td></tr>
 <tr><td>setDisplayValue</td><td>只读展示值（W13-T3：[0,max] 任意小数另立存储——绕过 setValue 0.5 步进断言；绘制半星取档、a11y 精确展示；真实评分与表单值不受影响；非只读态调用/越界/NaN 抛 IAE）</td><td>float v</td><td>void</td></tr>
 <tr><td>setStarSize</td><td>设置星星像素大小（越界抛 IAE）</td><td>int s</td><td>void</td></tr>
@@ -10214,8 +10250,8 @@ AstSankey sankey = new AstSankey(data);</code></pre>
 <p>（各配 remove 对偶）。mouseReleased 左键、无拖拽（&lt;4px）时——命中节点矩形回调节点名</p>
 <p>（<code>hitNode</code>，节点命中优先于连线：重叠容差带内先判节点）；未命中节点而命中缎带回调</p>
 <p><code>SankeyData.Link</code> 实例（<code>getSrc()/getDst()/getValue()</code> 可查，连中点取样在缎带 y 带内源/</p>
-<p>目标端线性插值）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，</p>
-<p>请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>目标端线性插值）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，</p>
+<p>在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.SankeyData;
 import org.swelement.ui.AstSankey;
 
@@ -10229,14 +10265,14 @@ final java.util.function.Consumer&lt;String&gt; onNode = new java.util.function.
         System.out.println("命中节点：" + node);
     }
 };
-sankey.addNodeClickListener(onNode);   // onNode 须保持外部引用（A5 弱引用纪律）
+sankey.addNodeClickListener(onNode);
 final java.util.function.Consumer&lt;SankeyData.Link&gt; onLink =
         new java.util.function.Consumer&lt;SankeyData.Link&gt;() {
     public void accept(SankeyData.Link link) {
         System.out.println("命中连线：" + link.getSrc() + " → " + link.getDst());
     }
 };
-sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）</code></pre>
+sankey.addLinkClickListener(onLink);</code></pre>
 <h2>数据变更自动重排与 refresh（W16）</h2>
 <p>构造即订阅 <code>SankeyData.addListener</code>——数据 <code>addNode</code>/<code>addLink</code> 等变更后<strong>自动重排</strong>：</p>
 <p>惰性失效布局缓存 + <strong>单次 repaint 合并去抖</strong>（连续多变异合并为一帧重排，免调用方逐次</p>
@@ -10265,7 +10301,7 @@ import java.util.function.Consumer;
 
 AstScanField scan = new AstScanField("扫描批次条码");   // 构造即装 ENTER 提交绑定
 final List&lt;String&gt; boundLots = new ArrayList&lt;String&gt;();
-Consumer&lt;String&gt; onScan = code -&gt; boundLots.add(code);   // 强引用持有（弱引用多播）
+Consumer&lt;String&gt; onScan = code -&gt; boundLots.add(code);
 scan.addScanListener(onScan);                            // 非空提交回调（EDT；收 trim 后码）——MES 绑定批次
 scan.setDuplicateWindowMs(500);                          // 同码去重窗口：默认 500ms；0 = 关闭；负值抛 IAE（消息附值）
 scan.setAutoRefocus(true);                               // 提交后清空并重聚焦内层文本域（默认 true）</code></pre>
@@ -10304,7 +10340,7 @@ fastGun.setDuplicateWindowMs(0);      // 0 = 关闭去重（同码重复回调�
 import org.swelement.ui.AstScanField;
 
 AstScanField station = new AstScanField("扫描工单号");
-java.util.function.Consumer&lt;String&gt; onReport = code -&gt; System.out.println("报工: " + code);   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;String&gt; onReport = code -&gt; System.out.println("报工: " + code);
 station.addScanListener(onReport);
 JComponent target = station.getFocusTarget();   // 内层文本域（扫码枪字符落点）
 station.refocus();                              // 弹窗/按钮操作后拉回扫码框</code></pre>
@@ -10322,13 +10358,13 @@ boolean pulsing = station.isPulseActive();</code></pre>
 <p>（A1 裁定）：action 通道与扫码提交争用同一个 Enter——注册回车监听即由内层文本域接管 Enter，</p>
 <p>扫码提交绑定被截停，<code>addScanListener</code>、去重窗口、提交后清空与重聚焦全部失效，是隐蔽的坑。</p>
 <p>经 <code>getFocusTarget()</code> 给内层文本域直挂 ActionListener 同样会接管 Enter，亦勿如此。</p>
-<p>扫码提交一律用 <code>addScanListener</code>（A5 弱引用多播；旧单槽 <code>setScanListener</code> 已弃用仍可用）；需要「回车提交」语义的普通输入用 <a href="input.md">Input</a> 的 <code>addActionListener</code>。</p>
+<p>扫码提交一律用 <code>addScanListener</code>（监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽 <code>setScanListener</code> 已弃用仍可用）；需要「回车提交」语义的普通输入用 <a href="input.md">Input</a> 的 <code>addActionListener</code>。</p>
 <h2>ScanField 方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstScanField(String placeholder)</code></td><td>构造：占位提示；构造即装 ENTER 提交绑定（包装层 WHEN_ANCESTOR 常驻）</td></tr>
-<tr><td><code>addScanListener(Consumer&lt;String&gt;)</code> / <code>removeScanListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销非空提交监听（A5 弱引用多播，注册序触发；EDT；收 trim 后码；仅非空且非去重的提交回调——去重窗口/自动重聚焦语义不动；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td></tr>
-<tr><td><code>setScanListener(Consumer&lt;String&gt;)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖；本口传 null 仅清除回调，语义保留）——改用 addScanListener / removeScanListener</td></tr>
+<tr><td><code>addScanListener(Consumer&lt;String&gt;)</code> / <code>removeScanListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销非空提交监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；EDT；收 trim 后码；仅非空且非去重的提交回调——去重窗口/自动重聚焦语义不动；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
+<tr><td><code>setScanListener(Consumer&lt;String&gt;)</code></td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖；本口传 null 仅清除回调，语义保留）——改用 addScanListener / removeScanListener</td></tr>
 <tr><td><code>setDuplicateWindowMs(long)</code></td><td>同码去重窗口（ms）：默认 500；0 = 关闭；负值抛 IllegalArgumentException（消息附值）</td></tr>
 <tr><td><code>setAutoRefocus(boolean)</code></td><td>提交/接受后清空并重聚焦内层文本域（默认 true）</td></tr>
 <tr><td><code>isPulseActive()</code></td><td>空码脉冲是否进行中（动画完成回调自动复位）</td></tr>
@@ -10424,9 +10460,9 @@ scatter.addReferenceLine(28d, "告警上限"); // 一行接入：值并入 y 域
 <p>  <code>getSeries()</code> = XYSeries 全量绝对索引 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip</p>
 <p>  命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>  <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.XYChartData;
 import org.swelement.chart.XYSeries;
 import org.swelement.ui.AstChart;
@@ -10441,7 +10477,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中点：系列内序 " + e.getCategory() + " · 系列绝对序 " + e.getSeries());
     }
 };
-scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre>
+scatter.addChartClickListener(onClick);</code></pre>
 <h2>轴域钉死与实时流/显隐门面（W16）</h2>
 <p><code>setXRange(double, double)</code> / <code>setYRange(double, double)</code>——X/Y 域<strong>精确</strong>钉死（数据坐标</p>
 <p>单位，取代可见点极值派生；Y 仅主轴；无解除口，恢复 auto 请新建实例）。钉死域外点不绘制、</p>
@@ -10619,8 +10655,8 @@ AstSearchInput search = new AstSearchInput("搜索关键词");
 search.setColumns(24);
 
 // 回车或点击右侧 PRIMARY 按钮触发（EDT 上执行）
-Consumer&lt;String&gt; onSearch = keyword -&gt; System.out.println("搜索: " + keyword);   // 强引用持有（弱引用多播）
-search.addSearchListener(onSearch);   // A5 弱引用多播；旧单槽 setSearchListener 已弃用</code></pre>
+Consumer&lt;String&gt; onSearch = keyword -&gt; System.out.println("搜索: " + keyword);
+search.addSearchListener(onSearch);   // 旧单槽 setSearchListener 已弃用</code></pre>
 <h2>无按钮模式</h2>
 <pre><code>import org.swelement.ui.AstSearchInput;
 
@@ -10651,8 +10687,8 @@ search.setEnabled(true);    // 双口一并恢复</code></pre>
 <h2>方法</h2>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
-<tr><td><code>addSearchListener(Consumer&lt;String&gt;)</code> / <code>removeSearchListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销搜索监听（A5 弱引用多播，注册序触发；回车/按钮/实时搜索路径回调，收当前输入文本；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td></tr>
-<tr><td><code>setSearchListener(Consumer&lt;String&gt;)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖；本口 null 仅清除回调，语义保留）——改用 addSearchListener / removeSearchListener</td></tr>
+<tr><td><code>addSearchListener(Consumer&lt;String&gt;)</code> / <code>removeSearchListener(Consumer&lt;String&gt;)</code></td><td>注册 / 注销搜索监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；回车/按钮/实时搜索路径回调，收当前输入文本；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
+<tr><td><code>setSearchListener(Consumer&lt;String&gt;)</code></td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖；本口 null 仅清除回调，语义保留）——改用 addSearchListener / removeSearchListener</td></tr>
 <tr><td><code>getText()</code> / <code>setText(String)</code></td><td>输入文本读写（代理内嵌输入框）</td></tr>
 <tr><td><code>isShowButton()</code> / <code>setShowButton(boolean)</code></td><td>按钮显隐</td></tr>
 <tr><td><code>setLiveSearchEnabled(boolean)</code> / <code>isLiveSearchEnabled()</code></td><td>实时搜索开关</td></tr>
@@ -11106,7 +11142,7 @@ shell.setNav(Arrays.asList(
                 .child(new AstShellPage.NavItem("dash.devices", "设备", devices)),
         new AstShellPage.NavItem("quality", "质量", null)
                 .child(new AstShellPage.NavItem("quality.spc", "SPC", spc))));
-java.util.function.Consumer&lt;String&gt; onNav = id -&gt; System.out.println("当前页: " + id);   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;String&gt; onNav = id -&gt; System.out.println("当前页: " + id);
 shell.addPageChangeListener(onNav);            // 自动落首叶即触发一次
 shell.showPage("quality.spc");                 // 菜单选中 + 面包屑「MES 控制台 › 质量 › SPC」联动
 JFrame frame = new JFrame();
@@ -11125,8 +11161,8 @@ frame.setSize(1000, 640);</code></pre>
 <tr><td><code>setContent(JComponent c)</code></td><td>直内容模式：内容不经菜单/面包屑/页头直接铺满（侧栏整体隐藏、折叠钮禁用、getCurrentPageId 置 null 不触发回调）；null IAE</td></tr>
 <tr><td><code>showPage(String id)</code></td><td>换页：内容栈换卡 + 菜单选中联动（含自动展开父组）+ 面包屑刷新；仅页 id 实际变化触发 onPageChanged；未知 id IAE 附 id</td></tr>
 <tr><td><code>getCurrentPageId()</code></td><td>当前页 id（无页/直内容模式为 null）</td></tr>
-<tr><td><code>addPageChangeListener(Consumer&lt;String&gt; l)</code> / <code>removePageChangeListener(Consumer&lt;String&gt; l)</code></td><td>注册 / 注销页变化监听（A5 弱引用多播，注册序触发；仅实际变化触发，同 id 重复 showPage 不触发；add(null) IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td></tr>
-<tr><td><code>setOnPageChanged(Consumer&lt;String&gt; l)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖；原名 setOn 实为事件类）——改用 addPageChangeListener / removePageChangeListener；null IAE</td></tr>
+<tr><td><code>addPageChangeListener(Consumer&lt;String&gt; l)</code> / <code>removePageChangeListener(Consumer&lt;String&gt; l)</code></td><td>注册 / 注销页变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；仅实际变化触发，同 id 重复 showPage 不触发；add(null) IAE、remove(null) 无操作）</td></tr>
+<tr><td><code>setOnPageChanged(Consumer&lt;String&gt; l)</code></td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖；原名 setOn 实为事件类）——改用 addPageChangeListener / removePageChangeListener；null IAE</td></tr>
 <tr><td><code>setCollapsed(boolean b)</code> / <code>isCollapsed()</code></td><td>折叠/展开侧栏（仅菜单模式有效）：折叠 = 32px 图标列（宽 = <code>getControlHeight(DEFAULT)</code>），展开 = 200px 宽版菜单（<code>WIDE_NAV_WIDTH</code>）；折叠钮 tooltip 随状态切换</td></tr>
 </table>
 <h2>结构语义（读源裁定）</h2>
@@ -11304,7 +11340,10 @@ boolean adjusting = slider.getValueIsAdjusting();   // 仅鼠标拖拽中为 tru
 <ul>
 <li><strong>方向键盘</strong>：←/→ ±1·step、↑/↓ 与 PgUp/PgDn ±10·step（↑=增；W13-T2 起 step 为 <code>setStep</code> 步进单元，默认 1）、Home/End 到最小/最大值；越界钳制不环绕。</li>
 <li><strong>滚轮</strong>：聚焦时每档 ±step（W13-T2 起随 <code>setStep</code> 联动——step 默认 1 时与旧版 ±1 逐位一致；<code>setWheelEnabled(false)</code> 关闭；未聚焦不响应）。</li>
-</ul></div>
+</ul>
+<h2>颜色（2026-11-28 提亮裁定）</h2>
+<p>已选轨道 = <strong>primary 原色</strong>，未选轨道 = <code>getProgressTrack()</code>（light #EBEEF5 / dark #414243）；</p>
+<p>fill-vs-track 契约 ≥2:1（「进度填充对轨道」豁免，guidelines §1.5）。滑块白点/描边派生不变。</p></div>
 <div class="page" id="page_components_space"><h1>Space 占位</h1>
 <p>token 化的 strut/glue 替代品：占位组件的零维保证它不参与交叉轴的 preferredSize 计算</p>
 <p>（正方形占位会撑高所在 Row / 撑宽所在 Column，属设计错误，已排除）。</p>
@@ -11694,8 +11733,8 @@ st.attachSparkline(new AstSparkline(3, 5, 4, 8));</code></pre>
 <p><code>startCountdown(int seconds)</code> <strong>整数秒起步</strong>（startCountdown(5) → 数值 5）每秒递减一档</p>
 <p>（javax.swing.Timer 驱动，经 setValue 通道滚动入格）；至 0 触发 <code>setOnFinish(Runnable)</code></p>
 <p>回调<strong>恰一次</strong>；<code>stopCountdown()</code> 中途停——冻结当前值、不触发回调；重复 start 停旧表按新</p>
-<p>seconds 重起步；seconds=0 立即落 0 并触发，seconds&lt;0 抛 IAE。A5 持有纪律：finish 回调为</p>
-<p>弱引用——匿名 Runnable 需保持外部引用。</p>
+<p>seconds 重起步；seconds=0 立即落 0 并触发，seconds&lt;0 抛 IAE。finish 回调由组件强引用持有，</p>
+<p>匿名 Runnable 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>setOnFinish(null)</code> 清除。</p>
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>startCountdown</td><td>倒计时起步（秒起步递减；重复调用重起步）</td><td>int seconds</td><td>void</td></tr>
@@ -11706,7 +11745,7 @@ st.attachSparkline(new AstSparkline(3, 5, 4, 8));</code></pre>
 
 AstStatistic countdown = new AstStatistic("秒", 0);
 final Runnable onFinish = new Runnable() {
-    public void run() { System.out.println("倒计时结束"); }   // onFinish 须保持外部引用
+    public void run() { System.out.println("倒计时结束"); }
 };
 countdown.setOnFinish(onFinish);
 countdown.startCountdown(5);      // 数值 5 起步，每秒递减一档
@@ -11727,7 +11766,7 @@ AstSteps steps = new AstSteps(Arrays.asList("填写信息", "确认订单", "支
 steps.setCurrent(2);
 
 // 监听步骤点击（W6 批次 B 行为升级：release+无拖拽判据统一手势仲裁口径，接收步骤索引）
-java.util.function.Consumer&lt;Integer&gt; onStep = idx -&gt; System.out.println("点击第 " + (idx + 1) + " 步");   // 强引用持有（弱引用多播）
+java.util.function.Consumer&lt;Integer&gt; onStep = idx -&gt; System.out.println("点击第 " + (idx + 1) + " 步");
 steps.addStepClickListener(onStep);</code></pre>
 <h2>竖向步骤条</h2>
 <pre><code>import org.swelement.ui.AstSteps;
@@ -11817,8 +11856,8 @@ steps.setCurrent(2);
 <tr><td>getStepCount</td><td>步骤总数</td><td>—</td><td>int</td></tr>
 <tr><td>getCurrent</td><td>获取当前步骤索引</td><td>—</td><td>int</td></tr>
 <tr><td>setDirection</td><td>设置排列方向（null 抛 IllegalArgumentException）</td><td>Direction d</td><td>void</td></tr>
-<tr><td>addStepClickListener / removeStepClickListener</td><td>注册 / 注销步骤点击监听（A5 弱引用多播，注册序触发；命中检测为节点圆/标签带；add(null) 抛 IllegalArgumentException、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
-<tr><td>setStepClickListener</td><td><strong>已弃用</strong>（A5 单槽遗留口）——改用 addStepClickListener / removeStepClickListener。<strong>A5 行为修复</strong>：本回调此前只存不触发（未接线），修复后点击步骤真实触发（命中索引正确）</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
+<tr><td>addStepClickListener / removeStepClickListener</td><td>注册 / 注销步骤点击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；命中检测为节点圆/标签带；add(null) 抛 IllegalArgumentException、remove(null) 无操作）</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
+<tr><td>setStepClickListener</td><td><strong>已弃用</strong>（单槽遗留口）——改用 addStepClickListener / removeStepClickListener。<strong>行为修复</strong>：本回调此前只存不触发（未接线），修复后点击步骤真实触发（命中索引正确）</td><td>Consumer\&lt;Integer\&gt; l</td><td>void</td></tr>
 <tr><td>setStepStatus</td><td>设置某步显式状态（传 null 清空；越界抛 IndexOutOfBoundsException）</td><td>int idx, Status s</td><td>void</td></tr>
 <tr><td>getStepStatus</td><td>获取某步显式状态（未设置返回 null）</td><td>int idx</td><td>Status</td></tr>
 <tr><td>setStepIcon</td><td>设置某步图标（传 null 还原；越界抛 IndexOutOfBoundsException）</td><td>int idx, AstIcon.Type t</td><td>void</td></tr>
@@ -11831,12 +11870,12 @@ steps.setCurrent(2);
 <li><strong>方向键盘</strong>：←/→ 移动 current（钳首尾不环绕）；组件可聚焦。</li>
 </ul>
 <h2>点击事件（W6 批次 B 行为升级）</h2>
-<p><code>addStepClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeStepClickListener(...)</code>（A5 弱引用多播）：</p>
+<p><code>addStepClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeStepClickListener(...)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入）：</p>
 <p>本波将点击派发升级为 mouseReleased 左键 + 无拖拽（press→release 位移 &lt;4px）判据——</p>
 <p>与全族点击回调统一手势仲裁口径；命中检测同 legacy 口径（节点圆/标签带），回调步序。</p>
 <p>旧单槽 <code>setStepClickListener</code> 已弃用（二次注册覆盖、无法多播；null 抛 IAE 语义原样保留）。</p>
-<p>A5 持有纪律：匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</p>
-<p><code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</p>
+<p><code>remove</code>。</p>
 <pre><code>import java.util.Arrays;
 import org.swelement.ui.AstSteps;
 
@@ -11847,9 +11886,9 @@ final java.util.function.Consumer&lt;Integer&gt; onStep = new java.util.function
         System.out.println("点击第 " + (step + 1) + " 步");
     }
 };
-steps.addStepClickListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）</code></pre>
+steps.addStepClickListener(onStep);</code></pre>
 <h2>切步事件与步骤描述（W14-T2）</h2>
-<p><code>addChangeListener(Consumer&lt;Integer&gt;)</code> / <code>removeChangeListener(...)</code>（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作）：切步事件<strong>载荷 = 新 current 索引</strong>（旧值业务侧自行持有）——<code>setCurrent</code> / ←/→ 键盘 / <code>next()</code> / <code>prev()</code> 多路汇入单点派发；匿名 lambda 请保持外部引用。<code>setStepDescription(int, String)</code> / <code>getStepDescription(int)</code>：标签下方 fontSmall 一行描述槽位（null 清除；越界抛 IndexOutOfBoundsException；<code>setSteps</code> 整表替换清空；任一步有描述时横向首选高自动追加描述行高；纵向/简洁风格同画）。</p>
+<p><code>addChangeListener(Consumer&lt;Integer&gt;)</code> / <code>removeChangeListener(...)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IAE、remove(null) 无操作）：切步事件<strong>载荷 = 新 current 索引</strong>（旧值业务侧自行持有）——<code>setCurrent</code> / ←/→ 键盘 / <code>next()</code> / <code>prev()</code> 多路汇入单点派发。<code>setStepDescription(int, String)</code> / <code>getStepDescription(int)</code>：标签下方 fontSmall 一行描述槽位（null 清除；越界抛 IndexOutOfBoundsException；<code>setSteps</code> 整表替换清空；任一步有描述时横向首选高自动追加描述行高；纵向/简洁风格同画）。</p>
 <pre><code>import java.util.Arrays;
 import org.swelement.ui.AstSteps;
 
@@ -11861,7 +11900,7 @@ final java.util.function.Consumer&lt;Integer&gt; onStepChange = new java.util.fu
         System.out.println("切步 → 当前索引 " + current);   // setCurrent(2) 打印 "切步 → 当前索引 2"
     }
 };
-steps.addChangeListener(onStepChange);   // onStepChange 须保持外部引用（A5 弱引用纪律）
+steps.addChangeListener(onStepChange);
 steps.setCurrent(2);                     // 程序路切步 → 事件回新索引 2</code></pre></div>
 <div class="page" id="page_components_styledlabel"><h1>StyledLabel 富文本标签</h1>
 <p>对单行文本的任意区间应用前景色 / 背景色 / 粗体 / 下划线样式（WebLaF WebStyledLabel 风格），</p>
@@ -11909,8 +11948,8 @@ label.clearStyleRanges();                                      // 清除全部�
 </ul>
 <p>  mouseReleased 左键、无拖拽（&lt;4px）且命中字符落在 <code>addStyleRange</code> 登记的样式区间内</p>
 <p>  （重叠后添加者胜出）时回调 <code>(字符序, 该范围对象)</code>；范围外普通文字（默认区间）不派发。</p>
-<p>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</p>
-<p><code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</p>
+<p><code>remove</code>。</p>
 <pre><code>import org.swelement.core.theme.ThemeManager;
 import org.swelement.ui.AstStyledLabel;
 
@@ -11924,7 +11963,7 @@ final java.util.function.BiConsumer&lt;Integer, AstStyledLabel.StyleRange&gt; on
         System.out.println("点击链接区字符 " + charIdx);   // 默认区间字符不派发
     }
 };
-label.addRangeClickListener(onRange);   // onRange 须保持外部引用（A5 弱引用纪律）</code></pre>
+label.addRangeClickListener(onRange);</code></pre>
 <h2>字体与前景基准（W15-T3）</h2>
 <p><code>setFont(Font)</code> / <code>setForeground(Color)</code> 作基准——原「主题切换强制重置」解除：用户基准</p>
 <p>跨主题切换保留（onThemeUpdated 仅在未设基准时对齐 swing 字体）；<code>null</code> 清除回落主题</p>
@@ -11956,9 +11995,45 @@ AstSwitch switch1 = new AstSwitch();</code></pre>
 // 禁用开关
 AstSwitch disabledSwitch = new AstSwitch();
 disabledSwitch.setEnabled(false);</code></pre>
+<h2>文字描述</h2>
+<p><code>setActiveText</code> / <code>setInactiveText</code> 设置旁注文字：<strong>开关固定居左、文字固定居右，内容随状态切换</strong>（开态显示 activeText、关态显示 inactiveText——避免文字与开关互换位置的跳动感）。首选宽随较宽侧文字自动预留（不随选中态抖动）；传 <code>null</code> 清除；无障碍名优先读当前侧旁注。</p>
+<pre><code>import org.swelement.ui.AstSwitch;
+
+AstSwitch sw = new AstSwitch();
+sw.setActiveText("夜间模式");     // 开态显示在右侧
+sw.setInactiveText("日间模式");   // 关态显示在右侧（内容切换）</code></pre>
+<h2>内嵌文字（inline-prompt）</h2>
+<p><code>setInlinePrompt(true)</code> 开启内嵌变体：文字<strong>显示在轨道点内</strong>与滑块相反一侧（白墨小字，典型单字「开/关」），轨道外不再绘制；同侧内置图标让位；首选宽回到 48。</p>
+<pre><code>import org.swelement.ui.AstSwitch;
+
+AstSwitch sw = new AstSwitch();
+sw.setInlinePrompt(true);
+sw.setActiveText("开");
+sw.setInactiveText("关");</code></pre>
+<h2>自定义图标</h2>
+<p><code>setActiveIcon</code> / <code>setInactiveIcon</code> 设置内置图标：开态图标画在轨道<strong>左侧空白区</strong>（滑块在右）、关态画在<strong>右侧空白区</strong>（滑块在左），白色墨。传 <code>null</code> 清除。内嵌文字开启时同侧图标让位。</p>
+<pre><code>import org.swelement.ui.AstIcon;
+import org.swelement.ui.AstSwitch;
+
+AstSwitch sw = new AstSwitch();
+sw.setActiveIcon(AstIcon.Type.EYE);       // 开态：轨道左空白区
+sw.setInactiveIcon(AstIcon.Type.EYE_OFF); // 关态：轨道右空白区</code></pre>
+<h2>加载状态</h2>
+<p><code>setLoading(true)</code> 进入加载态：滑块上叠加<strong>连续旋转</strong>的加载标记（disabledInk 墨系），视觉<strong>向禁用态看齐</strong>（轨道/滑块整体淡出，与正常开关有区分），并<strong>阻止一切交互翻转</strong>（点击 / 拖拽落定 / 键盘；与 beforeChange 的单次 veto、<code>setEnabled</code> 的禁用语义相互独立）。程序式 <code>setSelected</code> 不受约束。</p>
+<pre><code>import org.swelement.ui.AstSwitch;
+
+AstSwitch sw = new AstSwitch();
+sw.setSelected(true);
+sw.setLoading(true);    // 加载中：交互被阻止，等异步结果回来后 setLoading(false) 恢复</code></pre>
 <h2>Switch 属性</h2>
 <table class="md-table">
 <tr><th>参数</th><th>说明</th><th>类型</th><th>可选值</th><th>默认值</th></tr>
+<tr><td>active-text</td><td>开态旁注文字（null 清除）</td><td>String</td><td>—</td><td>—</td></tr>
+<tr><td>inactive-text</td><td>关态旁注文字（null 清除）</td><td>String</td><td>—</td><td>—</td></tr>
+<tr><td>inline-prompt</td><td>内嵌文字变体（文字显示在轨道点内）</td><td>boolean</td><td>—</td><td>false</td></tr>
+<tr><td>active-icon</td><td>开态内置图标（null 清除）</td><td>AstIcon.Type</td><td>—</td><td>—</td></tr>
+<tr><td>inactive-icon</td><td>关态内置图标（null 清除）</td><td>AstIcon.Type</td><td>—</td><td>—</td></tr>
+<tr><td>loading</td><td>加载态（旋转加载标记 + 类禁用淡出 + 交互阻止）</td><td>boolean</td><td>—</td><td>false</td></tr>
 <tr><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
 </table>
 <h2>翻转前拦截（W13-T3）</h2>
@@ -11974,16 +12049,22 @@ sw.setBeforeChange(null);                // null = 清除拦截（既有行为�
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>isSelected</td><td>获取开关状态</td><td>—</td><td>boolean</td></tr>
 <tr><td>setSelected</td><td>设置开关状态</td><td>boolean b</td><td>void</td></tr>
+<tr><td>setActiveText / getActiveText</td><td>设置 / 查询开态旁注文字（null 清除；旁注模式 pref 预留较宽侧）</td><td>String t</td><td>void / String</td></tr>
+<tr><td>setInactiveText / getInactiveText</td><td>设置 / 查询关态旁注文字（null 清除）</td><td>String t</td><td>void / String</td></tr>
+<tr><td>setInlinePrompt / isInlinePrompt</td><td>设置 / 查询内嵌文字变体（文字画在轨道点内，pref 回 48；同侧图标让位）</td><td>boolean b</td><td>void / boolean</td></tr>
+<tr><td>setActiveIcon / getActiveIcon</td><td>设置 / 查询开态内置图标（null 清除）</td><td>AstIcon.Type icon</td><td>void / AstIcon.Type</td></tr>
+<tr><td>setInactiveIcon / getInactiveIcon</td><td>设置 / 查询关态内置图标（null 清除）</td><td>AstIcon.Type icon</td><td>void / AstIcon.Type</td></tr>
+<tr><td>setLoading / isLoading</td><td>设置 / 查询加载态（旋转加载标记 + 类禁用淡出 + 交互全阻止；程序 setSelected 不受限）</td><td>boolean b</td><td>void / boolean</td></tr>
 <tr><td>setBeforeChange</td><td>翻转前拦截谓词（W13-T3：入参=拟翻转目标态，false 否决当次翻转；前三路〔点击/拖拽落定/键盘〕受拦、程序式不约束；veto ≠ 禁用；null 清除）</td><td>Predicate&amp;lt;Boolean&amp;gt; guard</td><td>void</td></tr>
 <tr><td>getBeforeChange</td><td>查询当前拦截谓词（null = 无拦截）</td><td>—</td><td>Predicate&amp;lt;Boolean&amp;gt;</td></tr>
-<tr><td>addChangeListener</td><td>注册变更监听（B6 反馈补）——任何值变化（交互/拖动或程序 set）回调新值；弱引用（匿名 lambda 请保持外部引用）；EDT 约定同 Swing</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
+<tr><td>addChangeListener</td><td>注册变更监听（B6 反馈补）——任何值变化（交互/拖动或程序 set）回调新值；监听器由组件强引用持有，匿名 lambda 可直接传入；EDT 约定同 Swing</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
 <tr><td>removeChangeListener</td><td>注销变更监听</td><td>Consumer&lt;Boolean&gt; l</td><td>void</td></tr>
 </table>
 <pre><code>import org.swelement.ui.AstSwitch;
 import java.util.function.Consumer;
 
 AstSwitch sw = new AstSwitch();
-Consumer&lt;Boolean&gt; onChange = v -&gt; System.out.println("开关: " + v);   // 持有引用（弱引用防泄漏）
+Consumer&lt;Boolean&gt; onChange = v -&gt; System.out.println("开关: " + v);
 sw.addChangeListener(onChange);
 sw.setSelected(true);   // 回调 v=true（含滑块拖动路径）</code></pre></div>
 <div class="page" id="page_components_table"><h1>Table 表格</h1>
@@ -12109,8 +12190,8 @@ table.discardDirtyRows();                        // 或：丢弃全部未提交�
 <p>   会再次通知同一载荷——通知处理按 update 型实现（幂等）；</p>
 <p>2. <strong>可见性</strong>：<code>commitDirtyRows()</code> 连被筛选隐藏的脏行一起提交通知</p>
 <p>   （<code>getDirtyRows()</code> 仅列可见脏行）。</p>
-<p><strong>粘贴聚合通知（编辑 V2）</strong>：<code>addPasteListener(PasteListener)</code> 注册聚合回调（A5 弱引用多播——</p>
-<p>监听器请保持外部引用）——一次粘贴事务成功后<strong>单次</strong>回调</p>
+<p><strong>粘贴聚合通知（编辑 V2）</strong>：<code>addPasteListener(PasteListener)</code> 注册聚合回调（监听器由组件</p>
+<p>强引用持有，匿名 lambda 可直接传入）——一次粘贴事务成功后<strong>单次</strong>回调</p>
 <p><code>onPasted(rowCount, colCount, firstRow, lastRow)</code>（EDT；rowCount =</p>
 <p>实际写入行数，colCount = 单行最大写入列数，firstRow/lastRow = 首末写入行的数据视图行号），</p>
 <p>与逐格通知并存（先逐格、后聚合）；整批拒绝不回调。</p>
@@ -12369,8 +12450,8 @@ AstTable table = new AstTable(model);                           // 先登记后�
 <tr><td><code>undo()</code> / <code>redo()</code></td><td>撤销/重做一个编辑单元（单格提交或整次粘贴 = 一单元；上限 100，超出丢最旧）；空栈 no-op</td></tr>
 <tr><td><code>canUndo()</code> / <code>canRedo()</code></td><td>撤销/重做栈是否非空</td></tr>
 <tr><td><code>setEditable(boolean)</code> / <code>isEditable()</code></td><td>只读开关（A4；默认 true）：false 禁双击/F2 编辑与粘贴，编辑中关闭 = 取消不提交；显示/选中/滚动不变</td></tr>
-<tr><td><code>addPasteListener(PasteListener)</code> / <code>removePasteListener(PasteListener)</code></td><td>粘贴聚合通知（编辑 V2：成功粘贴单次回调 <code>onPasted</code>；拒绝不回调；A5 弱引用多播，add(null) 抛 IAE、remove(null) 无操作——匿名实现请保持外部引用）</td></tr>
-<tr><td><code>setPasteListener(PasteListener)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口）——改用 addPasteListener / removePasteListener；null 清除语义保留；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉</td></tr>
+<tr><td><code>addPasteListener(PasteListener)</code> / <code>removePasteListener(PasteListener)</code></td><td>粘贴聚合通知（编辑 V2：成功粘贴单次回调 <code>onPasted</code>；拒绝不回调；监听器由组件强引用持有，匿名 lambda 可直接传入；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
+<tr><td><code>setPasteListener(PasteListener)</code></td><td><strong>已弃用</strong>（单槽遗留口）——改用 addPasteListener / removePasteListener；null 清除语义保留；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉</td></tr>
 </table>
 <h3>导出</h3>
 <table class="md-table">
@@ -12439,9 +12520,9 @@ table.addColumnValueListener(1, (oldVal, newVal) -&gt;
 <h3>交互</h3>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
-<tr><td><code>addRowClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowClickListener(Consumer&lt;Integer&gt;)</code></td><td>注册 / 注销行点击监听（A5 弱引用多播，注册序触发；数据视图行号；展开详情行/表头不触发——口径与旧口一致；add(null) 抛 IAE、remove(null) 无操作；匿名 lambda 请保持外部引用）</td></tr>
-<tr><td><code>setRowClickListener(Consumer&lt;Integer&gt;)</code></td><td><strong>已弃用</strong>（A5 单槽遗留口；null 抛 IAE 原样保留）——改用 addRowClickListener / removeRowClickListener；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉</td></tr>
-<tr><td><code>addRowDoubleClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowDoubleClickListener(Consumer&lt;Integer&gt;)</code></td><td>注册 / 注销行双击监听（A5 弱引用多播，注册序触发；双击数据行触发一次，数据视图行号；单击不触发；同上 null 语义与弱引用纪律）。<strong>remove 清空本槽（legacy 空 + 无活多播）即卸载内核桥</strong>，恢复未注册的落穿语义——双击手势第二击重新落穿到行点击（未注册双击时行点击收 2 次）；再 add/set 重装。旧 <code>setRowDoubleClickListener(null)</code> 不卸桥（A5 前 null 即内核空操作回调、第二击不落穿，逐字保留）</td></tr>
+<tr><td><code>addRowClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowClickListener(Consumer&lt;Integer&gt;)</code></td><td>注册 / 注销行点击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；数据视图行号；展开详情行/表头不触发——口径与旧口一致；add(null) 抛 IAE、remove(null) 无操作）</td></tr>
+<tr><td><code>setRowClickListener(Consumer&lt;Integer&gt;)</code></td><td><strong>已弃用</strong>（单槽遗留口；null 抛 IAE 原样保留）——改用 addRowClickListener / removeRowClickListener；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉</td></tr>
+<tr><td><code>addRowDoubleClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeRowDoubleClickListener(Consumer&lt;Integer&gt;)</code></td><td>注册 / 注销行双击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；双击数据行触发一次，数据视图行号；单击不触发；同上 null 语义）。<strong>remove 清空本槽（legacy 空 + 无活多播）即卸载内核桥</strong>，恢复未注册的落穿语义——双击手势第二击重新落穿到行点击（未注册双击时行点击收 2 次）；再 add/set 重装。旧 <code>setRowDoubleClickListener(null)</code> 不卸桥（历史行为：null 即内核空操作回调、第二击不落穿，逐字保留）</td></tr>
 <tr><td><code>setContextMenu(AstContextMenu)</code></td><td>表体右键菜单（命中行同步选中；null 撤销挂载）</td></tr>
 </table>
 <h3>空状态</h3>
@@ -12495,7 +12576,7 @@ table.addColumnValueListener(1, (oldVal, newVal) -&gt;
 <p>自检：<code>java -ea -cp out org.swelement.ui.AstTable</code></p>
 <h2>高级交互（2026-10-23）</h2>
 <ul>
-<li><strong>行双击</strong>：<code>addRowDoubleClickListener(Consumer&lt;Integer&gt;)</code>（A5 弱引用多播）——双击数据行触发一次（数据视图行号；单击不触发，与行点击语义分流）；旧单槽 <code>setRowDoubleClickListener</code> 已弃用（null 清除语义保留）。</li>
+<li><strong>行双击</strong>：<code>addRowDoubleClickListener(Consumer&lt;Integer&gt;)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入）——双击数据行触发一次（数据视图行号；单击不触发，与行点击语义分流）；旧单槽 <code>setRowDoubleClickListener</code> 已弃用（null 清除语义保留）。</li>
 <li><strong>行级右键菜单</strong>：<code>setRowContextMenuProvider(Function&lt;Integer, AstContextMenu&gt;)</code>——右键数据行弹出菜单（数据视图行号）；行级优先于组件级 <code>setContextMenu</code>（同击 200ms 窗内让位）；null 清除后右键透传。</li>
 </ul>
 <h2>实时刷新行闪示（W2-5 · 2026-10-26）</h2>
@@ -12533,7 +12614,11 @@ model.addRow(root, new Object[]{"部件-主板", 2});
 AstTable table = new AstTable(model);   // 默认全收起（视图 = 根集）
 table.setRowExpanded(root, true);       // 门面三委托（W14-T3）：同 model.setRowExpanded
 table.expandAll();
-table.collapseAll();</code></pre></div>
+table.collapseAll();</code></pre>
+<h2>筛选弹层（2026-11-28 修复）</h2>
+<p>表头漏斗打开的筛选面板关闭（确定 / 清除 / ENTER / 重开）后<strong>不再残留弹层阴影</strong></p>
+<p>（此前关闭瞬间的锚点拆除会取消弹层的摘壳回调，留下一块半透明黑框在原地；现锚点随淡出</p>
+<p>完成后摘除）。筛选值、列过滤语义不变。</p></div>
 <div class="page" id="page_components_tabs"><h1>Tabs 标签页</h1>
 <p>分隔内容上有关联但属于不同类别的数据集合。</p>
 <h2>基本用法</h2>
@@ -12627,8 +12712,8 @@ tabs.removeTab(2);                        // 程序化关闭（与点 × 等价�
 <p><code>addTabClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeTabClickListener(...)</code>：mouseReleased</p>
 <p>左键、无拖拽（&lt;4px）且命中表头标签时回调页序——<strong>含重复点当前页</strong>（@tab-click 口径，</p>
 <p>与 <code>setSelectedIndex</code> 的同序忽略解耦）；× 关闭区 / 禁用标签 / 组件禁用不派发（既有语义</p>
-<p>优先）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面</p>
-<p>字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>优先）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁</p>
+<p>时调用 <code>remove</code>。</p>
 <pre><code>import javax.swing.JLabel;
 import javax.swing.JPanel;
 import org.swelement.ui.AstTabs;
@@ -12641,7 +12726,7 @@ final java.util.function.Consumer&lt;Integer&gt; onTab = new java.util.function.
         System.out.println("点击页签 " + tab);   // 含重复点当前页；×/禁用不派发
     }
 };
-tabs.addTabClickListener(onTab);   // onTab 须保持外部引用（A5 弱引用纪律）</code></pre>
+tabs.addTabClickListener(onTab);</code></pre>
 <h2>标题 setter 与离开前拦截（W14-T4）</h2>
 <p><code>setTabTitle(int index, String title)</code>：运行时改写页签标题（越界 IAE 附值，checkTabIndex 家族口径）——指示条宽随新文字重排（新文字宽 + IND_EXTRA）、命中几何实时计算无缓存（改非选中页标题 → 前驱变宽 → 指示条 x 按新几何重排）。<code>setBeforeLeaveListener(java.util.function.Predicate&lt;Integer&gt; l)</code>：切页拦截器——入参 = 目标页索引，返回 false 否决本次切页（selected/cards/动画/change 事件全部不动）。<strong>三入口统一拦截</strong>（行为声明见 CHANGELOG）：编程 <code>setSelectedIndex</code> / 键盘方向键（keyPressed→moveActive）/ 点击表头——单点收口于 <code>setSelectedIndex</code> 的「范围/同序守卫之后、状态变更之前」；<strong>× 关闭是独立通路不受拦</strong>（<code>removeTab</code> 直达，结构性不征询）；同序（i==selected）与越界不征询（非「离开」语义）；null 清除（默认放行）。</p>
 <pre><code>import javax.swing.JPanel;
@@ -12857,8 +12942,8 @@ snapshot.clear();                     // 不影响内部（getItemCount() 仍 2�
 <h2>点击事件（W6 批次 B）</h2>
 <p><code>addItemClickListener(Consumer&lt;Integer&gt;)</code> / <code>removeItemClickListener(...)</code>：mouseReleased</p>
 <p>左键、无拖拽（&lt;4px）且 <code>hitItem</code> 命中项带时回调条目序（items 列表下标，与 hover 行命中</p>
-<p>同几何）；行间空隙不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后</p>
-<p>静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>同几何）；行间空隙不派发。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听</p>
+<p>长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.ui.AstTimeline;
 import java.util.Arrays;
 import java.util.List;
@@ -12872,7 +12957,7 @@ final java.util.function.Consumer&lt;Integer&gt; onItem = new java.util.function
         System.out.println("命中条目 " + index + "：" + items.get(index).title);
     }
 };
-timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）</code></pre>
+timeline.addItemClickListener(onItem);</code></pre>
 <h2>单项更新与清空（W15-T1）</h2>
 <p><code>setItem(int, Item)</code> 单项替换——只换槽位不整表重建（项高按 token 重算、重绘）；<code>clearItems()</code></p>
 <p>全清；<code>setItems(List)</code> 契约变化（随 W15 CHANGELOG 声明）：<strong>原「空表 IAE」放开为等效 <code>clearItems()</code>（空表容空）</strong>，null / 含 null 元素仍抛 IAE，<strong>构造器仍要求非空起步</strong>。</p>
@@ -12917,8 +13002,8 @@ tp2.setTime(9, 5, 0);
 
 // 选择变化监听（仅弹层选时路径回调；setTime 程序写值不广播）
 java.util.function.Consumer&lt;int[]&gt; onTime =
-        hms -&gt; System.out.println(hms[0] + ":" + hms[1] + ":" + hms[2]);   // 强引用持有（弱引用多播）
-tp.addTimeChangeListener(onTime);   // A5 弱引用多播；旧单槽 setTimeChangeListener 已弃用</code></pre>
+        hms -&gt; System.out.println(hms[0] + ":" + hms[1] + ":" + hms[2]);
+tp.addTimeChangeListener(onTime);   // 旧单槽 setTimeChangeListener 已弃用</code></pre>
 <p>非法取值会抛 <code>IllegalArgumentException</code>：<code>setTime(24,0,0)</code>、<code>setTime(-1,0,0)</code>、<code>setTime(0,60,0)</code>、<code>setTime(0,0,60)</code> 均非法。</p>
 <h2>区间模式（固定时间范围）</h2>
 <p>开启区间模式后，触发框显示 <code>start ~ end</code>，弹层左右并排两块面板（起始 / 结束）：先选起始时间，再选结束时间。</p>
@@ -12944,8 +13029,8 @@ boolean isRange = rp.isRangeMode();</code></pre>
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>setTime</td><td>设置时间（非区间模式）</td><td>int h, int m, int s</td><td>void</td></tr>
 <tr><td>getTime</td><td>获取时间（非区间模式；区间模式抛 <code>IllegalStateException</code>）</td><td>—</td><td>int[3]</td></tr>
-<tr><td>addTimeChangeListener / removeTimeChangeListener</td><td>注册 / 注销选择变化监听（A5 弱引用多播，注册序触发；回调 int[]{时, 分, 秒}，每监听器独立取值；仅弹层选时路径回调，setTime 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer\&lt;int[]\&gt; l</td><td>void</td></tr>
-<tr><td>setTimeChangeListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addTimeChangeListener / removeTimeChangeListener</td><td>Consumer\&lt;int[]\&gt;</td><td>void</td></tr>
+<tr><td>addTimeChangeListener / removeTimeChangeListener</td><td>注册 / 注销选择变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；回调 int[]{时, 分, 秒}，每监听器独立取值；仅弹层选时路径回调，setTime 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer\&lt;int[]\&gt; l</td><td>void</td></tr>
+<tr><td>setTimeChangeListener</td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖）——改用 addTimeChangeListener / removeTimeChangeListener</td><td>Consumer\&lt;int[]\&gt;</td><td>void</td></tr>
 <tr><td>setRangeMode</td><td>开启 / 关闭区间模式</td><td>boolean on</td><td>void</td></tr>
 <tr><td>isRangeMode</td><td>是否处于区间模式</td><td>—</td><td>boolean</td></tr>
 <tr><td>setTimeRange</td><td>设置区间起止（end 必须严格晚于 start，否则抛 <code>IllegalArgumentException</code>）</td><td>int sh,int sm,int ss,int eh,int em,int es</td><td>void</td></tr>
@@ -12953,7 +13038,7 @@ boolean isRange = rp.isRangeMode();</code></pre>
 <tr><td>clear</td><td>显式进空态（W12-T5）：单值 hasValue=false；区间清两侧全未选；getFormValue 回 ""、触发框显示占位</td><td>—</td><td>void</td></tr>
 <tr><td>isEmpty</td><td>是否空态（W12-T5）：单值 = !hasValue（构造恒 false）；区间 = 两侧全未选</td><td>—</td><td>boolean</td></tr>
 <tr><td>setPlaceholder / getPlaceholder</td><td>空态占位文字（W12-T5）：默认 <code>--:--:--</code> / 关秒构造 <code>--:--</code>；null 抛 IAE / 读回生效占位</td><td>String s / —</td><td>void / String</td></tr>
-<tr><td>addTimeRangeChangeListener / removeTimeRangeChangeListener</td><td>区间两面板广播（W12-T5，A5 弱引用多播，注册序触发）：起始/结束面板各选值各广播一次——载荷 <code>RangeSide</code>（START/END 侧别）+ <code>int[]{时,分,秒}</code> 每监听器独立数组；仅弹层选时路径回调，程序写值不广播；add(null) 抛 IAE、remove 幂等；弱引用——匿名 lambda 请保持外部引用</td><td>BiConsumer\&lt;RangeSide, int[]\&gt; l</td><td>void</td></tr>
+<tr><td>addTimeRangeChangeListener / removeTimeRangeChangeListener</td><td>区间两面板广播（W12-T5，监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发）：起始/结束面板各选值各广播一次——载荷 <code>RangeSide</code>（START/END 侧别）+ <code>int[]{时,分,秒}</code> 每监听器独立数组；仅弹层选时路径回调，程序写值不广播；add(null) 抛 IAE、remove 幂等</td><td>BiConsumer\&lt;RangeSide, int[]\&gt; l</td><td>void</td></tr>
 <tr><td>setInvalid</td><td>校验无效红框（W9 FormInvalidMarker）：1px invalidInk 边框（danger 派生 ≥3:1），false 移除</td><td>boolean inv</td><td>void</td></tr>
 <tr><td>showPicker / hidePicker / toggle</td><td>弹出 / 收起 / 切换面板（A2：禁用时 showPicker / toggle 无操作）</td><td>—</td><td>void</td></tr>
 <tr><td>isOpen</td><td>面板是否展开</td><td>—</td><td>boolean</td></tr>
@@ -12983,7 +13068,7 @@ boolean open = locked.isOpen();        // false</code></pre>
 <p><code>getTime()</code> 返回构造初值 <code>{0,0,0}</code> 恒非 null（不可依赖，判空勿用 getTime）。</p>
 <p>表单通道 <code>setFormValue(String)</code>：<strong>空串例外进空态</strong>（W12-T5 契约变化，随 CHANGELOG 声明——</p>
 <p>原复位构造初值）；null / 非法非空串仍按宽容口径复位构造初值（非空），不抛。</p>
-<p>区间两面板广播：<code>addTimeRangeChangeListener(BiConsumer&lt;RangeSide, int[]&gt;)</code>（A5 弱引用多播）</p>
+<p>区间两面板广播：<code>addTimeRangeChangeListener(BiConsumer&lt;RangeSide, int[]&gt;)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入）</p>
 <p>——起始/结束面板各选值时各广播一次，载荷侧别 <code>RangeSide.START</code> / <code>RangeSide.END</code> 区分起止、</p>
 <p><code>int[]{时,分,秒}</code> 为该侧新值；<strong>每监听器独立数组</strong>（防交叉篡改）；仅弹层选时路径回调，</p>
 <p>程序写值（setTimeRange）不广播；<code>removeTimeRangeChangeListener</code> 注销（幂等），add(null) 抛 IAE。</p>
@@ -13000,7 +13085,6 @@ empty = tp.isEmpty();                       // false
 
 AstTimePicker rp = new AstTimePicker();
 rp.setRangeMode(true);
-// 强引用持有（A5 弱引用多播——匿名 lambda 请保持外部引用）
 final java.util.function.BiConsumer&lt;RangeSide, int[]&gt; onRange =
         (side, hms) -&gt; System.out.println(side + " 面板选值 " + hms[0] + ":" + hms[1] + ":" + hms[2]);
 rp.addTimeRangeChangeListener(onRange);     // 起始/结束面板各广播一次（载荷带侧别）
@@ -13412,8 +13496,8 @@ data.add(new AstTransfer.Item("3", "选项三"));
 
 AstTransfer transfer = new AstTransfer(data);
 Consumer&lt;java.util.List&lt;AstTransfer.Item&gt;&gt; onTransfer =
-        selected -&gt; { /* 转移完成后处理 */ };   // 强引用持有（弱引用多播）
-transfer.addChangeListener(onTransfer);       // A5 弱引用多播；旧单槽 setChangeListener 已弃用</code></pre>
+        selected -&gt; { /* 转移完成后处理 */ };
+transfer.addChangeListener(onTransfer);       // 旧单槽 setChangeListener 已弃用</code></pre>
 <h2>预选与取值</h2>
 <p><code>setSelectedKeys</code> 替换式预设已选项（无效 key 忽略并触发回调）；<code>getSelected</code> / <code>getSelectedKeys</code> 按添加顺序返回右列数据。</p>
 <pre><code>java.util.List&lt;AstTransfer.Item&gt; data = new java.util.ArrayList&lt;AstTransfer.Item&gt;();
@@ -13447,8 +13531,8 @@ transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）</
 <table class="md-table">
 <tr><th>方法名</th><th>说明</th><th>参数</th><th>返回值</th></tr>
 <tr><td>AstTransfer</td><td>构造穿梭框（items 为 null 或含 null 项抛 IAE）</td><td>List&amp;lt;Item&amp;gt; items</td><td>构造器</td></tr>
-<tr><td>addChangeListener / removeChangeListener</td><td>注册 / 注销转移变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer&amp;lt;List&amp;lt;Item&amp;gt;&amp;gt; l</td><td>void</td></tr>
-<tr><td>setChangeListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener</td><td>Consumer&amp;lt;List&amp;lt;Item&amp;gt;&amp;gt; l</td><td>void</td></tr>
+<tr><td>addChangeListener / removeChangeListener</td><td>注册 / 注销转移变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer&amp;lt;List&amp;lt;Item&amp;gt;&amp;gt; l</td><td>void</td></tr>
+<tr><td>setChangeListener</td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener</td><td>Consumer&amp;lt;List&amp;lt;Item&amp;gt;&amp;gt; l</td><td>void</td></tr>
 <tr><td>setFilterable / isFilterable</td><td>开关搜索过滤 / 查询</td><td>boolean f / —</td><td>void / boolean</td></tr>
 <tr><td>setSelectedKeys</td><td>替换式预设已选项（无效 key 忽略）</td><td>Collection&amp;lt;String&amp;gt; keys</td><td>void</td></tr>
 <tr><td>getSelected</td><td>当前已选项列表（按添加顺序）</td><td>—</td><td>List&amp;lt;Item&amp;gt;</td></tr>
@@ -13513,8 +13597,8 @@ AstTree tree = new AstTree(root);
 tree.selectNode(users);   // 互斥单选（先清空全树选中）
 AstTree.TreeNode sel = tree.getSelectedNode();   // 当前选中节点，无则 null
 java.util.function.Consumer&lt;AstTree.TreeNode&gt; onClick =
-        node -&gt; System.out.println("点击: " + node.label);   // 强引用持有（弱引用多播）
-tree.addNodeClickListener(onClick);   // A5 弱引用多播；旧单槽 setNodeClickListener 已弃用</code></pre>
+        node -&gt; System.out.println("点击: " + node.label);
+tree.addNodeClickListener(onClick);   // 旧单槽 setNodeClickListener 已弃用</code></pre>
 <h2>展开与折叠</h2>
 <p>支持整树递归与单节点控制，切换带高度过渡动画；点击行首箭头区域切换并回调 toggle 监听（不选中节点）。</p>
 <pre><code>import org.swelement.ui.AstTree;
@@ -13530,7 +13614,7 @@ tree.expandNode(a);    // 展开指定节点（叶子 no-op）
 tree.collapseNode(a);  // 折叠指定节点
 tree.toggleNode(a);    // 切换展开/折叠状态
 java.util.function.Consumer&lt;AstTree.TreeNode&gt; onToggle =
-        node -&gt; System.out.println("切换: " + node.label);   // 强引用持有（弱引用多播）
+        node -&gt; System.out.println("切换: " + node.label);
 tree.addNodeToggleListener(onToggle);   // 点击行首箭头区域触发（不选中节点）</code></pre>
 <h2>复选模式（三态传播）</h2>
 <p><code>setCheckable(true)</code> 开启后每行前置三态复选框，按父子传播语义联动：勾父全选子树、子全勾父自动勾、部分子勾父半选；勾选状态独立于数据模型，关闭后行为与未开启完全一致。</p>
@@ -13580,11 +13664,11 @@ tree.setNodeLabelFormatter(new java.util.function.Function&lt;Object, String&gt;
 <tr><td>expandAll / collapseAll</td><td>递归展开全部 / 递归折叠（根保持展开）</td><td>—</td><td>void</td></tr>
 <tr><td>expandNode / collapseNode / toggleNode</td><td>展开 / 折叠 / 切换指定节点（null 抛 IAE，叶子 no-op）</td><td>TreeNode n</td><td>void</td></tr>
 <tr><td>selectNode / getSelectedNode</td><td>互斥单选 / 当前选中节点</td><td>TreeNode n</td><td>void / TreeNode（无则 null）</td></tr>
-<tr><td>addNodeClickListener / removeNodeClickListener</td><td>注册 / 注销节点点击监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用）</td><td>Consumer l</td><td>void</td></tr>
-<tr><td>addNodeDoubleClickListener / removeNodeDoubleClickListener</td><td>注册 / 注销节点双击监听（A5 弱引用多播；双击触发一次，单击不触发；同上 null 语义）</td><td>Consumer l</td><td>void</td></tr>
-<tr><td>addNodeToggleListener / removeNodeToggleListener</td><td>注册 / 注销节点展开折叠监听（A5 弱引用多播；点击行首箭头区域触发，不选中节点；同上 null 语义）</td><td>Consumer l</td><td>void</td></tr>
-<tr><td>setNodeClickListener / setNodeToggleListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addNodeClickListener / addNodeToggleListener 及对应 remove</td><td>Consumer l</td><td>void</td></tr>
-<tr><td>setNodeDoubleClickListener</td><td><strong>已弃用</strong>（A5 单槽遗留口；null 清除语义由 removeNodeDoubleClickListener 承接）——改用 addNodeDoubleClickListener / removeNodeDoubleClickListener</td><td>Consumer l</td><td>void</td></tr>
+<tr><td>addNodeClickListener / removeNodeClickListener</td><td>注册 / 注销节点点击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IAE、remove(null) 无操作）</td><td>Consumer l</td><td>void</td></tr>
+<tr><td>addNodeDoubleClickListener / removeNodeDoubleClickListener</td><td>注册 / 注销节点双击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；双击触发一次，单击不触发；同上 null 语义）</td><td>Consumer l</td><td>void</td></tr>
+<tr><td>addNodeToggleListener / removeNodeToggleListener</td><td>注册 / 注销节点展开折叠监听（监听器由组件强引用持有，匿名 lambda 可直接传入；点击行首箭头区域触发，不选中节点；同上 null 语义）</td><td>Consumer l</td><td>void</td></tr>
+<tr><td>setNodeClickListener / setNodeToggleListener</td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖）——改用 addNodeClickListener / addNodeToggleListener 及对应 remove</td><td>Consumer l</td><td>void</td></tr>
+<tr><td>setNodeDoubleClickListener</td><td><strong>已弃用</strong>（单槽遗留口；null 清除语义由 removeNodeDoubleClickListener 承接）——改用 addNodeDoubleClickListener / removeNodeDoubleClickListener</td><td>Consumer l</td><td>void</td></tr>
 <tr><td>setCheckable / isCheckable</td><td>复选模式开关</td><td>boolean b</td><td>void / boolean</td></tr>
 <tr><td>setNodeChecked</td><td>编程式勾选/取消子树（触发一次监听）</td><td>TreeNode n, boolean checked</td><td>void</td></tr>
 <tr><td>setCheckedRows</td><td>按可见行号批量替换勾选（null/越界抛 IAE）</td><td>int[] rows</td><td>void</td></tr>
@@ -13598,7 +13682,7 @@ tree.setNodeLabelFormatter(new java.util.function.Function&lt;Object, String&gt;
 <h2>高级交互（2026-10-23）</h2>
 <ul>
 <li><strong>方向键盘</strong>（JTree 惯例）：↑/↓ 可见行间移动选中；← 折叠已展开节点/去父节点；→ 展开已折叠节点/去首个子节点。</li>
-<li><strong>双击</strong>：<code>addNodeDoubleClickListener(Consumer&lt;TreeNode&gt;)</code>（A5 弱引用多播）——双击节点触发一次（单击仍走 nodeClickListener）；旧单槽 <code>setNodeDoubleClickListener</code> 已弃用（行为不变）。</li>
+<li><strong>双击</strong>：<code>addNodeDoubleClickListener(Consumer&lt;TreeNode&gt;)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入）——双击节点触发一次（单击仍走 nodeClickListener）；旧单槽 <code>setNodeDoubleClickListener</code> 已弃用（行为不变）。</li>
 <li><strong>右键菜单</strong>：<code>setNodeContextMenuProvider(Function&lt;TreeNode, AstContextMenu&gt;)</code>——右键节点弹出提供的菜单（返回 null 不弹；未设置则右键透传）。</li>
 </ul>
 <h2>懒装载子节点（W2-4 · 2026-10-26）</h2>
@@ -13707,8 +13791,8 @@ AstTreemap treemap = new AstTreemap(tree);</code></pre>
 <p>叶子的名称序列（与 hover tooltip 路径名链同源，如 <code>["华东","上海"]</code>）；<strong>下钻后链变短</strong></p>
 <p>（根变为华东后点上海回调 <code>["上海"]</code>）。当前根本身为叶子时为单名链 <code>[叶子名]</code>。与既有</p>
 <p>press 下钻语义并存：点击叶子会同时下钻并派发（路径链在改根前的 press 期解析快照）。</p>
-<p>块间隙与四周留白不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后</p>
-<p>静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>块间隙与四周留白不派发。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听</p>
+<p>长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import java.util.Arrays;
 import org.swelement.chart.TreemapNode;
 import org.swelement.ui.AstTreemap;
@@ -13722,14 +13806,14 @@ final java.util.function.Consumer&lt;String[]&gt; onLeaf = new java.util.functio
         System.out.println("命中叶子路径：" + Arrays.toString(chain));   // 根级点上海 → [销售, 华东, 上海]
     }
 };
-treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）</code></pre>
+treemap.addLeafClickListener(onLeaf);</code></pre>
 <h2>下钻导航状态与监听（W16）</h2>
 <p><code>addDrillListener(Consumer&lt;TreemapNode&gt;)</code>——drill 状态变更监听，<strong>三条触发路径全覆盖</strong>：</p>
 <p>叶子点击（press 自动下钻）、<code>drillDown(int...)</code>、<code>drillUp()</code> 成功后回调 <code>accept(新当前根)</code></p>
 <p>（与 <code>getCurrentNode()</code> 同引用）；非法路径 IAE 失败、空栈 <code>drillUp</code> no-op 均不派发；</p>
-<p><strong><code>setRoot</code> 换根重置不派发</strong>（换根是数据面替换而非下钻导航）。A5 弱引用注册——匿名</p>
-<p>lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持</p>
-<p>引用；注销走 <code>removeDrillListener</code>（未注册时无操作）。<code>getCurrentNode()</code>——当前显示根（恒非 null）；<code>getDrillPath()</code>——当前根相对初始根</p>
+<p><strong><code>setRoot</code> 换根重置不派发</strong>（换根是数据面替换而非下钻导航）。监听器由组件强引用持有，</p>
+<p>匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>；注销走</p>
+<p><code>removeDrillListener</code>（未注册时无操作）。<code>getCurrentNode()</code>——当前显示根（恒非 null）；<code>getDrillPath()</code>——当前根相对初始根</p>
 <p>的 children 下标链（<strong>与 <code>drillDown</code> 入参同构</strong>——<code>drillDown(getDrillPath())</code> 可精确还原</p>
 <p>层级）；<code>canDrillUp()</code>——下钻栈非空。</p>
 <p><strong>逐级入栈语义</strong>：<code>drillDown</code> 跳级路径每一级的父节点都进下钻栈——跳级 <code>drillDown(0, 1)</code></p>
@@ -13746,7 +13830,7 @@ TreemapNode tree = TreemapNode.group("全渠道", Arrays.asList(
 AstTreemap chart = new AstTreemap(tree);
 final Consumer&lt;TreemapNode&gt; onDrill = new Consumer&lt;TreemapNode&gt;() {
     public void accept(TreemapNode node) {
-        System.out.println("当前根：" + node.getName());   // onDrill 须保持外部引用（A5 弱引用纪律）
+        System.out.println("当前根：" + node.getName());
     }
 };
 chart.addDrillListener(onDrill);
@@ -13793,6 +13877,19 @@ ts.setFormValue("华东区/上海/浦东");             // = setSelectedPath（n
 ts.setInvalid(true);                           // 校验失败红框（AstForm 自动调用）</code></pre>
 <h2>可筛选（filterable）</h2>
 <p>开启后弹层顶部出现搜索框，键入实时过滤：隐藏不匹配的节点，匹配节点的祖先保持可见且自动展开；无匹配显示「无匹配数据」，清空关键词恢复全树（用户手动展开/折叠状态不受影响）。</p>
+<p>弹层行为（2026-11-28 修复批次）：</p>
+<ul>
+<li>筛选框<strong>连续输入不失焦</strong>（此前每敲一键整面板重建导致失焦，需重新点击）；打开弹层后自动聚焦</li>
+</ul>
+<p>  筛选框（动画结束后）；点击树行 / 展开钮不抢焦点</p>
+<ul>
+<li>筛选框内 ↑/↓ 移动树选中标记、←/→ 折叠/展开、Enter 选中标记节点（等价点击）</li>
+<li>展开 / 折叠后弹层高度<strong>原地同步</strong>（此前高度只在打开时算一次）；滚动步幅 = 行高（此前 1px）；</li>
+</ul>
+<p>  超长树（&gt;12 行）滚动可达全部行（此前 AstTree 首选高度封顶 12 行，后续行永远滚不到）</p>
+<ul>
+<li>关闭弹层自动清空筛选词与滚动位置（Esc / 外部点击 / 选定同口径），下次打开从头看起</li>
+</ul>
 <pre><code>AstTreeSelect.Node east = new AstTreeSelect.Node("华东区");
 AstTreeSelect.Node sh = new AstTreeSelect.Node("上海");
 sh.addChild(new AstTreeSelect.Node("浦东"));
@@ -13806,8 +13903,8 @@ boolean f = ts.isFilterable();</code></pre>
 root.addChild(new AstTreeSelect.Node("上海"));
 AstTreeSelect ts = new AstTreeSelect(root);
 ts.setSize(AstTreeSelect.SIZE_LARGE);          // 触发框高 40 / 32 / 28（三档）
-java.util.function.Consumer&lt;String&gt; onPath = path -&gt; { /* 选中路径变化回调（"/" 连接） */ };   // 强引用持有（弱引用多播）
-ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽 setSelectionListener 已弃用</code></pre>
+java.util.function.Consumer&lt;String&gt; onPath = path -&gt; { /* 选中路径变化回调（"/" 连接） */ };
+ts.addSelectionListener(onPath);               // 旧单槽 setSelectionListener 已弃用</code></pre>
 <h2>多选与节点可选性（W12-T4）</h2>
 <p><code>setMultiple(true)</code> 开启多选：弹层树点击为<strong>翻转</strong>语义（选中⇄取消，弹层保持打开），触发框</p>
 <p>渲染已选标签（AstTag 可关闭，点 × 移除该选中）；单选行为零变化。模式切换最小破坏：</p>
@@ -13830,7 +13927,7 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 <p>  叠加判定，任一拒绝即不可选），在弹层树里同样静音显示；谓词/禁用变更<strong>不回退</strong>既有选中，</p>
 <p>  仅新写入口被拒；<code>getNodeSelectable()</code> 读回（未设置为 null）。</p>
 <ul>
-<li><strong>集合回调</strong>：<code>addNodesSelectionListener(Consumer&lt;List&lt;Node&gt;&gt;)</code>（A5 弱引用多播）——集合</li>
+<li><strong>集合回调</strong>：<code>addNodesSelectionListener(Consumer&lt;List&lt;Node&gt;&gt;)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入）——集合</li>
 </ul>
 <p>  实际变化才回调，载荷为选中集合快照；<strong>仅多选触发</strong>（单选路径回调通道不变——</p>
 <p>  <code>addSelectionListener</code> 的路径口径；多选模式下路径回调静默，单路径载荷语义歧义）。</p>
@@ -13859,7 +13956,6 @@ ts.setMultiple(true);                          // 多选：翻转语义 + 标签
 ts.setNodeSelectable(n -&gt; n != east);          // 谓词拒根节点（可选）
 ts.setSelectedNodes(Arrays.asList(pudong, sh, xuhui));  // 实例写入：禁用的徐汇被剔除
 java.util.List&lt;AstTreeSelect.Node&gt; sel = ts.getSelectedNodes();  // [浦东, 上海]
-// 强引用持有（A5 弱引用多播）
 final java.util.function.Consumer&lt;java.util.List&lt;AstTreeSelect.Node&gt;&gt; onNodes =
         nodes -&gt; System.out.println("选中 " + nodes.size() + " 项");
 ts.addNodesSelectionListener(onNodes);         // 仅多选触发；removeNodesSelectionListener 注销
@@ -13903,10 +13999,10 @@ String form = ts.getFormValue();               // 多选 = 各选中路径逗号
 <tr><td>setSelectedNodes</td><td>按节点实例集合设置选中（W12-T4 替换语义）：null/空清空、不可选节点剔除、实例去重；集合实际变化走多选回调</td><td>Collection&amp;lt;Node&amp;gt; nodes</td><td>void</td></tr>
 <tr><td>getSelectedNodes</td><td>选中集合快照（选中序拷贝；单选模式 0 或 1 个元素）</td><td>—</td><td>List&amp;lt;Node&amp;gt;</td></tr>
 <tr><td>setNodeSelectable / getNodeSelectable</td><td>可选谓词（W12-T4）：test=false 不可选（与 Node.disabled 叠加判定）；变更不回退既有选中；null 恢复全可选 / 读回（未设置为 null）</td><td>Predicate&amp;lt;Node&amp;gt; p / —</td><td>void / Predicate&amp;lt;Node&amp;gt;</td></tr>
-<tr><td>addNodesSelectionListener</td><td>注册多选变化监听（W12-T4，A5 弱引用多播）：<strong>仅多选触发</strong>——集合实际变化才回调（集合快照）；单选路径回调通道不变；add(null) 抛 IAE</td><td>Consumer&amp;lt;List&amp;lt;Node&amp;gt;&amp;gt; l</td><td>void</td></tr>
+<tr><td>addNodesSelectionListener</td><td>注册多选变化监听（W12-T4，监听器由组件强引用持有，匿名 lambda 可直接传入）：<strong>仅多选触发</strong>——集合实际变化才回调（集合快照）；单选路径回调通道不变；add(null) 抛 IAE</td><td>Consumer&amp;lt;List&amp;lt;Node&amp;gt;&amp;gt; l</td><td>void</td></tr>
 <tr><td>removeNodesSelectionListener</td><td>注销多选变化监听（null/未注册无操作）</td><td>Consumer&amp;lt;List&amp;lt;Node&amp;gt;&amp;gt; l</td><td>void</td></tr>
-<tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选中路径变化监听（A5 弱引用多播，注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用；多选模式下路径回调静默）</td><td>Consumer&amp;lt;String&amp;gt; l</td><td>void</td></tr>
-<tr><td>setSelectionListener</td><td><strong>已弃用</strong>（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener</td><td>Consumer&amp;lt;String&amp;gt; l</td><td>void</td></tr>
+<tr><td>addSelectionListener / removeSelectionListener</td><td>注册 / 注销选中路径变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；多选模式下路径回调静默）</td><td>Consumer&amp;lt;String&amp;gt; l</td><td>void</td></tr>
+<tr><td>setSelectionListener</td><td><strong>已弃用</strong>（单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener</td><td>Consumer&amp;lt;String&amp;gt; l</td><td>void</td></tr>
 <tr><td>getFormValue</td><td>表单值 = getSelectedPath（多选 = 各选中路径逗号连接——label 含逗号无法无损拆回，见「多选与节点可选性」）</td><td>—</td><td>String</td></tr>
 <tr><td>setFormValue</td><td>表单回填（null 按清空）：单选转发 setSelectedPath；多选下为<strong>替换</strong>语义（以可解析段为准重建选中集，全段不匹配→清空）——并入选中用 setSelectedPath（多选下为并入），整体替换用 setSelectedNodes（替换语义）</td><td>String v</td><td>void</td></tr>
 <tr><td>setInvalid</td><td>校验失败红框</td><td>boolean inv</td><td>void</td></tr>
@@ -14011,7 +14107,7 @@ tw.append("你好，");
 tw.append("我是流式回复的助手。");
 tw.complete();   // 流结束：停光标 + 触发完成回调</code></pre>
 <h2>流式回调</h2>
-<p><code>addCompletionListener(Runnable)</code> 注册完成回调（弱引用持有，<code>complete()</code> 状态迁移时触发一次，幂等 <code>complete</code> 不重复触发）。</p>
+<p><code>addCompletionListener(Runnable)</code> 注册完成回调（监听器由组件强引用持有，匿名 lambda 可直接传入；<code>complete()</code> 状态迁移时触发一次，幂等 <code>complete</code> 不重复触发）。</p>
 <pre><code>import org.swelement.ui.AstTypewriter;
 import javax.swing.JPanel;
 
@@ -14045,7 +14141,7 @@ tw.complete();</code></pre>
 <tr><td>isStreaming</td><td>当前是否流式态</td><td>—</td><td>boolean</td></tr>
 <tr><td>setText</td><td>整体替换文本并复位为非流式（null 视为空串；不触发完成回调）</td><td>String</td><td>—</td></tr>
 <tr><td>getText</td><td>获取当前全量文本（线程安全）</td><td>—</td><td>String</td></tr>
-<tr><td>addCompletionListener</td><td>注册完成回调（弱引用，null 忽略）</td><td>Runnable</td><td>—</td></tr>
+<tr><td>addCompletionListener</td><td>注册完成回调（监听器由组件强引用持有，匿名 lambda 可直接传入；null 忽略）</td><td>Runnable</td><td>—</td></tr>
 <tr><td>removeCompletionListener</td><td>摘除完成回调（幂等）</td><td>Runnable</td><td>—</td></tr>
 <tr><td>setTypingCaretEnabled</td><td>打字光标开关（默认开）</td><td>boolean</td><td>—</td></tr>
 <tr><td>isTypingCaretEnabled</td><td>查询打字光标开关</td><td>—</td><td>boolean</td></tr>
@@ -14164,7 +14260,7 @@ upload.clearFinished();   // 清除已完成（终态）条目</code></pre>
 <p><strong>双路同源</strong>——自 W13-T4 起经 <code>Listener.onRemoved(Item)</code> 通知。<code>onRemoved</code> 为</p>
 <p><strong>default 空实现</strong>：既有 Listener 实现<strong>零破坏</strong>（不覆写即无回调面变化）；</p>
 <p>也可经 <code>addRemoveListener(Listener)</code> 独立注册（与 <code>addListener</code> 两注册口独立，</p>
-<p>onChanged/onRemoved 各走各的广播面；弱引用持有——匿名实例请保持外部引用）。</p>
+<p>onChanged/onRemoved 各走各的广播面；监听器由组件强引用持有，匿名 lambda 可直接传入）。</p>
 <p>静默路径（UPLOADING 不可移除、已移除条目）不通知；<code>clearFinished</code> /</p>
 <p><code>setFormValue</code> 依旧不通知（列表成员整批变化/值级复位）。</p>
 <p><strong>拒绝归因</strong>：逐文件拒绝经 <code>addRejectListener(BiConsumer&lt;File, RejectReason&gt;)</code></p>
@@ -14180,7 +14276,6 @@ upload.clearFinished();   // 清除已完成（终态）条目</code></pre>
 import java.io.File;
 
 AstUpload upload = new AstUpload();
-// 强引用持有（弱引用多播）——匿名实例请保持外部引用
 AstUpload.Listener onRemove = new AstUpload.Listener() {
     public void onChanged(AstUpload.Item item) { /* 移除监听只关心 onRemoved */ }
     public void onRemoved(AstUpload.Item item) { /* 行内 × 与程序 remove 双路均回调（EDT） */ }
@@ -14345,8 +14440,8 @@ waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
 <h2>点击事件（W6 批次 B）</h2>
 <p><code>addDieClickListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeDieClickListener(...)</code>：</p>
 <p>mouseReleased 左键、无拖拽（&lt;4px）单击命中已绘制 die 时回调 <code>accept(row, col)</code>；命中几何</p>
-<p>与 hover 气泡同 <code>dieAt</code>——圆外 / NONE / 未装数据不派发。A5 持有纪律：弱引用多播——匿名</p>
-<p>lambda 无外部引用会被 GC 后静默失效，请以页面字段或 <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>与 hover 气泡同 <code>dieAt</code>——圆外 / NONE / 未装数据不派发。监听器由组件强引用持有，匿名</p>
+<p>lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.WaferMapData;
 import org.swelement.ui.AstWaferMap;
 
@@ -14360,7 +14455,7 @@ final java.util.function.BiConsumer&lt;Integer, Integer&gt; onDie =
         System.out.println("命中 die [行 " + row + ", 列 " + col + "]");
     }
 };
-map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）</code></pre>
+map.addDieClickListener(onDie);</code></pre>
 <h2>类别计数与良率读回（W11）</h2>
 <p><code>getCategoryCounts()</code>：code → die 数快照（读时派生，LinkedHashMap 出现序；NONE 无 die 槽</p>
 <p>不计入；防御性副本）；<code>getYield()</code>：良率 ∈ [0,1]（code 1 = PASS 默认类别口径；无数据 0.0）。</p>
@@ -14426,9 +14521,9 @@ chart.setTotalItem(4); // 末项为合计柱（绝对值）</code></pre>
 </ul>
 <p>  系列 / <code>getMouseEvent()</code> 原始鼠标事件——与 hover/tooltip 命中几何同口径。</p>
 <ul>
-<li>A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或</li>
+<li>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用</li>
 </ul>
-<p>  <code>putClientProperty</code> 挂事件源保持引用。</p>
+<p>  <code>remove</code>。</p>
 <pre><code>import org.swelement.chart.ChartData;
 import org.swelement.chart.Series;
 import org.swelement.ui.AstChart;
@@ -14442,7 +14537,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中瀑布柱：类目 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）</code></pre></div>
+chart.addChartClickListener(onClick);</code></pre></div>
 <div class="page" id="page_components_watermark"><h1>Watermark 水印</h1>
 <p>在任意内容之上平铺旋转文字水印（批三十二）：打印防泄密、追溯截图带工号、预览件</p>
 <p>版权标注。<strong>包装式容器</strong>——原位替换任意内容组件即得水印版；水印画在子层之后</p>
@@ -14569,7 +14664,7 @@ int cur = wizard.getCurrentStep();      // 当前步索引（0 起）</code></pr
 <p>步骤条即 <code>AstSteps</code>（横向，完成/进行中/等待三态与切换动画全部继承）；内容卡</p>
 <p>CardLayout 按索引切换，与步骤条同步。切换时内容卡 AccessibleName 设为当前步</p>
 <p>标题（最小语义，屏幕阅读器可感知当前步）。</p>
-<p>步骤点击跳转（AstSteps.addStepClickListener，A5 弱引用多播口；旧单槽</p>
+<p>步骤点击跳转（AstSteps.addStepClickListener，监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽</p>
 <p>setStepClickListener 已弃用）已随 W6 批次 B 交付（release+无拖拽判据，见</p>
 <p>Steps 组件页「点击事件」节）——向导可注册步序回调实现受控跳转，线性导航</p>
 <p>仅为其默认形态。</p>
@@ -14581,7 +14676,7 @@ int cur = wizard.getCurrentStep();      // 当前步索引（0 起）</code></pr
 <p>AccessibleName 最小语义、校验错误行（兜底/自定义文案、下一步成功与回退</p>
 <p>收起、像素与 AA 双主题）、双主题离屏绘制烟雾。</p>
 <h2>切步通知 / 跳步 / 重置（W14-T2）</h2>
-<p><code>addStepChangeListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeStepChangeListener(...)</code>（A5 弱引用多播，注册序触发；异常逐监听器隔离留痕）：回调 <code>(old, new)</code> 步索引——<code>next()</code> / <code>previous()</code> / 两按钮 / <code>setCurrentStep</code> / <code>reset</code> <strong>全走 showStep 单点</strong>（校验阻止与同值切换不触发）。<code>setCurrentStep(int)</code> 跳步<strong>不过 validator</strong>（javadoc 写死；拒绝态跳步仍成功；越界 IOOB；同值无操作；跳步同时收起错误行）。<code>reset()</code> 回步 0（经同一单点 → 通知照发 <code>(last, 0)</code>）+ 收起错误行 + 按钮态还原；<code>finishAction</code> 不在重置范围（业务侧自理）。<code>finish()</code> 完成后不自动重置——需要回步请调 <code>reset()</code>（W14-T7 勘误：javadoc 原句误指内部 <code>showStep(0)</code>）。</p>
+<p><code>addStepChangeListener(BiConsumer&lt;Integer, Integer&gt;)</code> / <code>removeStepChangeListener(...)</code>（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；异常逐监听器隔离留痕）：回调 <code>(old, new)</code> 步索引——<code>next()</code> / <code>previous()</code> / 两按钮 / <code>setCurrentStep</code> / <code>reset</code> <strong>全走 showStep 单点</strong>（校验阻止与同值切换不触发）。<code>setCurrentStep(int)</code> 跳步<strong>不过 validator</strong>（javadoc 写死；拒绝态跳步仍成功；越界 IOOB；同值无操作；跳步同时收起错误行）。<code>reset()</code> 回步 0（经同一单点 → 通知照发 <code>(last, 0)</code>）+ 收起错误行 + 按钮态还原；<code>finishAction</code> 不在重置范围（业务侧自理）。<code>finish()</code> 完成后不自动重置——需要回步请调 <code>reset()</code>（W14-T7 勘误：javadoc 原句误指内部 <code>showStep(0)</code>）。</p>
 <pre><code>import javax.swing.JPanel;
 import org.swelement.ui.AstWizard;
 
@@ -14593,7 +14688,7 @@ final java.util.function.BiConsumer&lt;Integer, Integer&gt; onStep = new java.ut
         System.out.println("切步 " + oldIdx + " → " + newIdx);   // reset() 后打印 "切步 1 → 0"
     }
 };
-wizard.addStepChangeListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）
+wizard.addStepChangeListener(onStep);
 wizard.setCurrentStep(1);               // 跳步：不过 validator（拒绝态同样成功）
 wizard.reset();                         // 回步 0：通知 (1, 0) + 收起错误行</code></pre></div>
 <div class="page" id="page_components_workorderreportpage"><h1>WorkOrderReportPage 工单报工台</h1>

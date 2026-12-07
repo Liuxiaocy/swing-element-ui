@@ -14,7 +14,7 @@
 | [动画引擎](animation.md) | 单时钟 / 通道惰性注册 / coalesce 语义 / 空闲纪律 | B1~B4 dispose 门模式、B7 监听器类名 |
 | [性能工程](performance.md) | 三级缓存体系 / 分配归零案例 / 基准告警 | ensureContrastMemo 值键、360 renderer 归零 |
 | [selfCheck 体系](selfcheck-system.md) | 三层结构 / 断言裁定纪律 / 进 jar 的质量证明 | B7 噪声、A5/A6 失败卫生、AstCrudPage 竞态 |
-| [监听器生命周期](listener-lifecycle.md) | WeakListenerList / 三段式生命周期 / 广播纪律 | B7 半构造僵尸、dispose 门模式 |
+| [监听器生命周期](listener-lifecycle.md) | ListenerList（组件级强引用）/ WeakListenerList（进程级弱引用）/ 三段式生命周期 / 广播纪律 | B7 半构造僵尸、dispose 门模式 |
 | [模态栈](modal-stack.md) | 帧内模态 / GlassPane 双重身份 / 焦点陷阱 / 分步校验耦合 | 批二 Form 显隐语义回归 |
 
 全部八篇均为论文级（统一结构：机制走读 → 设计决策与权衡 → 失效模式与

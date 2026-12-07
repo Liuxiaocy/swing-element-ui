@@ -287,3 +287,12 @@ U1 命名空间一并切回。
 - **`setHighlightOnHover` 更名**：语义上应叫 `setHoverHighlightEnabled`，因为改名成本高于收益而保留原名，留待下个主版本。
 - **分层存量例外**（不得再增加）：`framework` 引用 `ui` 的 `BenchRunner`、`MemoryProbe`、`UiLargeBench`、`AstBindings`（引用 `FormValueProvider` 接口）；已废弃的薄别名 `ui.AstListPage` 继承 `composite.AstListPage`。
 - **`pickTextColorForBg` 统一**（2026-09-28）：基类与各组件委托 `ElementTheme.pickTextColorForBg`，统一前后经全色域、双主题扫描证明渲染逐位等价。规则本身保留在规范 §3.3。
+
+**D27 裁定 1 的落地记录（2026-12-07）**：新增 `org.swelement.core.ListenerList`（强引用，方法集与 `WeakListenerList` 相同），65 处组件级注册点（49 个文件）迁移过去，广播代码不动；`WeakListenerList` 只剩 `ThemeManager`、`AstMessages` 两处。依赖「GC 后不再回调」的自检（`AstInputNumber`、`AstCarousel`、`AstChart`）反转为「GC 后仍然回调」，前置用 `SelfCheckBase.forceGc()` 证明 GC 确已发生。连带删除 `AstFilterBar` 里为绕开弱引用而设的强持字段，以及演示页里的同类写法。`AstPagination` 的分页监听也迁到 `ListenerList`，它的 `addPageChangeListener(null)` 由「翻页时才抛 NullPointerException」改为注册时抛 `IllegalArgumentException`。
+
+三点补充裁定：
+
+1. **存量注册口的 null 口径不变。** 各口现在并不统一：`AstTable` 的行点击口是 `add(null)` 抛 `IllegalArgumentException`，`AstUpload`、`AstForm` 等的 javadoc 写的是「null 忽略」，自检也有钉。这次只换容器，不改任何口的入参行为，所以 `ListenerList.add(null)` 忽略 null。§8.1 的「`add(null)` 抛 IAE」只约束新增注册口。存量广播循环里已有的逐监听器异常隔离（`AstForm.fireFieldChange`、`AstPagination.firePageSizeChange`、`AstWizard` 的步骤变更广播）同样不动，它与 §8.1「不逐个捕获」的差异登记为存量，改到那段代码时再统一。
+2. **`AstForm` 摘除字段时注销适配器。** `AstForm` 的输入组件是调用方传入的，字段摘除后调用方往往还持有它。弱引用时适配器靠 GC 清出，改强引用后会一直挂着，已摘除的字段继续触发值变更回调。所以字段行改为登记注销动作，`removeField`、`clearFields` 时执行，由 `AstFormFieldChangeTest` 钉住。
+
+3. **自制弱引用回调表遵守同一条。** `HoverRelay`（叶子悬停接力）的登记表对宿主回调也只留弱引用，而 `AstInput` 等七个组件把匿名回调直接传入，没有任何强引用：运行中一次垃圾回收之后悬停接力静默停摆，与本次要消除的缺陷同类。自检构造完立即派发、中间没有垃圾回收，所以一直没暴露；最终审查发现后当即修复。回调的强引用由宿主持有（`HoverRelay.track` 挂到宿主的 client property 上，`untrack` 撤下），登记表保持全弱引用——回调通常捕获宿主，登记表强持回调就等于钉住宿主。规范 §8.2 据此补了一句。复审时发现这一修法带来的回归：`AstRichTooltipManager.register` 对同一组件重复注册是覆盖语义，旧回调此前靠垃圾回收清走，改由宿主持有后就摘不掉了，注销之后仍被驱动。已改为覆盖之前先摘旧回调，由 `AstRichTooltipManagerTest` 钉住。规范 §8.2 据此再补一句：回调被持有之后不会自行消失，覆盖注册或注销时要显式摘掉。

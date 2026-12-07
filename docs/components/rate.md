@@ -22,8 +22,8 @@ float v = half.getValue();
 ```java
 AstRate rate = new AstRate(10, true);      // 10 星制，允许半星
 rate.setValue(7.5f);                       // 半星模式下必须是 0.5 的倍数
-java.util.function.Consumer<Float> onScore = v -> { /* 评分变化处理 */ };   // 强引用持有（弱引用多播）
-rate.addValueListener(onScore);            // A5 弱引用多播；旧单槽 setValueListener 已弃用
+java.util.function.Consumer<Float> onScore = v -> { /* 评分变化处理 */ };
+rate.addValueListener(onScore);            // 旧单槽 setValueListener 已弃用
 ```
 
 ## 只读与清除
@@ -90,8 +90,8 @@ String value = rate.getFormValue();   // "5"
 | AstRate | 创建评分组件并指定初始值 | int max, boolean allowHalf, float initialValue | 构造器 |
 | getValue | 获取当前评分值 | — | float |
 | setValue | 设置评分值（越界或不符合步进抛 IAE，触发监听器） | float v | void |
-| addValueListener / removeValueListener | 注册 / 注销评分变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;Float&gt; l | void |
-| setValueListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener | Consumer&lt;Float&gt; l | void |
+| addValueListener / removeValueListener | 注册 / 注销评分变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IAE、remove(null) 无操作） | Consumer&lt;Float&gt; l | void |
+| setValueListener | **已弃用**（单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener | Consumer&lt;Float&gt; l | void |
 | setReadOnly | 设置只读模式（false 联动清除 setDisplayValue 展示覆盖） | boolean ro | void |
 | setDisplayValue | 只读展示值（W13-T3：[0,max] 任意小数另立存储——绕过 setValue 0.5 步进断言；绘制半星取档、a11y 精确展示；真实评分与表单值不受影响；非只读态调用/越界/NaN 抛 IAE） | float v | void |
 | setStarSize | 设置星星像素大小（越界抛 IAE） | int s | void |

@@ -19,11 +19,11 @@ double v = weight.getValue();
 
 点击 +/- 按钮按 `step` 步进；长按 500ms 后每 100ms 自动步进（加速）；键盘上 / 下箭头同样步进。输入框失焦或回车时提交解析，非法输入恢复原值；越界值钳制到 `[min, max]`，并按 `precision` 归一（保证「显示 = 取值」）。
 
-值变化监听走 `addValueListener` / `removeValueListener`（A5 弱引用多播：多处订阅互不覆盖，按注册序触发）。**弱引用持有**——监听器须保持强引用（实际工程存为页面/控制器字段），匿名 lambda 直接传入且无外部引用会被 GC 后静默失效；旧单槽 `setValueListener` 已弃用（行为不变）。
+值变化监听走 `addValueListener` / `removeValueListener`（多处订阅互不覆盖，按注册序触发）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`；旧单槽 `setValueListener` 已弃用（行为不变）。
 
 ```java
 AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
-java.util.function.Consumer<Double> onValue = v -> System.out.println("值: " + v);   // 强引用持有（弱引用多播）
+java.util.function.Consumer<Double> onValue = v -> System.out.println("值: " + v);   // 监听器由组件强引用持有
 num.addValueListener(onValue);
 num.setValue(120);      // 越界自动钳制为 100
 num.setValue(3.7);      // 精度 0 时归一为 4.0
@@ -58,7 +58,7 @@ num.setEnabled(true);         // 重新启用
 `requestFocusInWindow()` 等焦点五件套转发内层数字文本框（`requestFocus()` 为 void，其余返回
 boolean，同 Swing 原签名）；外层容器不再是 Tab 停靠点，Tab 直达文本框；点击外层空隙（内边距等装饰区）
 即进入输入，±步进按钮点击仍是步进语义、不转发聚焦。回车/失焦提交解析沿用既有口径，值变化走
-`addValueListener`（弱引用多播，A5；旧单槽 `setValueListener` 已弃用），故不提供 `addActionListener`。
+`addValueListener`（监听器由组件强引用持有；旧单槽 `setValueListener` 已弃用），故不提供 `addActionListener`。
 
 - **Enter 由数字框消费**：数字框获焦时 Enter 被既有回车提交通道（commitText 解析提交）消费，先于外层/窗口级
   Enter 绑定与 JRootPane 默认按钮——光标在数字框内按 Enter 只提交数值，不会触发对话框 Enter=确认或默认按钮。
@@ -145,7 +145,7 @@ num.setFormValue(null);              // null → 0（原口径不变）
 | setStep | 运行时步进（W12-T1，≤ 0 抛 IAE） | double s | void |
 | getMin / getMax / getStep | 读回量程下界 / 上界 / 步进（W12-T1） | — | double |
 | setPlaceholder / getPlaceholder | 空态占位文字（W12-T5）：默认空白；null 抛 IAE / 读回生效占位 | String s / — | void / String |
-| addValueListener / removeValueListener | 注册 / 注销值变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;Double&gt; l | void |
+| addValueListener / removeValueListener | 注册 / 注销值变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；add(null) 抛 IAE、remove(null) 无操作） | Consumer&lt;Double&gt; l | void |
 | setValueListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addValueListener / removeValueListener | Consumer&lt;Double&gt; l | void |
 | setDisabled / setEnabled | 禁用 / 启用（联动文本框与步进按钮） | boolean d / boolean enabled | void |
 | setSize | 尺寸档位（int 或 SizeTier 枚举，越界抛 IAE） | int t 或 SizeTier tier | void |

@@ -159,7 +159,7 @@ form.setValues(fill);                // 批量回填（未命中 label 忽略）
 
 `setFieldRules(label, rules...)` 以给定规则数组**整体替换**该字段在 `addField` 时登记的规则（非追加——旧规则自此全部退场），后续 `validateForm()`/`validateField(...)`/失焦与变更复检均按新规则判定；替换时同步清除该字段既有错误态（错误行收起/红框撤除/`getErrors()` 聚合项消失——旧规则产生的错误在新规则下语义不明，服务端注入错误一并清除）。label 未命中（含 null）抛 IAE；rules 为 null 与 `addField` 同宽容口径（视为空规则数组）；必填星号按 `addField` 时的规则渲染，本方法不重渲。
 
-`addFieldChangeListener(BiConsumer<String, String>)` 注册字段值变更监听：任一**已适配 provider 字段件**值变化时回调 `(label, 新值)`——新值与 `getValues()` 值面同源。适配器在 `addField` 时按字段件类型自动挂载（键入与程序赋值均触发）。**适配表（7 类）**：AstInput / AstTextArea / AstAutoComplete（内嵌 AstInput 通道）→ 全文文本；AstSwitch / AstCheckbox → `"true"/"false"`；AstTriStateCheckBox → `"true"/"false"/"null"`；AstRate → 数字串。**不触发（口径写死）**：非 provider 裸件（JTextField/JComboBox 等）与其余 provider 件（AstSelect/AstInputNumber/AstDatePicker/AstCascader/AstTimePicker/AstFloatField/AstColorPicker/AstTreeSelect/AstUpload）——后续批次按各件既有监听口扩充。监听器弱引用持有（匿名实例请保持外部引用）；单监听器异常隔离留痕（不影响其余监听器）；重名 label 各行独立触发；`reset()` 经 setFormValue 回填初值同样视为值变化。
+`addFieldChangeListener(BiConsumer<String, String>)` 注册字段值变更监听：任一**已适配 provider 字段件**值变化时回调 `(label, 新值)`——新值与 `getValues()` 值面同源。适配器在 `addField` 时按字段件类型自动挂载（键入与程序赋值均触发）。**适配表（7 类）**：AstInput / AstTextArea / AstAutoComplete（内嵌 AstInput 通道）→ 全文文本；AstSwitch / AstCheckbox → `"true"/"false"`；AstTriStateCheckBox → `"true"/"false"/"null"`；AstRate → 数字串。**不触发（口径写死）**：非 provider 裸件（JTextField/JComboBox 等）与其余 provider 件（AstSelect/AstInputNumber/AstDatePicker/AstCascader/AstTimePicker/AstFloatField/AstColorPicker/AstTreeSelect/AstUpload）——后续批次按各件既有监听口扩充。监听器由组件强引用持有（匿名实例可直接传入）；单监听器异常隔离留痕（不影响其余监听器）；重名 label 各行独立触发；`reset()` 经 setFormValue 回填初值同样视为值变化。
 
 ```java
 import org.swelement.ui.AstForm;
@@ -170,7 +170,7 @@ AstInput lot = new AstInput("如 W1024");
 form.addField("批次号", lot, new AstForm.MaxLengthRule(8));
 
 java.util.function.BiConsumer<String, String> onFieldChange =
-        (label, value) -> { /* label=字段标签；value=新值（与 getValues() 值面同源） */ };   // 强引用持有（弱引用多播）
+        (label, value) -> { /* label=字段标签；value=新值（与 getValues() 值面同源） */ };   // 监听器由组件强引用持有
 form.addFieldChangeListener(onFieldChange);   // 已适配字段（AstInput 等）键入/程序赋值均回调
 
 // 整体替换：MaxLengthRule(8) → 必填 + 工号正则（旧规则全部退场，既有错误态同步清除）
@@ -188,7 +188,7 @@ form.setFieldRules("批次号", new AstForm.MaxLengthRule(8));   // 换回（同
 | AstForm | 创建表单（默认单列，背景透明） | — | 构造器 |
 | addField | 添加字段（规则按序执行；未知取值类型抛 IAE） | String label, JComponent input, ValidationRule... rules | void |
 | setFieldRules | 字段校验规则**整体替换**（W13-T1：旧规则全部退场、既有错误态同步清除〔含服务端注入错误〕；label 未命中抛 IAE；rules null 视为空数组；必填星号不重渲） | String label, ValidationRule... rules | void |
-| addFieldChangeListener | 字段值变更监听（W13-T1：适配表内 7 类字段变化回调 (label, 新值)，与 getValues 值面同源；弱引用——匿名实例请保持外部引用；单监听器异常隔离；裸件/未适配件不触发） | BiConsumer&lt;String, String&gt; listener | void |
+| addFieldChangeListener | 字段值变更监听（W13-T1：适配表内 7 类字段变化回调 (label, 新值)，与 getValues 值面同源；监听器由组件强引用持有，匿名实例可直接传入；单监听器异常隔离；裸件/未适配件不触发） | BiConsumer&lt;String, String&gt; listener | void |
 | validateForm | 校验全部字段（先清空既有错误） | — | boolean |
 | getErrors | 当前错误聚合（标签 → 首条错误，按字段添加序） | — | Map&lt;String, String&gt; |
 | clearAllErrors | 清除全部错误状态与红框（不动字段值） | — | void |

@@ -111,7 +111,7 @@ import org.swelement.ui.AstSwitch;
 import java.util.function.Consumer;
 
 AstSwitch sw = new AstSwitch();
-Consumer<Boolean> on = v -> System.out.println("开关=" + v);   // 持有引用（弱引用）
+Consumer<Boolean> on = v -> System.out.println("开关=" + v);   // 监听器由组件强引用持有，可直接传入
 sw.addChangeListener(on);
 sw.setSelected(true);
 ```

@@ -71,7 +71,7 @@ import org.swelement.ui.AstInput;
 import java.util.function.Consumer;
 
 AstInput input = new AstInput("用户名");
-Consumer<String> onChange = v -> System.out.println("输入: " + v);   // 持有引用（弱引用防泄漏）
+Consumer<String> onChange = v -> System.out.println("输入: " + v);   // 监听器由组件强引用持有，匿名 lambda 可直接传入
 input.addChangeListener(onChange);       // 任何文本变化（键入或程序 setText）
 input.setValidator(s -> s.isEmpty() ? "不能为空" : null);            // 失焦校验；红时改字即时复验消红
 if (!input.validateNow()) {              // 程序即时校验（false 时 getValidationError() 带消息）

@@ -49,8 +49,8 @@ AstTreemap treemap = new AstTreemap(tree);
 叶子的名称序列（与 hover tooltip 路径名链同源，如 `["华东","上海"]`）；**下钻后链变短**
 （根变为华东后点上海回调 `["上海"]`）。当前根本身为叶子时为单名链 `[叶子名]`。与既有
 press 下钻语义并存：点击叶子会同时下钻并派发（路径链在改根前的 press 期解析快照）。
-块间隙与四周留白不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后
-静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+块间隙与四周留白不派发。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听
+长命组件时，在销毁时调用 `remove`。
 
 ```java
 import java.util.Arrays;
@@ -66,7 +66,7 @@ final java.util.function.Consumer<String[]> onLeaf = new java.util.function.Cons
         System.out.println("命中叶子路径：" + Arrays.toString(chain));   // 根级点上海 → [销售, 华东, 上海]
     }
 };
-treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱引用纪律）
+treemap.addLeafClickListener(onLeaf);
 ```
 
 ## 下钻导航状态与监听（W16）
@@ -74,9 +74,9 @@ treemap.addLeafClickListener(onLeaf);   // onLeaf 须保持外部引用（A5 弱
 `addDrillListener(Consumer<TreemapNode>)`——drill 状态变更监听，**三条触发路径全覆盖**：
 叶子点击（press 自动下钻）、`drillDown(int...)`、`drillUp()` 成功后回调 `accept(新当前根)`
 （与 `getCurrentNode()` 同引用）；非法路径 IAE 失败、空栈 `drillUp` no-op 均不派发；
-**`setRoot` 换根重置不派发**（换根是数据面替换而非下钻导航）。A5 弱引用注册——匿名
-lambda 无外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持
-引用；注销走 `removeDrillListener`（未注册时无操作）。`getCurrentNode()`——当前显示根（恒非 null）；`getDrillPath()`——当前根相对初始根
+**`setRoot` 换根重置不派发**（换根是数据面替换而非下钻导航）。监听器由组件强引用持有，
+匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`；注销走
+`removeDrillListener`（未注册时无操作）。`getCurrentNode()`——当前显示根（恒非 null）；`getDrillPath()`——当前根相对初始根
 的 children 下标链（**与 `drillDown` 入参同构**——`drillDown(getDrillPath())` 可精确还原
 层级）；`canDrillUp()`——下钻栈非空。
 **逐级入栈语义**：`drillDown` 跳级路径每一级的父节点都进下钻栈——跳级 `drillDown(0, 1)`
@@ -95,7 +95,7 @@ TreemapNode tree = TreemapNode.group("全渠道", Arrays.asList(
 AstTreemap chart = new AstTreemap(tree);
 final Consumer<TreemapNode> onDrill = new Consumer<TreemapNode>() {
     public void accept(TreemapNode node) {
-        System.out.println("当前根：" + node.getName());   // onDrill 须保持外部引用（A5 弱引用纪律）
+        System.out.println("当前根：" + node.getName());
     }
 };
 chart.addDrillListener(onDrill);

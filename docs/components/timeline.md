@@ -95,8 +95,8 @@ snapshot.clear();                     // 不影响内部（getItemCount() 仍 2�
 
 `addItemClickListener(Consumer<Integer>)` / `removeItemClickListener(...)`：mouseReleased
 左键、无拖拽（<4px）且 `hitItem` 命中项带时回调条目序（items 列表下标，与 hover 行命中
-同几何）；行间空隙不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后
-静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+同几何）；行间空隙不派发。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听
+长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstTimeline;
@@ -112,7 +112,7 @@ final java.util.function.Consumer<Integer> onItem = new java.util.function.Consu
         System.out.println("命中条目 " + index + "：" + items.get(index).title);
     }
 };
-timeline.addItemClickListener(onItem);   // onItem 须保持外部引用（A5 弱引用纪律）
+timeline.addItemClickListener(onItem);
 ```
 
 ## 单项更新与清空（W15-T1）

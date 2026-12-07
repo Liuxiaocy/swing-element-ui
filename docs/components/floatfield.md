@@ -32,8 +32,7 @@ String v = field.getText();
   **有人听才吞**：未注册监听时 Enter 不被拦截，窗口默认按钮、外层 Enter 绑定照常生效；注册后由监听器消费。
 - **焦点直达**：`requestFocusInWindow()` 等焦点五件套转发内层输入框（`requestFocus()` 为 void，其余返回
   boolean）；外层容器不再是 Tab 停靠点，Tab 直达输入框；点击任意区域聚焦（上文既有行为）与之合并为一套。
-- 两个监听通道均**弱引用持有**：监听器须保持强引用（实际工程存为字段），匿名 lambda 直接传入且无外部
-  引用会被 GC 后静默失效；add(null) 抛 IllegalArgumentException。
+- 两个监听通道均由组件强引用持有监听器，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`；add(null) 抛 IllegalArgumentException。
 
 ```java
 import java.awt.event.ActionListener;
@@ -41,7 +40,7 @@ import java.util.function.Consumer;
 import org.swelement.ui.AstFloatField;
 
 AstFloatField account = new AstFloatField("账号");
-Consumer<String> onChange = text -> System.out.println("当前: " + text);        // 强引用持有（弱引用多播）
+Consumer<String> onChange = text -> System.out.println("当前: " + text);        // 监听器由组件强引用持有
 ActionListener onSubmit = e -> System.out.println("提交: " + account.getText());
 account.addChangeListener(onChange);    // 键入或程序 setText 均回调新文本
 account.addActionListener(onSubmit);    // Enter 触发；e.getSource() == account
@@ -97,8 +96,8 @@ boolean ok = form.validateField("设备编号");   // 部分校验（失败时�
 | `setError(msg)` / `clearError()` / `getError()` | 错误态（null 清除） |
 | `setSize(int)` / `setSize(SizeTier)` | 尺寸档位（非法档抛 IAE；SizeTier 为类型安全入口） |
 | `getSizeTier()` | 查询当前尺寸档位 |
-| `addChangeListener(Consumer<String>)` / `removeChangeListener(Consumer<String>)` | 文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；弱引用持有（须保持强引用），add(null) 抛 IAE |
-| `addActionListener(ActionListener)` / `removeActionListener(ActionListener)` | 回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；弱引用持有（须保持强引用），add(null) 抛 IAE |
+| `addChangeListener(Consumer<String>)` / `removeChangeListener(Consumer<String>)` | 文本变化监听（A1，与 Input 族同款 TextFieldSupport）：键入或程序 setText 均回调新文本；监听器由组件强引用持有，add(null) 抛 IAE |
+| `addActionListener(ActionListener)` / `removeActionListener(ActionListener)` | 回车提交监听（A1）：Enter 触发，事件源为 AstFloatField；有人听才吞（无存活监听时 Enter 照常落到默认按钮/外层绑定）；监听器由组件强引用持有，add(null) 抛 IAE |
 | `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()` | 焦点五件套转发内层文本组件（A1）：`requestFocus()` 为 void，其余返回 boolean；外层非 Tab 停靠点；点击装饰区即进入输入 |
 | `getFormValue()` / `setFormValue(String)` | 表单值读写（W9 FormValueProvider）：机器格式 = 输入文本（与 getText 同通道，空态 ""），回填联动 label 浮动，恒不抛 |
 | `setInvalid(boolean)` | 校验无效红框（W9 FormInvalidMarker）：复用错误态红描边但不占错误文字行、不改首选高度；与 setError 相互独立 |

@@ -166,8 +166,7 @@ int cur = carousel.getCurrent();         // → -1（next/prev 无操作；addSl
 
 `addSlideClickListener(Consumer<Integer>)` / `removeSlideClickListener(...)`：mouseReleased
 左键、无拖拽（<4px）且落点在幻灯片主体时回调当前张序；**箭头手势边带与指示点带除外**
-（既有翻页手势语义优先照旧，不派发点击）。A5 持有纪律：弱引用多播——匿名 lambda 无
-外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+（既有翻页手势语义优先照旧，不派发点击）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstCarousel;
@@ -185,7 +184,7 @@ final java.util.function.Consumer<Integer> onSlide = new java.util.function.Cons
         System.out.println("点击幻灯片 " + slide);   // 箭头/指示点区点击不派发
     }
 };
-carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5 弱引用纪律）
+carousel.addSlideClickListener(onSlide);
 ```
 
 ## 切换事件（W11）
@@ -195,8 +194,7 @@ carousel.addSlideClickListener(onSlide);   // onSlide 须保持外部引用（A5
 滚轮、自动播放走 `next()`/`prev()`（内部调 goTo），指示点点击与程序直达调 goTo——一处
 派发全覆盖。**不派发**：`goTo(当前张)`（无切换）；结构变更（`setSlides` 整体替换复位、
 `removeSlide` 张序左移/钳制、空态）属程序性复位，索引对无「切换」语义（调用方按需在结构口
-自行处理）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面
-字段或 `putClientProperty` 挂事件源保持引用。
+自行处理）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstCarousel;
@@ -209,7 +207,7 @@ slides.add((g, w, h) -> { });
 slides.add((g, w, h) -> { });
 slides.add((g, w, h) -> { });
 AstCarousel c = new AstCarousel(slides);
-// 强持有（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 静默失效）
+// 监听器由组件强引用持有
 final BiConsumer<Integer, Integer> onChange = (o, n) ->
         System.out.println("切换：" + o + " → " + n);
 c.addChangeListener(onChange);

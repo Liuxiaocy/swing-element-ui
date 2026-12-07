@@ -4,13 +4,13 @@
 
 ## 基本用法
 
-创建后默认显示当前月份，点击日期格触发监听器（`addDateListener`：A5 弱引用多播——监听器请保持外部引用；旧单槽 `setDateListener` 已弃用）。
+创建后默认显示当前月份，点击日期格触发监听器（`addDateListener`：监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽 `setDateListener` 已弃用）。
 
 ```java
 import org.swelement.ui.AstCalendar;
 
 AstCalendar calendar = new AstCalendar();
-java.util.function.Consumer<int[]> onDate = date -> { /* date = [年, 月(0-11), 日] */ };   // 强引用持有（弱引用多播）
+java.util.function.Consumer<int[]> onDate = date -> { /* date = [年, 月(0-11), 日] */ };   // 监听器由组件强引用持有
 calendar.addDateListener(onDate);
 ```
 
@@ -53,7 +53,7 @@ frame.setVisible(true);
 
 ## 显示月口与月份监听（W13-T5）
 
-`getDisplayedYearMonth()` / `setDisplayedMonth(YearMonth)` 以 `java.time.YearMonth` 直读/直达显示月（裸 int 字段换算）；`addMonthChangeListener(BiConsumer<YearMonth, YearMonth>)` 在显示月变化时回调 `(old, new)`——四向导航按钮（‹ › ‹‹ ››）与 `setDisplayedMonth` 单点派发，跨年导航 YearMonth 变化同样回调（A5 弱引用多播——匿名 lambda 请保持外部引用；`removeMonthChangeListener` 注销）。
+`getDisplayedYearMonth()` / `setDisplayedMonth(YearMonth)` 以 `java.time.YearMonth` 直读/直达显示月（裸 int 字段换算）；`addMonthChangeListener(BiConsumer<YearMonth, YearMonth>)` 在显示月变化时回调 `(old, new)`——四向导航按钮（‹ › ‹‹ ››）与 `setDisplayedMonth` 单点派发，跨年导航 YearMonth 变化同样回调（监听器由组件强引用持有，匿名 lambda 可直接传入；`removeMonthChangeListener` 注销）。
 
 ```java
 import org.swelement.ui.AstCalendar;
@@ -61,7 +61,7 @@ import java.time.YearMonth;
 
 AstCalendar cal = new AstCalendar();
 java.util.function.BiConsumer<YearMonth, YearMonth> onMonth =
-        (oldYm, newYm) -> System.out.println(oldYm + " → " + newYm);   // 强引用持有（弱引用多播）
+        (oldYm, newYm) -> System.out.println(oldYm + " → " + newYm);   // 监听器由组件强引用持有
 cal.addMonthChangeListener(onMonth);
 cal.setDisplayedMonth(YearMonth.now().plusMonths(1));   // 直达显示月（显示月变化 → 回调 (old, new)）
 YearMonth shown = cal.getDisplayedYearMonth();          // 直读显示月
@@ -98,13 +98,13 @@ cal.setDayRenderer(null);    // 回退默认三态绘制（像素零变化）
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | AstCalendar | 创建日历，初始化为系统当前月份 | — | 构造器 |
-| addDateListener / removeDateListener | 注册 / 注销日期选择监听（A5 弱引用多播，注册序触发；回调 `[year, month0, day]`，每监听器独立取值；仅点日格路径回调，setSelected 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;int[]&gt; l | void |
+| addDateListener / removeDateListener | 注册 / 注销日期选择监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；回调 `[year, month0, day]`，每监听器独立取值；仅点日格路径回调，setSelected 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作） | Consumer&lt;int[]&gt; l | void |
 | setDateListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addDateListener / removeDateListener | Consumer&lt;int[]&gt; l | void |
 | setSelected | 设置选中日期（月份越界 0-11 或日期越界 1-31 抛 IAE；跨月触发淡入） | int y, int m0, int d | void |
 | getSelected | 获取当前选中日期 | — | int[]（未选中为 null） |
 | prevMonth / nextMonth | 切换到上一个 / 下一个月（清除选中，触发淡入） | — | void |
 | prevYear / nextYear | 切换到上一年 / 下一年（清除选中，触发淡入） | — | void |
-| addMonthChangeListener / removeMonthChangeListener | 显示月变化监听（W13-T5，A5 弱引用多播）：四向导航与 setDisplayedMonth 单点派发，回调 (old, new) YearMonth；add(null) 抛 IAE | BiConsumer&lt;YearMonth, YearMonth&gt; l | void |
+| addMonthChangeListener / removeMonthChangeListener | 显示月变化监听（W13-T5，监听器由组件强引用持有）：四向导航与 setDisplayedMonth 单点派发，回调 (old, new) YearMonth；add(null) 抛 IAE | BiConsumer&lt;YearMonth, YearMonth&gt; l | void |
 | getDisplayedYearMonth | 直读显示月（W13-T5：裸 int 字段换算 YearMonth） | — | YearMonth |
 | setDisplayedMonth | 直达显示月（W13-T5；经单点派发触发月份监听与淡入） | YearMonth ym | void |
 | setFirstDayOfWeek | 周起始日（W13-T5：Calendar.SUNDAY=1..SATURDAY=7，默认 SUNDAY；表头重排+首日偏移重算；超出 1..7 抛 IAE） | int weekStart | void |

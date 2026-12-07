@@ -52,8 +52,7 @@ AstCalendarHeatmap calendar = new AstCalendarHeatmap(data, LinearColorScale.blue
 mouseReleased 左键、无拖拽（<4px）单击<b>已绘制</b>日历格时回调 `accept(日期, 值)`。
 值口径（模型 Double → 回调 Integer）：无数据/零值日回调 0（灰底格为一等公民，点击查值
 语义 = 该日计数缺省 0）；有值日四舍五入取整。未来日期格（相对数据最大日期，绘制侧
-不画）与格间隙/标签带不派发。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被
-GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+不画）与格间隙/标签带不派发。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import java.time.LocalDate;
@@ -71,7 +70,7 @@ final java.util.function.BiConsumer<LocalDate, Integer> onCell =
         System.out.println("命中 " + date + " · 值 " + value);   // 7.4 → 7（四舍五入）
     }
 };
-calendar.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）
+calendar.addCellClickListener(onCell);
 ```
 
 ## 悬浮提示与位点查询（W13 终审 I-1）

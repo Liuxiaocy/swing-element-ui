@@ -77,8 +77,7 @@ AstHeatmap qHeatmap = new AstHeatmap(data, qScale);
 左键、无拖拽（<4px）且命中已绘制格时回调 `cellClicked(row, col, value, mouseEvent)`——
 行/列命中与 hover 同几何（`cellAt`，本波提 public 且改按绘制节距换算：非整除尺寸下
 命中/绘制几何发散根治，hover 描边随正）；空格（NaN 槽位）与网格区外不派发。
-A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
-`putClientProperty` 挂事件源保持引用。
+监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import java.util.Arrays;
@@ -96,7 +95,7 @@ final AstHeatmap.CellClickListener onCell = new AstHeatmap.CellClickListener() {
         System.out.println("命中格子 [行 " + row + ", 列 " + col + "] = " + value);
     }
 };
-heatmap.addCellClickListener(onCell);   // onCell 须保持外部引用（A5 弱引用纪律）
+heatmap.addCellClickListener(onCell);
 ```
 
 ## 增量更新（W7 批次 B）

@@ -144,7 +144,7 @@ AstDynamicForm form = new AstDynamicForm();
 form.addFieldSpec(new AstDynamicForm.FieldSpec("批次号", AstDynamicForm.InputType.TEXT).required(true));
 form.build();
 java.util.function.BiConsumer<String, String> onChange =
-        (label, value) -> { /* 已适配字段变化回调 */ };   // 强引用持有（弱引用多播）
+        (label, value) -> { /* 已适配字段变化回调 */ };   // 监听器由组件强引用持有
 form.addFieldChangeListener(onChange);
 form.setFieldRules("批次号", new AstForm.MaxLengthRule(12));   // 继承自 AstForm：整体替换
 ```

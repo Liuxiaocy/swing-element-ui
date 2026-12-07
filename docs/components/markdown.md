@@ -84,8 +84,7 @@ md.setMarkdown(null);                        // 清空：getBlockCount()==0
 与已渲染块序列求最长稳定前缀，仅从首个差异块起截断重写——**文档对象不换装**
 （`getStyledDocument()` 引用恒定），已渲染样式/链接属性保留；null/空分片 no-op；
 `getMarkdown()` 返回累计原文。`addLinkListener(Consumer<String>)` 链接点击回调（收**链接
-文本**，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。A5 持有纪律：匿名 lambda 需保持
-外部引用。
+文本**，URL 不入模型；异常监听器隔离留痕；null 抛 IAE）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstMarkdown;
@@ -99,4 +98,4 @@ String text = md.getMarkdown();                 // -> "# 标题\n\n- 列表项"�
 final Consumer<String> onLink = new Consumer<String>() {
     public void accept(String linkText) { /* 收链接文本（URL 不入模型） */ }
 };
-md.addLinkListener(onLink);                     // onLink 须保持外部引用（A5 弱引用纪律）
+md.addLinkListener(onLink);

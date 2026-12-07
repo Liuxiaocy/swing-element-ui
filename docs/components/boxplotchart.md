@@ -49,8 +49,7 @@ BoxPlot/Candlestick/Waterfall/Pareto/Control 十系列图族）。注册/注销�
 - 派发时机：mouseReleased 左键、无拖拽（press→release 位移 <4px）且命中图元。
 - 事件载荷：`ChartClickEvent#getCategory()` 命中类目（箱组）/ `getSeries()` 命中系列 /
   `getMouseEvent()` 原始鼠标事件——与 hover/tooltip 命中几何同口径。
-- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
-  `putClientProperty` 挂事件源保持引用。
+- 监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.chart.BoxPlotData;
@@ -65,7 +64,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中箱组 " + e.getCategory() + " · 系列 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+chart.addChartClickListener(onClick);
 ```
 
 ## 样本组压缩（W16）

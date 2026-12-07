@@ -85,7 +85,7 @@ java.util.List<org.swelement.ui.AstTransfer.Item> eqs = new java.util.ArrayList<
 eqs.add(new org.swelement.ui.AstTransfer.Item("EQ-001", "SMT 贴片机-01"));
 eqs.add(new org.swelement.ui.AstTransfer.Item("EQ-010", "AOI 检测机-01"));
 ac.setSuggestions(eqs, it -> it.label);   // 弹层显示提炼文案
-// 强引用持有（A5 弱引用多播）
+// 监听器由组件强引用持有
 final java.util.function.Consumer<Object> onObj = v -> {
     org.swelement.ui.AstTransfer.Item it = (org.swelement.ui.AstTransfer.Item) v;
     System.out.println("选中对象: " + it.key + " / " + it.label);   // 回对象本体
@@ -135,7 +135,7 @@ ac.setSuggestionProvider(null);   // 取消远程模式
 | `setSuggestions(List<T>, Function<T, String>)` | 对象候选（W12-T2）：弹层显示提炼文案、完成回调回对象本体（经 addObjectCompletionListener）；String 候选走恒等提炼零变化 |
 | `addCompletionListener(Consumer<String>)` | 确认选择回调（null 抛 IAE）——字符串通道，与对象通道双轨同存 |
 | `removeCompletionListener(Consumer<String>)` | 移除回调 |
-| `addObjectCompletionListener(Consumer<Object>)` | 对象完成回调（W12-T2）：确认候选回对象本体（纯字符串候选即原字符串）；null 抛 IAE；弱引用——匿名 lambda 请保持外部引用 |
+| `addObjectCompletionListener(Consumer<Object>)` | 对象完成回调（W12-T2）：确认候选回对象本体（纯字符串候选即原字符串）；null 抛 IAE；监听器由组件强引用持有，匿名 lambda 可直接传入 |
 | `removeObjectCompletionListener(Consumer<Object>)` | 注销对象完成回调（null/未注册无操作） |
 | `setSuggestionProvider(Function<String, List<String>>)` | 远程候选供给器（W12-T2）：防抖 + 后台线程取候选，EDT 按 contains 过滤回填；null 取消远程模式 |
 | `getInput()` | 取被包装的输入框 |

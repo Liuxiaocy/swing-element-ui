@@ -50,8 +50,8 @@ AstSankey sankey = new AstSankey(data);
 （各配 remove 对偶）。mouseReleased 左键、无拖拽（<4px）时——命中节点矩形回调节点名
 （`hitNode`，节点命中优先于连线：重叠容差带内先判节点）；未命中节点而命中缎带回调
 `SankeyData.Link` 实例（`getSrc()/getDst()/getValue()` 可查，连中点取样在缎带 y 带内源/
-目标端线性插值）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，
-请以页面字段或 `putClientProperty` 挂事件源保持引用。
+目标端线性插值）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，
+在销毁时调用 `remove`。
 
 ```java
 import org.swelement.chart.SankeyData;
@@ -67,14 +67,14 @@ final java.util.function.Consumer<String> onNode = new java.util.function.Consum
         System.out.println("命中节点：" + node);
     }
 };
-sankey.addNodeClickListener(onNode);   // onNode 须保持外部引用（A5 弱引用纪律）
+sankey.addNodeClickListener(onNode);
 final java.util.function.Consumer<SankeyData.Link> onLink =
         new java.util.function.Consumer<SankeyData.Link>() {
     public void accept(SankeyData.Link link) {
         System.out.println("命中连线：" + link.getSrc() + " → " + link.getDst());
     }
 };
-sankey.addLinkClickListener(onLink);   // onLink 须保持外部引用（A5 弱引用纪律）
+sankey.addLinkClickListener(onLink);
 ```
 
 ## 数据变更自动重排与 refresh（W16）

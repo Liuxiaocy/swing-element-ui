@@ -7,8 +7,8 @@
 | 方法 | 语义与边界 |
 |---|---|
 | `getText()` / `setText(String)` | 值口；setText 触发 Document 事件（**同值也发**——整文替换语义），变更监听随之触发 |
-| `addChangeListener(Consumer<String>)` / `removeChangeListener` | 任何文本变化多播新文本。**弱引用持有**：匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。回调线程跟随 setText 调用线程（EDT 约定同 Swing）。**AstFloatField 自 A1 起同款**（同一 TextFieldSupport，按 Document 事件逐次回调） |
-| `addActionListener(ActionListener)` / `removeActionListener`（AstInput / AstFloatField，A1） | 回车提交：内层 field 的 Enter 绑定（notify-field-accept）在有人听时启用、经字段原生出口（`postActionEvent`）多播，**事件源重定向为外层组件**。**有人听才吞**（Swing JTextField 原语义）：无人听（无存活外层监听，亦无直挂内层字段的监听）时 Enter 不被内层消费，照常落到外层/窗口级 Enter 绑定（如对话框 Enter=确认）与 JRootPane 默认按钮；注册后 Enter 由本通道消费。AstInput 建议浮层有高亮项时 Enter = 选建议、不触发；密码框同样触发；actionCommand = 当前文本（JTextField 默认口径，密码框亦为明文——勿落日志）。弱引用持有（同上纪律；监听被 GC 后 Enter 随之恢复不拦截），add(null) 抛 IAE；EDT 回调。AstScanField 覆写为**恒抛 UnsupportedOperationException**（注册即截停扫码提交——扫码走 `addScanListener`）；AstTextArea / AstInputNumber 不提供（Enter = 换行 / 已有 `addValueListener`） |
+| `addChangeListener(Consumer<String>)` / `removeChangeListener` | 任何文本变化多播新文本。**监听器由组件强引用持有**：匿名 lambda 可直接传入。回调线程跟随 setText 调用线程（EDT 约定同 Swing）。**AstFloatField 自 A1 起同款**（同一 TextFieldSupport，按 Document 事件逐次回调） |
+| `addActionListener(ActionListener)` / `removeActionListener`（AstInput / AstFloatField，A1） | 回车提交：内层 field 的 Enter 绑定（notify-field-accept）在有人听时启用、经字段原生出口（`postActionEvent`）多播，**事件源重定向为外层组件**。**有人听才吞**（Swing JTextField 原语义）：无人听（无存活外层监听，亦无直挂内层字段的监听）时 Enter 不被内层消费，照常落到外层/窗口级 Enter 绑定（如对话框 Enter=确认）与 JRootPane 默认按钮；注册后 Enter 由本通道消费。AstInput 建议浮层有高亮项时 Enter = 选建议、不触发；密码框同样触发；actionCommand = 当前文本（JTextField 默认口径，密码框亦为明文——勿落日志）。监听器由组件强引用持有（匿名 lambda 可直接传入），add(null) 抛 IAE；EDT 回调。AstScanField 覆写为**恒抛 UnsupportedOperationException**（注册即截停扫码提交——扫码走 `addScanListener`）；AstTextArea / AstInputNumber 不提供（Enter = 换行 / 已有 `addValueListener`） |
 | 焦点五件套 `requestFocusInWindow()` / `requestFocus()` / `requestFocus(boolean)` / `isFocusOwner()` / `hasFocus()`（七组件，A1） | 转发内层文本组件（Input / TextArea / InputNumber / FloatField / ScanField 直连内层；SearchInput / AutoComplete 委托内嵌 AstInput 两级级联）；返回值同 Swing 原签名（`requestFocus()` void，其余 boolean）。外层 `setFocusable(false)` 退出 Tab 停靠（`isFocusable()` 不覆写，如实返回 false）；点击装饰区即进入输入；挂外层的 `addFocusListener` 语义不变（不转发焦点监听） |
 | `setValidator(Function<String,String>)` | 失焦与 `validateNow()` 执行；非 null 返回 = 错误消息（红框置位 + `getValidationError()` 读回）。**红时改字即时复验消红**——仅管辖校验器自置的红，外部 `setInvalid(true)` 不被代清 |
 | `validateNow()` | 程序即时校验；true 通过（或未设校验器） |
@@ -19,13 +19,13 @@
 | AstInput 专属：`setPrepend/Append`、`setPrefixIcon`、`setMaxLength`、`setShowSuggestionsOnFocus`、`setColumns` | 前后置文案 / 前缀图标 / 长度限制 / 建议浮层 / 列宽 |
 
 AstInputNumber：值口是 `setValue(double)` / `getValue()` + `addValueListener(Consumer<Double>)` /
-`removeValueListener`（A5 弱引用多播——弱引用持有纪律同上；自动 precision 归一并 clamp；旧单槽
+`removeValueListener`（A5 多播——监听器由组件强引用持有，匿名 lambda 可直接传入；自动 precision 归一并 clamp；旧单槽
 `setValueListener` 已弃用，保行为。**批二盘点笔误更正：变更监听本就有**，无需文本口径）。
 
 **焦点与回车（A1）**：编程聚焦一律直调组件（`input.requestFocusInWindow()`），库内消费端已同步
 清理——AstFormDialog / AstFormDrawer 的「聚焦首个错误字段」改直调，AstFilterBar 的文本接线改走
 `addChangeListener` / `addActionListener` 公开通道（不再遍历摸内层文本框）。常驻组件经公开通道
-动态接线时须**字段强持监听器**：
+动态接线示例（监听器由组件强引用持有，匿名 lambda 可以直接传入）：
 
 ```java
 import java.awt.event.ActionListener;
@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.swelement.ui.AstInput;
 
-// AstFilterBar 同款：两通道弱引用持有，接线 lambda 存入长命字段防 GC 出表
+// AstFilterBar 同款：两通道公开口动态接线（监听器由组件强引用持有，匿名 lambda 可直接传入）
 // （lambda 体示意——实际为宿主的参数刷新/查询方法，如 onParamsChanged()/onQuery()）
 final List<Object> wired = new ArrayList<Object>();   // 实际为组件字段，生命周期 = 组件
 AstInput input = new AstInput("搜索");
@@ -71,8 +71,8 @@ input.addActionListener(onSubmit);
 | `getCheckedRows()` / `setCheckedRows(int[])` / `addCheckListener` / `removeCheckListener` | 勾选行号口径 + 变更监听 |
 | `setNodeColor(TreeNode, Color)` / `getNodeColor`（批三） | 自定义色走 B1 类型点通道：**墨色对实际行底自动派生 AA**（消费色免自保对比度）；优先于 setNodeStyler 类型映射；null 清除 |
 | `setNodeStyler(Function<Object, NodeKind>)` / `setNodeLabelFormatter` | userObject → NodeKind 语义色点 / 显示文案替换 |
-| `addNodeClickListener` / `removeNodeClickListener`、`addNodeDoubleClickListener` / `removeNodeDoubleClickListener`、`addNodeToggleListener` / `removeNodeToggleListener`（A5 弱引用多播） | 交互回调族（节点点击 / 双击 / 展开折叠箭头；弱引用持有——匿名 lambda 请保持外部引用；add(null) 抛 IAE、remove(null) 无操作）。旧单槽 `setNodeClick/DoubleClick/ToggleListener` 已弃用（保行为，null 语义逐字保留） |
-| `addCheckListener` / `removeCheckListener` | 勾选变更监听（点击与编程式都触发；强引用表，A5 前既有） |
+| `addNodeClickListener` / `removeNodeClickListener`、`addNodeDoubleClickListener` / `removeNodeDoubleClickListener`、`addNodeToggleListener` / `removeNodeToggleListener`（A5 多播） | 交互回调族（节点点击 / 双击 / 展开折叠箭头；监听器由组件强引用持有，匿名 lambda 可直接传入；add(null) 抛 IAE、remove(null) 无操作）。旧单槽 `setNodeClick/DoubleClick/ToggleListener` 已弃用（保行为，null 语义逐字保留） |
+| `addCheckListener` / `removeCheckListener` | 勾选变更监听（点击与编程式都触发） |
 | `expandNode` / `collapseNode` / `expandAll` / `collapseAll` / `setLazyChildren` / `setChildLoader` | 展开族 + 懒装载（装载回调 EDT 投递、dispose 后迟到回调被 A1 守卫拦截） |
 | `getRoot` / `getSelectedNode` / `setRoot` | 结构访问 |
 

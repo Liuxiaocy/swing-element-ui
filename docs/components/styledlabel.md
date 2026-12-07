@@ -51,8 +51,8 @@ label.clearStyleRanges();                                      // 清除全部�
   mouseReleased 左键、无拖拽（<4px）且命中字符落在 `addStyleRange` 登记的样式区间内
   （重叠后添加者胜出）时回调 `(字符序, 该范围对象)`；范围外普通文字（默认区间）不派发。
 
-A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
-`putClientProperty` 挂事件源保持引用。
+监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用
+`remove`。
 
 ```java
 import org.swelement.core.theme.ThemeManager;
@@ -68,7 +68,7 @@ final java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange> onRange 
         System.out.println("点击链接区字符 " + charIdx);   // 默认区间字符不派发
     }
 };
-label.addRangeClickListener(onRange);   // onRange 须保持外部引用（A5 弱引用纪律）
+label.addRangeClickListener(onRange);
 ```
 
 ## 字体与前景基准（W15-T3）

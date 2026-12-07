@@ -54,7 +54,7 @@ gantt.setNowLine(1_735_690_500_000L); // 当前线（danger 派生墨 1px）；n
 | `setNowLine(Long ms)` / `getNowLine()` | 当前线时刻（null = 隐藏，默认隐藏——业务决定"now"语义，重放/回看友好） |
 | `isBarHover()` | 是否有条悬停气泡在显示（自检/测试用） |
 | `setDragEnabled(boolean)` / `isDragEnabled()` | 拖拽调度开关（默认 false = 只读） |
-| `addScheduleListener(ScheduleListener)` / `removeScheduleListener(ScheduleListener)` | 注册 / 注销调度提交监听（A5 弱引用多播，注册序触发；松开且起止**确有变化**时恰好一次，原地点击/ESC 取消/中途关闸换数据均不触发——与旧口同口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名实现请保持外部引用） |
+| `addScheduleListener(ScheduleListener)` / `removeScheduleListener(ScheduleListener)` | 注册 / 注销调度提交监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；松开且起止**确有变化**时恰好一次，原地点击/ESC 取消/中途关闸换数据均不触发——与旧口同口径；add(null) 抛 IAE、remove(null) 无操作） |
 | `setScheduleListener(ScheduleListener)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；null 清除语义原样保留）——改用 addScheduleListener / removeScheduleListener |
 | `getScheduleListener()` | 读 legacy 单槽（未设置为 null；**不含**经 addScheduleListener 注册的多播监听） |
 
@@ -66,7 +66,7 @@ import org.swelement.ui.AstGantt;
 
 AstGantt planner = new AstGantt();
 planner.setDragEnabled(true);   // 开启拖拽调度（默认只读）
-AstGantt.ScheduleListener onScheduled = new AstGantt.ScheduleListener() {   // 强引用持有（弱引用多播）
+AstGantt.ScheduleListener onScheduled = new AstGantt.ScheduleListener() {   // 监听器由组件强引用持有
     public void onScheduled(GanttBar bar, long oldStart, long oldEnd, long newStart, long newEnd) {
         System.out.println(bar.getLabel() + " 改期: " + newStart + " ~ " + newEnd);
     }
@@ -108,8 +108,7 @@ mouseReleased 左键、无拖拽（press→release 距离 <4px——含 dragEnab
 的不提交路径）且 `barAt` 命中条体时回调 `accept(行号, 行内条序)`；命中几何与 hover 气泡
 同源（msAt/xAt 同一比例尺——时间域缩放/组件变宽时坐标随域换算）。轨道空白处（行带内
 无条）不派发；**拖拽平移/单端调整后的 release 不派发**（拖拽手势 ≥4px 为仲裁例外——
-domain 平移不派发）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默
-失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+domain 平移不派发）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.chart.GanttBar;
@@ -130,7 +129,7 @@ final java.util.function.BiConsumer<Integer, Integer> onTask =
         System.out.println("命中任务条 [行 " + row + ", 条 " + bar + "]");
     }
 };
-gantt.addTaskClickListener(onTask);   // onTask 须保持外部引用（A5 弱引用纪律）
+gantt.addTaskClickListener(onTask);
 ```
 
 ## 选择 / 定位 / 时间窗（W15-T5）

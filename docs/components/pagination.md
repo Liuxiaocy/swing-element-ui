@@ -56,12 +56,12 @@ pagination.setPageSize(50);
 | setCurrentPage | 设置当前页码 | int v | void |
 | getTotalPages | 获取总页数 | — | int |
 | addPageChangeListener | 添加页码变化监听器 | IntConsumer l | void |
-| addPageSizeChangeListener | 添加每页条数变化监听器（W14-T3；A5 弱引用多播——add(null) 抛 IAE、remove(null) 无操作；回调内 getCurrentPage() 已重置回 1） | IntConsumer l | void |
+| addPageSizeChangeListener | 添加每页条数变化监听器（W14-T3；监听器由组件强引用持有，匿名 lambda 可直接传入；add(null) 抛 IAE、remove(null) 无操作；回调内 getCurrentPage() 已重置回 1） | IntConsumer l | void |
 | removePageSizeChangeListener | 注销每页条数变化监听器（W14-T3） | IntConsumer l | void |
 
 ## 每页条数变化事件（W14-T3）
 
-`addPageSizeChangeListener(IntConsumer)` / `removePageSizeChangeListener(...)`（A5 弱引用多播）：载荷 = 新每页条数。**行为变化（随 W14 CHANGELOG 声明）**：`setPageSize(int)` 此前不重置页号（越界页码可滞留），现**每次调用（含同值）重置回第 1 页并派发 size-change**——重置先于派发（回调内 `getCurrentPage()` 已为 1）；页码变更监听器**不**因重置触发（单一 size 通知）。
+`addPageSizeChangeListener(IntConsumer)` / `removePageSizeChangeListener(...)`（监听器由组件强引用持有，匿名 lambda 可直接传入）：载荷 = 新每页条数。**行为变化（随 W14 CHANGELOG 声明）**：`setPageSize(int)` 此前不重置页号（越界页码可滞留），现**每次调用（含同值）重置回第 1 页并派发 size-change**——重置先于派发（回调内 `getCurrentPage()` 已为 1）；页码变更监听器**不**因重置触发（单一 size 通知）。
 
 ```java
 import org.swelement.ui.AstPagination;
@@ -72,6 +72,6 @@ final java.util.function.IntConsumer onSize = new java.util.function.IntConsumer
         System.out.println("size=" + size + " · page=" + pager.getCurrentPage());   // setPageSize(50) → "size=50 · page=1"
     }
 };
-pager.addPageSizeChangeListener(onSize);   // onSize 须保持外部引用（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 后静默失效）
+pager.addPageSizeChangeListener(onSize);
 pager.setPageSize(50);                     // 重置回第 1 页 + 派发 size-change（页码监听不触发）
 ```

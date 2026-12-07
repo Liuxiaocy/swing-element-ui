@@ -89,8 +89,8 @@ BoxPlot/Candlestick/Waterfall/Pareto/Control 十系列图族）。注册/注销�
 - 事件载荷（Scatter 特化口径）：`getCategory()` = 命中点在系列内的索引 /
   `getSeries()` = XYSeries 全量绝对索引 / `getMouseEvent()` 原始鼠标事件——与 hover/tooltip
   命中几何同口径。
-- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
-  `putClientProperty` 挂事件源保持引用。
+- 监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用
+  `remove`。
 
 ```java
 import org.swelement.chart.XYChartData;
@@ -107,7 +107,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中点：系列内序 " + e.getCategory() + " · 系列绝对序 " + e.getSeries());
     }
 };
-scatter.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+scatter.addChartClickListener(onClick);
 ```
 
 ## 轴域钉死与实时流/显隐门面（W16）

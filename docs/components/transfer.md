@@ -17,8 +17,8 @@ data.add(new AstTransfer.Item("3", "选项三"));
 
 AstTransfer transfer = new AstTransfer(data);
 Consumer<java.util.List<AstTransfer.Item>> onTransfer =
-        selected -> { /* 转移完成后处理 */ };   // 强引用持有（弱引用多播）
-transfer.addChangeListener(onTransfer);       // A5 弱引用多播；旧单槽 setChangeListener 已弃用
+        selected -> { /* 转移完成后处理 */ };
+transfer.addChangeListener(onTransfer);       // 旧单槽 setChangeListener 已弃用
 ```
 
 ## 预选与取值
@@ -71,8 +71,8 @@ transfer.setSize(AstTransfer.SIZE_SMALL);   // 行高 32 / 28 / 28（三档）
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | AstTransfer | 构造穿梭框（items 为 null 或含 null 项抛 IAE） | List&lt;Item&gt; items | 构造器 |
-| addChangeListener / removeChangeListener | 注册 / 注销转移变化监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;List&lt;Item&gt;&gt; l | void |
-| setChangeListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener | Consumer&lt;List&lt;Item&gt;&gt; l | void |
+| addChangeListener / removeChangeListener | 注册 / 注销转移变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IAE、remove(null) 无操作） | Consumer&lt;List&lt;Item&gt;&gt; l | void |
+| setChangeListener | **已弃用**（单槽遗留口，二次注册覆盖）——改用 addChangeListener / removeChangeListener | Consumer&lt;List&lt;Item&gt;&gt; l | void |
 | setFilterable / isFilterable | 开关搜索过滤 / 查询 | boolean f / — | void / boolean |
 | setSelectedKeys | 替换式预设已选项（无效 key 忽略） | Collection&lt;String&gt; keys | void |
 | getSelected | 当前已选项列表（按添加顺序） | — | List&lt;Item&gt; |

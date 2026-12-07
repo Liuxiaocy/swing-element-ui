@@ -9,7 +9,7 @@ import java.awt.Color;
 import java.util.function.Consumer;
 
 AstColorPicker cp = new AstColorPicker(new Color(0x40, 0x9E, 0xFF));
-Consumer<Color> onColor = c -> System.out.println("picked: " + AstColorPicker.hex(c));   // 强引用持有（弱引用多播）
+Consumer<Color> onColor = c -> System.out.println("picked: " + AstColorPicker.hex(c));   // 监听器由组件强引用持有
 cp.addColorListener(onColor);
 cp.setPresets(new Color(0xFF0000), new Color(0x00FF00));   // 覆写预设
 new javax.swing.JPanel().add(cp);
@@ -50,7 +50,7 @@ boolean open = locked.isOpen();         // false
 |---|---|
 | `AstColorPicker()` / `AstColorPicker(Color)` | 构造 |
 | `setColor(Color)` / `getColor()` | 当前色（null = 未选） |
-| `addColorListener(Consumer<Color>)` / `removeColorListener(Consumer<Color>)` | 注册 / 注销颜色变更监听（A5 弱引用多播，注册序触发；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） |
+| `addColorListener(Consumer<Color>)` / `removeColorListener(Consumer<Color>)` | 注册 / 注销颜色变更监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；add(null) 抛 IAE、remove(null) 无操作） |
 | `setColorListener(Consumer<Color>)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；null 清除语义由 removeColorListener 承接）——改用 addColorListener / removeColorListener |
 | `setPresets(Color...)` | 覆写预设（null 恢复默认） |
 | `setSize(int)` / `setSize(SizeTier)` | 触发框档位（IAE 越界） |

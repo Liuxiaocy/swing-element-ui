@@ -75,8 +75,8 @@ AstTreeSelect.Node root = new AstTreeSelect.Node("华东区");
 root.addChild(new AstTreeSelect.Node("上海"));
 AstTreeSelect ts = new AstTreeSelect(root);
 ts.setSize(AstTreeSelect.SIZE_LARGE);          // 触发框高 40 / 32 / 28（三档）
-java.util.function.Consumer<String> onPath = path -> { /* 选中路径变化回调（"/" 连接） */ };   // 强引用持有（弱引用多播）
-ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽 setSelectionListener 已弃用
+java.util.function.Consumer<String> onPath = path -> { /* 选中路径变化回调（"/" 连接） */ };
+ts.addSelectionListener(onPath);               // 旧单槽 setSelectionListener 已弃用
 ```
 
 ## 多选与节点可选性（W12-T4）
@@ -96,7 +96,7 @@ ts.addSelectionListener(onPath);               // A5 弱引用多播；旧单槽
 - **可选谓词**：`setNodeSelectable(Predicate<Node>)`——test 返回 false 的节点不可选（与禁用
   叠加判定，任一拒绝即不可选），在弹层树里同样静音显示；谓词/禁用变更**不回退**既有选中，
   仅新写入口被拒；`getNodeSelectable()` 读回（未设置为 null）。
-- **集合回调**：`addNodesSelectionListener(Consumer<List<Node>>)`（A5 弱引用多播）——集合
+- **集合回调**：`addNodesSelectionListener(Consumer<List<Node>>)`（监听器由组件强引用持有，匿名 lambda 可直接传入）——集合
   实际变化才回调，载荷为选中集合快照；**仅多选触发**（单选路径回调通道不变——
   `addSelectionListener` 的路径口径；多选模式下路径回调静默，单路径载荷语义歧义）。
 - **表单值口径**：多选下 `getSelectedPath()` / `getFormValue()` 为各选中
@@ -124,7 +124,6 @@ ts.setMultiple(true);                          // 多选：翻转语义 + 标签
 ts.setNodeSelectable(n -> n != east);          // 谓词拒根节点（可选）
 ts.setSelectedNodes(Arrays.asList(pudong, sh, xuhui));  // 实例写入：禁用的徐汇被剔除
 java.util.List<AstTreeSelect.Node> sel = ts.getSelectedNodes();  // [浦东, 上海]
-// 强引用持有（A5 弱引用多播）
 final java.util.function.Consumer<java.util.List<AstTreeSelect.Node>> onNodes =
         nodes -> System.out.println("选中 " + nodes.size() + " 项");
 ts.addNodesSelectionListener(onNodes);         // 仅多选触发；removeNodesSelectionListener 注销
@@ -172,10 +171,10 @@ String form = ts.getFormValue();               // 多选 = 各选中路径逗号
 | setSelectedNodes | 按节点实例集合设置选中（W12-T4 替换语义）：null/空清空、不可选节点剔除、实例去重；集合实际变化走多选回调 | Collection&lt;Node&gt; nodes | void |
 | getSelectedNodes | 选中集合快照（选中序拷贝；单选模式 0 或 1 个元素） | — | List&lt;Node&gt; |
 | setNodeSelectable / getNodeSelectable | 可选谓词（W12-T4）：test=false 不可选（与 Node.disabled 叠加判定）；变更不回退既有选中；null 恢复全可选 / 读回（未设置为 null） | Predicate&lt;Node&gt; p / — | void / Predicate&lt;Node&gt; |
-| addNodesSelectionListener | 注册多选变化监听（W12-T4，A5 弱引用多播）：**仅多选触发**——集合实际变化才回调（集合快照）；单选路径回调通道不变；add(null) 抛 IAE | Consumer&lt;List&lt;Node&gt;&gt; l | void |
+| addNodesSelectionListener | 注册多选变化监听（W12-T4，监听器由组件强引用持有，匿名 lambda 可直接传入）：**仅多选触发**——集合实际变化才回调（集合快照）；单选路径回调通道不变；add(null) 抛 IAE | Consumer&lt;List&lt;Node&gt;&gt; l | void |
 | removeNodesSelectionListener | 注销多选变化监听（null/未注册无操作） | Consumer&lt;List&lt;Node&gt;&gt; l | void |
-| addSelectionListener / removeSelectionListener | 注册 / 注销选中路径变化监听（A5 弱引用多播，注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用；多选模式下路径回调静默） | Consumer&lt;String&gt; l | void |
-| setSelectionListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;String&gt; l | void |
+| addSelectionListener / removeSelectionListener | 注册 / 注销选中路径变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；路径实际变化才回调，同值守卫同旧口径；add(null) 抛 IAE、remove(null) 无操作；多选模式下路径回调静默） | Consumer&lt;String&gt; l | void |
+| setSelectionListener | **已弃用**（单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;String&gt; l | void |
 | getFormValue | 表单值 = getSelectedPath（多选 = 各选中路径逗号连接——label 含逗号无法无损拆回，见「多选与节点可选性」） | — | String |
 | setFormValue | 表单回填（null 按清空）：单选转发 setSelectedPath；多选下为**替换**语义（以可解析段为准重建选中集，全段不匹配→清空）——并入选中用 setSelectedPath（多选下为并入），整体替换用 setSelectedNodes（替换语义） | String v | void |
 | setInvalid | 校验失败红框 | boolean inv | void |

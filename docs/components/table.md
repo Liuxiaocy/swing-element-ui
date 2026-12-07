@@ -135,8 +135,8 @@ table.discardDirtyRows();                        // 或：丢弃全部未提交�
 2. **可见性**：`commitDirtyRows()` 连被筛选隐藏的脏行一起提交通知
    （`getDirtyRows()` 仅列可见脏行）。
 
-**粘贴聚合通知（编辑 V2）**：`addPasteListener(PasteListener)` 注册聚合回调（A5 弱引用多播——
-监听器请保持外部引用）——一次粘贴事务成功后**单次**回调
+**粘贴聚合通知（编辑 V2）**：`addPasteListener(PasteListener)` 注册聚合回调（监听器由组件
+强引用持有，匿名 lambda 可直接传入）——一次粘贴事务成功后**单次**回调
 `onPasted(rowCount, colCount, firstRow, lastRow)`（EDT；rowCount =
 实际写入行数，colCount = 单行最大写入列数，firstRow/lastRow = 首末写入行的数据视图行号），
 与逐格通知并存（先逐格、后聚合）；整批拒绝不回调。
@@ -410,8 +410,8 @@ AstTable 门面公开成员按功能分组列出（不含自检入口 `main`；�
 | `undo()` / `redo()` | 撤销/重做一个编辑单元（单格提交或整次粘贴 = 一单元；上限 100，超出丢最旧）；空栈 no-op |
 | `canUndo()` / `canRedo()` | 撤销/重做栈是否非空 |
 | `setEditable(boolean)` / `isEditable()` | 只读开关（A4；默认 true）：false 禁双击/F2 编辑与粘贴，编辑中关闭 = 取消不提交；显示/选中/滚动不变 |
-| `addPasteListener(PasteListener)` / `removePasteListener(PasteListener)` | 粘贴聚合通知（编辑 V2：成功粘贴单次回调 `onPasted`；拒绝不回调；A5 弱引用多播，add(null) 抛 IAE、remove(null) 无操作——匿名实现请保持外部引用） |
-| `setPasteListener(PasteListener)` | **已弃用**（A5 单槽遗留口）——改用 addPasteListener / removePasteListener；null 清除语义保留；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉 |
+| `addPasteListener(PasteListener)` / `removePasteListener(PasteListener)` | 粘贴聚合通知（编辑 V2：成功粘贴单次回调 `onPasted`；拒绝不回调；监听器由组件强引用持有，匿名 lambda 可直接传入；add(null) 抛 IAE、remove(null) 无操作） |
+| `setPasteListener(PasteListener)` | **已弃用**（单槽遗留口）——改用 addPasteListener / removePasteListener；null 清除语义保留；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉 |
 
 ### 导出
 
@@ -491,9 +491,9 @@ table.addColumnValueListener(1, (oldVal, newVal) ->
 
 | 方法 | 说明 |
 |---|---|
-| `addRowClickListener(Consumer<Integer>)` / `removeRowClickListener(Consumer<Integer>)` | 注册 / 注销行点击监听（A5 弱引用多播，注册序触发；数据视图行号；展开详情行/表头不触发——口径与旧口一致；add(null) 抛 IAE、remove(null) 无操作；匿名 lambda 请保持外部引用） |
-| `setRowClickListener(Consumer<Integer>)` | **已弃用**（A5 单槽遗留口；null 抛 IAE 原样保留）——改用 addRowClickListener / removeRowClickListener；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉 |
-| `addRowDoubleClickListener(Consumer<Integer>)` / `removeRowDoubleClickListener(Consumer<Integer>)` | 注册 / 注销行双击监听（A5 弱引用多播，注册序触发；双击数据行触发一次，数据视图行号；单击不触发；同上 null 语义与弱引用纪律）。**remove 清空本槽（legacy 空 + 无活多播）即卸载内核桥**，恢复未注册的落穿语义——双击手势第二击重新落穿到行点击（未注册双击时行点击收 2 次）；再 add/set 重装。旧 `setRowDoubleClickListener(null)` 不卸桥（A5 前 null 即内核空操作回调、第二击不落穿，逐字保留） |
+| `addRowClickListener(Consumer<Integer>)` / `removeRowClickListener(Consumer<Integer>)` | 注册 / 注销行点击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；数据视图行号；展开详情行/表头不触发——口径与旧口一致；add(null) 抛 IAE、remove(null) 无操作） |
+| `setRowClickListener(Consumer<Integer>)` | **已弃用**（单槽遗留口；null 抛 IAE 原样保留）——改用 addRowClickListener / removeRowClickListener；R7 门面聚合：改写门面 legacy 槽，已注册多播不被顶掉 |
+| `addRowDoubleClickListener(Consumer<Integer>)` / `removeRowDoubleClickListener(Consumer<Integer>)` | 注册 / 注销行双击监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；双击数据行触发一次，数据视图行号；单击不触发；同上 null 语义）。**remove 清空本槽（legacy 空 + 无活多播）即卸载内核桥**，恢复未注册的落穿语义——双击手势第二击重新落穿到行点击（未注册双击时行点击收 2 次）；再 add/set 重装。旧 `setRowDoubleClickListener(null)` 不卸桥（历史行为：null 即内核空操作回调、第二击不落穿，逐字保留） |
 | `setContextMenu(AstContextMenu)` | 表体右键菜单（命中行同步选中；null 撤销挂载） |
 
 ### 空状态
@@ -551,7 +551,7 @@ CHECKBOX, COMBO, DATE}`、`AstTableModel.SelectionMode {SINGLE, MULTIPLE}`（门
 
 ## 高级交互（2026-10-23）
 
-- **行双击**：`addRowDoubleClickListener(Consumer<Integer>)`（A5 弱引用多播）——双击数据行触发一次（数据视图行号；单击不触发，与行点击语义分流）；旧单槽 `setRowDoubleClickListener` 已弃用（null 清除语义保留）。
+- **行双击**：`addRowDoubleClickListener(Consumer<Integer>)`（监听器由组件强引用持有，匿名 lambda 可直接传入）——双击数据行触发一次（数据视图行号；单击不触发，与行点击语义分流）；旧单槽 `setRowDoubleClickListener` 已弃用（null 清除语义保留）。
 - **行级右键菜单**：`setRowContextMenuProvider(Function<Integer, AstContextMenu>)`——右键数据行弹出菜单（数据视图行号）；行级优先于组件级 `setContextMenu`（同击 200ms 窗内让位）；null 清除后右键透传。
 
 ## 实时刷新行闪示（W2-5 · 2026-10-26）

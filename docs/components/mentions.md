@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 
 AstMentions mentions = new AstMentions();
 mentions.setItems("张三", "李四", "王五");
-Consumer<List<String>> onMention = names -> System.out.println("提及: " + names);   // 强引用持有（弱引用多播）
+Consumer<List<String>> onMention = names -> System.out.println("提及: " + names);   // 监听器由组件强引用持有
 mentions.addMentionListener(onMention);
 new javax.swing.JPanel().add(mentions);
 ```
@@ -39,15 +39,13 @@ new javax.swing.JPanel().add(mentions);
 
 ## 提及监听（A5 行为修复）
 
-`addMentionListener` 为**真追加**的弱引用多播（按注册序触发，每监听器收独立名单拷贝），配对
-`removeMentionListener` 注销（null/未注册无操作）。**弱引用持有**——监听器须保持强引用（实际工程存为
-页面/控制器字段），匿名 lambda 直接传入且无外部引用会被 GC 后静默失效。
+`addMentionListener` 为**真追加**的多播（按注册序触发，每监听器收独立名单拷贝），配对
+`removeMentionListener` 注销（null/未注册无操作）。监听器由组件强引用持有，匿名 lambda 可以直接传入。
+短命对象监听长命组件时，在销毁时调用 `remove`。
 
 A5 前该方法名为 add 实为单槽直赋，三处行为随规范修正：① 二次调用由**覆盖**先前监听器改为**追加**
 （两个监听器都收到）；② `addMentionListener(null)` 由「清除监听」改为抛 IllegalArgumentException
-——注销改走 `removeMentionListener`；③ 引用强度由单槽**强持**改为**弱引用**——A5 前匿名 lambda
-直传长期有效，A5 后无外部强引用者会在 GC 后静默失效，须改持有（其余组件旧 setter 的 legacy 槽
-仍为强引用，不受影响）。
+——注销改走 `removeMentionListener`；③ 引用强度：A5 曾由单槽**强持**改为**弱引用**，现已改回**强引用**——监听器由组件强引用持有，匿名 lambda 直传长期有效。
 
 ## Enter 提交（W11）
 
@@ -56,8 +54,7 @@ A5 前该方法名为 add 实为单槽直赋，三处行为随规范修正：①
 **@ 候选弹层开时 Enter 仍为选中候选**（替换 `@xx` 为全名，既有语义优先，不提交）。
 独占槽语义：重复 `set` 替换先前提交监听器（含经 `addSubmitListener` 追加的），
 `setSubmitListener(null)` 清除全部（AstScanField.setScanListener(null) 同款）；多播需求用
-`addSubmitListener` / `removeSubmitListener`。A5 持有纪律：弱引用多播——匿名 lambda 无外部
-引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+`addSubmitListener` / `removeSubmitListener`。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstMentions;
@@ -65,7 +62,7 @@ import java.util.function.Consumer;
 
 AstMentions m = new AstMentions();
 m.setItems("张三", "李四");
-// 强持有（A5 弱引用纪律——匿名 lambda 无外部引用会被 GC 静默失效）
+// 监听器由组件强引用持有
 final Consumer<String> onSubmit = text -> System.out.println("已提交：" + text);
 m.setSubmitListener(onSubmit);   // 独占槽：重复 set 替换、null 清除
 m.setText("工单已下发");
@@ -160,7 +157,7 @@ m.setSearchListener(null);   // 清除
 | `getMentionedItems()` | 当前已提及**对象**列表（W12-T2）：对象通道下与 getMentioned() 同序逐位对应；字符串模式（setItems(String...)）无对象映射——回**空列表** |
 | `setEnabled(boolean)` | 启用 / 禁用（W12-T2 覆写级联内嵌文本区——AstForm.setFieldEnabled 真正生效） |
 | `setSearchListener(BiConsumer&lt;String, Consumer&lt;List&lt;String&gt;&gt;&gt;)` | 远程检索监听（W12-T2，独占槽）：文本变化回调 (全文, sink)，sink 任意线程回填**候选池**（组件自行按 @ 查询词过滤；不回环；对象名册不变——回填候选池的子集/全量均不影响对象提及）；null 清除 |
-| `addMentionListener(Consumer<List<String>>)` | 注册提及变更监听（A5 真追加弱引用多播，注册序触发；null 抛 IAE——A5 前为覆盖式单槽强持、null 清除） |
+| `addMentionListener(Consumer<List<String>>)` | 注册提及变更监听（A5 真追加多播，注册序触发；监听器由组件强引用持有；null 抛 IAE——A5 前为覆盖式单槽、null 清除） |
 | `removeMentionListener(Consumer<List<String>>)` | 注销提及变更监听（A5；null/未注册无操作） |
 | `setSubmitListener(Consumer<String>)` | 设置提交监听（W11，独占槽——重复 set 替换、null 清除）：Enter（弹层关）/ Ctrl+Enter 提交当前全文 |
 | `addSubmitListener(Consumer<String>)` | 追加提交监听（W11，A5 多播，注册序触发；null 抛 IAE） |

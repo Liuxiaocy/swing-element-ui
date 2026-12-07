@@ -130,8 +130,8 @@ waferMap.clearCompareAgainst();       // 退出比对（渲染逐像素还原）
 
 `addDieClickListener(BiConsumer<Integer, Integer>)` / `removeDieClickListener(...)`：
 mouseReleased 左键、无拖拽（<4px）单击命中已绘制 die 时回调 `accept(row, col)`；命中几何
-与 hover 气泡同 `dieAt`——圆外 / NONE / 未装数据不派发。A5 持有纪律：弱引用多播——匿名
-lambda 无外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+与 hover 气泡同 `dieAt`——圆外 / NONE / 未装数据不派发。监听器由组件强引用持有，匿名
+lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.chart.WaferMapData;
@@ -147,7 +147,7 @@ final java.util.function.BiConsumer<Integer, Integer> onDie =
         System.out.println("命中 die [行 " + row + ", 列 " + col + "]");
     }
 };
-map.addDieClickListener(onDie);   // onDie 须保持外部引用（A5 弱引用纪律）
+map.addDieClickListener(onDie);
 ```
 
 ## 类别计数与良率读回（W11）

@@ -30,8 +30,7 @@ AstFunnel funnel = new AstFunnel(data);
 `addStageClickListener(Consumer<Integer>)` / `removeStageClickListener(...)`：mouseReleased
 左键、无拖拽（<4px）且命中梯形段时回调段序；段间空隙/组件区外不派发；命中几何与 hover
 同源 `lastLayers`。注意：负值重排后绘制段序与类目序不同（含负值数据时段按 |值| 重排），
-业务侧按类目语义对齐。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后
-静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。
+业务侧按类目语义对齐。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import java.util.Arrays;
@@ -47,7 +46,7 @@ final java.util.function.Consumer<Integer> onStage = new java.util.function.Cons
         System.out.println("命中漏斗段 " + stage);
     }
 };
-funnel.addStageClickListener(onStage);   // onStage 须保持外部引用（A5 弱引用纪律）
+funnel.addStageClickListener(onStage);
 ```
 
 ## 组件级色板覆写（W16）

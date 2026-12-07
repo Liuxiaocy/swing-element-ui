@@ -4,7 +4,7 @@
 
 ## 基本用法
 
-最后一段为「当前页」，不可点击；其余段点击触发 `addItemClickListener` 注册的监听（A5 弱引用多播——监听器请保持外部引用；旧单槽 `setItemClickListener` 已弃用）。分隔符默认 `/`。
+最后一段为「当前页」，不可点击；其余段点击触发 `addItemClickListener` 注册的监听（监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽 `setItemClickListener` 已弃用）。分隔符默认 `/`。
 
 ```java
 import org.swelement.ui.AstBreadcrumb;
@@ -18,7 +18,7 @@ AstBreadcrumb bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "�
 bc.setSeparator("/");
 
 // 监听某一段点击（末段不触发）
-Consumer<Integer> onCrumb = idx -> System.out.println("跳转到第 " + idx + " 段");   // 强引用持有（弱引用多播）
+Consumer<Integer> onCrumb = idx -> System.out.println("跳转到第 " + idx + " 段");   // 监听器由组件强引用持有
 bc.addItemClickListener(onCrumb);
 ```
 
@@ -56,5 +56,5 @@ bc.setItems(Arrays.asList("首页", "订单", "详情"));   // 返回副本，�
 | setItems | 替换路径段列表（元素不可为 null） | List\<String\> items | void |
 | getItems | 获取路径段列表（返回副本） | — | List\<String\> |
 | setSeparator | 设置分隔符（null 抛 IllegalArgumentException） | String s | void |
-| addItemClickListener / removeItemClickListener | 注册 / 注销段点击监听（A5 弱引用多播，注册序触发；末段不触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer\<Integer\> l | void |
+| addItemClickListener / removeItemClickListener | 注册 / 注销段点击监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；末段不触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作） | Consumer\<Integer\> l | void |
 | setItemClickListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addItemClickListener / removeItemClickListener | Consumer\<Integer\> l | void |

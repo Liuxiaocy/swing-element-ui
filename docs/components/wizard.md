@@ -67,7 +67,7 @@ lambda 可用）。错误行持续展示至**下一步成功或回退**时收起
 CardLayout 按索引切换，与步骤条同步。切换时内容卡 AccessibleName 设为当前步
 标题（最小语义，屏幕阅读器可感知当前步）。
 
-步骤点击跳转（AstSteps.addStepClickListener，A5 弱引用多播口；旧单槽
+步骤点击跳转（AstSteps.addStepClickListener，监听器由组件强引用持有，匿名 lambda 可直接传入；旧单槽
 setStepClickListener 已弃用）已随 W6 批次 B 交付（release+无拖拽判据，见
 Steps 组件页「点击事件」节）——向导可注册步序回调实现受控跳转，线性导航
 仅为其默认形态。
@@ -83,7 +83,7 @@ AccessibleName 最小语义、校验错误行（兜底/自定义文案、下一�
 
 ## 切步通知 / 跳步 / 重置（W14-T2）
 
-`addStepChangeListener(BiConsumer<Integer, Integer>)` / `removeStepChangeListener(...)`（A5 弱引用多播，注册序触发；异常逐监听器隔离留痕）：回调 `(old, new)` 步索引——`next()` / `previous()` / 两按钮 / `setCurrentStep` / `reset` **全走 showStep 单点**（校验阻止与同值切换不触发）。`setCurrentStep(int)` 跳步**不过 validator**（javadoc 写死；拒绝态跳步仍成功；越界 IOOB；同值无操作；跳步同时收起错误行）。`reset()` 回步 0（经同一单点 → 通知照发 `(last, 0)`）+ 收起错误行 + 按钮态还原；`finishAction` 不在重置范围（业务侧自理）。`finish()` 完成后不自动重置——需要回步请调 `reset()`（W14-T7 勘误：javadoc 原句误指内部 `showStep(0)`）。
+`addStepChangeListener(BiConsumer<Integer, Integer>)` / `removeStepChangeListener(...)`（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；异常逐监听器隔离留痕）：回调 `(old, new)` 步索引——`next()` / `previous()` / 两按钮 / `setCurrentStep` / `reset` **全走 showStep 单点**（校验阻止与同值切换不触发）。`setCurrentStep(int)` 跳步**不过 validator**（javadoc 写死；拒绝态跳步仍成功；越界 IOOB；同值无操作；跳步同时收起错误行）。`reset()` 回步 0（经同一单点 → 通知照发 `(last, 0)`）+ 收起错误行 + 按钮态还原；`finishAction` 不在重置范围（业务侧自理）。`finish()` 完成后不自动重置——需要回步请调 `reset()`（W14-T7 勘误：javadoc 原句误指内部 `showStep(0)`）。
 
 ```java
 import javax.swing.JPanel;
@@ -97,7 +97,7 @@ final java.util.function.BiConsumer<Integer, Integer> onStep = new java.util.fun
         System.out.println("切步 " + oldIdx + " → " + newIdx);   // reset() 后打印 "切步 1 → 0"
     }
 };
-wizard.addStepChangeListener(onStep);   // onStep 须保持外部引用（A5 弱引用纪律）
+wizard.addStepChangeListener(onStep);
 wizard.setCurrentStep(1);               // 跳步：不过 validator（拒绝态同样成功）
 wizard.reset();                         // 回步 0：通知 (1, 0) + 收起错误行
 ```

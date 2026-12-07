@@ -46,7 +46,7 @@ java.awt.Dimension d = picture.getPreferredSize();  // → 120×80（首选尺�
 陈旧图不闪现）；失败落 `setErrorPlaceholder(Icon)` 占位并回调 FAILED（未设占位保留当前图）。
 `setPreviewEnabled(boolean)` 点击预览开关（**默认 true 零变化**，false 只守卫点击、程序化
 预览不受影响）；`setPreviewImages(List<Image>, int)` 多图预览（←→ 键切图，越界起始钳位，
-null/空表/含 null 抛 IAE）。A5 持有纪律：load 监听器弱引用——匿名 lambda 需保持外部引用。
+null/空表/含 null 抛 IAE）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
@@ -69,7 +69,7 @@ final java.util.function.Consumer<AstImage.LoadState> onState =
         new java.util.function.Consumer<AstImage.LoadState>() {
     public void accept(AstImage.LoadState s) { /* LOADING/LOADED/FAILED——回调恒在 EDT */ }
 };
-image.addLoadListener(onState);    // onState 须保持外部引用（A5 弱引用纪律）
+image.addLoadListener(onState);
 image.setSource(new URL("https://example.com/photo.png"));   // 后台加载 -> EDT 回填
 AstImage.LoadState st = image.getLoadState();   // 构造即 LOADED；setSource 后 LOADING -> LOADED/FAILED
 image.setPreviewEnabled(true);                  // 默认 true；false 时点击不开预览窗

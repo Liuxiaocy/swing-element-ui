@@ -20,8 +20,8 @@ tp2.setTime(9, 5, 0);
 
 // 选择变化监听（仅弹层选时路径回调；setTime 程序写值不广播）
 java.util.function.Consumer<int[]> onTime =
-        hms -> System.out.println(hms[0] + ":" + hms[1] + ":" + hms[2]);   // 强引用持有（弱引用多播）
-tp.addTimeChangeListener(onTime);   // A5 弱引用多播；旧单槽 setTimeChangeListener 已弃用
+        hms -> System.out.println(hms[0] + ":" + hms[1] + ":" + hms[2]);
+tp.addTimeChangeListener(onTime);   // 旧单槽 setTimeChangeListener 已弃用
 ```
 
 非法取值会抛 `IllegalArgumentException`：`setTime(24,0,0)`、`setTime(-1,0,0)`、`setTime(0,60,0)`、`setTime(0,0,60)` 均非法。
@@ -61,8 +61,8 @@ boolean isRange = rp.isRangeMode();
 |--------|------|------|--------|
 | setTime | 设置时间（非区间模式） | int h, int m, int s | void |
 | getTime | 获取时间（非区间模式；区间模式抛 `IllegalStateException`） | — | int[3] |
-| addTimeChangeListener / removeTimeChangeListener | 注册 / 注销选择变化监听（A5 弱引用多播，注册序触发；回调 int[]{时, 分, 秒}，每监听器独立取值；仅弹层选时路径回调，setTime 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer\<int[]\> l | void |
-| setTimeChangeListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addTimeChangeListener / removeTimeChangeListener | Consumer\<int[]\> | void |
+| addTimeChangeListener / removeTimeChangeListener | 注册 / 注销选择变化监听（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；回调 int[]{时, 分, 秒}，每监听器独立取值；仅弹层选时路径回调，setTime 程序写值不广播；add(null) 抛 IAE、remove(null) 无操作） | Consumer\<int[]\> l | void |
+| setTimeChangeListener | **已弃用**（单槽遗留口，二次注册覆盖）——改用 addTimeChangeListener / removeTimeChangeListener | Consumer\<int[]\> | void |
 | setRangeMode | 开启 / 关闭区间模式 | boolean on | void |
 | isRangeMode | 是否处于区间模式 | — | boolean |
 | setTimeRange | 设置区间起止（end 必须严格晚于 start，否则抛 `IllegalArgumentException`） | int sh,int sm,int ss,int eh,int em,int es | void |
@@ -70,7 +70,7 @@ boolean isRange = rp.isRangeMode();
 | clear | 显式进空态（W12-T5）：单值 hasValue=false；区间清两侧全未选；getFormValue 回 ""、触发框显示占位 | — | void |
 | isEmpty | 是否空态（W12-T5）：单值 = !hasValue（构造恒 false）；区间 = 两侧全未选 | — | boolean |
 | setPlaceholder / getPlaceholder | 空态占位文字（W12-T5）：默认 `--:--:--` / 关秒构造 `--:--`；null 抛 IAE / 读回生效占位 | String s / — | void / String |
-| addTimeRangeChangeListener / removeTimeRangeChangeListener | 区间两面板广播（W12-T5，A5 弱引用多播，注册序触发）：起始/结束面板各选值各广播一次——载荷 `RangeSide`（START/END 侧别）+ `int[]{时,分,秒}` 每监听器独立数组；仅弹层选时路径回调，程序写值不广播；add(null) 抛 IAE、remove 幂等；弱引用——匿名 lambda 请保持外部引用 | BiConsumer\<RangeSide, int[]\> l | void |
+| addTimeRangeChangeListener / removeTimeRangeChangeListener | 区间两面板广播（W12-T5，监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发）：起始/结束面板各选值各广播一次——载荷 `RangeSide`（START/END 侧别）+ `int[]{时,分,秒}` 每监听器独立数组；仅弹层选时路径回调，程序写值不广播；add(null) 抛 IAE、remove 幂等 | BiConsumer\<RangeSide, int[]\> l | void |
 | setInvalid | 校验无效红框（W9 FormInvalidMarker）：1px invalidInk 边框（danger 派生 ≥3:1），false 移除 | boolean inv | void |
 | showPicker / hidePicker / toggle | 弹出 / 收起 / 切换面板（A2：禁用时 showPicker / toggle 无操作） | — | void |
 | isOpen | 面板是否展开 | — | boolean |
@@ -108,7 +108,7 @@ boolean open = locked.isOpen();        // false
 表单通道 `setFormValue(String)`：**空串例外进空态**（W12-T5 契约变化，随 CHANGELOG 声明——
 原复位构造初值）；null / 非法非空串仍按宽容口径复位构造初值（非空），不抛。
 
-区间两面板广播：`addTimeRangeChangeListener(BiConsumer<RangeSide, int[]>)`（A5 弱引用多播）
+区间两面板广播：`addTimeRangeChangeListener(BiConsumer<RangeSide, int[]>)`（监听器由组件强引用持有，匿名 lambda 可直接传入）
 ——起始/结束面板各选值时各广播一次，载荷侧别 `RangeSide.START` / `RangeSide.END` 区分起止、
 `int[]{时,分,秒}` 为该侧新值；**每监听器独立数组**（防交叉篡改）；仅弹层选时路径回调，
 程序写值（setTimeRange）不广播；`removeTimeRangeChangeListener` 注销（幂等），add(null) 抛 IAE。
@@ -127,7 +127,6 @@ empty = tp.isEmpty();                       // false
 
 AstTimePicker rp = new AstTimePicker();
 rp.setRangeMode(true);
-// 强引用持有（A5 弱引用多播——匿名 lambda 请保持外部引用）
 final java.util.function.BiConsumer<RangeSide, int[]> onRange =
         (side, hms) -> System.out.println(side + " 面板选值 " + hms[0] + ":" + hms[1] + ":" + hms[2]);
 rp.addTimeRangeChangeListener(onRange);     // 起始/结束面板各广播一次（载荷带侧别）

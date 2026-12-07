@@ -228,8 +228,7 @@ BoxPlot/Candlestick/Waterfall/Pareto/Control 十系列图族，Control 经 Line 
 - 事件载荷：`ChartClickEvent#getCategory()` 命中样本序 / `getSeries()` 系列槽区分主图与
   MR 副图条带（与 hover 同口径）/ `getMouseEvent()` 原始鼠标事件——悬停失控点归因、
   点击下钻统计明细两不误。
-- A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或
-  `putClientProperty` 挂事件源保持引用。
+- 监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstChart;
@@ -242,7 +241,7 @@ final AstChart.ChartClickListener onClick = new AstChart.ChartClickListener() {
         System.out.println("命中样本 #" + (e.getCategory() + 1) + " · 系列槽 " + e.getSeries());
     }
 };
-chart.addChartClickListener(onClick);   // onClick 须保持外部引用（A5 弱引用纪律）
+chart.addChartClickListener(onClick);
 ```
 
 ## 增量更新（W7 批次 B）
@@ -283,8 +282,7 @@ X̄-R 子组模式调用抛 IAE（fixed 在手时切子组亦 IAE，先 clear）
 `clearControlLimitsFixed()`——清除恢复派生通道（未设时静默无操作，幂等）。
 `addViolationListener(Consumer<List<Integer>>)`——判异违例索引快照监听：`appendSample`/
 `setSamples` 判异后派发当前违例索引快照（升序、防御拷贝、空快照亦派发；**其余判异重算
-入口不派发**——派发时机钉在两个数据入口）。A5 弱引用注册——匿名 lambda 无外部引用会被
-GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源保持引用。注销走
+入口不派发**——派发时机钉在两个数据入口）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。注销走
 `removeViolationListener`（未注册时无操作）。
 
 ```java
@@ -301,7 +299,7 @@ final java.util.function.Consumer<List<Integer>> onViolations = new java.util.fu
         System.out.println("违例点：" + snap);   // 快照升序（默认 Nelson 全规则下爬升段 2..14 与越 UCL 的 20 并集）
     }
 };
-chart.addViolationListener(onViolations);   // onViolations 须保持外部引用（A5 弱引用纪律）
+chart.addViolationListener(onViolations);
 chart.setControlLimitsFixed(12.72, 12.86, 12.58);
 chart.getControlLimits();                   // -> [12.72, 12.86, 12.58]（三参精确）
 chart.appendSample(12.65);                  // 数据滚动（25 样本）——限仍 [12.72, 12.86, 12.58] 不重算

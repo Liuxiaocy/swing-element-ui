@@ -79,7 +79,7 @@ AstScrollBarUI.install(scrollPane);   // 可选：主题化滚动条
   removeLastMessage 空表 no-op；被删流式气泡先 complete 收口内嵌 Typewriter）；
 - `setThinking(boolean)` 独立思考指示行（**不占 getMessageCount()**——状态非消息口径）；
 - `addLinkListener(Consumer<String>)` 助手气泡内 Markdown 链接点击经 relay 转发（收链接
-  文本）。A5 持有纪律：匿名 lambda 需保持外部引用。
+  文本）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstChatList;
@@ -97,4 +97,4 @@ chat.setThinking(true);            // 独立思考行
 final Consumer<String> onChatLink = new Consumer<String>() {
     public void accept(String linkText) { /* -> "手册"（链接文本） */ }
 };
-chat.addLinkListener(onChatLink);  // onChatLink 须保持外部引用（A5 弱引用纪律）
+chat.addLinkListener(onChatLink);

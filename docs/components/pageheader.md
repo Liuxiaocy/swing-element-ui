@@ -4,7 +4,7 @@
 
 ## 基本用法
 
-返回区 hover 时文字与箭头渐变为主色系压暗墨（AA 派生）；点击触发 `addBackListener` 注册的回调（A5 弱引用多播——匿名 lambda 请保持外部引用）。默认标题随语言切换动态取值（未显式 `setTitle` 时每次绘制即刷新，无需监听器）。
+返回区 hover 时文字与箭头渐变为主色系压暗墨（AA 派生）；点击触发 `addBackListener` 注册的回调（监听器由组件强引用持有，匿名 lambda 可直接传入）。默认标题随语言切换动态取值（未显式 `setTitle` 时每次绘制即刷新，无需监听器）。
 
 ```java
 import org.swelement.ui.AstPageHeader;
@@ -12,8 +12,8 @@ import org.swelement.ui.AstPageHeader;
 // 创建页头（内容标题可为空串）
 AstPageHeader ph = new AstPageHeader("详情页面");
 
-// 监听返回（弱引用多播——保持外部引用）
-Runnable onBack = () -> System.out.println("返回上级");   // 强引用持有
+// 监听返回
+Runnable onBack = () -> System.out.println("返回上级");
 ph.addBackListener(onBack);
 ```
 
@@ -59,4 +59,4 @@ ph.setExtra(save);      // 右侧操作区
 | getTitle | 获取当前生效的返回标题（显式值或 locale 当前值） | — | String |
 | setExtra | 设置右侧附加区（null 清除；组件交由页头布局） | JComponent c | void |
 | getExtra | 获取右侧附加区 | — | JComponent |
-| addBackListener / removeBackListener | 注册 / 注销返回回调（A5 弱引用多播，注册序触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Runnable r | void |
+| addBackListener / removeBackListener | 注册 / 注销返回回调（监听器由组件强引用持有，匿名 lambda 可直接传入；注册序触发；add(null) 抛 IllegalArgumentException、remove(null) 无操作） | Runnable r | void |

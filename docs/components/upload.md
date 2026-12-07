@@ -95,7 +95,7 @@ getFormValue 同源口径，列表无损承载），分号串切分膨胀的边�
 **双路同源**——自 W13-T4 起经 `Listener.onRemoved(Item)` 通知。`onRemoved` 为
 **default 空实现**：既有 Listener 实现**零破坏**（不覆写即无回调面变化）；
 也可经 `addRemoveListener(Listener)` 独立注册（与 `addListener` 两注册口独立，
-onChanged/onRemoved 各走各的广播面；弱引用持有——匿名实例请保持外部引用）。
+onChanged/onRemoved 各走各的广播面；监听器由组件强引用持有，匿名 lambda 可直接传入）。
 静默路径（UPLOADING 不可移除、已移除条目）不通知；`clearFinished` /
 `setFormValue` 依旧不通知（列表成员整批变化/值级复位）。
 
@@ -117,7 +117,6 @@ import org.swelement.ui.AstUpload;
 import java.io.File;
 
 AstUpload upload = new AstUpload();
-// 强引用持有（弱引用多播）——匿名实例请保持外部引用
 AstUpload.Listener onRemove = new AstUpload.Listener() {
     public void onChanged(AstUpload.Item item) { /* 移除监听只关心 onRemoved */ }
     public void onRemoved(AstUpload.Item item) { /* 行内 × 与程序 remove 双路均回调（EDT） */ }

@@ -1,12 +1,12 @@
-# WeakListenerList 与全局资源监听三段式
+# 监听器生命周期：强引用组件表与弱引用进程级注册表
 
 > 全库的「全局资源监听」有一个统一模式：WeakListenerList（104 行） +
 > 三段式生命周期（构造注册 / removeNotify 摘 / addNotify 重挂 / dispose
-> 终局）。ThemeManager 主题广播、AstMessages 语言广播、组件级监听
-> （B6 changeListeners 等）全部走它。本文剖析为什么这个 104 行的类值得
-> 一篇文档。
+> 终局）。ThemeManager 主题广播、AstMessages 语言广播两个进程级注册表
+> 走它；组件级事件监听（B6 changeListeners 等）自 2026-12-07 起改走
+> ListenerList（强引用）。本文剖析这套容器与生命周期设计。
 
-> **状态说明（2026-12-07）**：§4.1、§4.2 描述的「组件级监听也走弱引用」是 2026-11-08 A5 的做法。该规则已被 `docs/decision-log.md` D27 取代：组件级事件改持强引用，弱引用只保留给 `ThemeManager`、`AstMessages` 两个进程级注册表。整改完成之前，代码仍是本文描述的现状。现行规则见[开发规范](../superpowers/specs/component-design-guidelines.md) §8。
+> **现行规则（2026-12-07 修订）**：组件级事件用 `ListenerList`（强引用），只有 `ThemeManager`、`AstMessages` 两个进程级注册表用 `WeakListenerList`。本文 §1–§3 讲的监听器三种死法与容器设计仍然适用；2026-11-08 A5 的做法（组件级也走弱引用）已被决策日志 D27 取代，本文在 §4.1 末尾和 §4.2 的历史小节里保留作历史。
 
 ## 1. 问题：Swing 监听器的三种死法
 
@@ -69,7 +69,7 @@ private static void fireThemeChanged(Theme oldTheme, Theme newTheme) {
 
 ## 4. 三段式生命周期（消费侧契约）
 
-WeakListenerList 只是容器；正确的生命周期在基类
+WeakListenerList（进程级注册表）只是容器；正确的生命周期在基类
 `AstAbstractComponent` 统一实现：
 
 ```
@@ -84,39 +84,40 @@ dispose()：removeThemeChangeListener + onDispose() 钩子（终局收口）
 违反了「构造」段的完整性（基类段成功注册、子类段 IAE 中断）；B1 复审
 的 dispose 门正是终局段的强化。任何新增全局监听都应走同一三段式。
 
-### 4.1 消费方显影：弱引用的代价
+### 4.1 两类注册表的分工
 
-弱引用语义要求调用方**保持强引用**：
+组件级事件用 `ListenerList`（强引用）：匿名 lambda 直接传入，不会被垃圾回收吞掉。
 
 ```java
 import java.util.function.Consumer;
 import org.swelement.ui.AstSwitch;
 
-Consumer<Boolean> on = v -> System.out.println("开关=" + v);  // 字段/局部长命变量持有
+Consumer<Boolean> on = v -> System.out.println("开关=" + v);
 AstSwitch sw = new AstSwitch();
-sw.addChangeListener(on);   // 若匿名 lambda 直接传入且无外部引用 → GC 后静默失效
+sw.addChangeListener(on);   // 组件级 ListenerList 强引用持有；匿名 lambda 直接传入亦可
 ```
 
-A1 起 AstFloatField 的 `addChangeListener` 与 AstInput / AstFloatField 的 `addActionListener`（回车提交）
-同走 WeakListenerList 同款弱引用多播，消费方纪律不变——库内实证：AstFilterBar 经两公开通道动态接线，
-接线 lambda 存入 `textWiredListeners` 字段强持（GC 哨兵自检钉守护），匿名直传会在 GC 后静默失效。
+进程级注册表（`ThemeManager` / `AstMessages`）仍用 `WeakListenerList`（弱引用）：调用方若需要回调
+一定发生，要自己保持引用（演示页的 `LOCALE_REBUILD` 是例子）。同为进程级弱引用表的 `HoverRelay`（叶子悬停接力）是另一种做法：`track` 把回调挂在宿主的 client property 上持有（宿主须为 `JComponent`），调用方传匿名回调也安全，不必自己保持引用；代价是回调不会自行消失，覆盖注册时要先摘旧回调。
 
-这是有意为之的权衡：**失效方向安全**——弱引用的失效模式是「不再收到
-回调」（可发现、无副作用），强引用的失效模式是「泄漏 + 僵尸回调」（不可
-见、有副作用）。javadoc 在每个 add API 处点名此约定。
+> 历史（2026-11-08 A5，已被决策日志 D27 取代）：当时组件级监听也走 WeakListenerList，要求调用方
+> 保持强引用、否则 GC 后静默失效（本节旧称「消费方显影：弱引用的代价」）；AstFilterBar 曾为绕开
+> 弱引用而设的 `textWiredListeners` 强持字段与演示页同类写法已随 D27 删除。
 
 ### 4.2 组件级注册规范（A5 统一，2026-11-08）
+
+> 本节是 2026-11-08 A5 批次的历史记录：第 1 条已按 2026-12-07 决策日志 D27 更新为现行规则；第 3 条
+> 「迁移到 add 时须长命引用持有」的弱引用迁移要求已被 D27 取消（add 通道现为强引用，见 §4.1）；
+> 其余纪律（fire 分工、legacy 双轨、名实修复）仍然有效。
 
 A5 批次把全库 20 个组件的 24 个单槽监听位（直赋字段 + 单 fire 点：二次注册互相顶掉、
 不可注销、多模块订阅须自行聚合）统一为本容器的组件级用法，规范钦定于
 `docs/superpowers/specs/component-design-guidelines.md`「监听器注册规范」节。三条纪律：
 
-1. **弱引用纪律与全局监听同一口径**：组件级事件监听同样落 WeakListenerList，调用方保持强引用的
-   契约与 §4.1 逐字一致——每个 `addXxxListener` 的 javadoc 点名「匿名 lambda 无外部引用会被 GC
-   后静默失效」；`add(null)` 抛 IAE（容器本身静默忽略 null，组件层前置收紧为显式错误），
-   `remove(null)`/`remove(未注册)` 幂等。判别力有钉：AstInputNumber 自检的 GC 哨兵（WeakReference
-   直指监听器本体，哨兵出表 = GC 确已发生且监听器确被回收，其后 fire 计数不增）——若实现退化为
-   强引用表，该断言即红。
+1. **组件级事件用 `ListenerList`（强引用、identity 去重、快照迭代）**；新增注册口 `add(null)` 抛 IAE，
+   存量注册口保持各自的 null 口径（文档写「null 忽略」的继续忽略，见决策日志 D27）；
+   `remove(null)`/`remove(未注册)` 幂等。判别力有钉：`ListenerListTest` 断言匿名监听器在 GC 之后
+   仍然存活。
 2. **简单循环与异常隔离的分工收口**：组件级多播 fire = `snapshot()` **简单循环、不逐个 try/catch**
    ——监听器是组件使用方自己的代码，抛错即沿触发调用栈冒泡、尽早暴露；**异常隔离 + 附类名日志**
    （§3）只属于**全局资源广播**（ThemeManager/AstMessages）：那里的监听方是全库任意组件
@@ -152,18 +153,19 @@ A5 批次把全库 20 个组件的 24 个单槽监听位（直赋字段 + 单 fi
 
 | 不变式 | 锚 |
 |---|---|
-| add 幂等（身份 ==）；null 忽略 | WeakListenerList.add |
-| snapshot 即清理（死引用就地移除） | snapshot() 迭代体 |
+| ListenerList：强引用、add 幂等（identity ==）、快照即拷贝（组件级事件专用） | ListenerList.add / snapshot |
+| WeakListenerList：弱引用、add 幂等（identity ==）、null 忽略、snapshot 即清理（死引用就地移除）——只用于进程级注册表（ThemeManager / AstMessages） | WeakListenerList.add / snapshot() 迭代体 |
 | 广播异常隔离 + 日志附监听器类名 | fireThemeChanged（B7）——全局资源广播专属，组件级 fire 为简单循环不隔离（§4.2） |
 | 构造注册 / 出层摘除 / 重挂恢复 / dispose 终局 | AstAbstractComponent 四点 |
 | dispose 后 addNotify 不重挂 | 基类 `if (disposed) return`（A1） |
-| 弱引用 = 调用方保持强引用 | 各 add API javadoc |
+| 进程级弱引用 = 调用方保持强引用（组件级已改 ListenerList 强引用） | ThemeManager / AstMessages 的 add API javadoc |
 | 组件级事件监听 add/remove 成对、add(null) IAE、remove 幂等（A5 20 组件 24 槽） | 各组件 A5 add/remove 对（§4.2） |
 | fire 恒 legacy 槽先、多播按注册序后（A5 过渡期） | 各组件 fire 点 |
 
 ## 7. 小结
 
-WeakListenerList 把「监听器管理」从散落的手工代码收敛为一个有明确语义
-的容器（弱引用 + 身份查重 + 全同步 + 快照迭代），三段式生命周期把
-「何时注册/何时摘除/何时终局」从组件自由发挥收敛为基类统一契约。
-104 行 + 基类四点 = 全库监听管理的全部复杂度。
+`ListenerList`（组件级强引用）与 WeakListenerList（进程级弱引用 + 身份
+查重 + 全同步 + 快照迭代）把「监听器管理」从散落的手工代码收敛为有
+明确语义的容器，三段式生命周期把「何时注册/何时摘除/何时终局」从
+组件自由发挥收敛为基类统一契约。两个容器 + 基类四点 = 全库监听管理
+的全部复杂度。

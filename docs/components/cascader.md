@@ -19,8 +19,8 @@ gd.addChild(new AstCascader.Option("深圳"));
 AstCascader cascader = new AstCascader(java.util.Arrays.asList(gd), 3);  // levels >= 1
 cascader.setPlaceholder("请选择城市");
 java.util.function.Consumer<java.util.List<String>> onPath =
-        path -> { /* 处理选中路径 */ };   // 强引用持有（弱引用多播）
-cascader.addSelectionListener(onPath);   // A5 弱引用多播；旧单槽 setSelectionListener 已弃用
+        path -> { /* 处理选中路径 */ };   // 监听器由组件强引用持有
+cascader.addSelectionListener(onPath);   // 旧单槽 setSelectionListener 已弃用
 ```
 
 ## 单选与路径读取
@@ -30,7 +30,7 @@ cascader.addSelectionListener(onPath);   // A5 弱引用多播；旧单槽 setSe
 ```java
 AstCascader cascader = new AstCascader(
         java.util.Arrays.asList(new AstCascader.Option("全部")), 1);
-java.util.function.Consumer<java.util.List<String>> onSel = path -> { /* ... */ };   // 强引用持有（弱引用多播）
+java.util.function.Consumer<java.util.List<String>> onSel = path -> { /* ... */ };   // 监听器由组件强引用持有
 cascader.addSelectionListener(onSel);
 
 java.util.List<String> path = cascader.getSelectedPath();  // 选中后如 ["广东", "广州", "天河区"]
@@ -78,7 +78,7 @@ cascader.hideCascader();                    // 收起
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
 | AstCascader | 构造级联选择器（null / 含 null 项 / levels &lt; 1 抛 IAE；**空列表允许**——W12-T3 契约变化：进入「异步模式」空面板，setOptions 灌入后可用） | List&lt;Option&gt; options, int levels | 构造器 |
-| addSelectionListener / removeSelectionListener | 注册 / 注销选择监听（A5 弱引用多播，注册序触发；单选叶完成 / 多选勾选 ON 时触发，参数为完整路径；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名 lambda 请保持外部引用） | Consumer&lt;List&lt;String&gt;&gt; l | void |
+| addSelectionListener / removeSelectionListener | 注册 / 注销选择监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；单选叶完成 / 多选勾选 ON 时触发，参数为完整路径；仅用户交互路径回调，程序写值不广播——A2 口径不变；add(null) 抛 IAE、remove(null) 无操作） | Consumer&lt;List&lt;String&gt;&gt; l | void |
 | setSelectionListener | **已弃用**（A5 单槽遗留口，二次注册覆盖）——改用 addSelectionListener / removeSelectionListener | Consumer&lt;List&lt;String&gt;&gt; l | void |
 | getSelectedPath | 当前选中路径标签（多选返回首条勾选路径；未选为空表） | — | List&lt;String&gt; |
 | getSelectedPaths | 全部选中路径（多选每条勾选叶一条完整路径，树先序；W12-T3 checkStrictly 下父级勾选同样入路径——父子各自独立） | — | List&lt;List&lt;String&gt;&gt; |

@@ -10,7 +10,7 @@ CRITICAL 条目左缘等级竖条**呼吸**提示，操作员逐条/全部**确�
 import org.swelement.ui.AstAlarmPanel;
 
 AstAlarmPanel panel = new AstAlarmPanel();                  // 空态显示"无报警"
-AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {   // 强引用持有（弱引用多播）
+AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {   // 监听器由组件强引用持有
     public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }         // 设备异常上报
     public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) { } // 操作员处置
     public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) { }      // 报警解除
@@ -26,8 +26,7 @@ int total = panel.getAlarmCount();
 ```
 
 MES 报警墙语义：设备异常 → `addAlarm`，操作员处置 → `acknowledge`，
-恢复 → `removeAlarm`。回调为可选：`addAlarmListener` / `removeAlarmListener`（A5 弱引用多播——
-监听器请保持外部引用，匿名实现直接传入且无外部引用会被 GC 后静默失效）；旧单槽
+恢复 → `removeAlarm`。回调为可选：`addAlarmListener` / `removeAlarmListener`（监听器由组件强引用持有，匿名实现可直接传入）；旧单槽
 `setAlarmListener` 已弃用（行为不变，`setAlarmListener(null)` 仍为清除）。
 
 ## 排序规则
@@ -87,7 +86,7 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 | `acknowledgeAll()` | 全部确认；每条未确认→已确认转移各触发一次 onAcknowledge |
 | `removeAlarm(long)` | 移除条目（报警解除）；不存在 id → 无操作 |
 | `getUnacknowledgedCount()` / `getAlarmCount()` | 未确认数（徽标同源）/ 全部条目数 |
-| `addAlarmListener(AlarmListener)` / `removeAlarmListener(AlarmListener)` | 注册 / 注销生命周期监听（A5 弱引用多播，注册序触发；onAdd/onAcknowledge/onRemove 三回调与旧口同口径；add(null) 抛 IAE、remove(null) 无操作；弱引用——匿名实现请保持外部引用） |
+| `addAlarmListener(AlarmListener)` / `removeAlarmListener(AlarmListener)` | 注册 / 注销生命周期监听（监听器由组件强引用持有，匿名 lambda 可直接传入，注册序触发；onAdd/onAcknowledge/onRemove 三回调与旧口同口径；add(null) 抛 IAE、remove(null) 无操作） |
 | `setAlarmListener(AlarmListener)` | **已弃用**（A5 单槽遗留口，二次注册覆盖；null 清除语义原样保留）——改用 addAlarmListener / removeAlarmListener |
 | `isBreathing()` | 呼吸循环是否运行中（动画禁用时恒 false） |
 
@@ -108,9 +107,7 @@ panel.acknowledgeAll();   // 条目保留，整组移动到已确认组（视觉
 `addRowClickListener(Consumer<Integer>)` / `removeRowClickListener(...)`：mouseReleased
 左键、无拖拽（<4px）、命中条目行且**不在行右缘「确认」按钮区**时回调行序（与排序视图
 同空间——行序 = 点击 y ÷ 行高，事件坐标即视图坐标，滚动偏移由视口换算天然包含）。
-确认按钮区保留既有 mousePressed 确认语义，不派发行点击。A5 持有纪律：弱引用多播——
-匿名 lambda 无外部引用会被 GC 后静默失效，请以页面字段或 `putClientProperty` 挂事件源
-保持引用。
+确认按钮区保留既有 mousePressed 确认语义，不派发行点击。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 `remove`。
 
 ```java
 import org.swelement.ui.AstAlarmPanel;
@@ -122,7 +119,7 @@ final java.util.function.Consumer<Integer> onRow = new java.util.function.Consum
         System.out.println("点击报警行 " + row);   // 行右缘「确认」区点击不派发
     }
 };
-panel.addRowClickListener(onRow);   // onRow 须保持外部引用（A5 弱引用纪律）
+panel.addRowClickListener(onRow);
 ```
 
 ## 报警读回（W15-T1）

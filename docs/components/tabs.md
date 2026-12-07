@@ -108,8 +108,8 @@ tabs.removeTab(2);                        // 程序化关闭（与点 × 等价�
 `addTabClickListener(Consumer<Integer>)` / `removeTabClickListener(...)`：mouseReleased
 左键、无拖拽（<4px）且命中表头标签时回调页序——**含重复点当前页**（@tab-click 口径，
 与 `setSelectedIndex` 的同序忽略解耦）；× 关闭区 / 禁用标签 / 组件禁用不派发（既有语义
-优先）。A5 持有纪律：弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请以页面
-字段或 `putClientProperty` 挂事件源保持引用。
+优先）。监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁
+时调用 `remove`。
 
 ```java
 import javax.swing.JLabel;
@@ -124,7 +124,7 @@ final java.util.function.Consumer<Integer> onTab = new java.util.function.Consum
         System.out.println("点击页签 " + tab);   // 含重复点当前页；×/禁用不派发
     }
 };
-tabs.addTabClickListener(onTab);   // onTab 须保持外部引用（A5 弱引用纪律）
+tabs.addTabClickListener(onTab);
 ```
 
 ## 标题 setter 与离开前拦截（W14-T4）

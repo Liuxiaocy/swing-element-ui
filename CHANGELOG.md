@@ -1,5 +1,24 @@
 ## [未发布]
 
+- **行为变更 · refactor(core,ui,composite): 组件级监听器改为强引用（决策日志 D27）**——新增
+  `ListenerList`（强引用，API 与 `WeakListenerList` 相同），65 处注册点迁移；弱引用只保留给
+  `ThemeManager`、`AstMessages` 两个进程级注册表。效果：`addXxxListener(x -> …)` 这类匿名回调
+  不再被垃圾回收静默吞掉。使用方的义务：短命对象监听长命组件时，在销毁时调用 `remove`。
+  连带：`AstPagination.addPageChangeListener(null)` 由「翻页时才抛 NPE」改为注册时抛
+  `IllegalArgumentException`，同一监听器实例重复注册只登记一次（此前用 `ArrayList`，重复注册会
+  重复回调）；`AstForm.removeField`、`clearFields` 摘除字段时注销其值变更适配器，摘除后改输入
+  组件的值不再触发该字段的回调；新增 JUnit 检查 `ListenerListTest`、`AstFormFieldChangeTest`。
+
+- **fix(framework): 叶子悬停接力的回调改由宿主持有（决策日志 D27）**——`HoverRelay` 的登记表对回调
+  只留弱引用，而 `AstInput`、`AstFloatField`、`AstDatePicker`、`AstTextArea`、`AstTreeSelect`、
+  `AstPopover`、`AstRecordList` 七处都是把匿名回调直接传入，没有任何强引用：运行中一次垃圾回收之后，
+  光标移到清空钮等内部子组件上时悬停态不再保持（2026-11-28 修掉的「清空钮移入即消失」会复发）。
+  自检和门禁查不出来，因为它们构造完立即派发、中间没有垃圾回收。现在 `HoverRelay.track` 把回调
+  挂到宿主的 client property 上、随宿主一起回收，`untrack` 时撤下；登记表本身保持全弱引用，不钉住宿主。
+  宿主不是 `JComponent` 的容器时 `track` 无法代为持有，调用方须自己保持回调的引用。回调不再被垃圾
+  回收清走，所以覆盖注册要先摘旧回调：`AstRichTooltipManager` 重复注册同一组件时先摘上一份接力
+  回调，注销后不再有残留回调被驱动。新增 JUnit 检查 `HoverRelayTest`、`AstRichTooltipManagerTest`。
+
 - **docs(standards): 开发规范结构性修订——定位为唯一现行开发规范并重组为 16 章（新增文档定位与修订流程、质量优先级、
   分层与依赖、线程模型、生命周期、API 设计约定、日志、发布与 CI；监听器规则改为组件级强引用、弱引用只留进程级注册表；
   禁用态对比度统一为对底 ≥3:1；测试规则改为存量类内自检冻结、新增检查走 JUnit）。配套：AGENTS.md 修正规范与历史稿的

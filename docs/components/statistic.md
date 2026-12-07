@@ -31,8 +31,8 @@ st.attachSparkline(new AstSparkline(3, 5, 4, 8));
 `startCountdown(int seconds)` **整数秒起步**（startCountdown(5) → 数值 5）每秒递减一档
 （javax.swing.Timer 驱动，经 setValue 通道滚动入格）；至 0 触发 `setOnFinish(Runnable)`
 回调**恰一次**；`stopCountdown()` 中途停——冻结当前值、不触发回调；重复 start 停旧表按新
-seconds 重起步；seconds=0 立即落 0 并触发，seconds<0 抛 IAE。A5 持有纪律：finish 回调为
-弱引用——匿名 Runnable 需保持外部引用。
+seconds 重起步；seconds=0 立即落 0 并触发，seconds<0 抛 IAE。finish 回调由组件强引用持有，
+匿名 Runnable 可以直接传入。短命对象监听长命组件时，在销毁时调用 `setOnFinish(null)` 清除。
 
 | 方法名 | 说明 | 参数 | 返回值 |
 |--------|------|------|--------|
@@ -45,7 +45,7 @@ import org.swelement.ui.AstStatistic;
 
 AstStatistic countdown = new AstStatistic("秒", 0);
 final Runnable onFinish = new Runnable() {
-    public void run() { System.out.println("倒计时结束"); }   // onFinish 须保持外部引用
+    public void run() { System.out.println("倒计时结束"); }
 };
 countdown.setOnFinish(onFinish);
 countdown.startCountdown(5);      // 数值 5 起步，每秒递减一档
