@@ -11,7 +11,7 @@
 | 粒度 | 单一控件（按钮/表格/图表） | 业务模式级组合件（工作台/看板/视图） |
 | 定制 | 属性级（setColor/setXxx） | 声明级（Spec 链式/回调/listener） |
 | 后缀 | 无固定后缀 | **封闭五后缀**：Page / Dialog / Bar / Board / View |
-| 依赖 | ui ↔ core/framework | composite → ui/core/framework **单向**（反向由 CompositeBoundaryCheck 门禁禁止） |
+| 依赖 | ui ↔ core/framework | composite → ui/core/framework **单向**（依赖方向由 LayerBoundaryCheck 门禁把关——全包，含全限定名内联引用） |
 
 **选型口诀**：需要控件级自由度 → 用 ui 包基础件自己拼；需要"开箱即用的业务模式" → 用 composite 包组合件；组合件的每个插槽仍可拿到基础组件本体做深度定制（各件 API 均暴露内部基础件或提供 escape hatch）。
 
@@ -29,7 +29,7 @@
 | `List` | 同构条目组（动态增删）/ schema 富行列表 | AstFormList、AstRecordList |
 | `Log` | 日志类聚合（交接班等） | AstHandoverLog |
 
-后缀词表现为 v5（…+Card 批十 / +Log 批十八）。新增组合件必须使用词表内后缀；`tools/CompositeBoundaryCheck`（已入门禁）会拒绝违规类名与反向 import。
+后缀词表现为 v5（…+Card 批十 / +Log 批十八）。新增组合件必须使用词表内后缀；`tools/LayerBoundaryCheck`（已入门禁）会拒绝违规类名与依赖方向违规（全包，含全限定名内联引用）。
 
 ## 组件目录（22 件 + 1 契约）
 
@@ -145,7 +145,7 @@ dialog.show(owner, values -> { save(values); return true; });
 新增组合件遵循 `component-design-guidelines.md`「组合层规范」节，检查单：
 
 1. 类名 = `Ast + 业务名词 + 词表后缀`，放入 `composite` 包；
-2. 依赖单向（不 import 回 composite 的基础层组件），`CompositeBoundaryCheck` 门禁通过；
+2. 依赖单向（不 import 回 composite 的基础层组件），`LayerBoundaryCheck` 门禁通过；
 3. selfCheck 含像素/交互断言（默认行为逐位不变 + 新特性 RED-GREEN）；
 4. `docs/components/` 文档页（片段经 DocSnippetCheck 真编译）+ README 索引 + demo 演示节（i18n 四份同源）+ run-checks 门禁条目。
 

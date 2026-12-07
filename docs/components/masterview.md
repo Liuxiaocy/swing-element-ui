@@ -7,8 +7,8 @@
 **组合层语义**：类名场景后缀 **View** 属组合层封闭后缀词表（Page / Dialog /
 Bar / Board / View）——布局分栏是 `AstSplit` 的本职（纯两栏布局继续用它），
 「选择 → 详情联动」的换装语义生长在组合层 `AstMasterDetailView`。依赖方向
-composite → ui/core/framework **单向**，反向 import 由
-`tools/CompositeBoundaryCheck.java` 门禁断言。
+composite → ui/core/framework **单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言（全部五个包的产品代码，
+含全限定名内联引用）。
 
 ## 快速开始
 

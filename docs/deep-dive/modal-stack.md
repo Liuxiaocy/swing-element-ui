@@ -95,7 +95,7 @@ AstFormDialog 的向导模式把字段按 step 分组显隐（`setFieldVisible`�
 （按钮 loading + 用户关闭锁定 + 重复确认忽略）；done.success()/fail(msg) 结算只生效
 一次，卡片已关闭后到达的结算静默忽略。两把锁独立记录（开发者锁 / 处理中锁），处理结束
 只解自己的锁。组合层（FormDialog/FormDrawer）经公开确认通道与 close 门面承载，反射已删
-（CompositeBoundaryCheck 规则③守护）。无取消按钮 + 确认通道时 Esc 按取消（不再意外提交）。
+（LayerBoundaryCheck 规则③守护）。无取消按钮 + 确认通道时 Esc 按取消（不再意外提交）。
 
 ## 8. 不变式清单
 
@@ -112,7 +112,7 @@ AstFormDialog 的向导模式把字段按 step 分组显隐（`setFieldVisible`�
 | Completion 结算只生效一次 | A3 selfCheck 钉 |
 | 卡片已关闭后的过期结算静默忽略 | A3 selfCheck 钉 |
 | 开发者锁与处理中锁独立（fail 只解处理中锁） | A3 selfCheck 钉 |
-| 组合层零 setAccessible | CompositeBoundaryCheck 规则③ |
+| 组合层零 setAccessible | LayerBoundaryCheck 规则③ |
 
 ## 9. 小结
 

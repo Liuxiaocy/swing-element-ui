@@ -70,7 +70,8 @@ Color 分配 + 每次判比 2×3 次 `Math.pow`——曾是全库最广的每帧
 
 ### 2.4 绘制期断言：AA 不是文档是断言
 
-`assertContrast(fg, bg, where)` 在 `-ea` 下每次绘制生效——**对比度合规是
+`assertContrast(fg, bg, where)` 默认跟随 `-ea`，每次绘制时生效
+（应用可用 `-Dswing.element.checks=false` 关闭，见开发规范 §12.1）——**对比度合规是
 运行时断言不是评审清单**。这也是为什么批二/批三新增的 setNodeColor /
 setCellForeground 消费方色不自动派生（底色族派生、墨色族不派生）：墨色派生
 会让消费方「设什么色」与「显示什么色」脱钩，改为 javadoc 明示「选墨须自保

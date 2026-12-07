@@ -9,7 +9,8 @@
 **组合层语义**：类名场景后缀 **View** 属组合层封闭后缀词表（Page / Dialog / Bar /
 Board / View）——分栏与表格是基件本职，「BOM 树登记 + 行选择 → 节点详情」的域
 语义生长在组合层 `AstBomExplorerView`。依赖方向 composite → ui/core/framework
-**单向**，反向 import 由 `tools/CompositeBoundaryCheck.java` 门禁断言。
+**单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言（全部五个包的产品代码，
+含全限定名内联引用）。
 
 ## 快速开始
 

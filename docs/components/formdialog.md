@@ -158,7 +158,7 @@ new AstFormDialog("编辑物料",
 - 程序化关闭只作用于本实例（A3）：`close()` 按取消结算关本实例卡片（触发 onCancel），
   已关或被新弹窗顶替后调用为无操作、不误关他人；展示层复用 `AstDialog.show` 全套，
   确认闸经公开确认通道 `AstDialog.ConfirmHandler` 挂接——A3 起反射已删
-  （`CompositeBoundaryCheck` 规则③「组合层零 setAccessible」守护）；
+  （`LayerBoundaryCheck` 规则③「组合层零 setAccessible」守护）；
 - `setInitialValues` 仅构造后 / show 前的回填入口（弹层未开时对表单立即生效；
   show 后再调等同改当前输入，语义一致但不复位 touched 状态）；
 - 无嵌套弹窗管理（同宿主多弹层叠加行为继承 AstDialog 二次 show 防吞卡语义）。

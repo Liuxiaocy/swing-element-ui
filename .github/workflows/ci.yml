@@ -2,8 +2,8 @@
 #
 # 矩阵口径：
 # - JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 字体栅格校准，是行为基准）；
-# - JDK 11 / 17 / 21（Windows）与 Linux（JDK 8、17）只跑「编译 + JUnit」（数据层与无头安全的组件测试）
-#   ——现代运行时兼容冒烟；
+# - JDK 11 / 17 / 21（Windows）与 Linux（JDK 8、17）只跑「编译 + JUnit + 离屏冒烟」（数据层与无头安全的
+#   组件测试，组件目录逐个实例化、绘制）——现代运行时兼容冒烟；
 # - macOS 用 Apple Silicon runner（macos-13 已于 2025-12-04 退役）+ Zulu 8，首次跑绿之前
 #   只观察不阻断；
 # - Maven 任务验证 pom：能打包、manifest 的关键条目在、资源齐全；API 对比先出报告不阻断。
@@ -79,6 +79,10 @@ jobs:
           PY=python3
           python -c "import sys" >/dev/null 2>&1 && PY=python
           $PY tools/run-checks.py --junit
+      - name: Offscreen smoke (all JDKs)
+        if: matrix.suite == 'junit'
+        shell: bash
+        run: java -Djava.awt.headless=true -cp out org.swelement.agent.SmokeCheck .
 
   maven:
     runs-on: ubuntu-latest

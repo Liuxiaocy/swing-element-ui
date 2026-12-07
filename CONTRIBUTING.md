@@ -15,6 +15,7 @@
 
    ```
    python tools/quick-checks.py              # 默认检查未提交的变更
+   run-tests.bat                            # JUnit 快速通道：test/java 下的 *Test 自动发现
    java -ea -cp out org.swelement.ui.AstXxx  # 单组件自检：每个组件都有 main → selfCheck
    ```
 
@@ -34,7 +35,7 @@
 
 ### 四覆盖维度（公共 API 缺一不可）
 
-- [ ] **检查**：现有组件用类内 `selfCheck()` + `main` 入口（`java -ea` 下断言）；新增检查的写法见开发规范 §12.1。检查要挂进 `run-checks.bat` 条目（检查失败即门禁失败）。
+- [ ] **检查**：新增检查写成 JUnit——`test/java/org/swelement/<包>/<类名>Test.java`，与被测类同包，用 `org.junit.Assert` 断言、不开窗口；`run-tests.bat` 与 `python tools/run-checks.py --junit` 自动发现，不用登记。存量组件的类内 `selfCheck()` 已冻结，只改已有断言。产品代码不得有运行期 `assert`（门禁 `RuntimeAssertCheck`），写法见开发规范 §12.1。
 - [ ] **文档页** `docs/components/<name>.md`——自 B3 起新组件建库即带文档页（缺口只出不进）。
 - [ ] **README 索引**：`README.md` 组件表加行。
 - [ ] **Showcase**：`ComponentShowcase` 页内演示入口。
@@ -68,6 +69,7 @@
 - **用户可见文案零裸键**：一律经 `AstMessages.get/getFmt` 取值，任何情况下界面不得出现键名字符串。
 - **四份同源**：`messages.properties`（zh-CN 内容）、`messages_zh_CN.properties`、`messages_en.properties` 三包 + 代码内 `DEFAULTS` 中文默认表——键/值改动必须四处同步（selfCheck 双向断言 DEFAULTS ⇄ 基础包；`DEFAULTS` 原由一次性脚本生成，该脚本未入库，目前靠同步纪律维持。整改后改为两处同步，见开发规范 §11）。
 - **键命名**：全小写、多词段连字符，`组件前缀.用途段`（如 `messagebox.button.ok`、`form.validation.date-range`）；参数化文案用 `{0}`/`{1}` 占位。
+- **字面量键必须有定义**：直接写在 `AstMessages.get("…")` 实参上的键要存在于 `messages.properties`（门禁 `I18nKeyCheck`）；缺键时返回键名并告警一次，自检里出现告警即门禁失败。
 - **en 非空门禁**：`messages_en.properties` 全键非空由 completeness 自检把关（白名单仅 `pagination.page`）；新增语言包照抄基础包键位翻译值，properties 一律 UTF-8 无 BOM。
 
 ## 文档要求

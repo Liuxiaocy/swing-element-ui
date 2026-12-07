@@ -8,8 +8,8 @@
 **组合层语义**：类名场景后缀 **View** 属组合层封闭后缀词表（Page / Dialog / Bar /
 Board / View）——树与时间线是基件本职，「批次谱系上溯」的域语义（`TraceNode` /
 `Kind` / 节点 → 域对象映射）生长在组合层 `AstTraceabilityView`。依赖方向
-composite → ui/core/framework **单向**，反向 import 由
-`tools/CompositeBoundaryCheck.java` 门禁断言。
+composite → ui/core/framework **单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言（全部五个包的产品代码，
+含全限定名内联引用）。
 
 ## 快速开始
 

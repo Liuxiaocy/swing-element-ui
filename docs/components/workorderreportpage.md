@@ -10,8 +10,8 @@ NUMBER，PRIMARY「报工」按钮）+ 底**今日报工**（[AstTable](table.md
 **组合层语义**：类名场景后缀 **Page** 属组合层封闭后缀词表（Page / Dialog / Bar /
 Board / View）——五字段表单是 `AstDynamicForm` 的本职，工单卡 / 报工事务 / 今日
 台账的**场景编排**生长在组合层 `AstWorkOrderReportPage`。依赖方向
-composite → ui/core/framework **单向**，反向 import 由
-`tools/CompositeBoundaryCheck.java` 门禁断言。
+composite → ui/core/framework **单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言（全部五个包的产品代码，
+含全限定名内联引用）。
 
 ## 快速开始
 

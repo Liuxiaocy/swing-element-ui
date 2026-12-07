@@ -303,3 +303,21 @@ U1 命名空间一并切回。
 1. **`api-diff` profile 此前从未执行过对比。** `pom.xml` 里的 japicmp 插件只有配置、没有绑定执行阶段，对比的新版本又指向编译阶段还不存在的 jar，基线写死在一个从未发布的版本上。现在对比绑定到 `compile` 阶段：profile 里先把主 jar 打出来供对比读取，基线取 `api.diff.baseline`（当前是 Maven Central 上实际存在的最后一个版本 1.11.0）；出现二进制或源码不兼容的变更时构建失败，兼容的新增不算。CI 上先以只出报告的方式运行。首次真实对比就发现了 1.11.0 以来的一处不兼容变更：`AstWatermark.setText(String)` 被移除。恢复它还是作为破坏性变更接受，待用户裁定；裁定之前该 profile 在本地和 CI 上都会报出这一项。
 2. **版本一致性由 `VersionCheck` 把关，基线规则是「合法版本号且不高于工程版本」。** 最初写成「基线不等于工程版本」，但一个版本发布之后、下一次改版本号之前，基线恰好应该等于工程版本，那条规则会让发完版之后的门禁一直红。这个仓库里 1.12 到 1.15 的版本号都改过却从未发布，所以基线只能跟踪真正发布过的版本，由人在发布之后更新。工程版本与基线都要求是 `x.y.z` 形式。规范 §14.1 里「README 只写已发布版本」与「三处版本一致由门禁检查」原本互相矛盾，改为「版本号只在准备发布时才改，所以 README 上的版本就是已发布或即将发布的版本」。
 3. **CI 矩阵相对 D1 的调整。** macOS 不再跑全量：`macos-13` 已退役，改用 Apple Silicon runner + Zulu 8，首次跑绿之前只观察、不阻断；增加 Linux 的编译 + JUnit，增加 Maven 任务验证 `pom.xml`。D1 里「JDK 8 × (windows, macOS) 跑全量」的安排到此被取代。
+
+**D27 补充裁定 · 测试分离第 0 期（2026-12-07）**
+
+1. **测试类命名 `<类名>Test`**。规范 §12.1 原写 `<类名>Check` 是笔误：`run-checks.py --junit` 和 Maven 默认的测试发现模式都是 `*Test`，现有测试也都是这个命名。
+2. **开发期检查统一走 `swing.element.checks` 开关**（默认跟随 `-ea`）。产品代码里不再有 `assert`，由 `RuntimeAssertCheck` 把关；必须生效的检查改成显式异常（`AstQrCode` 的布码不变量、`AstTreeSelect` 的搜索框查找）。
+3. **`AnimatedPopup.setVisible(true)` 抛 `UnsupportedOperationException`**。原来不开 `-ea` 时是静默空操作。全库没有任何内部路径这么调用，外部使用方也只调 `setVisible(false)`。
+4. **缺键返回键名并告警一次**。`AstMessages.get` 的 javadoc 约定「永不抛」，原来在 `-ea` 下却会断言失败。告警现在直写 `System.err`，批次二迁到 `AstLog`（迁移时保持 `[AstMessages]` 前缀，或同步改门禁）。缺键的发现挪到门禁，分两道：源码里直接写在实参上的字面量键由 `I18nKeyCheck` 静态查；键由变量拼出来、静态查不到的，靠自检运行期的告警——`run-checks.py` 见到自检输出里有缺键告警就判失败（语言监听器自己抛异常的告警 `locale listener threw` 不算——自检里故意注入抛异常的监听器是容错用例）。执行中纠正的一点：原设想「实参是变量的键由各组件自检的文案断言覆盖」不成立——那些自检是拿同一个键的两端做比较，缺键时照样通过。
+5. **新登记一处存量例外**：`framework/AstAbstractComponent` 静态初始化调用 `ui.AstScrollBarUI.installGlobally()`。写 §2.1 时漏登了。长期的解法是把 `AstScrollBarUI` 下沉到 framework、ui 包留一个废弃的薄别名，排到触碰这个类的时候做。
+6. **冒烟检查只断言不抛异常**，不做像素断言，这样它不依赖字体栅格，能在多个 JDK 和无显示环境上跑。无显示环境下构造不了的组件单独计数，不算失败。执行中的结果与裁定：
+   - 首跑发现四处缺陷并修掉（`AstCloseButton`、`AstSplit`、`AstChecklistCard`、`AstIqcCard`，见 CHANGELOG）。并补 JUnit 回归测试 `AstCloseButtonTest`、`AstAbstractComponentTest`。
+   - 组件目录里有一批条目登记在冒烟检查的不参与清单里，逐条写明原因：不是组件的封装类、没有公共构造器的工具类，以及带必选构造参数、反射工厂合成不出实参的组件。最后这一类是工具的限制，不是组件的缺陷；改善工厂采样、把这批组件纳入冒烟另行安排，不在本轮做。
+   - 三处空指针的共同根因——`AstAbstractComponent` 在构造器里把 `this` 注册成主题与语言监听器，子类构造抛出后残留一个半构造对象（弱引用，回收前一直在）——本轮不动，只在会抛错的钩子上加空值守卫；根因修法另行决定。
+7. **执行中的工具裁定**：
+   - `RuntimeAssertCheck` 跳过同一行内写完的空 `selfCheck`/`main` 声明（内部类的空覆盖会把扫描分界提前）；构造器、不带修饰符的方法这类正则认不出的声明也要重置「当前方法」，否则里面的 `assert` 会沿用上一个方法的 `assert*` 豁免。
+   - `run-tests.bat` 自动发现 `*Test`，横幅由 DATA-LAYER 改为 JUNIT；快检在 `test/java` 有变更时补跑整套 JUnit——快检在没有其它检查可跑时原本会提前返回，补跑不能放在那个返回之后。
+   - `run-checks.bat` 里不带失败门的编译行补上 `|| set /a FAILED+=1`（否则编译失败而 `out/` 里留着旧 class 时，单独跑 bat 会误报通过）。
+   - `LayerBoundaryCheck` 取代 `CompositeBoundaryCheck`：依赖方向的检查从「基础四包不引用 composite」推广到五个包的全部产品代码（含全限定名的内联引用），存量例外登记在工具的 `EXCEPTIONS` 里，例外消失后必须删掉，否则报 stale。产品代码引用五个分层包之外的任何 `org.swelement.*` 也算违规（登记时为 0 处）。「产品代码到哪为止」的计算收进 `SourceScan`，与 `RuntimeAssertCheck` 共用同一份规则。
+   - `run-checks.py --junit` 改为从 `*Test.java` 源文件推导测试类清单，与 `run-tests.bat` 对称——`out-test` 里留着已删除测试的旧 class 时不再被跑。`run-tests.bat` 编译 `test/java` 下的全部源文件。

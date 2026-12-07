@@ -9,8 +9,8 @@ AstCard × N，0 卡占 [AstEmpty](empty.md)）。每卡 = 状态徽标（token 
 **组合层语义**：类名场景后缀 **View** 属组合层封闭后缀词表（Page / Dialog / Bar /
 Board / View）——单颗统计数值 / 迷你图是 `AstStatistic` / `AstSparkline` 的本职，
 多设备成墙、四态语义与实时通道生长在组合层 `AstDeviceMonitorView`。依赖方向
-composite → ui/core/framework **单向**，反向 import 由
-`tools/CompositeBoundaryCheck.java` 门禁断言。
+composite → ui/core/framework **单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言（全部五个包的产品代码，
+含全限定名内联引用）。
 
 ## 快速开始
 

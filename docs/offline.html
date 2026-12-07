@@ -1313,7 +1313,8 @@ public static float luminance(Color c) {
 <p>实例，按引用键控会永不命中。容量 128 完整覆盖「双主题 × 语义色 × 参照面 ×</p>
 <p>阈值」的实际组合，满载 &lt; 6KB。</p>
 <h3>2.4 绘制期断言：AA 不是文档是断言</h3>
-<p><code>assertContrast(fg, bg, where)</code> 在 <code>-ea</code> 下每次绘制生效——<strong>对比度合规是运行时断言不是评审清单</strong>。这也是为什么批二/批三新增的 setNodeColor /</p>
+<p><code>assertContrast(fg, bg, where)</code> 默认跟随 <code>-ea</code>，每次绘制时生效</p>
+<p>（应用可用 <code>-Dswing.element.checks=false</code> 关闭，见开发规范 §12.1）——<strong>对比度合规是运行时断言不是评审清单</strong>。这也是为什么批二/批三新增的 setNodeColor /</p>
 <p>setCellForeground 消费方色不自动派生（底色族派生、墨色族不派生）：墨色派生</p>
 <p>会让消费方「设什么色」与「显示什么色」脱钩，改为 javadoc 明示「选墨须自保</p>
 <p>对比度」+ selfCheck 里对库内语义路径全量断言。</p>
@@ -1542,7 +1543,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <div class="page" id="page_deep-dive_i18n"><h1>i18n 四级回落与键派生纪律</h1>
 <p>&gt; 本文剖析 <code>AstMessages</code>（framework/util）与 demo 层的键派生机制。</p>
 <p>&gt; i18n 的难点从来不是「查表」，而是<strong>键的生命周期管理</strong>——键从哪来、</p>
-<p>&gt; 改动要同步几处、缺键在什么时候爆。</p>
+<p>&gt; 改动要同步几处、缺键在什么时候被发现。</p>
 <h2>1. 四级回落链</h2>
 <pre><code>get(key)
   ① 当前语言包（messages_en.properties 等，setLocale 切换）
@@ -1551,9 +1552,13 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
   ④ key 本身（裸键兜底）</code></pre>
 <p>四级各有存在理由：①是运行态；②是构建期完备性锚点；③保证<strong>类路径上 properties 缺失/损坏时组件仍可渲染</strong>（消费方误删资源的兜底——教学项目</p>
 <p>「缺配置文件也不出问题」的实践沉淀）；④让未知键可被肉眼发现而非静默空白。</p>
-<p><strong>缺键闸门</strong>：<code>-ea</code> 下 get 命中第④级（双缺）立即 AssertionError——缺键</p>
-<p>是「资源/类不同步或笔误」，属构建期错误而非运行期容错项。无 -ea 时才</p>
-<p>退 key 本身。这是「容错语义」与「错误语义」分离的典型案例。</p>
+<p><strong>缺键怎么被发现</strong>（2026-12-07 起）：get 命中第④级时返回键名本身，并每键每进程</p>
+<p>往标准错误输出告警一次——不开 <code>-ea</code> 也一样，不再抛断言错误。缺键仍然是</p>
+<p>「资源/类不同步或笔误」，所以它仍然是构建期错误，只是发现的位置从产品代码</p>
+<p>挪到了门禁：源码里直接写在 <code>AstMessages.get("…")</code> 实参上的字面量键由静态门禁</p>
+<p><code>tools/I18nKeyCheck.java</code> 查；键由变量拼出来、静态查不到的，靠自检运行期的</p>
+<p>告警——<code>tools/run-checks.py</code> 看到自检输出里有 <code>[AstMessages]</code> 缺键告警就判失败。</p>
+<p>这是「容错语义」与「错误语义」分离的典型案例：运行期容错，构建期报错。</p>
 <h2>2. 四源同步纪律</h2>
 <p>每个键存在于四处：messages.properties（基础）、messages_en、</p>
 <p>messages_zh_CN、<code>AstMessages.DEFAULTS</code>（代码内嵌）。selfCheck 双向断言</p>
@@ -1565,9 +1570,10 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>源码里搜 <code>demo.icon.travel-card</code> 找不到任何引用（只有派生函数）。</p>
 <p>ShowcaseKit.iconKey 的 javadoc 因此点名警示：</p>
 <p>&gt; 删除任意 demo.icon.* 键前须核本方法调用链</p>
-<p>配合「缺键在 -ea 下经缺键闸门爆」，删除保护形成闭环：静态清扫会破坏</p>
-<p>运行时断言。批五图标 87→112 扩容时 25 个派生键的批量新增正是按此纪律</p>
-<p>执行（四源同步 + AstMessages 完备性自检）。</p>
+<p>配合 <code>createIconGrid()</code> 里的键化守卫（<code>-ea</code> 下断言每个图标名非空且不等于键名</p>
+<p>本身），删除保护形成闭环：删掉一个派生键，演示程序一启动就会在控制台看到</p>
+<p>缺键告警，开着 <code>-ea</code> 时直接断言失败。批五图标 87→112 扩容时 25 个派生键的</p>
+<p>批量新增正是按此纪律执行（四源同步 + AstMessages 完备性自检）。</p>
 <h2>4. 值模板：{0} 占位与 getFmt</h2>
 <p>带参文案走 <code>getFmt(key, args...)</code>（MessageFormat 语义，如</p>
 <p><code>alarm.accessible.summary=报警面板：未确认 {0} 条，共 {1} 条</code>）。语言差异</p>
@@ -1586,14 +1592,14 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <table class="md-table">
 <tr><th>不变式</th><th>锚</th></tr>
 <tr><td>DEFAULTS ⇄ 基础包键集双向一致</td><td>AstMessages selfCheck</td></tr>
-<tr><td>缺键（双缺）= 构建期 AssertionError</td><td>-ea 缺键闸门</td></tr>
+<tr><td>缺键在门禁里被发现（字面量键静态查、变量键看自检告警）</td><td>I18nKeyCheck + run-checks.py 的缺键告警检查</td></tr>
 <tr><td>三包键位一致（spec 强制）</td><td>三包对齐断言</td></tr>
 <tr><td>派生键删除前核调用链</td><td>iconKey javadoc 警示</td></tr>
 <tr><td>语言切换监听生命周期三段式</td><td>基类构造/removeNotify/addNotify</td></tr>
 </table>
 <h2>7. 小结</h2>
 <p>i18n 子系统的核心是「把键当作有生命周期的资产」：注册（四源同步）→</p>
-<p>消费（四级回落 + 缺键闸门）→ 派生（枚举驱动 + grep 警示）。四级回落</p>
+<p>消费（四级回落 + 缺键告警）→ 派生（枚举驱动 + grep 警示）。四级回落</p>
 <p>的第③④级看似冗余，实则是「库必须对自己的资源缺失兜底」与「错误必须</p>
 <p>尽早暴露」两个目标的分工。</p></div>
 <div class="page" id="page_deep-dive_performance"><h1>性能工程：分配归零、memo 体系与可复核基准</h1>
@@ -2740,7 +2746,8 @@ boolean bad = AstBarcode.isEncodable("中文");           // → false（Code 12
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>View</strong> 属组合层封闭后缀词表（Page / Dialog / Bar /</p>
 <p>Board / View）——分栏与表格是基件本职，「BOM 树登记 + 行选择 → 节点详情」的域</p>
 <p>语义生长在组合层 <code>AstBomExplorerView</code>。依赖方向 composite → ui/core/framework</p>
-<p><strong>单向</strong>，反向 import 由 <code>tools/CompositeBoundaryCheck.java</code> 门禁断言。</p>
+<p><strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言（全部五个包的产品代码，</p>
+<p>含全限定名内联引用）。</p>
 <h2>快速开始</h2>
 <p><code>BomNode</code> 链式建树 → <code>setBom</code> 树形登记 → 展开与选择：</p>
 <pre><code>import org.swelement.composite.AstBomExplorerView;
@@ -4848,7 +4855,8 @@ chart.clearControlLimitsFixed();            // 恢复派生：限随窗口重算
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>Page</strong> 属组合层封闭后缀词表（Page / Dialog /</p>
 <p>Bar / Board / View）——四槽容器是 <code>AstListPage</code> 的本职（纯布局场景继续用它），</p>
 <p>CRUD 通道生长在子类 <code>AstCrudPage</code>。依赖方向 composite → ui/core/framework</p>
-<p><strong>单向</strong>，反向 import 由 <code>tools/CompositeBoundaryCheck.java</code> 门禁断言。</p>
+<p><strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言（全部五个包的产品代码，</p>
+<p>含全限定名内联引用）。</p>
 <p>三条通道与一个附加件：</p>
 <table class="md-table">
 <tr><th>通道</th><th>入口</th><th>行为</th></tr>
@@ -5533,8 +5541,8 @@ int cols = d.getColumns();             // → 2
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>View</strong> 属组合层封闭后缀词表（Page / Dialog / Bar /</p>
 <p>Board / View）——单颗统计数值 / 迷你图是 <code>AstStatistic</code> / <code>AstSparkline</code> 的本职，</p>
 <p>多设备成墙、四态语义与实时通道生长在组合层 <code>AstDeviceMonitorView</code>。依赖方向</p>
-<p>composite → ui/core/framework <strong>单向</strong>，反向 import 由</p>
-<p><code>tools/CompositeBoundaryCheck.java</code> 门禁断言。</p>
+<p>composite → ui/core/framework <strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言（全部五个包的产品代码，</p>
+<p>含全限定名内联引用）。</p>
 <h2>快速开始</h2>
 <p>3 列起步：构造 → 链式 <code>addDevice</code> 装配 → 挂整卡点击：</p>
 <pre><code>import org.swelement.composite.AstDeviceMonitorView;
@@ -6707,7 +6715,7 @@ new AstFormDialog("编辑物料",
 </ul>
 <p>  已关或被新弹窗顶替后调用为无操作、不误关他人；展示层复用 <code>AstDialog.show</code> 全套，</p>
 <p>  确认闸经公开确认通道 <code>AstDialog.ConfirmHandler</code> 挂接——A3 起反射已删</p>
-<p>  （<code>CompositeBoundaryCheck</code> 规则③「组合层零 setAccessible」守护）；</p>
+<p>  （<code>LayerBoundaryCheck</code> 规则③「组合层零 setAccessible」守护）；</p>
 <ul>
 <li><code>setInitialValues</code> 仅构造后 / show 前的回填入口（弹层未开时对表单立即生效；</li>
 </ul>
@@ -7896,8 +7904,8 @@ card.setTitle("新题");   // 补转发 AstCard 运行时改题（null 归一空
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>Board</strong> 属组合层封闭后缀词表（Page / Dialog /</p>
 <p>Bar / Board / View）——单颗统计数值是 <code>AstStatistic</code> 的本职（纯展示继续用它），</p>
 <p>多卡成墙、整板刷新生长在组合层 <code>AstKpiBoard</code>。依赖方向 composite →</p>
-<p>ui/core/framework <strong>单向</strong>，反向 import 由 <code>tools/CompositeBoundaryCheck.java</code></p>
-<p>门禁断言。</p>
+<p>ui/core/framework <strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言</p>
+<p>（全部五个包的产品代码，含全限定名内联引用）。</p>
 <h2>快速开始</h2>
 <p>4 列三卡起步：构造 → 链式 <code>addKpi</code> 装配：</p>
 <pre><code>import org.swelement.composite.AstKpiBoard;
@@ -8344,8 +8352,8 @@ md.addLinkListener(onLink);
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>View</strong> 属组合层封闭后缀词表（Page / Dialog /</p>
 <p>Bar / Board / View）——布局分栏是 <code>AstSplit</code> 的本职（纯两栏布局继续用它），</p>
 <p>「选择 → 详情联动」的换装语义生长在组合层 <code>AstMasterDetailView</code>。依赖方向</p>
-<p>composite → ui/core/framework <strong>单向</strong>，反向 import 由</p>
-<p><code>tools/CompositeBoundaryCheck.java</code> 门禁断言。</p>
+<p>composite → ui/core/framework <strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言（全部五个包的产品代码，</p>
+<p>含全限定名内联引用）。</p>
 <h2>快速开始</h2>
 <p>三步接线：列定义 → 行数据 → 详情渲染器（行值 → 任意组件）：</p>
 <pre><code>import java.util.ArrayList;
@@ -11467,8 +11475,8 @@ spark.isValueRangeFixed();   // -&gt; false（恢复 [3, 12] 数据自适应）<
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>Page</strong> 属组合层封闭后缀词表（Page / Dialog / Bar /</p>
 <p>Board / View）——单张控制图是 <code>AstControlChart</code> 的本职（纯图表继续用它），「三区工作台</p>
 <p>+ 判异归因清单 + 能力面板」的联动语义生长在组合层 <code>AstSpcAnalysisPage</code>。依赖方向</p>
-<p>composite → ui/core/framework <strong>单向</strong>，反向 import 由 <code>tools/CompositeBoundaryCheck.java</code></p>
-<p>门禁断言。</p>
+<p>composite → ui/core/framework <strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言</p>
+<p>（全部五个包的产品代码，含全限定名内联引用）。</p>
 <p><strong>统计单源纪律</strong>：判异归因 = 底层 <code>getViolations()</code> 逐点经</p>
 <p><code>SpcStatistics.violatedRulesAt</code> 单源判定（Nelson 段）+ 内建超限规则段（I-MR 比对</p>
 <p><code>movingRanges</code>/<code>mrLimits</code> 公开限值、X̄-R 比对 <code>xbarChart</code> 公开统计）——归因串与底层</p>
@@ -13377,8 +13385,8 @@ tour.setTargetAreaClickable(false);
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>View</strong> 属组合层封闭后缀词表（Page / Dialog / Bar /</p>
 <p>Board / View）——树与时间线是基件本职，「批次谱系上溯」的域语义（<code>TraceNode</code> /</p>
 <p><code>Kind</code> / 节点 → 域对象映射）生长在组合层 <code>AstTraceabilityView</code>。依赖方向</p>
-<p>composite → ui/core/framework <strong>单向</strong>，反向 import 由</p>
-<p><code>tools/CompositeBoundaryCheck.java</code> 门禁断言。</p>
+<p>composite → ui/core/framework <strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言（全部五个包的产品代码，</p>
+<p>含全限定名内联引用）。</p>
 <h2>快速开始</h2>
 <p><code>TraceNode</code> 链式上溯建谱系 → <code>setTrace</code> → <code>setTimeline</code>：</p>
 <pre><code>import java.util.Arrays;
@@ -14701,8 +14709,8 @@ wizard.reset();                         // 回步 0：通知 (1, 0) + 收起错�
 <p><strong>组合层语义</strong>：类名场景后缀 <strong>Page</strong> 属组合层封闭后缀词表（Page / Dialog / Bar /</p>
 <p>Board / View）——五字段表单是 <code>AstDynamicForm</code> 的本职，工单卡 / 报工事务 / 今日</p>
 <p>台账的<strong>场景编排</strong>生长在组合层 <code>AstWorkOrderReportPage</code>。依赖方向</p>
-<p>composite → ui/core/framework <strong>单向</strong>，反向 import 由</p>
-<p><code>tools/CompositeBoundaryCheck.java</code> 门禁断言。</p>
+<p>composite → ui/core/framework <strong>单向</strong>，由 <code>tools/LayerBoundaryCheck.java</code> 门禁断言（全部五个包的产品代码，</p>
+<p>含全限定名内联引用）。</p>
 <h2>快速开始</h2>
 <p>领单 → 配下拉数据源 → 挂报工回调 → 预置补录：</p>
 <pre><code>import org.swelement.composite.AstWorkOrderReportPage;

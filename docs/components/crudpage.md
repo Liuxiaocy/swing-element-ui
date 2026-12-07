@@ -7,7 +7,8 @@
 **组合层语义**：类名场景后缀 **Page** 属组合层封闭后缀词表（Page / Dialog /
 Bar / Board / View）——四槽容器是 `AstListPage` 的本职（纯布局场景继续用它），
 CRUD 通道生长在子类 `AstCrudPage`。依赖方向 composite → ui/core/framework
-**单向**，反向 import 由 `tools/CompositeBoundaryCheck.java` 门禁断言。
+**单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言（全部五个包的产品代码，
+含全限定名内联引用）。
 
 三条通道与一个附加件：
 

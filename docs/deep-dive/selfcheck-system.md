@@ -49,7 +49,8 @@ protected void selfCheck() {
 ### 2.2 组件级：assertContrast 与像素断言
 
 - **对比度**：`assertContrast(fg, bg, where, minRatio)` 遍布 paint 路径
-  （-ea 下每次绘制生效）——AA 合规是运行时断言。非文字图形（语义色点）
+  （默认跟随 `-ea`，`-Dswing.element.checks=false` 可关闭）——AA 合规是运行时断言。绘制路径上的这些检查不用 `assert` 关键字，改走 `ElementTheme.assertContrast` 与
+  `ElementTheme.check`；新增的检查写成 JUnit（开发规范 §12.1）。非文字图形（语义色点）
   走 3.0f 阈值 + 豁免注释（WCAG 1.4.11：语义由相邻文字承载）
 - **像素级**：离屏渲染 → 采样直方图众数色为背景参照 → 断言非背景像素
   存在（ComponentShowcase `assertRendered`——129 面板渲染冒烟，「全图
@@ -105,6 +106,6 @@ AssertionError 消息可回喂模型自纠；hint 给出文档页——**失败�
 ## 6. 小结
 
 selfCheck 体系把「质量」从评审清单变成可执行契约：零依赖（进 jar）、
-三层（方法/组件/全库）、带牙齿（AA 断言 + 像素冒烟 + 缺键闸门）、
+三层（方法/组件/全库）、带牙齿（AA 断言 + 像素冒烟 + 门禁对缺键告警的检查）、
 可回喂（消息自含期望值）。它的维护成本与断言数量线性，而它抓住的问题
 （对比度、渲染空白、竞态、噪声污染）恰好都是评审最容易漏的。

@@ -1,5 +1,21 @@
 ## [未发布]
 
+- **行为变更 · refactor(core,framework,ui): 测试分离第 0 期（决策日志 D27 补充裁定）**——
+  `AnimatedPopup.setVisible(true)` 由「不开 `-ea` 时静默空操作」改为抛 `UnsupportedOperationException`；
+  文案缺键改为返回键名并告警一次（原来 `-ea` 下抛断言错误）；绘制路径上的开发期检查（对比度等）
+  默认仍跟随 `-ea`，可用 `-Dswing.element.checks=false` 关闭；产品代码里不再有运行期 `assert`。
+  **新增**门禁四项：`RuntimeAssertCheck`（产品代码零运行期 assert）、`I18nKeyCheck`（字面量文案键必须有定义）、
+  `LayerBoundaryCheck`（五个包的依赖方向，取代只查组合层的 `CompositeBoundaryCheck`）、离屏冒烟
+  `SmokeCheck`（组件目录逐个实例化、绘制，在 JDK 8 之外的运行时和 CI 上跑）；自检输出里出现缺键告警时
+  门禁同样判失败（覆盖键由变量拼出来的调用）；`run-tests.bat` 改为自动发现 `*Test`，快检在
+  `test/java` 有变更时补跑整套 JUnit。
+
+- **fix(ui,composite): 离屏冒烟检查首跑发现的四处缺陷**——`AstCloseButton` 的宽与高中较小的一边
+  达到 90px 时绘制抛 `IllegalArgumentException`（× 字号只有下限钳位，超出 `AstIcon` 的合法域；现上下都钳，
+  大尺寸下 × 按 64px 居中绘制，默认 20px 及更小尺寸观感不变）；
+  `AstSplit`、`AstChecklistCard`、`AstIqcCard` 在「子类构造抛出后残留监听器」的场景下，切换主题或
+  语言时刷新钩子空指针（三个钩子补空值守卫）。并补 JUnit 回归测试 `AstCloseButtonTest`、`AstAbstractComponentTest`。
+
 - **chore(release,ci): 发布固化为一条命令 + 修掉发布 jar 缺 pinyin.txt 的缺陷**——新增 `tools/release.py`
   （check / bump / package / build / verify，打包逻辑从 `package-jar.bat` 移入，bat 变薄包装）；
   **修复**：打包只拷 `messages*.properties`，`PinyinTable` 运行期读取的 `pinyin.txt` 没进 jar，

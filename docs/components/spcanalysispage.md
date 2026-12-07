@@ -11,8 +11,8 @@ I-MR ↔ X̄-R ↔ I）+ 主区 [AstControlChart](controlchart.md)（全能力�
 **组合层语义**：类名场景后缀 **Page** 属组合层封闭后缀词表（Page / Dialog / Bar /
 Board / View）——单张控制图是 `AstControlChart` 的本职（纯图表继续用它），「三区工作台
 + 判异归因清单 + 能力面板」的联动语义生长在组合层 `AstSpcAnalysisPage`。依赖方向
-composite → ui/core/framework **单向**，反向 import 由 `tools/CompositeBoundaryCheck.java`
-门禁断言。
+composite → ui/core/framework **单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言
+（全部五个包的产品代码，含全限定名内联引用）。
 
 **统计单源纪律**：判异归因 = 底层 `getViolations()` 逐点经
 `SpcStatistics.violatedRulesAt` 单源判定（Nelson 段）+ 内建超限规则段（I-MR 比对

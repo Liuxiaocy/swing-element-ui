@@ -10,8 +10,8 @@ Statistic 既有能力（读源裁定：`setValue` 400ms 滚动与 `attachSparkl
 **组合层语义**：类名场景后缀 **Board** 属组合层封闭后缀词表（Page / Dialog /
 Bar / Board / View）——单颗统计数值是 `AstStatistic` 的本职（纯展示继续用它），
 多卡成墙、整板刷新生长在组合层 `AstKpiBoard`。依赖方向 composite →
-ui/core/framework **单向**，反向 import 由 `tools/CompositeBoundaryCheck.java`
-门禁断言。
+ui/core/framework **单向**，由 `tools/LayerBoundaryCheck.java` 门禁断言
+（全部五个包的产品代码，含全限定名内联引用）。
 
 ## 快速开始
 

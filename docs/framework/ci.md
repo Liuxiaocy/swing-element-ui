@@ -1,7 +1,7 @@
 # CI 接入 run-checks
 
 本仓库自带 GitHub Actions 工作流 `.github/workflows/ci.yml`（开发规范 §14.2）：JDK 8 + Windows 跑全量门禁，
-JDK 11 / 17 / 21 与 Linux 只跑编译 + JUnit，macOS 首次跑绿之前只观察、不阻断，另有 Maven 任务验证
+JDK 11 / 17 / 21 与 Linux 只跑编译 + JUnit + 离屏冒烟，macOS 首次跑绿之前只观察、不阻断，另有 Maven 任务验证
 `pom.xml`。仓库的远端镜像在 GitHub 上时，推送和拉取请求都会触发。
 
 下面的最小片段留给要把门禁挂到自己 CI 上的业务方，按需复制。

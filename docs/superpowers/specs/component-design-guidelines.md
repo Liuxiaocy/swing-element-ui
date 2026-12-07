@@ -72,7 +72,10 @@
 - 存量例外，不得再增加（2026-12-07 登记）：
   - `framework` 里的测试与基准工具 `BenchRunner`、`MemoryProbe`、`UiLargeBench` 引用 `ui`；
   - `framework` 的 `AstBindings` 引用 `ui` 包的 `FormValueProvider` 接口；
-  - 已废弃的薄别名 `ui.AstListPage` 继承 `composite.AstListPage`，下个主版本删除。
+  - 已废弃的薄别名 `ui.AstListPage` 继承 `composite.AstListPage`，下个主版本删除；
+  - `framework` 的基类 `AstAbstractComponent` 在静态初始化里调用 `ui.AstScrollBarUI.installGlobally()`（登记清单时漏掉，2026-12-07 补）。长期的解法是把 `AstScrollBarUI` 下沉到 `framework`，`ui` 包留一个废弃的薄别名。
+
+依赖方向由门禁 `tools/LayerBoundaryCheck.java` 断言，范围是全部五个包的产品代码（含全限定名的内联引用；注释和字符串里的提及不算）。引用五个分层包之外的任何 `org.swelement.*`（如 `demo`、`agent`）同样算违规——它们不进产品 jar，产品代码引用它们在运行期必然出错。例外登记在工具的 `EXCEPTIONS` 里，例外消失后要从这里和那里一起删掉，否则门禁报 stale。
 
 ### 2.2 零第三方依赖
 
@@ -95,7 +98,7 @@
    源码零 `import org.swelement.composite`（含静态 import）。反向依赖 = 分层
    破坏，宁可把能力下沉基础件也不许反向引用。
 
-两条约束由 `tools/CompositeBoundaryCheck.java` 门禁断言（javac 编译到 out/、
+两条约束由 `tools/LayerBoundaryCheck.java` 门禁断言（javac 编译到 out/、
 run-checks 挂项、违规打印文件行号、退出码非 0 即红）。
 
 #### 新组合件检查单（建件即过，缺一不算完成）
@@ -104,7 +107,7 @@ run-checks 挂项、违规打印文件行号、退出码非 0 即红）。
 - [ ] 文档页 `docs/components/<name>.md`（示例代码会被 DocSnippetCheck 真编译，
       先写代码后写文档）；
 - [ ] ComponentShowcase 演示节（「聚合组件」分类 + `demo.<name>.*` 文案键，语言包同步见 §11）；
-- [ ] `tools/CompositeBoundaryCheck` 通过（后缀词表 + 依赖单向两条均绿）。
+- [ ] `tools/LayerBoundaryCheck` 通过（后缀词表 + 依赖方向两条均绿）。
 
 #### 组合层语义约定
 
@@ -593,16 +596,17 @@ public void removeXxxListener(XxxListener l);
 - **界面上不得出现键名字符串**。英文包全键非空，由 `AstMessages` 的自检把关。
 - **新增语言**：照基础包的键位提供 `messages_<语言>.properties`，文件一律 UTF-8 无 BOM。
 - **语言包同步**：新增或修改键时，各语言包必须同步。
-  - 迁移中：删除代码内嵌的 `DEFAULTS` 表和 `messages_zh_CN.properties` 之前（整改批次二），仍需四处同步：`messages.properties`、`messages_zh_CN.properties`、`messages_en.properties` 和 `AstMessages` 里的 `DEFAULTS`。删除之后改为两处：`messages.properties`（中文）和 `messages_en.properties`。删除的同时，缺键改为返回键名并告警一次。
+  - 迁移中：删除代码内嵌的 `DEFAULTS` 表和 `messages_zh_CN.properties` 之前（整改批次二），仍需四处同步：`messages.properties`、`messages_zh_CN.properties`、`messages_en.properties` 和 `AstMessages` 里的 `DEFAULTS`。删除之后改为两处：`messages.properties`（中文）和 `messages_en.properties`。
+- **字面量键必须有定义**：`AstMessages.get("…")`、`getFmt("…")` 实参上直接写的键必须存在于 `messages.properties`，由门禁 `tools/I18nKeyCheck.java` 检查。缺键时 `get` 返回键名并每键告警一次，不抛异常；告警进自检输出即门禁失败（§12.4）。
 
 ## 12. 测试与自检规范
 
 ### 12.1 检查放在哪里
 
 - **存量类内 `selfCheck` 冻结**（2026-12-07 起）：已有的 `selfCheck()` 和 `main` 可以修改已有断言，不再往里加新的检查。它们随产品 jar 一起发布，是测试代码和产品代码耦合的来源。
-- **新增检查写成 JUnit**（迁移中）：放在 `test/java/org/swelement/<包>/` 下，与被测类同包，类名用 `<类名>Check`。目录约定、门禁接入和快检映射在整改批次一铺好。铺好之前，新组件仍按类内 `selfCheck` 交付。
-- **产品代码不得有改变行为的 `assert`**。断言只在 `-ea` 下生效，应用若因自身需要开着 `-ea`，库的行为就会变。必须生效的检查用显式的异常或日志。
-- **对比度断言写在检查代码里**，先渲染出状态再断言，不写在绘制方法里。迁移中：绘制路径里现有的对比度断言在整改批次一加开关 `-Dswing.element.checks=false`，之后逐步移出。
+- **新增检查写成 JUnit**（2026-12-07 起）：放在 `test/java/org/swelement/<包>/` 下，与被测类同包，类名用 `<类名>Test`。`run-tests.bat` 和 `python tools/run-checks.py --junit` 都自动发现 `test/java` 下的 `*Test`；快检在 `test/java` 有变更时补跑整套 JUnit。
+- **产品代码不得有改变行为的 `assert`**。断言只在 `-ea` 下生效，应用若因自身需要开着 `-ea`，库的行为就会变。必须生效的检查用显式的异常或日志。运行期 `assert` 由门禁 `tools/RuntimeAssertCheck.java` 把关：自检入口（第一个 `selfCheck` 或 `main`）之前的产品代码不得出现 `assert`；只在自检里调用的测试辅助方法以 `assert` 开头命名；开发期检查用 `ElementTheme.check(...)`，不用 `assert` 关键字。
+- **对比度断言写在检查代码里**，先渲染出状态再断言，不写在绘制方法里。绘制路径里现有的对比度检查（`ElementTheme.assertContrast`）和规则检查（`ElementTheme.check`）保留，默认跟随 `-ea`，`-Dswing.element.checks=false` 关闭；之后逐步移出。门禁运行时不要设置这个属性：自检里的 `assertContrast` 会全部空过，对比度覆盖悄悄变成零。
 
 ### 12.2 检查必须覆盖什么
 
@@ -616,12 +620,15 @@ public void removeXxxListener(XxxListener l);
 - 等待条件用 `AwaitUtil.edtAwait(condition, timeoutMs, what)`，不许新增 `Thread.sleep`。条件满足即返回，超时抛 `AssertionError`，在 EDT 内外都不阻塞事件派发。
 - 像素断言依赖字体栅格，只能在 JDK 8 的基准环境里执行。其余断言必须能在 JDK 11、17、21 上通过。
 - 需要真实窗口才触发的行为（例如循环动画要宿主可见才推进），把组件放进 `JFrame`，并在 `finally` 里 `dispose()`。
+- 不依赖字体栅格的绘制检查写成离屏冒烟：在 `BufferedImage` 上布局、绘制，只断言不抛异常。全库级的离屏冒烟是 `org.swelement.agent.SmokeCheck`：把组件目录逐个实例化、绘制，再切主题、切语言各绘制一遍；不参与的目录条目登记在工具的 `SKIP` 里并写明原因。它在 JDK 8、11、17、21 上运行。
 
 ### 12.4 门禁
 
 - 每个检查都要挂进门禁清单 `run-checks.bat`（跨平台等价入口 `tools/run-checks.py`，Windows 用 `python` 启动，macOS 和 Linux 用 `python3`）。检查失败则门禁失败。
 - 迭代时用快检 `tools/quick-checks.py`：增量编译，只跑改动类自身的检查和文档、资源检查，秒级反馈。
 - 提交、合并、推送前必须跑全量门禁。快检不覆盖引用方，不能代替全量。
+- 静态门禁在产品源码有任何变更时都会重跑（快检同样）：`RuntimeAssertCheck`（产品代码零运行期 `assert`）、`I18nKeyCheck`（字面量文案键必须有定义）、`LayerBoundaryCheck`（依赖方向，见 §2.1）。
+- 自检的退出码是 0、但输出里出现 `AstMessages` 的缺键告警（带 `[AstMessages]` 前缀的告警行）时，门禁同样判失败。键由变量拼出来的调用静态查不到，靠这一条在自检里拦住。自检里故意查一个不存在的键时，把标准错误输出接住并在 `finally` 里恢复，不要让告警漏到控制台。语言监听器自己抛异常的告警（`locale listener threw`）不在此列——自检里故意注入抛异常的监听器是容错用例。
 
 ## 13. 文档与示例
 
@@ -658,7 +665,7 @@ public void removeXxxListener(XxxListener l);
 ### 14.2 CI
 
 - `main` 分支的门禁全绿才能合并。
-- JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 的字体栅格校准）。JDK 11、17、21（Windows）与 Linux（JDK 8、17）只跑编译与 JUnit 快速通道。macOS 在 Apple Silicon runner 上用 Zulu 8 跑同一通道，首次跑绿之前只观察、不阻断。另有一个 Maven 任务验证 `pom.xml` 能打包、manifest 的关键条目在、资源齐全。配置在 `.github/workflows/ci.yml`。
+- JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 的字体栅格校准）。JDK 11、17、21（Windows）与 Linux（JDK 8、17）只跑编译、JUnit 快速通道与离屏冒烟。macOS 在 Apple Silicon runner 上用 Zulu 8 跑同一通道，首次跑绿之前只观察、不阻断。另有一个 Maven 任务验证 `pom.xml` 能打包、manifest 的关键条目在、资源齐全。配置在 `.github/workflows/ci.yml`。
 - 徽章反映真实的 CI 状态，不用固定图片。过渡期：GitHub 镜像首次跑绿之前，`README.md` 的 Gate 徽章仍是固定图片。
 
 ## 15. 代码审查检查清单
