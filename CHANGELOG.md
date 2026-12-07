@@ -1,5 +1,7 @@
 ## [未发布]
 
+## [1.16.0] —— 2026-12-07
+
 - **fix(tools,ci): Python 工具的输出统一 UTF-8，修复 CI 的 Windows 作业首跑即败**——`run-checks.py` 等
   会打印中文的七个脚本没有自带输出编码，输出被管道接走时按系统区域选编码：英文 Windows 上是 cp1252，
   第一条中文进度行就 `UnicodeEncodeError`，任何检查都没跑（GitHub 的 Windows 作业首跑时四个格全红）。
