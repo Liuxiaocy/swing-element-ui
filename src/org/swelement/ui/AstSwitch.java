@@ -1311,7 +1311,7 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
             assert bcGot.isEmpty() : "② 拦截时回调不应触发, got " + bcGot;
             bs.setDraggable(false);
 
-            // ③ 键盘路：Space 绑定动作直驱（W12-T1 fireKey 先例，不依赖焦点派发）→ 不翻转
+            // ③ 键盘路：Space 绑定动作直驱（W12-T1 assertKeyBindingThenFire 先例，不依赖焦点派发）→ 不翻转
             Object bcKeyName = bs.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
                     .get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0));
             javax.swing.Action bcKeyAction = bs.getActionMap().get(bcKeyName);

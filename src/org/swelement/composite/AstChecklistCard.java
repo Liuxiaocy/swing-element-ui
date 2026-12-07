@@ -579,6 +579,7 @@ public class AstChecklistCard extends AstContainerComponent {
 
     /** 结论条刷新（tag 色档重建 + 未检提示 + 提交可用性；显式重绘——IqcCard B5 同口径）。 */
     private void syncResultBar() {
+        if (resultTag == null || submitBtn == null) return;   // 构造未完成的孤儿监听器（构造抛出后残留）——无 UI 可刷新
         CheckResult r = suggestResult();
         if (resultTag.getParent() != null) {
             java.awt.Container p = resultTag.getParent();

@@ -10,7 +10,8 @@ import java.util.ResourceBundle;
 /**
  * i18n 文案服务（P1-E）：ResourceBundle 承载 + Locale 切换 + 四级取值链
  * （目标语言包 → 基础包 messages.properties（zh-CN 内容）→ 代码内嵌 DEFAULTS 中文
- * 默认表 → key 本身兜底；缺键在 -ea 下构建期即爆，见 DEFAULTS 断言闸）。
+ * 默认表 → key 本身兜底；四级回落终点是键名本身并每键告警一次，键名笔误由门禁
+ * I18nKeyCheck 静态发现，自检运行期出现缺键告警时门禁判失败（tools/run-checks.py））。
  * <p>
  * JDK 8 适配：自定义 Control 以 UTF-8 读 properties（默认 ISO-8859-1 会乱码）。
  * V1 语义：{@link #setLocale} 后新取值生效；已渲染组件不自动刷新（V2 全局监听）。
@@ -23,6 +24,17 @@ public final class AstMessages {
 
     private static volatile Locale locale = Locale.SIMPLIFIED_CHINESE;
     private static volatile ResourceBundle bundle = null;
+
+    /** 已告警过的缺失文案键（每键每进程告警一次，防刷屏）。 */
+    private static final java.util.Set<String> MISSING_WARNED =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** 缺失文案键告警。直写 System.err 是过渡做法，整改批次二迁到 AstLog。 */
+    private static void warnMissingKey(String key) {
+        if (MISSING_WARNED.add(key)) {
+            System.err.println("[AstMessages] 缺少文案键，界面显示键名: " + key);
+        }
+    }
 
     private AstMessages() {
     }
@@ -3448,7 +3460,7 @@ DEFAULTS.put("demo.switch.inline-off", "关");
         return locale;
     }
 
-    /** 取文案：目标语言 → 基础包（zh-CN）→ key 本身（永不抛）。 */
+    /** 取文案：目标语言 → 基础包（zh-CN）→ DEFAULTS → key 本身（永不抛；缺键告警一次）。 */
     public static String get(String key) {
         if (key == null || key.isEmpty()) throw new IllegalArgumentException("key must not be null or empty: " + key);
         try {
@@ -3472,10 +3484,12 @@ DEFAULTS.put("demo.switch.inline-off", "关");
             } catch (java.util.MissingResourceException e2) {
                 // 三级回落终点 → 第四级：代码内嵌中文默认表（裸键防线——运行环境
                 // classpath 上的 properties 过期/缺失时界面仍显示正确中文）。
-                // DEFAULTS 仍缺 = 键名笔误/表漂移：门禁/自检全程 -ea 立即爆；生产回落 key。
                 String fb = DEFAULTS.get(key);
                 if (fb != null) return fb;
-                assert false : "i18n 键在三包与 DEFAULTS 中均缺失: " + key;
+                // 四级回落终点：返回键名并告警一次。不用 assert（开发规范 §12.1）——
+                // -da 下静默、-ea 下抛错，行为随启动参数变，也违背本方法「永不抛」的约定。
+                // 键名笔误由门禁的 I18nKeyCheck 静态发现。
+                warnMissingKey(key);
                 return key;
             }
         }
@@ -4573,17 +4587,23 @@ DEFAULTS.put("demo.switch.inline-off", "关");
         setLocale(Locale.JAPANESE);
         assert "信息".equals(get("common.title.info"))
                 : "ja 应回落基础包取 zh-CN 值, got " + get("common.title.info");
-        // 第 3 级：双缺（当前包缺 + 基础包缺）。两种形态都钉：-ea 门禁下缺键闸门立即
-        // AssertionError（缺键=资源/类不同步或笔误，构建期错误——见 get 内闸门）；无 -ea
-        // 生产维持「永不抛」回落 key 本身。
+        // 第 3 级：三缺（当前包缺 + 基础包缺 + DEFAULTS 缺）→ 回落键名本身并告警一次，
+        // 开不开 -ea 都不抛（键名笔误由门禁 I18nKeyCheck 静态发现；自检输出出现缺键告警
+        // 时 tools/run-checks.py 判失败）——预期的告警行收进缓冲区，不往控制台漏
+        // （漏了门禁会判失败）。
         setLocale(Locale.ENGLISH);
+        java.io.PrintStream oldErr = System.err;
+        java.io.ByteArrayOutputStream warnBuf = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(warnBuf, true));
         try {
             String v = get("no.such.key");
             assert "no.such.key".equals(v) : "双缺应返回 key 本身, got " + v;
-        } catch (AssertionError gate) {
-            assert String.valueOf(gate.getMessage()).contains("no.such.key")
-                : "缺键闸门消息应附键名, got " + gate.getMessage();
+        } finally {
+            System.setErr(oldErr);
         }
+        assert new String(warnBuf.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)
+                .contains("no.such.key")
+            : "缺键告警应带键名, got " + warnBuf.toString();
 
         // ④ IAE（key/空 key/null locale）
         boolean threw = false;

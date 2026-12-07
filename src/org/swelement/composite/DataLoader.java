@@ -10,7 +10,7 @@ import java.util.Map;
  *
  * <p><b>组合层语义</b>：本接口位于 {@code org.swelement.composite}（聚合组件层，
  * 与 ui/core/framework/chart 平级），依赖方向 composite → ui/core/framework 单向，
- * 反向 import 由 {@code tools/CompositeBoundaryCheck.java} 门禁断言。
+ * 依赖方向（全部五个包的产品代码，含全限定名内联引用）由 {@code tools/LayerBoundaryCheck.java} 门禁断言。
  * 契约类型不占场景后缀词表（Page/Dialog/Bar/Board/View 仅约束 {@code Ast*} 组件类名）。</p>
  *
  * <p><b>线程契约</b>：实现可在任意线程执行耗时部分（查询数据库/远程调用等）——

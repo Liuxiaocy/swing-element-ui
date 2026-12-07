@@ -25,6 +25,9 @@ tools/run-checks.py（AGENTS.md 权威自检清单不变）；本入口尾行会
      漂移）= 自身自检；文档 .md → DocSnippetCheck + SampleCodeCheck；资源 →
      静态映射；新增 src .java 未入清单 → discover 守卫补跑（与 --discover 同源）。
   5. 执行：复用 run-checks.py 的 run_one（同重试/超时/平台豁免语义）。
+  6. 静态门禁与 JUnit 补跑：src/org/swelement/ 下产品源码有任何变更都补跑三个静态
+     门禁（RuntimeAssertCheck / I18nKeyCheck / LayerBoundaryCheck，秒级）；test/java
+     有变更则补跑整套 JUnit（复用 run-checks.py 的 cmd_junit，自编 test/ → out-test）。
 
 用法：
     python tools/quick-checks.py                  # 未提交变更（含未跟踪）
@@ -53,7 +56,7 @@ _spec.loader.exec_module(rc)
 # 非源码文件的静态映射（键匹配变更路径子串，值=追加进受影响集合的检查类标识）
 NONJAVA_MAP = [
     ("pinyin.txt", {"org.swelement.framework.util.PinyinTable"}),
-    ("messages", {"org.swelement.framework.util.AstMessages"}),
+    ("messages", {"org.swelement.framework.util.AstMessages", "I18nKeyCheck"}),
     # README/CHANGELOG 须放在 ".md" 通配条目之前：查找首个命中即 break，放后面会被遮蔽
     ("README.md", {"VersionCheck", "DocSnippetCheck"}),
     ("CHANGELOG.md", {"VersionCheck"}),
@@ -117,7 +120,8 @@ def bat_identities():
         ident = None
         for a in cmd[1:]:
             if re.match(r"^org\.swelement\.[\w.]+$", a) \
-                    or a in ("DocSnippetCheck", "CatalogGen", "CompositeBoundaryCheck", "VersionCheck"):
+                    or a in ("DocSnippetCheck", "CatalogGen", "VersionCheck",
+                             "RuntimeAssertCheck", "I18nKeyCheck", "LayerBoundaryCheck"):
                 ident = a
                 break
         if ident:
@@ -211,6 +215,11 @@ def main():
             if sub in p:
                 affected |= {a for a in adds if a in ident_set}
                 break
+    # 静态门禁：产品源码有任何变更都重跑（秒级）
+    if any(p.replace("\\", "/").startswith("src/org/swelement/") for p in changed):
+        affected |= {t for t in ("RuntimeAssertCheck", "I18nKeyCheck", "LayerBoundaryCheck")
+                     if t in ident_set}
+    junit_needed = any(p.replace("\\", "/").startswith("test/java/") for p in changed)
     # 新增 src .java 未入清单 → discover 守卫补跑（自检已写但清单漏登记的漂移口）
     disc_new = []
     if added:
@@ -232,9 +241,11 @@ def main():
         selected = [c for c in selected if not any(a in skip for a in c)]
         for k in skip:
             print("平台豁免（%s）：%s" % (sys.platform, k))
+    if junit_needed:
+        print("  补跑  JUnit 整套（test/java 有变更）")
     if args.list_only:
         return 0
-    if not selected:
+    if not selected and not junit_needed:
         print("快检子集为空（变更无自身自检入口，如纯数据类/资源）——"
               "跨组件回归由提交前全量兜底")
         return 0
@@ -249,12 +260,30 @@ def main():
         r, _out, disp = rc.run_one("QUICK", i, len(selected), c, None)
         if r != 0:
             failed.append(disp)
+    junit_failed = False
+    if junit_needed:
+        print("")
+        print("变更涉及 test/java —— 补跑整套 JUnit：")
+        cwd0 = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            junit_failed = bool(rc.cmd_junit())
+        finally:
+            os.chdir(cwd0)
     print("")
-    if failed:
-        print("%d of %d QUICK CHECKS FAILED: %s" % (len(failed), len(selected), failed))
+    if failed or junit_failed:
+        if junit_failed:
+            print("JUnit 补跑失败——test/java 编译或用例有失败（见上方 JUnit 输出）")
+        if failed:
+            print("%d of %d QUICK CHECKS FAILED: %s" % (len(failed), len(selected), failed))
         print("快检失败——修复后重跑；提交/合并前仍须全量 run-checks.bat")
         return 1
-    print("ALL %d QUICK CHECKS PASSED（变更类自身子集）" % len(selected))
+    if junit_needed and not selected:
+        print("ALL 0 QUICK CHECKS PASSED（自检子集为空——本变更只动测试，整套 JUnit 已补跑并绿）")
+    elif junit_needed:
+        print("ALL %d QUICK CHECKS PASSED（变更类自身子集 + JUnit 整套已补跑）" % len(selected))
+    else:
+        print("ALL %d QUICK CHECKS PASSED（变更类自身子集）" % len(selected))
     print("提醒：快检只覆盖变更类自身，不覆盖引用方——提交/合并/推送前仍须全量 "
           "run-checks.bat")
     return 0

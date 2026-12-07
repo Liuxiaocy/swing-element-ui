@@ -133,7 +133,7 @@ public abstract class SelfCheckBase {
             System.gc();   // 建议性回收，循环至哨兵出表（JVM 不保证单次生效）
             try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
-        assert canary.get() == null : "GC 哨兵 100 轮后仍存活，System.gc 未生效";
+        ElementTheme.check(canary.get() == null, "GC 哨兵 100 轮后仍存活，System.gc 未生效");
     }
 
     /** GC 哨兵（独立方法创建：帧返回即无强引用）。 */

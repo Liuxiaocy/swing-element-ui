@@ -23,7 +23,7 @@ import java.util.function.IntConsumer;
  * 本职（纯布局场景继续用它）；CRUD 三通道向上生长在子类 {@link AstCrudPage}（DataLoader 双模式 /
  * CRUD 操作通道 / 声明式 FilterBar / 脏行 DirtyBar）。{@code org.swelement.ui.AstListPage} 留
  * 薄弃用别名 extends 本类（bind 等既有调用零破坏，下个大版本删除）。依赖方向
- * composite → ui/core/framework 单向，反向 import 由 {@code tools/CompositeBoundaryCheck.java} 门禁断言。</p>
+ * composite → ui/core/framework 单向，依赖方向（全部五个包的产品代码，含全限定名内联引用）由 {@code tools/LayerBoundaryCheck.java} 门禁断言。</p>
  *
  * 用法：
  *   AstListPage page = new AstListPage();

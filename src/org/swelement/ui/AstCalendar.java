@@ -555,8 +555,8 @@ public class AstCalendar extends AstInteractiveComponent {
                 bg = endpointBg();
                 fg = Color.WHITE;
                 // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）——等值断言防派生回潮
-                assert bg.getRGB() == theme().getPrimary().getRGB()
-                        : "AstCalendar 选中日底应为 primary 原色, got " + bg;
+                ElementTheme.check(bg.getRGB() == theme().getPrimary().getRGB(),
+                        "AstCalendar 选中日底应为 primary 原色, got " + bg);
             } else if (isHover) { bg = theme().getFillBase(); fg = theme().getTextPrimary(); }
             else if (!inMonth) { fg = theme().getTextPlaceholder(); }
             else { fg = theme().getTextPrimary(); }

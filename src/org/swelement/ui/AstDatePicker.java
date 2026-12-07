@@ -1455,8 +1455,8 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         g2.setColor(Color.WHITE);
                         // 2026-11-28 裁定修订：端点底 = primary 原色（白字豁免），等值断言防派生回潮
-                        assert endpointBg.getRGB() == theme().getPrimary().getRGB()
-                                : "AstDatePicker 端点底应为 primary 原色, got " + endpointBg;
+                        ElementTheme.check(endpointBg.getRGB() == theme().getPrimary().getRGB(),
+                                "AstDatePicker 端点底应为 primary 原色, got " + endpointBg);
                     } else if (inBand) {
                         // 区间内部：浅 PRIMARY 底纹 + TEXT_PRIMARY（做 AA 断言，底纹近白应满足）
                         g2.setColor(bandTint);
@@ -1664,7 +1664,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     g2.setColor(ep);
                     g2.fill(new RoundRectangle2D.Float(cx + 2, cy + 2, cellW - 4, cellH - 4, 4, 4));
                     ink = Color.WHITE;
-                    assert ep.getRGB() == theme().getPrimary().getRGB() : "粒度选中格底应为主色原色, got " + ep;   // 白字豁免（2026-11-28）
+                    ElementTheme.check(ep.getRGB() == theme().getPrimary().getRGB(), "粒度选中格底应为主色原色, got " + ep);   // 白字豁免（2026-11-28）
                 } else {
                     g2.setColor(bg);
                     g2.fill(new RoundRectangle2D.Float(cx + 2, cy + 2, cellW - 4, cellH - 4, 4, 4));
@@ -1902,7 +1902,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                         g2.setColor(ep);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
                         ink = Color.WHITE;
-                        assert ep.getRGB() == theme().getPrimary().getRGB() : "周选中格底应为主色原色, got " + ep;   // 白字豁免（2026-11-28）
+                        ElementTheme.check(ep.getRGB() == theme().getPrimary().getRGB(), "周选中格底应为主色原色, got " + ep);   // 白字豁免（2026-11-28）
                     } else if (isHovered) {
                         Color hvTint = lerp(bg, AstDatePicker.this.theme().getFillBase(), hoverP);
                         g2.setColor(hvTint);

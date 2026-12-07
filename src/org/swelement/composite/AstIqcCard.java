@@ -623,6 +623,7 @@ public class AstIqcCard extends AstContainerComponent {
 
     /** 结论条刷新（tag 色档重建 + 未判提示 + 让步/提交可用性；显式重绘——审查 B5）。 */
     private void syncVerdictBar() {
+        if (verdictTag == null || concessionBtn == null || submitBtn == null) return;   // 构造未完成的孤儿监听器（构造抛出后残留）——无 UI 可刷新
         Verdict v = concession ? Verdict.CONCESSION : suggestVerdict();
         if (verdictTag.getParent() != null) {
             java.awt.Container p = verdictTag.getParent();

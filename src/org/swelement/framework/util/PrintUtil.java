@@ -1723,8 +1723,8 @@ public final class PrintUtil {
                 // 2026-11-30 提亮裁定（评审 Important-4）：PRIMARY 按钮底 = 原色 + 白字走
                 // 「实心填充白字豁免」——等值断言防回潮（原 ≥4.5 对比断言随裁定撤销）
                 if (type == PRIMARY) {
-                    assert bg.getRGB() == theme.getPrimary().getRGB()
-                            : "PrintUtil PRIMARY 按钮底应为 primary 原色, got " + bg;
+                    ElementTheme.check(bg.getRGB() == theme.getPrimary().getRGB(),
+                            "PrintUtil PRIMARY 按钮底应为 primary 原色, got " + bg);
                 } else {
                     ElementTheme.assertContrast(fg, bg, "PrintUtil preview button (" + getText() + ")");
                 }

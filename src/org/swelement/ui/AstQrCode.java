@@ -517,7 +517,11 @@ public class AstQrCode extends AstDisplayComponent {
             }
             upward = !upward;
         }
-        assert bitIdx == size * size - countReserved(reserved) : "布码应恰好覆盖非保留区, got " + bitIdx;
+        int expected = size * size - countReserved(reserved);
+        if (bitIdx != expected) {
+            // 算法不变量：布码必须恰好覆盖非保留区，否则生成的二维码是坏的。必须生效，不靠 -ea。
+            throw new IllegalStateException("QR 布码未恰好覆盖非保留区, got " + bitIdx + " expected " + expected);
+        }
         return dark;
     }
 

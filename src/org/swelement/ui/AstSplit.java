@@ -269,6 +269,7 @@ public class AstSplit extends AstContainerComponent {
 
     /** 分隔线主题化：底色 = borderBase（divider 由 L&F 自行着色，需显式跟随）。 */
     private void applyDividerTheme() {
+        if (split == null) return;   // 构造未完成的孤儿监听器（构造抛出后残留）——无分隔条可着色
         Color base = theme().getBorderBase();
         split.setBackground(base);
         if (split.getUI() instanceof BasicSplitPaneUI) {

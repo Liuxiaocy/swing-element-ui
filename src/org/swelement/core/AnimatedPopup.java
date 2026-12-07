@@ -561,16 +561,14 @@ public class AnimatedPopup extends JComponent {
     }
 
     /**
-     * 可见性入口路由：false → hidePopup()（含淡出）；true 是静默无操作（审核 F18）——
-     * 弹层显示需要锚点与定位参数，请使用 {@code show(invoker, x, y)} / {@code show(invoker, dir)}，
-     * -ea 下断言抓内部误用。
+     * 可见性入口路由：false → hidePopup()（含淡出）；true 抛 {@link UnsupportedOperationException}——
+     * 弹层显示需要锚点与定位参数，请使用 {@code show(invoker, x, y)} / {@code show(invoker, dir)}。
      */
     @Override
     public void setVisible(boolean v) {
         if (!v) { hidePopup(); return; }
-        // setVisible(true) 是静默无操作（审核 F18）：弹层显示需要锚点与定位参数，
-        // 请使用 show(invoker, x, y) / show(invoker, dir)。-ea 下断言抓内部误用。
-        assert false : "AnimatedPopup.setVisible(true) 是无操作——请使用 show(...)";
+        throw new UnsupportedOperationException(
+                "AnimatedPopup.setVisible(true) 不受支持——弹层显示需要锚点与定位参数，请使用 show(...)");
     }
 
     /**

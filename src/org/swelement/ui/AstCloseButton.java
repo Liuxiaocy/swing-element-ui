@@ -259,7 +259,7 @@ public class AstCloseButton extends AstInteractiveComponent {
         // 与 AstIcon.CLOSE 1.875px/臂 0.5 双语言并存）——以 0.72 盒宽居中绘制，臂长观感与旧版
         // 相近（0.45×0.72≈0.32）但描边/比例与库内 CLOSE 图标一致
         int eff = Math.min(w, h);
-        int glyph = Math.max(12, Math.round(eff * 0.72f));   // AstIcon 合法域 [12,64]
+        int glyph = Math.min(64, Math.max(12, Math.round(eff * 0.72f)));   // AstIcon 合法域 [12,64]，上下限都钳
         float cx = w / 2f, cy = h / 2f;
         Graphics2D gg = (Graphics2D) g2.create();
         gg.translate(Math.round(cx - glyph / 2f), Math.round(cy - glyph / 2f));

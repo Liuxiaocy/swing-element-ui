@@ -648,7 +648,7 @@ public class AstSlider extends AstInteractiveComponent {
      * 自检：验证值钳制、ChangeListener、首选尺寸、离屏渲染、拖动跟手等。
      */
     /** 自检辅助：直驱 WHEN_FOCUSED 键绑定的 Action（不依赖焦点派发）。 */
-    private static void fireKey(AstSlider target, int keyCode) {
+    private static void assertKeyBindingThenFire(AstSlider target, int keyCode) {
         Object name = target.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
                 .get(javax.swing.KeyStroke.getKeyStroke(keyCode, 0));
         assert name != null : "缺少键绑定 " + keyCode;
@@ -1180,21 +1180,21 @@ public class AstSlider extends AstInteractiveComponent {
                         java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN,
                         java.awt.event.KeyEvent.VK_PAGE_UP, java.awt.event.KeyEvent.VK_PAGE_DOWN,
                         java.awt.event.KeyEvent.VK_HOME, java.awt.event.KeyEvent.VK_END}, "AstSlider");
-        fireKey(ks, java.awt.event.KeyEvent.VK_RIGHT);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_RIGHT);
         assert ks.getValue() == 51 : "→ 应 +1, got " + ks.getValue();
-        fireKey(ks, java.awt.event.KeyEvent.VK_UP);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_UP);
         assert ks.getValue() == 61 : "↑ 应 +10, got " + ks.getValue();
-        fireKey(ks, java.awt.event.KeyEvent.VK_HOME);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_HOME);
         assert ks.getValue() == 0 : "Home 应到 min";
-        fireKey(ks, java.awt.event.KeyEvent.VK_LEFT);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_LEFT);
         assert ks.getValue() == 0 : "min 处 ← 应保持（无环绕）";
-        fireKey(ks, java.awt.event.KeyEvent.VK_END);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_END);
         assert ks.getValue() == 100 : "End 应到 max";
-        fireKey(ks, java.awt.event.KeyEvent.VK_RIGHT);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_RIGHT);
         assert ks.getValue() == 100 : "max 处 → 应保持（无环绕）";
-        fireKey(ks, java.awt.event.KeyEvent.VK_DOWN);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_DOWN);
         assert ks.getValue() == 90 : "↓ 应 -10, got " + ks.getValue();
-        fireKey(ks, java.awt.event.KeyEvent.VK_PAGE_DOWN);
+        assertKeyBindingThenFire(ks, java.awt.event.KeyEvent.VK_PAGE_DOWN);
         assert ks.getValue() == 80 : "PgDn 应 -10, got " + ks.getValue();
 
         // ---- W13-T2：setStep/getStep（键盘步进单元；step==1 默认行为零变化——上方既有键钉即回归钉）----
@@ -1204,13 +1204,13 @@ public class AstSlider extends AstInteractiveComponent {
         assert ks2.getStep() == 1d : "step 默认应为 1, got " + ks2.getStep();
         ks2.setStep(5);
         assert ks2.getStep() == 5d : "setStep(5) 读回, got " + ks2.getStep();
-        fireKey(ks2, java.awt.event.KeyEvent.VK_RIGHT);
+        assertKeyBindingThenFire(ks2, java.awt.event.KeyEvent.VK_RIGHT);
         assert ks2.getValue() == 55 : "setStep(5) 后 → 应步进 5, got " + ks2.getValue();
-        fireKey(ks2, java.awt.event.KeyEvent.VK_LEFT);
+        assertKeyBindingThenFire(ks2, java.awt.event.KeyEvent.VK_LEFT);
         assert ks2.getValue() == 50 : "setStep(5) 后 ← 应回步 5, got " + ks2.getValue();
-        fireKey(ks2, java.awt.event.KeyEvent.VK_UP);
+        assertKeyBindingThenFire(ks2, java.awt.event.KeyEvent.VK_UP);
         assert ks2.getValue() == 100 : "setStep(5) 后 ↑ 保持 ×10 档（+50，钳到 max）, got " + ks2.getValue();
-        fireKey(ks2, java.awt.event.KeyEvent.VK_DOWN);
+        assertKeyBindingThenFire(ks2, java.awt.event.KeyEvent.VK_DOWN);
         assert ks2.getValue() == 50 : "↓ ×10 档回步 50, got " + ks2.getValue();
         // step<=0 IAE（W12-T1 InputNumber 先例口径），状态不得被破坏
         boolean ksIae = false;

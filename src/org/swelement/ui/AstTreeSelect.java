@@ -1193,7 +1193,9 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
             searchField = new AstInput(AstMessages.get("tree-select.filter-hint"));
             searchField.setSize(tier);
             searchEditor = findEditor(searchField);
-            assert searchEditor != null : "AstInput 内未找到文本组件";
+            if (searchEditor == null) {
+                throw new IllegalStateException("AstInput 内未找到文本组件");
+            }
             searchEditor.getDocument().addDocumentListener(new DocumentListener() {
                 @Override public void insertUpdate(DocumentEvent e) { filterChanged(); }
                 @Override public void removeUpdate(DocumentEvent e) { filterChanged(); }

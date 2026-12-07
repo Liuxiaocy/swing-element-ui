@@ -1689,7 +1689,7 @@ public class AstTree extends AstInteractiveComponent {
      * 选中与渲染像素。
      */
     /** 自检辅助：直驱 WHEN_FOCUSED 键绑定的 Action。 */
-    private static void fireTreeKey(AstTree target, int keyCode) {
+    private static void assertKeyBindingThenFire(AstTree target, int keyCode) {
         Object name = target.getInputMap(javax.swing.JComponent.WHEN_FOCUSED)
                 .get(javax.swing.KeyStroke.getKeyStroke(keyCode, 0));
         assert name != null : "缺少键绑定 " + keyCode;
@@ -2508,20 +2508,20 @@ public class AstTree extends AstInteractiveComponent {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedRowOffTheme);
             }
             // ④a ↓/↑：自可选甲跳过两行禁用落到可选丙，再落到可选乙；↑ 原路跳回
-            fireTreeKey(dt, KeyEvent.VK_DOWN);
+            assertKeyBindingThenFire(dt, KeyEvent.VK_DOWN);
             assert dt.getSelectedNode() == okC : "↓ 应跳过禁用行落到首个可交互行, selected=" + dt.getSelectedNode();
-            fireTreeKey(dt, KeyEvent.VK_DOWN);
+            assertKeyBindingThenFire(dt, KeyEvent.VK_DOWN);
             assert dt.getSelectedNode() == okB : "↓ 可选丙 → 可选乙, selected=" + dt.getSelectedNode();
-            fireTreeKey(dt, KeyEvent.VK_UP);
+            assertKeyBindingThenFire(dt, KeyEvent.VK_UP);
             assert dt.getSelectedNode() == okC : "↑ 可选乙 → 可选丙, selected=" + dt.getSelectedNode();
-            fireTreeKey(dt, KeyEvent.VK_UP);
+            assertKeyBindingThenFire(dt, KeyEvent.VK_UP);
             assert dt.getSelectedNode() == okA : "↑ 应跳过禁用行, selected=" + dt.getSelectedNode();
             // ④b →：自禁用分支节点进入子级，落到首个可交互子节点（跳过禁用之子）
             dt.selectNode(off);
-            fireTreeKey(dt, KeyEvent.VK_RIGHT);
+            assertKeyBindingThenFire(dt, KeyEvent.VK_RIGHT);
             assert dt.getSelectedNode() == okC : "→ 应落到首个可交互子节点, selected=" + dt.getSelectedNode();
             // ④c ←：自可选丙回父级，父节点禁用 → 落到最近的可交互祖先（根）
-            fireTreeKey(dt, KeyEvent.VK_LEFT);
+            assertKeyBindingThenFire(dt, KeyEvent.VK_LEFT);
             assert dt.getSelectedNode() == dRoot : "← 应回到最近的可交互祖先, selected=" + dt.getSelectedNode();
             // ⑤ 运行时变更：正被 hover 的「可选甲」变为禁用行 → 行号与记忆行一并清零（淡染立即消失）
             dt.dispatchEvent(new MouseEvent(dt, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
@@ -2601,25 +2601,25 @@ public class AstTree extends AstInteractiveComponent {
                 new int[]{java.awt.event.KeyEvent.VK_UP, java.awt.event.KeyEvent.VK_DOWN,
                         java.awt.event.KeyEvent.VK_LEFT, java.awt.event.KeyEvent.VK_RIGHT}, "AstTree");
         kt.selectNode(ka2);
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_DOWN);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_DOWN);
         assert kt.getSelectedNode() == kb : "↓ 应选中 B（A2 的下一可见行）";
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_UP);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_UP);
         assert kt.getSelectedNode() == ka2 : "↑ 应回 A2";
         kt.selectNode(kr);
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_UP);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_UP);
         assert kt.getSelectedNode() == kr : "首行 ↑ 应保持（无环绕）";
         kt.selectNode(kb);
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_RIGHT);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_RIGHT);
         assert kb.isExpanded() : "→ 应展开 B";
         assert kt.getSelectedNode() == kb : "首次 → 只展开不改选中";
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_RIGHT);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_RIGHT);
         assert kt.getSelectedNode() == kb.getChildren().get(0) : "已展开再 → 应去首子";
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_LEFT);
         assert kt.getSelectedNode() == kb : "← 应回父 B";
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_LEFT);
         assert !kb.isExpanded() : "← 应折叠 B";
         kt.selectNode(kr);
-        fireTreeKey(kt, java.awt.event.KeyEvent.VK_LEFT);
+        assertKeyBindingThenFire(kt, java.awt.event.KeyEvent.VK_LEFT);
         assert kt.getSelectedNode() == kr : "根 ← 应无操作";
 
         // ===== W2-4：懒装载（spec 2026-10-26-w2-batch §F2）=====

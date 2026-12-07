@@ -951,8 +951,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     g2.setColor(pillBg);
                     g2.fillRoundRect(x, pillY, pw, pillH, pillH, pillH);
                     // 白字豁免（2026-11-28 裁定修订）：等值断言
-                    assert pillBg.getRGB() == theme().getPrimary().getRGB()
-                            : "AstCascader pill 底应为主色原色, got " + pillBg;
+                    ElementTheme.check(pillBg.getRGB() == theme().getPrimary().getRGB(),
+                            "AstCascader pill 底应为主色原色, got " + pillBg);
                     g2.setColor(Color.WHITE);
                     g2.drawString(lb, x + TAG_PAD_X, baseY);
                     x += pw + TAG_GAP;
@@ -1306,8 +1306,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                 bg = selectedBg();
                 textColor = Color.WHITE;
                 // 白字走「实心填充白字豁免」（2026-11-28 裁定修订）——等值断言防派生回潮
-                assert bg.getRGB() == theme().getPrimary().getRGB()
-                        : "AstCascader 选中底应为主色原色, got " + bg;
+                ElementTheme.check(bg.getRGB() == theme().getPrimary().getRGB(),
+                        "AstCascader 选中底应为主色原色, got " + bg);
             } else if (hover > 0.01f) {
                 int a = Math.round(18 * hover);
                 Color p = theme().getPrimary();
@@ -1341,8 +1341,8 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     g2.setColor(cbFill);
                     g2.fillRoundRect(textX, cbY, CB_SIZE, CB_SIZE, 4, 4);
                     // 白勾豁免（2026-11-28 裁定修订）：等值断言
-                    assert cbFill.getRGB() == theme().getPrimary().getRGB()
-                            : "AstCascader 勾选框底应为主色原色, got " + cbFill;
+                    ElementTheme.check(cbFill.getRGB() == theme().getPrimary().getRGB(),
+                            "AstCascader 勾选框底应为主色原色, got " + cbFill);
                     g2.setColor(Color.WHITE);
                     g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     int l = textX + 3, m = textX + CB_SIZE / 2 - 1, r = textX + CB_SIZE - 3;

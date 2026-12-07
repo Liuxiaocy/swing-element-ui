@@ -402,7 +402,7 @@ public final class ElementTheme {
     /**
      * 断言前景色与背景色的对比度 ≥ 4.5:1（WCAG AA 级正文对比度）。
      * <p>
-     * 仅在 {@code java -ea} 模式下生效，不满足时抛出 {@link AssertionError}。
+     * 默认跟随 {@code java -ea}（检查开关，见 {@link #checksEnabled()}），不满足时抛出 {@link AssertionError}。
      * 使用 {@code where} 字符串标识失败时的调用点，便于定位问题。
      *
      * @param fg    前景色
@@ -414,14 +414,38 @@ public final class ElementTheme {
     }
 
     /**
+     * 开发期检查开关（开发规范 §12.1）。默认跟随 -ea；{@code -Dswing.element.checks=false}
+     * 在自身需要开 -ea 的应用里强制关闭绘制路径上的检查。类加载后不再变化。
+     */
+    private static final boolean CHECKS = ElementTheme.class.desiredAssertionStatus()
+            && !"false".equals(System.getProperty("swing.element.checks"));
+
+    /** 开发期检查当前是否生效（默认跟随 -ea，见 CHECKS 的说明）。 */
+    public static boolean checksEnabled() {
+        return CHECKS;
+    }
+
+    /**
+     * 开发期检查：检查开关打开且条件不成立时抛 {@link AssertionError}，否则什么也不做。
+     * 用于绘制路径里守卫规则的断言（例如实心填充必须用类型色原色）。不用 assert 关键字，
+     * 由 {@code swing.element.checks} 开关统一控制。条件表达式总会求值，只放廉价的条件。
+     *
+     * @param ok   条件
+     * @param what 失败时的说明
+     */
+    public static void check(boolean ok, String what) {
+        if (CHECKS && !ok) throw new AssertionError("[CHECK FAIL] " + what);
+    }
+
+    /**
      * 断言前景色与背景色的对比度 ≥ 指定最小值。
      * <p>
      * 与 {@link #assertContrast(Color, Color, String)} 类似，但允许自定义最小对比度。
      * 非文本 UI 元素（如必填字段星号、强调边框）使用 3.0f（WCAG 1.4.11 非文本对比度）。
      * <p>
-     * perf 2026-09-29：对比度计算全部内联进 assert 表达式——{@code -ea} 下行为与
-     * 失败消息逐字不变；非 {@code -ea} 时零计算（原实现无条件先算 2×6 次 pow，
-     * 全库每帧数百次调用属纯浪费）。失败消息里的数值按需重算，纯函数故与判定值一致。
+     * 不用 assert 关键字，由 {@link #checksEnabled()} 的检查开关控制（开发规范 §12.1）：开关关闭时
+     * 零计算（全库每帧数百次调用，perf 2026-09-29 的约定不变）。不满足时抛 {@link AssertionError}，
+     * 消息以 {@code [CONTRAST FAIL } 开头——门禁工具按这个前缀识别，不要改。
      *
      * @param fg       前景色
      * @param bg       背景色
@@ -429,11 +453,14 @@ public final class ElementTheme {
      * @param minRatio 要求的最小对比度（正文 4.5f；非文本图形 3.0f）
      */
     public static void assertContrast(Color fg, Color bg, String where, float minRatio) {
-        assert contrastRatio(fg, bg) >= minRatio : "[CONTRAST FAIL " + where + "] ratio="
-                + String.format("%.2f", contrastRatio(fg, bg))
-                + " (need >= " + String.format("%.2f", minRatio) + ")"
-                + " fg=RGB(" + fg.getRed() + "," + fg.getGreen() + "," + fg.getBlue() + ")"
-                + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")";
+        if (!CHECKS) return;
+        float ratio = contrastRatio(fg, bg);
+        if (ratio < minRatio) {
+            throw new AssertionError("[CONTRAST FAIL " + where + "] ratio=" + String.format("%.2f", ratio)
+                    + " (need >= " + String.format("%.2f", minRatio) + ")"
+                    + " fg=RGB(" + fg.getRed() + "," + fg.getGreen() + "," + fg.getBlue() + ")"
+                    + " bg=RGB(" + bg.getRed() + "," + bg.getGreen() + "," + bg.getBlue() + ")");
+        }
     }
 
     /** 计算两个亮度值的对比度。 */

@@ -13,6 +13,11 @@
      ComponentShowcase --selfcheck）以特判表标注。
   3. --junit：编译 test/ 并跑 JUnitCore 全部测试（数据层单测体系入口）。
 
+自检输出门（缺键告警即失败）：AstMessages 缺键不再在 -ea 下断言，改为回落键名并
+每键告警一次（前缀 `[AstMessages]`）；run_checked 在退出码之外逐行查该前缀（setLocale
+监听器容错打印 `locale listener threw` 不算）——产品运行期宽容、自检跑到的路径上缺键按
+构建期错误处理。
+
 计数口径（W8-T2 收敛）：「检查」= run-checks.bat 的 [n/T] 编号段（call :chk
 展开行与独立 java 校验行）；-version 探测、javac 编译行是前置步骤不计数——
 parse_bat_commands() 返回条数与 bat 计数器 TOTAL 同源，两入口尾行
@@ -52,6 +57,9 @@ BAT = os.path.join(ROOT, "run-checks.bat")
 TEST_DIR = os.path.join(ROOT, "test")
 LIB_JUNIT = os.path.join(ROOT, "lib", "junit-4.13.2.jar")
 LIB_HAMCREST = os.path.join(ROOT, "lib", "hamcrest-core-1.3.jar")
+
+MISSING_KEY_MARK = "[AstMessages]"   # 缺键告警行前缀（AstMessages.warnMissingKey）；ASCII，不受控制台编码影响
+LISTENER_TOLERATED = "locale listener threw"   # AstMessages.setLocale 监听器容错打印（自检合法用例），不是缺键告警；ASCII
 
 IS_WIN = os.name == "nt"
 EXE = ".exe" if IS_WIN else ""
@@ -247,6 +255,24 @@ def run_cmd(args, timeout=120, cwd=ROOT):
         return 127, "not found: " + args[0]
 
 
+def run_checked(args, timeout=120):
+    """run_cmd 的自检包装：退出码为 0 但输出里出现缺键告警时判失败。逐行匹配：含
+    MISSING_KEY_MARK 且不含 LISTENER_TOLERATED（setLocale 监听器容错打印是合法自检
+    用例）才算缺键告警。AstMessages 缺键已改为回落键名并每键告警一次（不再 -ea 断言），
+    自检拿同一键的两端比较、缺键时两端相等照样通过——构建期靠本包装拦住（告警行含键名，
+    原样打印供定位）。"""
+    rc, out = run_cmd(args, timeout=timeout)
+    if rc == 0:
+        hits = [l for l in out.splitlines()
+                if MISSING_KEY_MARK in l and LISTENER_TOLERATED not in l]
+        if hits:
+            print("[gate] 自检输出里出现缺键告警（文案键缺失按构建期错误处理）：", flush=True)
+            for line in hits:
+                print("  " + line, flush=True)
+            return 1, out
+    return rc, out
+
+
 def run_one(label, idx, total, args, records, timeout=120, retries=1):
     """执行单条自检命令的最小单元（single 与批量清单共用，P2-2.3）：
     进度行走 print（--json 时 stdout 已整体切到 stderr），records 非 None 时追加
@@ -256,14 +282,14 @@ def run_one(label, idx, total, args, records, timeout=120, retries=1):
     RETRY 行显式标注不吞真失败。返回 (rc, out, display)——rc/取值为末次尝试。"""
     display = " ".join(args[1:6])
     t0 = time.time()
-    rc, out = run_cmd(args, timeout=timeout)
+    rc, out = run_checked(args, timeout=timeout)
     status = "PASS" if rc == 0 else "FAIL"
     print("[%s %d/%d] %s  %s" % (label, idx, total, status, display), flush=True)
     retried = 0
     while rc != 0 and retried < retries:
         retried += 1
         print("[%s %d/%d] RETRY %s" % (label, idx, total, display), flush=True)
-        rc, out = run_cmd(args, timeout=timeout)
+        rc, out = run_checked(args, timeout=timeout)
         status = "PASS" if rc == 0 else "FAIL"
         print("[%s %d/%d] %s  %s  (retry)" % (label, idx, total, status, display), flush=True)
     if records is not None:
@@ -297,12 +323,15 @@ def cmd_junit(records=None, idx_base=0):
     if rc != 0:
         print(out[-2000:])
         return ["junit-compile"]   # 编译失败则 JUnitCore 未运行：records 不产出条目（[]），失败由退出码承载
+    # 类清单从 test/java 下的 *Test.java 源文件推导（与 run-tests.bat 同源）：
+    # out-test 里残留的已删除测试旧 class 不再被跑（编译仍覆盖 test/ 全部 .java）
     tests = []
-    for dp, _d, fs in os.walk("out-test"):
+    test_java = os.path.join(ROOT, "test", "java")
+    for dp, _d, fs in os.walk(test_java):
         for f in fs:
-            if f.endswith("Test.class") and "$" not in f:
-                rel = os.path.relpath(os.path.join(dp, f), "out-test")
-                tests.append(rel[:-6].replace(os.sep, "."))
+            if f.endswith("Test.java"):
+                rel = os.path.relpath(os.path.join(dp, f), test_java)
+                tests.append(rel[:-5].replace(os.sep, "."))
     cp = os.pathsep.join(["out", "out-test", LIB_JUNIT, LIB_HAMCREST])
     junit_cmd = [JAVA, "-cp", cp, "org.junit.runner.JUnitCore"] + sorted(tests)
     rc, out, _display = run_one("junit", 1 + idx_base, 1 + idx_base, junit_cmd, records, timeout=300)

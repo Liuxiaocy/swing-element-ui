@@ -701,7 +701,7 @@ public final class ShowcaseKit {
      * 图标显示名 i18n 键（demo 演示批键化：Type 枚举名小写 + 下划线转连字符，
      * 如 CHECK → demo.icon.check；112 枚举派生键 + 3 个直用键（demo.icon.all /
      * semantic / spin-hint——图标页分区标题与提示，非枚举成员）= 115 键随三包 +
-     * DEFAULTS 同源，缺键在 -ea 下经缺键闸门爆。注意：派生键 grep 不可见，
+     * DEFAULTS 同源；缺键时取回键名本身，自检输出里出现缺键告警由 tools/run-checks.py 判失败。注意：派生键 grep 不可见，
      * 删除任意 demo.icon.* 键前须核本方法调用链）。
      */
     public static String iconKey(AstIcon.Type t) {
@@ -774,8 +774,9 @@ public final class ShowcaseKit {
      */
     public static JPanel createIconGrid() {
         AstIcon.Type[] types = AstIcon.Type.values();
-        for (AstIcon.Type t : types) {   // 键化守卫：任一 demo.icon.* 缺键在 -ea 下立即爆
-            assert !iconName(t).isEmpty() : "demo.icon.* 键缺失或为空: " + iconKey(t);
+        for (AstIcon.Type t : types) {   // 键化守卫：缺键时取回的是键名本身（非空），须与键名不同才是真键
+            assert !iconName(t).isEmpty() && !iconName(t).equals(iconKey(t))
+                    : "demo.icon.* 键缺失或为空: " + iconKey(t);
         }
         final int gap = ThemeManager.getCurrent().getSpaceInline();  // 格间距（语义层 inline：同一图标网格内条目之间的组内间距）
         // 方块可容下限：10 × 76 + 9 × 8 = 832，低于此宽方块被裁 → 降级横向滚动
