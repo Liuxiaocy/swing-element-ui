@@ -42,6 +42,7 @@
   `--since <ref>` 验证某基线以来；`--files` 显式指定）——增量编译 + 只跑变更类自身
   自检与文档/资源检查，秒级回路。**快检≠全量**：只覆盖变更类自身、不覆盖引用方，
   提交/合并/推送前仍必须跑全量 `run-checks.bat`
+- **JUnit 通道**：新增检查写成 JUnit，放 `test/java/org/swelement/<包>/<类名>Test.java`，用 `org.junit.Assert` 断言、不开窗口；`run-tests.bat` 与 `python tools/run-checks.py --junit` 自动发现 `*Test`，不用登记，快检在 `test/java` 有变更时补跑整套。存量 `selfCheck` 冻结（只改已有断言）；产品代码不得有运行期 `assert`（门禁 `RuntimeAssertCheck` 把关）。详见规范 §12
 - **现行开发规范**：`docs/superpowers/specs/component-design-guidelines.md`——所有开发、修改、重构必须遵循；改规则先记 `docs/decision-log.md`，再改规范正文
 - 历史设计/计划存档在 `docs/superpowers/` 下除上述规范以外的文件（豁免文档门禁的历史稿，非现行 API 依据）
 
