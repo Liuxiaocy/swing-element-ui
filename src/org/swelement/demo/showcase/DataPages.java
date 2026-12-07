@@ -319,8 +319,7 @@ public final class DataPages {
         // ---- 异步加载状态机（W15-T2）：setSource(URL) 后台 worker 只跑 ImageIO.read、
         //      回填全经 invokeLater 路由（三态回调恒在 EDT）；失败落 errorPlaceholder +
         //      FAILED 回调；慢源返回时代次不匹配即 EDT 丢弃。素材用本地临时文件 URL
-        //      （file 协议不触网——坏字节文件演示失败通路）。A5 弱引用纪律：loadListener
-        //      经 client property 强持 ----
+        //      （file 协议不触网——坏字节文件演示失败通路）----
         final BufferedImage w15Pic = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g3 = w15Pic.createGraphics();
         g3.setPaint(new GradientPaint(0, 0, new Color(0x67C23A), 120, 80, new Color(0x409EFF)));
@@ -336,15 +335,11 @@ public final class DataPages {
         ge.dispose();
         w15Img.setErrorPlaceholder(new javax.swing.ImageIcon(w15Err));   // 失败占位
         final JLabel w15State = lbl(AstMessages.getFmt("demo.image.w15-state", w15Img.getLoadState()));
-        final java.util.function.Consumer<AstImage.LoadState> onLoad =
-                new java.util.function.Consumer<AstImage.LoadState>() {
+        w15Img.addLoadListener(new java.util.function.Consumer<AstImage.LoadState>() {
             public void accept(AstImage.LoadState s) {
                 w15State.setText(AstMessages.getFmt("demo.image.w15-state", s));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w15Img.putClientProperty("demo.a5.imageLoad", onLoad);
-        w15Img.addLoadListener(onLoad);
+        });
         AstButton w15LoadGood = new AstButton(AstMessages.get("demo.image.w15-good"), AstButton.Type.PRIMARY, false);
         w15LoadGood.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { w15Img.setSource(w15Good); }
@@ -747,14 +742,11 @@ public final class DataPages {
 
         // ---- Excel 粘贴导入（同表）：聚焦后 Ctrl+V → TSV 矩形事务写入 → onPasted 聚合回调 ----
         final JLabel pasteEcho = lbl(AstMessages.get("demo.table.paste-hint"));
-        final AstTable.PasteListener onPaste = new AstTable.PasteListener() {
+        edit.addPasteListener(new AstTable.PasteListener() {
             public void onPasted(int rowCount, int colCount, int firstRow, int lastRow) {
                 pasteEcho.setText(AstMessages.getFmt("demo.table.pasted", rowCount, colCount, firstRow, lastRow));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        edit.putClientProperty("demo.a5.pasteEcho", onPaste);
-        edit.addPasteListener(onPaste);
+        });
         AstButton makeTsv = new AstButton(AstMessages.get("demo.table.make-tsv"), AstButton.Type.PRIMARY, false);
         makeTsv.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -810,15 +802,12 @@ public final class DataPages {
         advTbl.addRow("LOT-3101", "加工中");
         advTbl.addRow("LOT-3102", "待检");
         advTbl.setPreferredSize(new Dimension(260, 110));
-        final java.util.function.Consumer<Integer> onRowDbl = new java.util.function.Consumer<Integer>() {
+        advTbl.addRowDoubleClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer row) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + "行 " + row);
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        advTbl.putClientProperty("demo.a5.rowDbl", onRowDbl);
-        advTbl.addRowDoubleClickListener(onRowDbl);
+        });
         advTbl.setRowContextMenuProvider(new java.util.function.Function<Integer, AstContextMenu>() {
             public AstContextMenu apply(Integer row) {
                 AstContextMenu m = new AstContextMenu();
@@ -1108,24 +1097,18 @@ public final class DataPages {
         //      点「再添加示例文件」超限或「类型过滤演示」滤除即见）+ addUploadedItem
         //      合成回显（登记即 SUCCESS、绕过 dispatch——不触发 handler 与 onChanged）----
         final JLabel w13UplEcho = lbl(AstMessages.get("demo.upload.w13-init"));
-        final AstUpload.Listener w13Removed = new AstUpload.Listener() {
+        upload.addRemoveListener(new AstUpload.Listener() {
             public void onChanged(AstUpload.Item item) { /* 移除监听只关心 onRemoved */ }
             public void onRemoved(AstUpload.Item item) {
                 w13UplEcho.setText(AstMessages.getFmt("demo.upload.w13-removed", item.getName()));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        upload.putClientProperty("demo.a5.w13Removed", w13Removed);
-        upload.addRemoveListener(w13Removed);
-        final java.util.function.BiConsumer<File, AstUpload.RejectReason> onW13Reject =
-                new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
+        });
+        upload.addRejectListener(new java.util.function.BiConsumer<File, AstUpload.RejectReason>() {
             public void accept(File f, AstUpload.RejectReason reason) {
                 w13UplEcho.setText(AstMessages.getFmt("demo.upload.w13-reject",
                         f.getName(), reason.name()));
             }
-        };
-        upload.putClientProperty("demo.a5.w13Reject", onW13Reject);
-        upload.addRejectListener(onW13Reject);
+        });
         AstButton w13EchoBtn = new AstButton(AstMessages.get("demo.upload.w13-echo-btn"));
         w13EchoBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent ev) {
@@ -1279,14 +1262,11 @@ public final class DataPages {
         watched.addItem(AstMessages.get("demo.collapse.handover"), lbl(AstMessages.get("demo.collapse.handover-body")));
         watched.expand(0);
         final JLabel colEcho = lbl(AstMessages.get("demo.collapse.echo-init"));
-        final java.util.function.Consumer<int[]> onCollapse = new java.util.function.Consumer<int[]>() {
+        watched.addChangeListener(new java.util.function.Consumer<int[]>() {
             public void accept(int[] open) {
                 colEcho.setText(AstMessages.getFmt("demo.collapse.echo", Arrays.toString(open)));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        watched.putClientProperty("demo.a5.collapseEcho", onCollapse);
-        watched.addChangeListener(onCollapse);
+        });
         p.add(section(AstMessages.get("demo.collapse.change-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.collapse.change-tip"),
                     row(null, watched, colEcho))
@@ -1411,14 +1391,11 @@ public final class DataPages {
         // ---- 幻灯片点击回调（W6 批次 B）：addSlideClickListener——左键无拖拽且落点在
         //      幻灯片主体（非箭头手势边带、非指示点带）时回调当前张序；既有手势语义优先 ----
         final JLabel slideEcho = lbl(AstMessages.get("demo.carousel.click-echo-init"));
-        final java.util.function.Consumer<Integer> onSlideClick = new java.util.function.Consumer<Integer>() {
+        car.addSlideClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer slide) {
                 slideEcho.setText(AstMessages.getFmt("demo.carousel.click-echo", slide));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        car.putClientProperty("demo.a5.carouselSlideClick", onSlideClick);
-        car.addSlideClickListener(onSlideClick);
+        });
         // W10 运行时参数景改用 setHeight 定高（200）——不再 fixed() 钉首选尺寸：
         // 显式 setPreferredSize 优先于 setHeight 的首选/最小推导，钉了按钮就调不动高度。
         car.setHeight(200);
@@ -1480,15 +1457,11 @@ public final class DataPages {
         //      （←/→ 键、指示点、聚焦滚轮、自动播放、程序 next/prev/goTo）全经 goTo 单通道，
         //      切换即回调 (旧张, 新张)；结构变更（增删/整体替换）不派发。----
         final JLabel changeEcho = lbl(AstMessages.get("demo.carousel.change-init"));
-        final java.util.function.BiConsumer<Integer, Integer> onSlideChange =
-                new java.util.function.BiConsumer<Integer, Integer>() {
-                    public void accept(Integer o, Integer n) {
-                        changeEcho.setText(AstMessages.getFmt("demo.carousel.change-echo", o, n));
-                    }
-                };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        car.putClientProperty("demo.a5.carouselChange", onSlideChange);
-        car.addChangeListener(onSlideChange);
+        car.addChangeListener(new java.util.function.BiConsumer<Integer, Integer>() {
+            public void accept(Integer o, Integer n) {
+                changeEcho.setText(AstMessages.getFmt("demo.carousel.change-echo", o, n));
+            }
+        });
         p.add(section(AstMessages.get("demo.carousel.change-title"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.carousel.change-hint"),
                         row(null, changeEcho))
@@ -1566,14 +1539,11 @@ public final class DataPages {
         // ---- 条目点击回调（W6 批次 B）：addItemClickListener——左键无拖拽（<4px）且命中
         //      项带时回调条目序（items 列表下标，与 hover 行命中同几何）；行间空隙不派发 ----
         final JLabel tlEcho = lbl(AstMessages.get("demo.timeline.click-echo-init"));
-        final java.util.function.Consumer<Integer> onTlItemClick = new java.util.function.Consumer<Integer>() {
+        tl.addItemClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer index) {
                 tlEcho.setText(AstMessages.getFmt("demo.timeline.click-echo", index));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        tl.putClientProperty("demo.a5.timelineItemClick", onTlItemClick);
-        tl.addItemClickListener(onTlItemClick);
+        });
         p.add(section(AstMessages.get("demo.timeline.section"),
                 row(null, fixed(tl, 360, 240)),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.timeline.click-echo-init"), tlEcho)
@@ -1712,15 +1682,12 @@ public final class DataPages {
         advRoot.addChild(advG1);
         AstTree advTree = new AstTree(advRoot);
         advTree.setPreferredSize(new Dimension(240, 130));
-        final java.util.function.Consumer<AstTree.TreeNode> onNodeDbl = new java.util.function.Consumer<AstTree.TreeNode>() {
+        advTree.addNodeDoubleClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
             public void accept(AstTree.TreeNode n) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + n.label);
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        advTree.putClientProperty("demo.a5.nodeDbl", onNodeDbl);
-        advTree.addNodeDoubleClickListener(onNodeDbl);
+        });
         advTree.setNodeContextMenuProvider(new java.util.function.Function<AstTree.TreeNode, AstContextMenu>() {
             public AstContextMenu apply(AstTree.TreeNode n) {
                 AstContextMenu m = new AstContextMenu();
@@ -2081,16 +2048,12 @@ public final class DataPages {
 
         // ---- 倒计时三件（W15-T1）：startCountdown(秒)——整数秒起步递减（javax.swing.Timer
         //      每秒一拍经 setValue 通道滚动入格）；stopCountdown 中途停冻结值不触发回调；
-        //      setOnFinish 单槽回调至 0 恰一次（重复 start 停旧表按新秒重起步）。
-        //      A5 弱引用纪律：finish 回调经 client property 强持 ----
+        //      setOnFinish 单槽回调至 0 恰一次（重复 start 停旧表按新秒重起步）----
         final AstStatistic w15Countdown = new AstStatistic(AstMessages.get("demo.statistic.w15-label"), 5);
         final JLabel w15CdEcho = lbl(AstMessages.get("demo.statistic.w15-idle"));
-        final Runnable w15OnFinish = new Runnable() {
+        w15Countdown.setOnFinish(new Runnable() {
             public void run() { w15CdEcho.setText(AstMessages.get("demo.statistic.w15-finish")); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w15Countdown.putClientProperty("demo.a5.statisticFinish", w15OnFinish);
-        w15Countdown.setOnFinish(w15OnFinish);
+        });
         AstButton w15CdStart = new AstButton(AstMessages.get("demo.statistic.w15-start"), AstButton.Type.PRIMARY, false);
         w15CdStart.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -2173,19 +2136,15 @@ public final class DataPages {
 
         // ---- 流式追加与链接回调（W15-T2）：appendMarkdown(分片) 增量合入（文档对象身份
         //      恒定不重建——已渲染样式/链接属性保留）；addLinkListener 收**链接文本**
-        //      （URL 不入模型）；空分片/null no-op。A5 弱引用纪律：link 回调强持 ----
+        //      （URL 不入模型）；空分片/null no-op ----
         final AstMarkdown w15Md = new AstMarkdown();
         w15Md.setMarkdown(AstMessages.get("demo.markdown.w15-seed"));
         final JLabel w15MdEcho = lbl(AstMessages.get("demo.markdown.w15-link-echo"));
-        final java.util.function.Consumer<String> w15OnLink =
-                new java.util.function.Consumer<String>() {
+        w15Md.addLinkListener(new java.util.function.Consumer<String>() {
             public void accept(String linkText) {
                 w15MdEcho.setText(AstMessages.getFmt("demo.markdown.w15-link-hit", linkText));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w15Md.putClientProperty("demo.a5.markdownLink", w15OnLink);
-        w15Md.addLinkListener(w15OnLink);
+        });
         final String[] w15Chunks = AstMessages.get("demo.markdown.w15-chunks").split("\\|");
         final int[] w15Ci = {0};
         AstButton w15Append = new AstButton(AstMessages.get("demo.markdown.w15-append"), AstButton.Type.PRIMARY, false);

@@ -799,13 +799,13 @@ public abstract class AstChart extends AstDisplayComponent {
         public java.awt.event.MouseEvent getMouseEvent() { return event; }
     }
 
-    /** 图表点击监听（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    /** 图表点击监听（强引用多播，开发规范 §8.1）。 */
     public interface ChartClickListener { void chartClicked(ChartClickEvent e); }
 
-    private final org.swelement.core.WeakListenerList<ChartClickListener> chartClickListeners =
-            new org.swelement.core.WeakListenerList<ChartClickListener>();
+    private final org.swelement.core.ListenerList<ChartClickListener> chartClickListeners =
+            new org.swelement.core.ListenerList<ChartClickListener>();
 
-    /** 注册图表点击监听（弱引用多播；命中类目/系列见 {@link ChartClickEvent}）。 */
+    /** 注册图表点击监听（强引用多播，开发规范 §8.1；命中类目/系列见 {@link ChartClickEvent}）。 */
     public void addChartClickListener(ChartClickListener l) { chartClickListeners.add(l); }
 
     /** 注销图表点击监听。 */
@@ -4058,7 +4058,7 @@ public abstract class AstChart extends AstDisplayComponent {
             org.swelement.core.Animator.setAnimationsEnabled(prevAnim12);
         }
         // ⑬ W6 批次 B 基建钉（T1）：统一点击回调——ChartClickEvent(category,series) 派发 +
-        //     手势仲裁（拖拽/右键/图例区不派发）+ A5 弱引用多播。真窗（Wave5 T1 教训：
+        //     手势仲裁（拖拽/右键/图例区不派发）+ 强引用多播。真窗（Wave5 T1 教训：
         //     JFrame+pack 宿主，裸 JPanel 不触发 notify）+ java.awt.Robot 原生点击
         //     （AstTableCore 真窗自检先例形态）；命中点用网格探针定位（4px 步进扫
         //     locateHover，不写死坐标）。headless / Robot 不可用环境跳过（打印说明）。
@@ -4095,7 +4095,7 @@ public abstract class AstChart extends AstDisplayComponent {
                     final ChartClickListener[] held = { new ChartClickListener() {
                         public void chartClicked(ChartClickEvent e) { hits.add(e); }
                     } };
-                    probeChart.addChartClickListener(held[0]); // 强持有（held 保命——A5）
+                    probeChart.addChartClickListener(held[0]); // held 置 null 后监听器仍由组件持有
                     java.lang.ref.WeakReference<ChartClickListener> weak13 =
                             new java.lang.ref.WeakReference<ChartClickListener>(held[0]);
 
@@ -4138,21 +4138,17 @@ public abstract class AstChart extends AstDisplayComponent {
                     for (int i = 0; i < 5; i++) pumpEdt();
                     assert hits.size() == 1 : "⑬ 反钉3：拖拽释放不应派发, got " + hits.size();
 
-                    // 反钉 4：held 置 null + System.gc()（A5 弱引用钉）→ 点击不再派发
+                    // 强引用钉（2026-12-07，取代 A5 的反钉4）：held 置 null + GC 之后，
+                    //     点击仍然派发（组件强引用持有监听器）
                     held[0] = null;
-                    boolean collected13 = weak13.get() == null;
-                    for (int i = 0; i < 50 && !collected13; i++) {
-                        System.gc();
-                        collected13 = weak13.get() == null;
-                        if (!collected13) nap(20);
-                    }
-                    assert collected13 : "⑬ 反钉4 前置：held 置 null + System.gc() 后监听器应被回收（A5）";
+                    org.swelement.core.SelfCheckBase.forceGc();
+                    assert weak13.get() != null : "⑬ 强引用钉：组件持有监听器，GC 之后不得被回收";
                     assert selfCheckRobotClick(robot13, probeChart, hitPt.x, hitPt.y,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
-                            : "⑬ 反钉4 Robot 点击应执行";
+                            : "⑬ 强引用钉 Robot 点击应执行";
                     for (int i = 0; i < 5; i++) pumpEdt();
-                    assert hits.size() == 1
-                            : "⑬ 反钉4：监听器 GC 后点击不应派发（A5 弱引用）, got " + hits.size();
+                    assert hits.size() == 2
+                            : "⑬ 强引用钉：外部引用置 null 并 GC 之后点击仍应派发, got " + hits.size();
                 } finally {
                     if (probeFrame != null) {
                         selfCheckParkCursor(robot13, probeFrame); // 光标停左下角——防残留位注入后续真窗探针（见 helper javadoc）
@@ -4331,7 +4327,7 @@ public abstract class AstChart extends AstDisplayComponent {
                 final ChartClickListener held = new ChartClickListener() {
                     public void chartClicked(ChartClickEvent e) { hits.add(e); }
                 };
-                addChartClickListener(held); // 强持有（held 保命——A5）
+                addChartClickListener(held);
                 try {
                     assert selfCheckRobotClick(robot, this, hitPt.x, hitPt.y,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

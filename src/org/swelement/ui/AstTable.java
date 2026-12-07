@@ -1689,8 +1689,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 内核桥——内核双击单槽置 null（从未注册时的原体状态，内核侧安全），恢复<b>未注册的落穿语义</b>：
      * 双击手势第二击不再被内核双击分支吞掉、重新落穿到行点击（与从未注册一致；add/remove 动态平衡，
      * AstTree remove 同口径）。下次 add / setRowDoubleClickListener 重装桥（install 幂等）。
-     * 残余：弱引用表中被 GC 回收的死监听不经本方法出表——其后无人再调 remove 时桥保持已装
-     * （弱引用纪律的自然结果：双击分支命中后无活监听可扇出，第二击暂不落穿；任一 remove 即平衡）。</p>
+     * 残余情形已不存在：监听器表是强引用，监听器只会经本方法出表，出表后即按上面的条件卸桥。</p>
      */
     public void removeRowDoubleClickListener(java.util.function.Consumer<Integer> l) {
         rowDoubleClickListeners.remove(l);
@@ -1968,26 +1967,26 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
     /** 值事件桥是否已装（core 单槽 → 门面聚合广播只装一次）。 */
     private boolean editBridgeInstalled;
 
-    // ---- A5（R7 门面聚合）：行点击/行双击/粘贴聚合 三槽——门面持 WeakListenerList + legacy 槽，
+    // ---- A5（R7 门面聚合）：行点击/行双击/粘贴聚合 三槽——门面持 ListenerList + legacy 槽，
     //      向内核单槽 setter 转发一个桥接 lambda 扇出（桥常驻内核，首个注册时装一次；
     //      addCellEditListener 批一先例；内核单槽字段/语义不动）----
-    /** A5（R7）：行点击多播（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> rowClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** A5（R7）：行点击多播（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> rowClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
     /** A5（R7）：行点击 legacy 单槽（旧 setRowClickListener 改写此处，不再直写内核）。 */
     private java.util.function.Consumer<Integer> legacyRowClickListener;
     /** 行点击桥是否已装（core 单槽 → 门面扇出只装一次）。 */
     private boolean rowClickBridgeInstalled;
-    /** A5（R7）：行双击多播（弱引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> rowDoubleClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** A5（R7）：行双击多播（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> rowDoubleClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
     /** A5（R7）：行双击 legacy 单槽（旧 setRowDoubleClickListener 改写此处；null=清除原语义）。 */
     private java.util.function.Consumer<Integer> legacyRowDoubleClickListener;
     /** 行双击桥是否已装（core 单槽 → 门面扇出；终审起装/卸随需求——清空即卸，不再常驻）。 */
     private boolean rowDoubleClickBridgeInstalled;
-    /** A5（R7）：粘贴聚合多播（弱引用）。 */
-    private final org.swelement.core.WeakListenerList<PasteListener> pasteListeners =
-            new org.swelement.core.WeakListenerList<PasteListener>();
+    /** A5（R7）：粘贴聚合多播（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<PasteListener> pasteListeners =
+            new org.swelement.core.ListenerList<PasteListener>();
     /** A5（R7）：粘贴聚合 legacy 单槽（旧 setPasteListener 改写此处；null=清除原语义）。 */
     private PasteListener legacyPasteListener;
     /** 粘贴聚合桥是否已装（core 单槽 → 门面扇出只装一次）。 */
@@ -2609,7 +2608,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
         assert ft.core.flashingRows.isEmpty() : "关闭后差异行不得再入闪示集";
         ft.dispose();
 
-        // B7：构造中断实例（构造器 IAE 残留弱引用监听）不得在主题切换时冒监听器噪声
+        // B7：构造中断实例（构造器 IAE 残留监听）不得在主题切换时冒监听器噪声
         try {
             java.io.PrintStream savedErr = System.err;
             java.io.ByteArrayOutputStream errBuf = new java.io.ByteArrayOutputStream();

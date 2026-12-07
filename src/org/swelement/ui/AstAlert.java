@@ -3,7 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AwaitUtil;
@@ -89,12 +89,11 @@ public class AstAlert extends AstContainerComponent {
     private int rightPad() { return theme().getSpaceMd(); }
 
     /**
-     * 用户关闭监听注册表（W14-T5，A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后
-     * 静默失效，请保持引用）。
+     * 用户关闭监听注册表（W14-T5，强引用多播，开发规范 §8.1）。
      * <p>仅 <b>× 用户关闭路径</b>广播；程序 {@link #close(Runnable)} 不广播（完成回调走
      * onClosed 参数，两通路独立）。</p>
      */
-    private final WeakListenerList<Runnable> closeListeners = new WeakListenerList<Runnable>();
+    private final ListenerList<Runnable> closeListeners = new ListenerList<Runnable>();
     /** 已进入关闭流程（closeInternal 启动退场动画后置位；× 重复触发守卫）。 */
     private boolean closing;
     /** 关闭动画完成后的回调。 */
@@ -220,11 +219,11 @@ public class AstAlert extends AstContainerComponent {
     }
 
     /**
-     * 注册用户关闭监听（W14-T5，A5 弱引用多播）：用户点击 × 关闭时回调（多监听器按注册序
+     * 注册用户关闭监听（W14-T5）：用户点击 × 关闭时回调（多监听器按注册序
      * 全部通知；单监听器异常留痕不阻断）。el-alert @close 等价物——旧实现 × 硬编码空回调，
      * 用户手关后调用方不知情。
      * <p>通路独立：程序 {@link #close(Runnable)} 不广播本监听（其完成回调走 onClosed 参数）。
-     * 弱引用注册表——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用。</p>
+     * 监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。</p>
      *
      * @param l 监听器，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
@@ -574,7 +573,7 @@ public class AstAlert extends AstContainerComponent {
         assert a.getPreferredSize().height == a.origH : "完成后应恢复自动计算高度, got "
                 + a.getPreferredSize().height + " origH=" + a.origH;
 
-        // ===== W14-T5 addCloseListener（A5 弱引用多播）：× 独立通知通路 + 既有 onClosed
+        // ===== W14-T5 addCloseListener（强引用多播）：× 独立通知通路 + 既有 onClosed
         //      不被 × 覆盖清（普查陷阱⑧修复实证）。①禁动画同步钉：多播、remove、程序口
         //      独立、IAE；②真动画钉：程序 close(onClosed) 动画进行中点 × → onClosed 照常触发
         //      （修复后 × 为 no-op；变异回 close(() -> {}) 时本钉与①同轮双钉红——①失败不阻断②）。=====

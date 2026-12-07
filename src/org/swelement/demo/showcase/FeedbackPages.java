@@ -405,7 +405,7 @@ public final class FeedbackPages {
         panel.addAlarm(AstAlarmPanel.AlarmLevel.WARNING, AstMessages.get("demo.alarm.tool-life"), now - 1800_000L);
         panel.addAlarm(AstAlarmPanel.AlarmLevel.INFO, AstMessages.get("demo.alarm.stocked"), now - 600_000L);
         final JLabel echo = lbl(" ");
-        final AstAlarmPanel.AlarmListener onAlarm = new AstAlarmPanel.AlarmListener() {
+        panel.addAlarmListener(new AstAlarmPanel.AlarmListener() {
             public void onAdd(long alarmId, AstAlarmPanel.AlarmLevel level) { }
             public void onAcknowledge(long alarmId, AstAlarmPanel.AlarmLevel level) {
                 echo.setText(AstMessages.getFmt("demo.alarm.acked", alarmId));
@@ -413,10 +413,7 @@ public final class FeedbackPages {
             public void onRemove(long alarmId, AstAlarmPanel.AlarmLevel level) {
                 echo.setText(AstMessages.getFmt("demo.alarm.removed", alarmId));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        panel.putClientProperty("demo.a5.alarmEcho", onAlarm);
-        panel.addAlarmListener(onAlarm);
+        });
         final long[] lastId = {0};
         AstButton addBtn = new AstButton(AstMessages.get("demo.alarm.add"));
         addBtn.addActionListener(new java.awt.event.ActionListener() {
@@ -446,14 +443,11 @@ public final class FeedbackPages {
         // ---- 行点击回调（W6 批次 B）：addRowClickListener——mouseReleased 左键、无拖拽、
         //      命中条目行且不在行右缘「确认」按钮区时回调行序（确认区保留既有确认语义不派发）----
         final JLabel rowClickEcho = lbl(AstMessages.get("demo.alarm.click-echo-init"));
-        final java.util.function.Consumer<Integer> onRowClick = new java.util.function.Consumer<Integer>() {
+        panel.addRowClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer row) {
                 rowClickEcho.setText(AstMessages.getFmt("demo.alarm.click-echo", row));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        panel.putClientProperty("demo.a5.alarmRowClick", onRowClick);
-        panel.addRowClickListener(onRowClick);
+        });
         p.add(row(AstMessages.get("demo.common.ops"), addBtn, removeBtn, ackAllBtn, echo,
                 lbl(AstMessages.get("demo.alarm.row-hint"))));
         p.add(row(null, rowClickEcho));
@@ -542,17 +536,13 @@ public final class FeedbackPages {
 
         // ---- W14-T5 实景：addCloseListener 关闭通知（多播）。× 点击独立通知通路（行为变化——
         //      原实现 × 硬编码 close(()->{}) 会覆盖清程序回调，现改为广播通知+不触碰回调；
-        //      程序 close(Runnable) 不发 × 通知——两通路独立）；A5 弱引用纪律：client property
-        //      挂事件源强持（匿名实例无外部强引用会被 GC 后静默失效）----
+        //      程序 close(Runnable) 不发 × 通知——两通路独立）----
         final AstAlert w14a = new AstAlert(AstAlert.Type.WARNING, AstMessages.get("demo.alert.w14-title"),
                 AstMessages.get("demo.alert.w14-body"), true);
         final JLabel alertCloseEcho = lbl(AstMessages.get("demo.alert.w14-init"));
-        final Runnable onAlertClose = new Runnable() {
+        w14a.addCloseListener(new Runnable() {
             public void run() { alertCloseEcho.setText(AstMessages.get("demo.alert.w14-closed")); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件）
-        w14a.putClientProperty("demo.a5.alertClose", onAlertClose);
-        w14a.addCloseListener(onAlertClose);
+        });
         p.add(section(AstMessages.get("demo.alert.w14-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.alert.w14-tip"),
                         row(null, fixed(w14a, 560, 72), alertCloseEcho))
@@ -1237,7 +1227,7 @@ public final class FeedbackPages {
                         Boolean.valueOf(openState.booleanValue())));
             }
         };
-        w14Pop.addOpenChangeListener(onPopOpen);   // 强引用注册表（A5 快照广播逐监听器隔离）
+        w14Pop.addOpenChangeListener(onPopOpen);
         w14Pop.setOnShow(new Runnable() { public void run() {
             popOpenEcho.setText(AstMessages.get("demo.popover.w14-on-show"));   // open=true 同源钩子
         } });
@@ -1513,13 +1503,10 @@ public final class FeedbackPages {
         stopTypewriterDemoTimer();
         final AstTypewriter tw = new AstTypewriter();
         final JLabel echo = lbl(AstMessages.get("demo.typewriter.echo-streaming"));
-        final Runnable onDone = new Runnable() {
+        tw.addCompletionListener(new Runnable() {
             /** 完成回调（complete() 状态迁移时触发一次）：状态行回显终态。 */
             public void run() { echo.setText(AstMessages.get("demo.typewriter.echo-done")); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        tw.putClientProperty("demo.a5.typewriter", onDone);
-        tw.addCompletionListener(onDone);
+        });
         // 预置分片：中英混排 + \n 强制分行（流式上屏的折行口径演示素材）
         final String[] chunks = {
                 "Typewriter 流式打字机：LLM 回复分片逐段上屏，",
@@ -1560,13 +1547,10 @@ public final class FeedbackPages {
         // 功能ⓧ3（2026-11-07）：typeAll 逐字打印——interval 步进等宽节奏（与分片流式对照）
         final AstTypewriter tw2 = new AstTypewriter();
         final JLabel echo2 = lbl(AstMessages.get("demo.typewriter.echo-streaming"));
-        final Runnable onDone2 = new Runnable() {
+        tw2.addCompletionListener(new Runnable() {
             /** 完成回调：typeAll 完稿自动 complete()（同分片路径）。 */
             public void run() { echo2.setText(AstMessages.get("demo.typewriter.echo-done")); }
-        };
-        // A5 弱引用纪律：同上，挂各自事件源强持（tw2 与 tw 实例不同，同名 key 无冲突）
-        tw2.putClientProperty("demo.a5.typewriter", onDone2);
-        tw2.addCompletionListener(onDone2);
+        });
         final Runnable[] typeStart = new Runnable[1];
         typeStart[0] = new Runnable() {
             /** 逐字重播：typeAll(全文, 40ms/字)——自动流式 + 完稿 complete。 */
@@ -1589,12 +1573,9 @@ public final class FeedbackPages {
         //      complete() 既有语义不变（只切流式态、不停逐字表——坑①行为核验钉同口径）----
         final AstTypewriter w15Tw = new AstTypewriter();
         final JLabel w15TwEcho = lbl(AstMessages.get("demo.typewriter.w15-idle"));
-        final Runnable w15TwDone = new Runnable() {
+        w15Tw.addCompletionListener(new Runnable() {
             public void run() { w15TwEcho.setText(AstMessages.get("demo.typewriter.w15-done")); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w15Tw.putClientProperty("demo.a5.typewriter", w15TwDone);
-        w15Tw.addCompletionListener(w15TwDone);
+        });
         final Runnable[] w15TypeStart = new Runnable[1];
         w15TypeStart[0] = new Runnable() {
             public void run() {

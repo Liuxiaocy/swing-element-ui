@@ -266,12 +266,12 @@ public class AstFunnel extends AstDisplayComponent {
     // ==================== 段点击回调（W6 批次 B，T3） ====================
 
     /**
-     * 段点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 段点击监听注册表（多播监听，强引用，开发规范 §8.1）。
      * 负载 = 绘制段序（正值可见段序列的下标，与 hoverIndex 同空间——负值/NaN 段不画不命中，
      * 故段序与类目序在含负值数据时不同，业务侧按 {@code lastNames} 语义对齐）。
      */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> stageClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> stageClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
 
     /**
      * 注册段点击监听（mouseReleased 左键、无拖拽（&lt;4px）且命中梯形段时回调段序；
@@ -507,7 +507,7 @@ public class AstFunnel extends AstDisplayComponent {
                             new java.util.function.Consumer<Integer>() {
                                 public void accept(Integer stage) { hits10.add(stage); }
                             };
-                    pin10.addStageClickListener(held10); // 强持有（局部 final 保命——A5）
+                    pin10.addStageClickListener(held10);
                     // 正钉：命中段中心左键单击 → 恰派发一次，段序与探针一致
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin10, hitX10, hitY10,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

@@ -320,9 +320,9 @@ public class AstStyledLabel extends AstDisplayComponent {
         return null;
     }
 
-    /** 范围点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, StyleRange>> rangeClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, StyleRange>>();
+    /** 范围点击监听注册表（多播监听（强引用，开发规范 §8.1））。 */
+    private final org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, StyleRange>> rangeClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, StyleRange>>();
 
     /**
      * 注册范围点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（&lt;4px）且命中字符落在
@@ -707,7 +707,7 @@ public class AstStyledLabel extends AstDisplayComponent {
                                     hits7.add(new Object[]{idx, range});
                                 }
                             };
-                    pin.addRangeClickListener(held7); // 强持有（局部 final 保命——A5）
+                    pin.addRangeClickListener(held7);
                     // 正钉：red 段中点左键单击 → 恰派发一次、(字符序, 范围对象) 一致
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, redMidX, midY7,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

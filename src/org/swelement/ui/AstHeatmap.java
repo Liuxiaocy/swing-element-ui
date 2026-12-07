@@ -408,7 +408,7 @@ public class AstHeatmap extends AstDisplayComponent {
 
     // ==================== 格子点击回调（W6 批次 B，T2） ====================
 
-    /** 格子点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
+    /** 格子点击监听（W6 批次 B；强引用，开发规范 §8.1）。 */
     public interface CellClickListener {
         /**
          * 格子被单击（mouseReleased 左键、无拖拽且 cellAt 命中时回调）。
@@ -421,10 +421,10 @@ public class AstHeatmap extends AstDisplayComponent {
         void cellClicked(int row, int col, java.lang.Double value, java.awt.event.MouseEvent e);
     }
 
-    private final org.swelement.core.WeakListenerList<CellClickListener> cellClickListeners =
-            new org.swelement.core.WeakListenerList<CellClickListener>();
+    private final org.swelement.core.ListenerList<CellClickListener> cellClickListeners =
+            new org.swelement.core.ListenerList<CellClickListener>();
 
-    /** 注册格子点击监听（弱引用多播；行列命中与 hover 同几何，空格/网格区外不派发）。 */
+    /** 注册格子点击监听（强引用多播；行列命中与 hover 同几何，空格/网格区外不派发）。 */
     public void addCellClickListener(CellClickListener l) { cellClickListeners.add(l); }
 
     /** 注销格子点击监听。 */
@@ -771,7 +771,7 @@ public class AstHeatmap extends AstDisplayComponent {
                             hits6.add(new Object[]{Integer.valueOf(row), Integer.valueOf(col), value, e});
                         }
                     };
-                    pin.addCellClickListener(held6); // 强持有（局部 final 保命——A5）
+                    pin.addCellClickListener(held6);
                     // 正钉：命中格中心左键单击 → 恰派发一次，(row,col,value) 与模型一致
                     assert selfCheckMatrixRobotClick(robot6, pin, hitX, hitY,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
@@ -862,7 +862,7 @@ public class AstHeatmap extends AstDisplayComponent {
                             nbColsHit.add(Integer.valueOf(col));
                         }
                     };
-                    nb.addCellClickListener(heldNb); // 强持有（局部 final 保命——A5）
+                    nb.addCellClickListener(heldNb);
                     // Robot 点击：首列中心 → col 0；末列中心 → col 11；末列左缘+1 → col 11
                     assert selfCheckMatrixRobotClick(robot6, nb, nbFirstX, nbRowY,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

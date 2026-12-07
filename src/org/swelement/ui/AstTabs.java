@@ -460,11 +460,11 @@ public class AstTabs extends AstAbstractComponent {
     // ==================== 表头 tab 点击回调（W6 批次 B，T4） ====================
 
     /**
-     * tab 点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * tab 点击监听注册表（多播监听（强引用，开发规范 §8.1））。
      * 负载 = 页序（点击时的标签下标）。
      */
-    private final org.swelement.core.WeakListenerList<Consumer<Integer>> tabClickListeners =
-            new org.swelement.core.WeakListenerList<Consumer<Integer>>();
+    private final org.swelement.core.ListenerList<Consumer<Integer>> tabClickListeners =
+            new org.swelement.core.ListenerList<Consumer<Integer>>();
 
     /** tab 点击起点（拖拽判据，W6 批次 B）；null = 非 eligible press。 */
     private Point tabClickPress;
@@ -1553,7 +1553,7 @@ public class AstTabs extends AstAbstractComponent {
                             new java.util.function.Consumer<Integer>() {
                                 public void accept(Integer tab) { hits8.add(tab); }
                             };
-                    pin.addTabClickListener(held8); // 强持有（局部 final 保命——A5）
+                    pin.addTabClickListener(held8);
                     // 正钉：点 tab 1 表头 → 恰派发一次、页序 1、选中切到 1
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot8, pin, tab1Cx8, headerCy8,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

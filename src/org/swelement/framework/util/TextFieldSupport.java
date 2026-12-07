@@ -3,7 +3,7 @@ package org.swelement.framework.util;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 
 /**
  * 文本组件功能 API 支撑（2026-11-05 批二）——变更监听多播 + 失焦校验器，
@@ -16,13 +16,13 @@ import org.swelement.core.WeakListenerList;
  * <li>程序即时校验 → {@link #validateNow}（invalid 置位经组件注入的 setter，尊重各件红框实现）</li>
  * </ul>
  *
- * <p>口径：变更监听弱引用（匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）；
+ * <p>口径：监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
  * 「即时复验消红」仅作用于<b>校验器置位</b>的红（invalidByValidator 标志）——外部手动
  * {@code setInvalid(true)} 的红不随输入被清（不越权代管外部语义）。</p>
  */
 public final class TextFieldSupport {
 
-    private final WeakListenerList<Consumer<String>> listeners = new WeakListenerList<Consumer<String>>();
+    private final ListenerList<Consumer<String>> listeners = new ListenerList<Consumer<String>>();
     private Function<String, String> validator;
     /** 最近一次校验错误（null = 通过或未校验）。 */
     private String lastError;

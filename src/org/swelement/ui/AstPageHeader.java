@@ -2,7 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
 
@@ -26,15 +26,14 @@ import java.util.List;
  *   <li>默认标题随 locale 动态取 {@code pageheader.back}（未显式 setTitle 时每次绘制即刷新，
  *       无需监听器）；显式 setTitle 后以显式值为准</li>
  *   <li>extra 槽：任意 {@link JComponent}（按钮组、搜索框等），右对齐垂直居中，null 清除</li>
- *   <li>back 回调多播（弱引用 {@link WeakListenerList}——匿名 lambda 无外部引用会被 GC
- *       后静默失效，请保持引用）</li>
+ *   <li>back 回调多播（强引用 {@link ListenerList}，开发规范 §8.1）</li>
  *   <li>内建间距：上下左右 md(16) 呼吸（「开箱即用」裁定——内容不贴边）</li>
  * </ul>
  *
  * <h3>用法示例：</h3>
  * <pre>{@code
  * AstPageHeader ph = new AstPageHeader("详情页面");
- * ph.addBackListener(() -> cardLayout.previous(container));  // 弱引用：保持外部引用
+ * ph.addBackListener(() -> cardLayout.previous(container));
  * ph.setExtra(actionBar);                                    // 右侧操作区
  * }</pre>
  *
@@ -54,8 +53,8 @@ public class AstPageHeader extends AstAbstractComponent {
     private String explicitBackTitle = null;
     /** 右侧附加区（extra 槽），null = 无。 */
     private JComponent extra = null;
-    /** back 回调多播（A5 弱引用范式）。 */
-    private final WeakListenerList<Runnable> backListeners = new WeakListenerList<Runnable>();
+    /** back 回调多播（强引用，开发规范 §8.1）。 */
+    private final ListenerList<Runnable> backListeners = new ListenerList<Runnable>();
     /** 返回区 hover 状态（驱动 hover 通道）。 */
     private boolean hoverBack = false;
 
@@ -81,7 +80,7 @@ public class AstPageHeader extends AstAbstractComponent {
             @Override public void mouseExited(MouseEvent e) {
                 setHoverBack(false);
             }
-            /** 点击返回区：fire back 多播回调（回调经 snapshot 弱引用安全遍历）。 */
+            /** 点击返回区：fire back 多播回调（回调经 snapshot 安全遍历）。 */
             @Override public void mousePressed(MouseEvent e) {
                 if (inBackRegion(e.getPoint())) fireBack();
             }
@@ -195,7 +194,7 @@ public class AstPageHeader extends AstAbstractComponent {
     /**
      * 注册 back 回调（多播，注册序触发；点击返回区即回调）。null 抛 IAE。
      *
-     * @param r 回调（弱引用持有——匿名 lambda 请保持外部引用）
+     * @param r 回调（由组件强引用持有，匿名 lambda 可以直接传入——开发规范 §8.1）
      * @throws IllegalArgumentException 当 {@code r} 为 {@code null} 时抛出
      */
     public void addBackListener(Runnable r) {

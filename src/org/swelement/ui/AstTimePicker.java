@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * <pre>{@code
  *   AstTimePicker tp = new AstTimePicker();
  *   tp.setTime(14, 30, 0);
- *   tp.addTimeChangeListener(hms -> System.out.println(hms[0]+":"+hms[1]+":"+hms[2]));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   tp.addTimeChangeListener(hms -> System.out.println(hms[0]+":"+hms[1]+":"+hms[2]));
  *   frame.add(tp);
  *
  *   // 关闭秒列（只选时:分）：
@@ -41,7 +41,7 @@ import java.util.function.Consumer;
  *   rp.setTimeRange(9, 0, 0, 14, 30, 0);          // start 必须严格早于 end
  *   int[][] range = rp.getTimeRange();            // {{9,0,0},{14,30,0}}
  *   // 区间两面板选值广播（载荷区分起止侧）：
- *   rp.addTimeRangeChangeListener((side, hms) -> System.out.println(side + ":" + hms[0]));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   rp.addTimeRangeChangeListener((side, hms) -> System.out.println(side + ":" + hms[0]));
  * }</pre>
  *
  * 设计：
@@ -90,12 +90,12 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
     private String placeholder;
     /** 时间变化监听器 */
     private Consumer<int[]> timeChangeListener;
-    /** A5：时间变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> timeChangeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
-    /** W12-T5：区间选值多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<RangeSide, int[]>> timeRangeChangeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<RangeSide, int[]>>();
+    /** A5：时间变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<int[]>> timeChangeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<int[]>>();
+    /** W12-T5：区间选值多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.BiConsumer<RangeSide, int[]>> timeRangeChangeListeners =
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<RangeSide, int[]>>();
 
     /**
      * W12-T5：区间选值侧别（区间监听载荷——javadoc 写死：{@link #addTimeRangeChangeListener}
@@ -258,7 +258,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
      * 载荷第一参为侧别 {@link RangeSide}（START=起始面板 / END=结束面板）、第二参为选中
      * {时,分,秒} 新数组（每监听器独立负载）；{@code setTimeRange} 程序写值不广播，
      * 与单值路径 {@link #addTimeChangeListener}（{@code Consumer<int[]>}）口径不混用。
-     * null 抛 IAE。弱引用持有：匿名 lambda 需保持外部引用。
+     * null 抛 IAE。监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param l 监听器，不能为 null
      * @throws IllegalArgumentException 如果 l 为 null
@@ -1453,7 +1453,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                     rpp.setRangeMode(true);
                     rpp.setTimeRange(9, 0, 0, 14, 0, 0); // start=09:00:00 end=14:00:00
                     cpn.add(rpp); jf.validate(); // 不 pack：保留 800×600
-                    // W12-T5：区间广播探针（载荷侧别区分起止侧；探针引用持至块尾——弱引用纪律）
+                    // W12-T5：区间广播探针（载荷侧别区分起止侧）
                     final java.util.function.BiConsumer<AstTimePicker.RangeSide, int[]> rProbe =
                             new java.util.function.BiConsumer<AstTimePicker.RangeSide, int[]>() {
                         /** 广播探针：记录 侧别:小时。 */

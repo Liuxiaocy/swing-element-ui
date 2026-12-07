@@ -304,14 +304,14 @@ public class AstSankey extends AstDisplayComponent {
 
     // ==================== 节点/连线点击回调（W6 批次 B，T3） ====================
 
-    /** 节点点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> nodeClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+    /** 节点点击监听注册表（多播监听，强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<String>> nodeClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<String>>();
 
-    /** 连线点击监听注册表（A5 弱引用多播——同上）。 */
-    private final org.swelement.core.WeakListenerList<
+    /** 连线点击监听注册表（多播监听，强引用，开发规范 §8.1——同上）。 */
+    private final org.swelement.core.ListenerList<
             java.util.function.Consumer<SankeyData.Link>> linkClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<SankeyData.Link>>();
+            new org.swelement.core.ListenerList<java.util.function.Consumer<SankeyData.Link>>();
 
     /**
      * 注册节点点击监听（mouseReleased 左键、无拖拽（&lt;4px）且 {@code hitNode} 命中
@@ -868,7 +868,7 @@ public class AstSankey extends AstDisplayComponent {
                     new java.util.function.Consumer<SankeyData.Link>() {
                         public void accept(SankeyData.Link l) { pLinks.add(l); }
                     };
-            pp.addNodeClickListener(heldPN);   // 强持有（局部 final 保命——A5）
+            pp.addNodeClickListener(heldPN);
             pp.addLinkClickListener(heldPL);
             syntheticClick(pp, dualX, cy);
             assert pNodes.size() == 1 && "乙".equals(pNodes.get(0)) && pLinks.isEmpty()
@@ -936,7 +936,7 @@ public class AstSankey extends AstDisplayComponent {
                             new java.util.function.Consumer<SankeyData.Link>() {
                                 public void accept(SankeyData.Link l) { linkHits.add(l); }
                             };
-                    pin.addNodeClickListener(heldNode);   // 强持有（局部 final 保命——A5）
+                    pin.addNodeClickListener(heldNode);
                     pin.addLinkClickListener(heldLink);
                     // 正钉1：节点中心左键单击 → 恰派发一次节点名
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, ncx10, ncy10,

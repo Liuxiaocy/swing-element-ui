@@ -86,6 +86,12 @@ public final class AstRichTooltipManager {
         // 宿主为容器时光标移到其内部子件上只收 EXITED，Tooltip 立即收起且不再显示。进入重新调度；
         // 离开延后一拍（叶子间移动的 EXITED 后同一次原生事件内紧随新叶子 ENTERED，一拍内已有新进入则不收）。
         if (component instanceof Container) {
+            // 重复注册是覆盖语义：先摘上一份接力回调。HoverRelay.track 把回调挂在宿主上持有，
+            // 旧回调不会再被 GC 清走，不摘的话它会一直被驱动，unregister 也摘不到它。
+            HoverRelay.Host previous = relayHosts.remove(component);
+            if (previous != null) {
+                HoverRelay.untrack((Container) component, previous);
+            }
             final boolean[] inside = {false};
             // 闭包经弱引用持 component：值不得强持弱键表的键（同 AstTooltip 口径）
             final java.lang.ref.WeakReference<Component> compRef =
@@ -144,6 +150,9 @@ public final class AstRichTooltipManager {
 
     /** 当前正在显示 Tooltip 的宿主组件（自检用）。 */
     synchronized Component shownInvoker() { return shownInvoker; }
+
+    /** 当前是否正在为该宿主计时待弹（自检与 JUnit 用）。 */
+    synchronized boolean isPendingFor(Component c) { return pendingComponent == c && pendingTimer != null; }
 
     /** 悬停进入：调度 500ms 延迟弹出。 */
     private synchronized void scheduleShow(final Component component) {

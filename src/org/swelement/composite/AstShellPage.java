@@ -59,7 +59,7 @@ import java.util.function.Consumer;
  *       new AstShellPage.NavItem("sys", "系统", null)     // 组节点：无内容、子项换页
  *           .child(new AstShellPage.NavItem("perm", "权限", permPanel))
  *           .child(new AstShellPage.NavItem("log", "日志", logPanel))));
- *   shell.addPageChangeListener(id -> refreshBreadCrumbEcho(id));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   shell.addPageChangeListener(id -> refreshBreadCrumbEcho(id));
  *   shell.showPage("perm");                                // 菜单选中/面包屑自动联动
  * </pre></p>
  *
@@ -221,9 +221,9 @@ public class AstShellPage extends AstContainerComponent {
     private String currentPageId;
     /** 页变化回调（仅实际变化时触发）。 */
     private Consumer<String> onPageChanged;
-    /** A5：页变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> pageChangeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+    /** A5：页变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<String>> pageChangeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<String>>();
     /** 折叠态（true = 图标列）。 */
     private boolean collapsed;
     /** 菜单模式（true = setNav；false = setContent 直内容）。 */

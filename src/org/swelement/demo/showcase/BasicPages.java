@@ -491,15 +491,11 @@ public final class BasicPages {
         //      (字符序, 该范围对象)；默认区间普通文字不派发。命中几何走 getCharIndexAt
         //      （本波提公开，与 paint 分段绘制同源）----
         final JLabel rangeEcho = lbl(AstMessages.get("demo.styled-label.click-echo-init"));
-        final java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange> onRangeClick =
-                new java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange>() {
+        l1.addRangeClickListener(new java.util.function.BiConsumer<Integer, AstStyledLabel.StyleRange>() {
             public void accept(Integer charIdx, AstStyledLabel.StyleRange style) {
                 rangeEcho.setText(AstMessages.getFmt("demo.styled-label.click-echo", charIdx));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        l1.putClientProperty("demo.a5.styledLabelRangeClick", onRangeClick);
-        l1.addRangeClickListener(onRangeClick);
+        });
         p.add(section(AstMessages.get("demo.styled-label.section"),
                 row(null, l1),
                 row(null, l2),

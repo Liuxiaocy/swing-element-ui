@@ -294,10 +294,10 @@ public class AstCarousel extends AstInteractiveComponent {
 
     // ==================== 幻灯片切换回调（W11-T3） ====================
 
-    /** 切换监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+    /** 切换监听注册表（强引用多播，开发规范 §8.1）。
      *  负载 = (切换前张序, 切换后张序)；派发点唯一：{@link #goTo} 成功切换后。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>> changeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+    private final org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, Integer>> changeListeners =
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, Integer>>();
 
     /**
      * 注册幻灯片切换监听（W11-T3）：{@link #goTo} 成功切换（含 next/prev/指示点/键盘 ←→/
@@ -306,8 +306,8 @@ public class AstCarousel extends AstInteractiveComponent {
      * <p>结构变更（setSlides 复位 / removeSlide 张序钳制 / 空态）属程序性复位，<b>不派发</b>
      * （javadoc 详见 {@link #goTo}）；{@code goTo(当前张)} 不派发。</p>
      *
-     * <p>A5 弱引用纪律：本表为弱引用多播——匿名 lambda/内部类监听器若无外部强引用，GC 后
-     * 静默失效（不报错、不再回调）。请以业务字段、页面级 client property 等强持有监听器。</p>
+     * <p>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，
+     * 在销毁时调用 {@code remove}。</p>
      *
      * @param l 监听器（null 抛 IAE——本件 addSlideClickListener 同口径）
      * @throws IllegalArgumentException l 为 null
@@ -607,10 +607,10 @@ public class AstCarousel extends AstInteractiveComponent {
 
     // ==================== 幻灯片点击回调（W6 批次 B，T4） ====================
 
-    /** 幻灯片点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+    /** 幻灯片点击监听注册表（强引用多播，开发规范 §8.1）。
      *  负载 = 张序（点击时的当前页下标）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> slideClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> slideClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
 
     /** 幻灯片点击起点（拖拽判据，W6 批次 B）。 */
     private java.awt.Point slideClickPress;
@@ -893,12 +893,11 @@ public class AstCarousel extends AstInteractiveComponent {
         // ---- W11-T3 切换回调钉：addChangeListener(BiConsumer<Integer,Integer>)——
         //      五路核实（箭头边带/键盘/滚轮/自动播放经 prev()/next()，指示点与程序直达经 goTo；
         //      next/prev 内部均调 goTo）→ 全部汇入 goTo 单通道，故 goTo 成功切换（old != new）后
-        //      一处派发即可全覆盖。直接调 next()/goTo() 断言回调对 + 强持有；GC 反钉（A5 弱引用）。
+        //      一处派发即可全覆盖。直接调 next()/goTo() 断言回调对 + 强持有。
         //      结构变更（setSlides 复位/removeSlide 张序钳制/空态）属程序性复位，不派发（javadoc 写死）。----
         {
             AstCarousel cc = new AstCarousel(makeSlides(3));
             final java.util.List<int[]> changes = new ArrayList<int[]>();
-            // 强持有（局部 final 保命——A5 弱引用多播，匿名监听器无外部引用会被 GC 静默失效）
             final java.util.function.BiConsumer<Integer, Integer> held =
                     new java.util.function.BiConsumer<Integer, Integer>() {
                         public void accept(Integer o, Integer n) { changes.add(new int[]{o, n}); }
@@ -945,29 +944,22 @@ public class AstCarousel extends AstInteractiveComponent {
                     : "T3 结构变更/空态（removeSlide/setSlides/空 next）不得派发切换回调, got 增量 "
                       + (changes.size() - 6);
 
-            // GC 反钉（A5 弱引用）：唯一强引用置 null + System.gc() 循环至 WeakReference 清空
-            // → goTo 不再派发（弱引用多播出表，AstChart ⑬ 反钉4 同款形态）
+            // 强引用钉（2026-12-07，取代 A5 的 GC 反钉）：唯一的外部强引用置 null + GC
+            // → goTo 仍然派发（组件强引用持有监听器；AstChart ⑬ 同款形态）
             final java.util.List<int[]> gcHits = new ArrayList<int[]>();
             final java.util.function.BiConsumer<Integer, Integer>[] gslot =
                     new java.util.function.BiConsumer[1];
             gslot[0] = new java.util.function.BiConsumer<Integer, Integer>() {
                 public void accept(Integer o, Integer n) { gcHits.add(new int[]{o, n}); }
             };
-            java.lang.ref.WeakReference<java.util.function.BiConsumer<Integer, Integer>> gw =
-                    new java.lang.ref.WeakReference<java.util.function.BiConsumer<Integer, Integer>>(gslot[0]);
             AstCarousel cg = new AstCarousel(makeSlides(2));
             cg.addChangeListener(gslot[0]);
-            assert cg.containsChangeListenerForTest(gslot[0]) : "T3 GC 反钉前置：注册即在表";
+            assert cg.containsChangeListenerForTest(gslot[0]) : "T3 强引用钉前置：注册即在表";
             gslot[0] = null;
-            boolean collectedT3 = gw.get() == null;
-            for (int i = 0; i < 50 && !collectedT3; i++) {
-                System.gc();
-                collectedT3 = gw.get() == null;
-                if (!collectedT3) { try { Thread.sleep(20); } catch (InterruptedException ignored) { } }
-            }
-            assert collectedT3 : "T3 GC 反钉前置：置 null + System.gc() 后监听器应被回收（A5 弱引用）";
+            org.swelement.core.SelfCheckBase.forceGc();
             cg.goTo(1);
-            assert gcHits.isEmpty() : "T3 GC 反钉：监听器回收后 goTo 不得派发, got " + gcHits.size();
+            assert gcHits.size() == 1
+                    : "T3 强引用钉：外部引用置 null 并 GC 之后 goTo 仍应派发, got " + gcHits.size();
         }
 
         // ---- ⑦ W6 批次 B 幻灯片点击钉（T4）：addSlideClickListener——正钉（主体中心
@@ -1008,7 +1000,7 @@ public class AstCarousel extends AstInteractiveComponent {
                             new java.util.function.Consumer<Integer>() {
                                 public void accept(Integer slide) { hits7.add(slide); }
                             };
-                    pin.addSlideClickListener(held7); // 强持有（局部 final 保命——A5）
+                    pin.addSlideClickListener(held7);
                     // 正钉：主体中心左键单击 → 恰派发一次、张序=当前（1）
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot7, pin, midX7, midY7,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)
@@ -1180,7 +1172,6 @@ public class AstCarousel extends AstInteractiveComponent {
             ck.goTo(1);
             ck.removeSlide(0); // 当前 1→0（左移）
             final java.util.List<Integer> ckHits = new ArrayList<Integer>();
-            // 强持有（弱引用多播表——匿名监听器无外部引用会被 GC 静默失效，同 ⑦ held7 纪律）
             final java.util.function.Consumer<Integer> ckHeld =
                     new java.util.function.Consumer<Integer>() {
                         public void accept(Integer slide) { ckHits.add(slide); }

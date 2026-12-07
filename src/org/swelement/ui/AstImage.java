@@ -1,6 +1,6 @@
 package org.swelement.ui;
 
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
@@ -33,7 +33,7 @@ import java.util.function.Consumer;
  * <p>W15-T2 扩展：{@link #setSource(URL)} 异步加载状态机（后台线程只跑
  * {@code ImageIO.read}，回填全经 EDT 路由；慢源结果按取数代次丢弃——W12-T2
  * AutoComplete 先例）；{@link #setErrorPlaceholder(Icon)} 失败占位；
- * {@link #addLoadListener(Consumer)} LOADING/LOADED/FAILED 三态回调（A5 弱表）；
+ * {@link #addLoadListener(Consumer)} LOADING/LOADED/FAILED 三态回调（强引用，开发规范 §8.1）；
  * {@link #setPreviewEnabled(boolean)} 预览开关（默认 true 零变化）；
  * {@link #setPreviewImages(List, int)} 多图预览通道（←→ 步进换图）。</p>
  */
@@ -73,8 +73,8 @@ public class AstImage extends AstAbstractComponent {
     private volatile LoadState loadState = LoadState.LOADED;
     /** 最近一次 {@link #setSource(URL)} 的加载源（volatile 读回用）。 */
     private volatile URL source;
-    /** 加载回调注册表（A5 弱表四件套——W13-T1 先例；匿名 lambda 无外部引用会随 GC 静默失效，请保持外部强引用）。 */
-    private final WeakListenerList<Consumer<LoadState>> loadListeners = new WeakListenerList<Consumer<LoadState>>();
+    /** 加载回调注册表（多播监听，强引用，开发规范 §8.1；W13-T1 先例）。 */
+    private final ListenerList<Consumer<LoadState>> loadListeners = new ListenerList<Consumer<LoadState>>();
     /** 取数代次（每次 setSource 递增；慢加载返回时代次不匹配即陈旧结果，EDT 上丢弃——W12-T2 providerGeneration 先例）。 */
     private final AtomicInteger sourceGeneration = new AtomicInteger();
     /** 多图预览列表（null = 单图模式——预览当前 image；防御性副本）。 */
@@ -245,8 +245,8 @@ public class AstImage extends AstAbstractComponent {
 
     /**
      * 注册加载状态回调（W15-T2 三态：LOADING/LOADED/FAILED，回调全在 EDT）。
-     * <p>弱引用持有（A5 口径，同 {@link AstTypewriter} 完成回调——匿名 lambda 无外部
-     * 引用会随 GC 静默失效，请保持外部强引用）；null 抛 IllegalArgumentException。</p>
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
+     * null 抛 IllegalArgumentException。</p>
      *
      * @param listener 回调（收 {@link LoadState}）
      * @throws IllegalArgumentException listener 为 null

@@ -795,14 +795,11 @@ public final class ChartPages {
         // ---- 段点击回调（W6 批次 B）：addStageClickListener——左键无拖拽命中梯形段回调段序
         //      （负值重排后段序与类目序不同，业务侧按 lastNames 语义对齐）；段间空隙不派发 ----
         final JLabel stageEcho = lbl(AstMessages.get("demo.chart.click.funnel-echo-init"));
-        final Consumer<Integer> onStageClick = new Consumer<Integer>() {
+        funnel.addStageClickListener(new Consumer<Integer>() {
             public void accept(Integer stage) {
                 stageEcho.setText(AstMessages.getFmt("demo.chart.click.funnel-echo", stage));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        funnel.putClientProperty("demo.a5.funnelStageClick", onStageClick);
-        funnel.addStageClickListener(onStageClick);
+        });
         // 「组件级色板覆写」（W16-T4）：setPalette(Color...) 自建口（本组件不继承 AstChart）
         // ——槽位=绘制段序，主题切换后覆写仍生效（onThemeUpdated 只重解析默认表不动覆写）；
         // clearPalette() 恢复主题默认表
@@ -948,14 +945,11 @@ public final class ChartPages {
         // ---- 格子点击回调（W6 批次 B）：addCellClickListener——左键无拖拽命中已绘制格时
         //      回调 (行, 列, 值, MouseEvent)；空格/网格区外不派发（命中几何与 hover 同源 cellAt）----
         final JLabel cellEcho = lbl(AstMessages.get("demo.chart.click.cell-echo-init"));
-        final AstHeatmap.CellClickListener onCellClick = new AstHeatmap.CellClickListener() {
+        heat.addCellClickListener(new AstHeatmap.CellClickListener() {
             public void cellClicked(int row, int col, java.lang.Double value, java.awt.event.MouseEvent e) {
                 cellEcho.setText(AstMessages.getFmt("demo.chart.click.cell-echo", row, col, value));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        heat.putClientProperty("demo.a5.heatCellClick", onCellClick);
-        heat.addCellClickListener(onCellClick);
+        });
         // ---- 单格增量更新（W7 批次 B）：setValue(行, 列, 值)——随机改一格；偶发 NaN
         //      演示空格语义（置空不画不命中），色阶按新极值重归一 ----
         final JLabel setEcho = lbl(" ");
@@ -980,14 +974,12 @@ public final class ChartPages {
         // ---- 固定值域 + 值格式化器（W16-T4）：setValueRange(0, 24) 锁定着色归一域——
         //      单元格着色与右侧色条 min/max 标注同源走固定域（域外值归一分钳 [0,1]）；
         //      setValueFormatter 改 hover tooltip 值与色条标注两处文案（同一 formatValue
-        //      单源），null 清除回落 String.valueOf。formatter 字段为组件强持有（非 A5
-        //      弱监听面），client property 仅循本页强持有纪律同款挂备 ----
+        //      单源），null 清除回落 String.valueOf ----
         final java.util.function.DoubleFunction<String> fmt = new java.util.function.DoubleFunction<String>() {
             public String apply(double v) {
                 return Double.isNaN(v) ? "-" : AstMessages.getFmt("demo.chart.heatmap.w16-fmt-val", (int) v);
             }
         };
-        heat.putClientProperty("demo.a5.heatValueFmt", fmt);
         final AstSwitch fixedRange = new AstSwitch();
         fixedRange.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(java.awt.event.ItemEvent e) {
@@ -1026,25 +1018,20 @@ public final class ChartPages {
         // ---- 日历格点击回调（W6 批次 B）：addCellClickListener——左键无拖拽命中已绘制
         //      日历格时回调 (日期, 值)；无数据/零值日回调 0，未来格不派发 ----
         final JLabel calEcho = lbl(AstMessages.get("demo.chart.click.cal-echo-init"));
-        final BiConsumer<LocalDate, Integer> onCalCell = new BiConsumer<LocalDate, Integer>() {
+        cal.addCellClickListener(new BiConsumer<LocalDate, Integer>() {
             public void accept(LocalDate date, Integer value) {
                 calEcho.setText(AstMessages.getFmt("demo.chart.click.cal-echo", date, value));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        cal.putClientProperty("demo.a5.calCellClick", onCalCell);
-        cal.addCellClickListener(onCalCell);
+        });
         // ---- 悬浮提示文案定制（W13 终审 I-1）：setTooltipFormatter——hover 日历格浮出
         //      提示浮层；开关闭合 → formatter 产出「M月d日：N 次」，断开 → null 回默认
-        //      「ISO 日期 + 取整值」双列（formatter 字段为组件强持有，非 A5 弱监听面，
-        //      client property 仅循本页强持有纪律同款挂备） ----
+        //      「ISO 日期 + 取整值」双列 ----
         final AstSwitch calTipFmt = new AstSwitch();
         final BiFunction<LocalDate, Integer, String> onCalTip = new BiFunction<LocalDate, Integer, String>() {
             public String apply(LocalDate date, Integer value) {
                 return AstMessages.getFmt("demo.chart.calendar-heatmap.tip", date, value);
             }
         };
-        cal.putClientProperty("demo.a5.calTipFmt", onCalTip);
         calTipFmt.addItemListener(new java.awt.event.ItemListener() {
             public void itemStateChanged(java.awt.event.ItemEvent e) {
                 cal.setTooltipFormatter(calTipFmt.isSelected() ? onCalTip : null);
@@ -1069,22 +1056,17 @@ public final class ChartPages {
         // ---- 节点/连线点击回调（W6 批次 B）：addNodeClickListener / addLinkClickListener
         //      双注册——左键无拖拽命中节点矩形回调节点名，未中节点而中缎带回调 Link；节点命中优先 ----
         final JLabel sankeyEcho = lbl(AstMessages.get("demo.chart.click.sankey-echo-init"));
-        final Consumer<String> onSankeyNode = new Consumer<String>() {
+        sankey.addNodeClickListener(new Consumer<String>() {
             public void accept(String node) {
                 sankeyEcho.setText(AstMessages.getFmt("demo.chart.click.sankey-node", node));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        sankey.putClientProperty("demo.a5.sankeyNodeClick", onSankeyNode);
-        sankey.addNodeClickListener(onSankeyNode);
-        final Consumer<SankeyData.Link> onSankeyLink = new Consumer<SankeyData.Link>() {
+        });
+        sankey.addLinkClickListener(new Consumer<SankeyData.Link>() {
             public void accept(SankeyData.Link link) {
                 sankeyEcho.setText(AstMessages.getFmt("demo.chart.click.sankey-link",
                         link.getSrc(), link.getDst()));
             }
-        };
-        sankey.putClientProperty("demo.a5.sankeyLinkClick", onSankeyLink);
-        sankey.addLinkClickListener(onSankeyLink);
+        });
         // ---- 自动重排（W16-T4）：追加节点+连线（重名 IAE——计数器保证唯一名），数据监听
         //      触发自动重排（W6 点击命中态随新布局同步重建）；refresh() 手动口不经去抖窗口 ----
         final JLabel layoutEcho = lbl(AstMessages.getFmt("demo.chart.sankey.w16-echo",
@@ -1125,23 +1107,18 @@ public final class ChartPages {
         // ---- 叶子点击回调（W6 批次 B）：addLeafClickListener——左键无拖拽命中叶子矩形回调
         //      路径名链（相对当前根，下钻后链变短）；与既有 press 下钻并存：点叶子同时下钻并派发 ----
         final JLabel leafEcho = lbl(AstMessages.get("demo.chart.click.treemap-echo-init"));
-        final Consumer<String[]> onLeafClick = new Consumer<String[]>() {
+        treemap.addLeafClickListener(new Consumer<String[]>() {
             public void accept(String[] chain) {
                 leafEcho.setText(AstMessages.getFmt("demo.chart.click.treemap-echo", Arrays.toString(chain)));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        treemap.putClientProperty("demo.a5.treemapLeafClick", onLeafClick);
-        treemap.addLeafClickListener(onLeafClick);
-        // ---- drill 状态监听（W16-T4 A5 四件套）：三条触发路径全覆盖（叶子点击自动下钻/
+        });
+        // ---- drill 状态监听（W16-T4 四件套）：三条触发路径全覆盖（叶子点击自动下钻/
         //      drillDown/drillUp——均派发；setRoot 换根不派发）；回显 getCurrentNode（当前
         //      根名）/getDrillPath（children 下标链，与 drillDown 入参同构）/canDrillUp ----
         final JLabel drillEcho = lbl(drillStateText(treemap));
-        final Consumer<TreemapNode> onDrill = new Consumer<TreemapNode>() {
+        treemap.addDrillListener(new Consumer<TreemapNode>() {
             public void accept(TreemapNode node) { drillEcho.setText(drillStateText(treemap)); }
-        };
-        treemap.putClientProperty("demo.a5.treemapDrill", onDrill);
-        treemap.addDrillListener(onDrill);
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.treemap.section")));
         p.add(row(null, fixed(treemap, CHART_W, CHART_H)));
@@ -1203,8 +1180,7 @@ public final class ChartPages {
     }
     // ---- W6 批次 B（T5）：图表点击回调集中演示页——AstChart 基类 addChartClickListener
     //      一处注册（mouseReleased 左键无拖拽、命中几何与 hover 同口径），柱状（2 系列）+
-    //      折线（3 系列）两实例实景；命中 → 状态标签「类目 i · 系列 j」。A5 弱引用纪律：
-    //      匿名监听器经 putClientProperty 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）。
+    //      折线（3 系列）两实例实景；命中 → 状态标签「类目 i · 系列 j」。
     private static JComponent demoChartClick() {
         final AstBarChart bar = newBarChart();
         bar.setTitle(AstMessages.get("demo.chart.bar.title"));
@@ -1213,29 +1189,22 @@ public final class ChartPages {
         final AstPieChart pie = newPieChart();
         pie.setTitle(AstMessages.get("demo.chart.pie.title"));
         final JLabel echo = lbl(AstMessages.get("demo.chart.click.echo-init"));
-        final AstChart.ChartClickListener onBarClick = new AstChart.ChartClickListener() {
+        bar.addChartClickListener(new AstChart.ChartClickListener() {
             public void chartClicked(AstChart.ChartClickEvent e) {
                 echo.setText(AstMessages.getFmt("demo.chart.click.echo", e.getCategory(), e.getSeries()));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        bar.putClientProperty("demo.a5.chartClickBar", onBarClick);
-        bar.addChartClickListener(onBarClick);
-        final AstChart.ChartClickListener onLineClick = new AstChart.ChartClickListener() {
+        });
+        line.addChartClickListener(new AstChart.ChartClickListener() {
             public void chartClicked(AstChart.ChartClickEvent e) {
                 echo.setText(AstMessages.getFmt("demo.chart.click.echo", e.getCategory(), e.getSeries()));
             }
-        };
-        line.putClientProperty("demo.a5.chartClickLine", onLineClick);
-        line.addChartClickListener(onLineClick);
+        });
         // 饼图第三实景：命中语义 = 扇区类目（series 恒 -1）——基类事件对不同图元几何通用
-        final AstChart.ChartClickListener onPieClick = new AstChart.ChartClickListener() {
+        pie.addChartClickListener(new AstChart.ChartClickListener() {
             public void chartClicked(AstChart.ChartClickEvent e) {
                 echo.setText(AstMessages.getFmt("demo.chart.click.echo", e.getCategory(), e.getSeries()));
             }
-        };
-        pie.putClientProperty("demo.a5.chartClickPie", onPieClick);
-        pie.addChartClickListener(onPieClick);
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.click.section")));
         p.add(row(null, fixed(bar, 310, 240), fixed(line, 310, 240), fixed(pie, 310, 240)));
@@ -1247,7 +1216,7 @@ public final class ChartPages {
     //      Sparkline appendValue（节拍随机游走，setMaxPoints(60) 滚动）+ ControlChart
     //      appendSample（关键外径在线采样，setMaxSamples(120)，控制限随窗口重算）。
     //      持有链：Kit.liveMonitorTimer（静态字段）→ ActionListener → spark/cc——全链
-    //      强持有（javax.swing.Timer 本就强持监听器，无 A5 弱引用面）；进页停旧 +
+    //      强持有（javax.swing.Timer 本就强持监听器）；进页停旧 +
     //      离页全局熄火（ComponentShowcase.navigate/buildSection 两路）防泄漏。
     private static JComponent demoLiveMonitor() {
         stopLiveMonitorTimer();   // 页面重建（主题切换等）进入：上一实例的推送定时器必须停
@@ -1362,20 +1331,17 @@ public final class ChartPages {
                 refreshControlInfo(cc, info);
             }
         });
-        // ---- 违例快照监听（W16-T3 A5 弱引用多播）：appendSample/setSamples 判异后派发
+        // ---- 违例快照监听（W16-T3 多播）：appendSample/setSamples 判异后派发
         //      违例索引快照（其余判异重算入口不派发）。「追加样本」按钮现场派发——12.65 落
         //      固定限 LCL 12.58 之上不越 R1，看快照随数据滚动更新；初值读当前判异
         //      （注册不派发——派发时机钉在两个数据入口） ----
         final JLabel violEcho = lbl(AstMessages.getFmt("demo.chart.control.w16-viol-echo",
                 Integer.valueOf(cc.getViolations().size())));
-        final Consumer<List<Integer>> onViolations = new Consumer<List<Integer>>() {
+        cc.addViolationListener(new Consumer<List<Integer>>() {
             public void accept(List<Integer> snap) {
                 violEcho.setText(AstMessages.getFmt("demo.chart.control.w16-viol-echo", snap.size()));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        cc.putClientProperty("demo.a5.ccViolation", onViolations);
-        cc.addViolationListener(onViolations);
+        });
         final AstButton appendSampleBtn = new AstButton(AstMessages.get("demo.chart.control.w16-append"), AstButton.Type.PRIMARY, false);
         appendSampleBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { cc.appendSample(12.65d); }
@@ -1445,14 +1411,11 @@ public final class ChartPages {
         // ---- die 点击回调（W6 批次 B）：addDieClickListener——左键无拖拽命中已绘制 die 时
         //      回调 (行, 列)；圆外/NONE/未装数据不派发（命中几何与 hover 气泡同 dieAt）----
         final JLabel dieEcho = lbl(AstMessages.get("demo.chart.click.wafer-echo-init"));
-        final BiConsumer<Integer, Integer> onDieClick = new BiConsumer<Integer, Integer>() {
+        wafer.addDieClickListener(new BiConsumer<Integer, Integer>() {
             public void accept(Integer row, Integer col) {
                 dieEcho.setText(AstMessages.getFmt("demo.chart.click.wafer-echo", row, col));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        wafer.putClientProperty("demo.a5.waferDieClick", onDieClick);
-        wafer.addDieClickListener(onDieClick);
+        });
         // ---- 单 die 增量改码（W7 批次 B）：setDieCode(行, 列, 码)——随机挑一枚圆内 die
         //      在 良品(1)/缺陷(2)/边缘(3) 间改码；图例计数为读时派生，数据替换即重分桶 ----
         final JLabel setEcho = lbl(" ");
@@ -1489,14 +1452,11 @@ public final class ChartPages {
         //      <4px）且 barAt 命中条体时回调 (行号, 行内条序)；拖拽平移/单端调整后的 release
         //      不派发（拖拽手势 ≥4px 仲裁例外）；命中几何与 hover 气泡同源 ----
         final JLabel taskEcho = lbl(AstMessages.get("demo.chart.click.gantt-echo-init"));
-        final BiConsumer<Integer, Integer> onTaskClick = new BiConsumer<Integer, Integer>() {
+        gantt.addTaskClickListener(new BiConsumer<Integer, Integer>() {
             public void accept(Integer row, Integer bar) {
                 taskEcho.setText(AstMessages.getFmt("demo.chart.click.gantt-echo", row, bar));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        gantt.putClientProperty("demo.a5.ganttTaskClick", onTaskClick);
-        gantt.addTaskClickListener(onTaskClick);
+        });
         JPanel p = vstack();
         p.add(caption(AstMessages.get("demo.chart.gantt.section")));
         p.add(row(null, fixed(gantt, CHART_W, 300)));

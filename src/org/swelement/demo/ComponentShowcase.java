@@ -419,7 +419,7 @@ public class ComponentShowcase {
      * <p>静态字段强持（宿主应用级生命周期，进程存续期唯一窗口）：AstMessages 监听表为
      * 弱引用（WeakListenerList），匿名实例直接内联进注册参数则无外部强引用，GC 后静默
      * 失效——页面级监听不得照搬此形态（showcase 每次进页重建面板，静态表会把旧面板树
-     * 钉住泄漏，页面级用 client property 挂事件源，详 InputPages.demoMentions）。</p>
+     * 钉住泄漏；页面级监听器已由组件强引用持有，无需另持）。</p>
      */
     private static final AstMessages.LocaleChangeListener LOCALE_REBUILD = new AstMessages.LocaleChangeListener() {
         public void onLocaleChanged(java.util.Locale oldL, java.util.Locale newL) {
@@ -806,7 +806,6 @@ public class ComponentShowcase {
     /**
      * 构建中央页头（AstPageHeader 实用接入）：内容标题 = 当前组件页名；back = 返回
      * 上一个使用页面；extra = 历史浏览 chips（点击跳转、× 关闭）。HOME 无页头。
-     * A5 弱引用纪律：back 回调经 client property 挂事件源强持。
      */
     private static JComponent buildPageHeader() {
         if (HOME_KEY.equals(currentKey)) {
@@ -817,7 +816,6 @@ public class ComponentShowcase {
         Runnable backAction = new Runnable() {
             public void run() { navigateBack(); }
         };
-        ph.putClientProperty("demo.a5.pageBack", backAction);
         ph.addBackListener(backAction);
         JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         chips.setOpaque(false);

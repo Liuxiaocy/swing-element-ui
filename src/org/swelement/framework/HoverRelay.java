@@ -4,6 +4,7 @@ import java.awt.AWTEvent;
 import java.awt.Component;
 import javax.swing.JPanel;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import java.awt.Container;
 import java.awt.Toolkit;
 import java.awt.event.AWTEventListener;
@@ -32,7 +33,9 @@ import java.util.List;
  *       子组件随后收到的 EXITED 同样要收口，否则宿主悬停态卡死）。</li>
  * </ul>
  * 宿主自身作为叶子（光标在宿主自己的区域上）不经本回调，由宿主自己的监听器负责。
- * 宿主与回调均弱引用：不延长宿主生命周期，宿主回收后条目在下一次事件到来时顺手清理。
+ * 登记表对宿主、回调都只留弱引用：不延长宿主生命周期，宿主回收后条目在下一次事件到来时顺手清理。
+ * 回调的强引用由宿主持有——{@link #track} 把它挂到宿主的 client property 上，匿名回调可以直接传入，
+ * 垃圾回收之后仍然有效。不能反过来让登记表强持回调：回调通常捕获宿主，登记表强持回调就等于钉住宿主。
  * <p>
  * 叶子间移动的瞬时序为「旧叶子 EXITED → 新叶子 ENTERED」（同一次原生事件内同步成对），宿主回调
  * 先退后进；宿主侧的悬停动画应按目标续接（{@code goTo}），不依赖该瞬时序。
@@ -79,6 +82,9 @@ public final class HoverRelay implements AWTEventListener {
     private static final HoverRelay RELAY = new HoverRelay();
     private static final List<Entry> ENTRIES = new ArrayList<Entry>();
 
+    /** 宿主上保存「本宿主登记的回调」所用的 client property 键（值为 {@code List<Host>}）。 */
+    private static final String HELD_HOSTS = HoverRelay.class.getName() + ".hosts";
+
     private HoverRelay() { }
 
     /**
@@ -86,7 +92,8 @@ public final class HoverRelay implements AWTEventListener {
      * 见 Entry 说明）；同 (宿主, 回调) 对重复登记幂等，在 EDT 上调用。
      *
      * @param owner 宿主容器（非 null）
-     * @param host  回调（非 null；通常即宿主自身）
+     * @param host  回调（非 null；通常即宿主自身）。由宿主持有强引用；宿主不是 JComponent 时
+     *               无法代为持有，调用方须自己保持回调的引用
      */
     public static void track(Container owner, Host host) {
         if (owner == null || host == null) throw new IllegalArgumentException("owner/host must not be null");
@@ -106,6 +113,7 @@ public final class HoverRelay implements AWTEventListener {
                 if (!dup) en.hosts.add(new WeakReference<Host>(host));
             }
         }
+        hold(owner, host);
         // 幂等重挂（AnimatedPopup ensureDismissListenerRegistered 同式）：按调用线程所在 AppContext 的
         // Toolkit 登记；只订 MOUSE_EVENT_MASK（不含 MOTION——移动事件量大且本接力不消费）
         Toolkit tk = Toolkit.getDefaultToolkit();
@@ -134,6 +142,7 @@ public final class HoverRelay implements AWTEventListener {
                 if (e.hosts.isEmpty()) ENTRIES.remove(i);
             }
         }
+        release(owner, host);
     }
 
     /**
@@ -149,6 +158,45 @@ public final class HoverRelay implements AWTEventListener {
                 if (o == owner || o == null) ENTRIES.remove(i);
             }
         }
+        releaseAll(owner);
+    }
+
+    /**
+     * 让宿主持有回调的强引用（挂在宿主的 client property 上；同一回调重复登记幂等）。
+     * 回调随宿主一起回收，登记表里的弱引用随之清出，不延长任何生命周期。
+     * 非 {@code JComponent} 的容器没有 client property，这时无法代为持有。
+     */
+    private static void hold(Container owner, Host host) {
+        if (!(owner instanceof JComponent)) return;
+        JComponent jc = (JComponent) owner;
+        @SuppressWarnings("unchecked")
+        List<Host> held = (List<Host>) jc.getClientProperty(HELD_HOSTS);
+        if (held == null) {
+            held = new ArrayList<Host>();
+            jc.putClientProperty(HELD_HOSTS, held);
+        }
+        for (Host h : held) {
+            if (h == host) return;
+        }
+        held.add(host);
+    }
+
+    /** 撤回 {@link #hold} 持有的单个回调（按实例比较，重复调用幂等）。 */
+    private static void release(Container owner, Host host) {
+        if (!(owner instanceof JComponent)) return;
+        JComponent jc = (JComponent) owner;
+        @SuppressWarnings("unchecked")
+        List<Host> held = (List<Host>) jc.getClientProperty(HELD_HOSTS);
+        if (held == null) return;
+        for (int i = held.size() - 1; i >= 0; i--) {
+            if (held.get(i) == host) held.remove(i);
+        }
+    }
+
+    /** 撤回宿主持有的全部回调（{@link #untrack(Container)} 时调用）。 */
+    private static void releaseAll(Container owner) {
+        if (!(owner instanceof JComponent)) return;
+        ((JComponent) owner).putClientProperty(HELD_HOSTS, null);
     }
 
     /**

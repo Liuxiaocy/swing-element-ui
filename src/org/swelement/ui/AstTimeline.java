@@ -283,10 +283,10 @@ public class AstTimeline extends AstDisplayComponent {
     // ==================== 条目点击回调（W6 批次 B，T3） ====================
 
     /**
-     * 条目点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 条目点击监听注册表（多播监听（强引用，开发规范 §8.1））。
      */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> itemClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> itemClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
 
     /**
      * 注册条目点击监听（mouseReleased 左键、无拖拽（&lt;4px）且 hitItem 命中项带时回调
@@ -1397,7 +1397,7 @@ public class AstTimeline extends AstDisplayComponent {
                             new java.util.function.Consumer<Integer>() {
                                 public void accept(Integer index) { hitsT3.add(index); }
                             };
-                    pinT3.addItemClickListener(heldT3); // 强持有（局部 final 保命——A5）
+                    pinT3.addItemClickListener(heldT3);
                     // 正钉：项带中心左键单击 → 恰派发一次，条目序与探针一致
                     assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, hitXT3, hitYT3,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

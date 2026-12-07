@@ -65,10 +65,10 @@ public class AstPagination extends AstAbstractComponent {
     private int tier = SIZE_DEFAULT;
 
     private int total, pageSize = 10, current = 1;
-    private final List<IntConsumer> listeners = new ArrayList<>();
-    /** W14-T3：每页条数变更多播监听（A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<IntConsumer> pageSizeListeners =
-            new org.swelement.core.WeakListenerList<IntConsumer>();
+    private final org.swelement.core.ListenerList<IntConsumer> listeners = new org.swelement.core.ListenerList<IntConsumer>();
+    /** W14-T3：每页条数变更多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<IntConsumer> pageSizeListeners =
+            new org.swelement.core.ListenerList<IntConsumer>();
     private final javax.swing.event.EventListenerList swingListeners = new javax.swing.event.EventListenerList();
     /** 按钮间水平间隙（间距 S3/R5：4→8 = getSpaceSm() 尺码档，静态常量直取；
      *  纵向 vgap 4 不动——红线：不撑高分页行高）。 */
@@ -224,7 +224,7 @@ public class AstPagination extends AstAbstractComponent {
      * 注册每页条数变更监听（W14-T3；多播，注册序触发）：{@link #setPageSize(int)} 每次调用
      * <b>重置回第 1 页并重建 UI 之后</b>派发，回调接收新 pageSize（≥1）——回调内
      * {@link #getCurrentPage()} 恒为 1。
-     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
      * 单监听器异常逐个隔离留痕（AstWizard fireStepChange 先例——不影响其余监听器，
      * 也不窜出 setPageSize 调用链）。</p>
      *
@@ -273,7 +273,7 @@ public class AstPagination extends AstAbstractComponent {
         int pages = pages();
         current = Math.max(1, Math.min(pages, v));
         rebuild();
-        for (IntConsumer l : listeners) l.accept(current);
+        for (IntConsumer l : listeners.snapshot()) l.accept(current);
         ChangeListener[] ls = swingListeners.getListeners(ChangeListener.class);
         if (ls.length > 0) {
             javax.swing.event.ChangeEvent ev = new javax.swing.event.ChangeEvent(this);
@@ -282,12 +282,16 @@ public class AstPagination extends AstAbstractComponent {
     }
 
     /**
-     * 添加页码变更监听器（函数式接口）。
+     * 添加页码变更监听器（函数式接口；监听器由组件强引用持有，匿名 lambda 可以直接传入）。
      * <p>当当前页码变化时，回调将接收新的页码值。</p>
      *
      * @param l 监听器，接收页码 int 值
+     * @throws IllegalArgumentException l 为 null
      */
-    public void addPageChangeListener(IntConsumer l) { listeners.add(l); }
+    public void addPageChangeListener(IntConsumer l) {
+        if (l == null) throw new IllegalArgumentException("listener must not be null");
+        listeners.add(l);
+    }
 
     /**
      * 移除页码变更监听器（与 {@link #addPageChangeListener(IntConsumer)} 成对）。

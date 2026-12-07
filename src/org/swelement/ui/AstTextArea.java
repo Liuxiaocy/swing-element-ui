@@ -295,7 +295,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
 
     /**
      * 注册变更监听（2026-11-05 批二）：任何文本变化（键入或程序 setText）回调新文本；
-     * 弱引用持有（匿名 lambda 请保持外部引用）。
+     * 监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param l 监听器 Consumer&lt;新文本&gt;（null 抛 IllegalArgumentException）
      */

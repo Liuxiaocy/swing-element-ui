@@ -267,10 +267,6 @@ public final class InputPages {
                 mentioned.setText(AstMessages.getFmt("demo.mentions.listed", String.join("、", names)));
             }
         };
-        // A5 弱引用纪律：addMentionListener 自 A5 起为弱引用多播（此前单槽强持），匿名实例无外部强引用
-        // 会被 GC 后回显静默失效——经 client property 挂在事件源上强持，生命周期 = 组件（AstFilterBar
-        // textWiredListeners 字段强持同款；不用静态表：showcase 每次进页重建面板，静态表会把旧面板树钉住泄漏）
-        m.putClientProperty("demo.a5.mentionEcho", echo);
         m.addMentionListener(echo);
         p.add(section(AstMessages.get("demo.mentions.section"),
                 row(null, m, mDis, lbl(AstMessages.get("demo.common.disabled")),
@@ -289,8 +285,6 @@ public final class InputPages {
                 submitEcho.setText(AstMessages.getFmt("demo.mentions.submit-echo", text));
             }
         };
-        // A5 弱引用纪律：submitListeners 为弱引用多播——client property 挂事件源强持（同上文 echo）
-        ms.putClientProperty("demo.a5.mentionSubmit", onSubmit);
         ms.setSubmitListener(onSubmit);
         p.add(section(AstMessages.get("demo.mentions.submit-title"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.mentions.submit-hint"),
@@ -321,8 +315,6 @@ public final class InputPages {
                         : AstMessages.getFmt("demo.mentions.w12-obj-echo", sb.toString()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详上文 echo）
-        mo.putClientProperty("demo.a5.mentionObjEcho", objMentionEcho);
         mo.addMentionListener(objMentionEcho);
 
         // ---- 远程检索通道（W12-T2）：setSearchListener（独占槽）——文本变化即回调 (全文, sink)，
@@ -493,8 +485,6 @@ public final class InputPages {
                 echo.setText(AstMessages.getFmt("demo.search.echo", keyword));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        search.putClientProperty("demo.a5.searchEcho", onSearch);
         search.addSearchListener(onSearch);
         final AstSearchInput searchDis = new AstSearchInput(AstMessages.get("demo.search.placeholder"));
         searchDis.setColumns(16);
@@ -521,8 +511,6 @@ public final class InputPages {
                 advEcho.setText(AstMessages.get("demo.advint.echo-prefix") + text);
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        advSi.putClientProperty("demo.a5.liveSearchEcho", onLiveSearch);
         advSi.addSearchListener(onLiveSearch);
         JPanel advRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         advRow.setOpaque(false);
@@ -684,8 +672,6 @@ public final class InputPages {
         final java.util.function.Consumer<Double> onNumValue = new java.util.function.Consumer<Double>() {
             public void accept(Double v) { numEcho.setText(AstMessages.getFmt("demo.input-number.echo", v)); }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        liveNum.putClientProperty("demo.a5.numEcho", onNumValue);
         liveNum.addValueListener(onNumValue);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input-number.tip"),
                 row(null, liveNum, numEcho)));
@@ -714,11 +700,9 @@ public final class InputPages {
                 numEcho2.setText(echoNum(dynNum));
             }
         });
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
         final java.util.function.Consumer<Double> onNumValue2 = new java.util.function.Consumer<Double>() {
             public void accept(Double v) { numEcho2.setText(echoNum(dynNum)); }
         };
-        dynNum.putClientProperty("demo.a5.numEcho2", onNumValue2);
         dynNum.addValueListener(onNumValue2);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.input-number.w12-tip"),
                 row(null, dynNum, rangeBtn, numClear, numEcho2)));
@@ -934,8 +918,6 @@ public final class InputPages {
                         ((AstTransfer.Item) v).key, ((AstTransfer.Item) v).label));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        eqAc.putClientProperty("demo.a5.eqEcho", onEqCompletion);
         eqAc.addObjectCompletionListener(onEqCompletion);
         p.add(section(AstMessages.get("demo.autocomplete.w12-obj-section"),
                 row(null, eqAc, eqEcho)
@@ -1006,9 +988,6 @@ public final class InputPages {
                         items == null || items.isEmpty() ? "''" : items));
             }
         };
-        // A5 弱引用纪律：Group 非 JComponent（无 client property 口）——强持挂首成员组件上
-        // （生命周期 = 面板；组监听表为弱引用，匿名实例无外部强引用会被 GC 后静默失效）
-        w13g1.putClientProperty("demo.a5.w13GrpEcho", onW13Grp);
         w13Grp.addChangeListener(onW13Grp);
         AstButton w13GrpFill = new AstButton(AstMessages.get("demo.checkbox.w13-fill"));
         w13GrpFill.addActionListener(new java.awt.event.ActionListener() {
@@ -1107,9 +1086,6 @@ public final class InputPages {
                         Integer.valueOf(w13g.getSelectedIndex())));
             }
         };
-        // A5 弱引用纪律：Radio.Group 非 JComponent（无 client property 口）——强持挂首成员
-        // 单选钮上（生命周期 = 面板；组监听表为弱引用，详 demoMentions）
-        w13r1.putClientProperty("demo.a5.w13GroupEcho", onW13Group);
         w13g.addChangeListener(onW13Group);
         AstButton w13Pick = new AstButton(AstMessages.get("demo.radio.w13-pick"));
         w13Pick.addActionListener(new java.awt.event.ActionListener() {
@@ -1442,8 +1418,6 @@ public final class InputPages {
         final java.util.function.Consumer<Float> onRateValue = new java.util.function.Consumer<Float>() {
             public void accept(Float v) { rateEcho.setText(AstMessages.getFmt("demo.rate.echo", v)); }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        liveRate.putClientProperty("demo.a5.rateEcho", onRateValue);
         liveRate.addValueListener(onRateValue);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.rate.tip"),
                 row(null, liveRate, rateEcho)));
@@ -1511,8 +1485,6 @@ public final class InputPages {
         final java.util.function.Consumer<LocalDate> onDate = new java.util.function.Consumer<LocalDate>() {
             public void accept(LocalDate d) { dateEcho.setText(AstMessages.getFmt("demo.date-picker.selected", d)); }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        liveDp.putClientProperty("demo.a5.dateEcho", onDate);
         liveDp.addDateChangeListener(onDate);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.date-picker.tip"),
                 row(null, liveDp, dateEcho)));
@@ -1627,8 +1599,6 @@ public final class InputPages {
                         String.format("%02d:%02d:%02d", hms[0], hms[1], hms[2])));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        liveTp.putClientProperty("demo.a5.timeEcho", onTime);
         liveTp.addTimeChangeListener(onTime);
 
         // 区间两面板广播（W12-T5）：起始/结束面板选值各广播一次（载荷区分侧别 START/END）
@@ -1640,8 +1610,6 @@ public final class InputPages {
                         side.name(), String.format("%02d:%02d:%02d", hms[0], hms[1], hms[2])));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        shiftTp.putClientProperty("demo.a5.timeRangeEcho", onRange);
         shiftTp.addTimeRangeChangeListener(onRange);
         p.add(section(AstMessages.get("demo.time-picker.range-section"),
                 row(null, shiftTp, tpRangeOn, lbl(AstMessages.get("demo.time-picker.range-hint")), rangeEcho),
@@ -1661,11 +1629,9 @@ public final class InputPages {
                 emptyEcho.setText(emptyEchoText(emptyTp));
             }
         });
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
         final java.util.function.Consumer<int[]> onEmptyTime = new java.util.function.Consumer<int[]>() {
             public void accept(int[] hms) { emptyEcho.setText(emptyEchoText(emptyTp)); }
         };
-        emptyTp.putClientProperty("demo.a5.emptyTimeEcho", onEmptyTime);
         emptyTp.addTimeChangeListener(onEmptyTime);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.time-picker.w12-tip"),
                 row(null, emptyTp, tpClear, emptyEcho)));
@@ -1745,8 +1711,6 @@ public final class InputPages {
                         String.format("%d-%02d-%02d", ymd[0], ymd[1] + 1, ymd[2])));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        cal.putClientProperty("demo.a5.calEcho", onCalDate);
         cal.addDateListener(onCalDate);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.calendar.tip"),
                 row(null, calEcho)));
@@ -1770,8 +1734,6 @@ public final class InputPages {
                         oldYm.toString(), newYm.toString()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        w13cal.putClientProperty("demo.a5.w13MonthEcho", onW13Month);
         w13cal.addMonthChangeListener(onW13Month);
         AstButton w13Next = new AstButton(AstMessages.get("demo.calendar.w13-next"));
         w13Next.addActionListener(new java.awt.event.ActionListener() {
@@ -1841,8 +1803,6 @@ public final class InputPages {
                 casEcho.setText(AstMessages.getFmt("demo.cascader.path", sb.toString()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        multiCas.putClientProperty("demo.a5.casEcho", onPath);
         multiCas.addSelectionListener(onPath);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.cascader.tip"),
                 row(null, multiCas, casEcho)));
@@ -1941,8 +1901,6 @@ public final class InputPages {
                         : AstMessages.getFmt("demo.tree-select.selected", path));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        fts.putClientProperty("demo.a5.treeSelectEcho", onTreePath);
         fts.addSelectionListener(onTreePath);
         p.add(section(AstMessages.get("demo.tree-select.filter-section"),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.tree-select.hint"),
@@ -1978,8 +1936,6 @@ public final class InputPages {
                         Integer.valueOf(nodes.size()), sb.toString()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        mts.putClientProperty("demo.a5.treeNodesEcho", onNodes);
         mts.addNodesSelectionListener(onNodes);
         final AstButton fillNodes = new AstButton(AstMessages.get("demo.tree-select.w12-fill"));
         fillNodes.addActionListener(new java.awt.event.ActionListener() {
@@ -2047,8 +2003,6 @@ public final class InputPages {
                 trEcho.setText(AstMessages.getFmt("demo.transfer.selected-count", items.size()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        liveTr.putClientProperty("demo.a5.transferEcho", onTransfer);
         liveTr.addChangeListener(onTransfer);
         // ---- 程序灌入（W7 批次 B）：异步 setData(新集)——AsyncTasks 后台取数（600ms 模拟
         //      服务端延迟）→ EDT 原子替换备选集合：已选（右端）与左右临时勾选一并清空，
@@ -2094,7 +2048,7 @@ public final class InputPages {
         // ---- W14-T3 实景（move 解封 + 勾选态回显）：setCheckedKeys 预置勾选（标题栏三态
         //      INDETERMINATE；getSelectedKeys 空、change 不触发——≠ setSelectedKeys）；
         //      moveToRight/moveToLeft 与按钮同一实现同一通路（无勾选 no-op 不派发）；
-        //      change 回调回显已选数（A5 弱引用纪律：client property 挂事件源强持）----
+        //      change 回调回显已选数----
         final AstTransfer w14Tr = new AstTransfer(transferSampleItems());
         w14Tr.setTitles(AstMessages.get("demo.transfer.title-all"), AstMessages.get("demo.transfer.title-selected"));
         final JLabel w14TrEcho = lbl(AstMessages.getFmt("demo.transfer.selected-count", 0));
@@ -2104,8 +2058,6 @@ public final class InputPages {
                 w14TrEcho.setText(AstMessages.getFmt("demo.transfer.selected-count", items.size()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        w14Tr.putClientProperty("demo.a5.w14Transfer", onW14Transfer);
         w14Tr.addChangeListener(onW14Transfer);
         AstButton w14Check = new AstButton(AstMessages.get("demo.transfer.w14-check"));
         w14Check.addActionListener(new java.awt.event.ActionListener() {
@@ -2375,8 +2327,6 @@ public final class InputPages {
                         value == null || value.isEmpty() ? "''" : value));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        w13Form.putClientProperty("demo.a5.w13FieldEcho", onW13Field);
         w13Form.addFieldChangeListener(onW13Field);
         final AstButton w13Rules = new AstButton(AstMessages.get("demo.form.w13-rules-btn"));
         w13Rules.addActionListener(new java.awt.event.ActionListener() {
@@ -2443,8 +2393,6 @@ public final class InputPages {
                 log.addRow(lot, verdict, timeFmt.format(new java.util.Date()));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        scan.putClientProperty("demo.a5.scanLog", onScan);
         scan.addScanListener(onScan);
         p.add(row(null, scan));
         p.add(row(null, fixed(log, 860, 130)));
@@ -2529,8 +2477,6 @@ public final class InputPages {
                         value == null || value.isEmpty() ? "''" : value));
             }
         };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 demoMentions）
-        form.putClientProperty("demo.a5.w13DynEcho", onW13Dyn);
         form.addFieldChangeListener(onW13Dyn);
         p.add(ShowcaseSections.interactionArea(AstMessages.get("demo.dynamicform.w13-tip"),
                 row(null, w13dynEcho)

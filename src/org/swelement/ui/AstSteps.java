@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  *   List<String> steps = Arrays.asList("填写信息", "确认订单", "支付", "完成");
  *   AstSteps s = new AstSteps(steps);
  *   s.setCurrent(2); // 当前在"支付"
- *   s.addStepClickListener(idx -> System.out.println("点击第 " + idx));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   s.addStepClickListener(idx -> System.out.println("点击第 " + idx));
  *
  * 设计：圆形节点(28px) + 标签 + 连接线。
  * - 已完成节点：SUCCESS 填充 + 白色对勾
@@ -49,8 +49,8 @@ import java.util.function.Consumer;
  * List<String> steps = Arrays.asList("填写信息", "确认订单", "支付", "完成");
  * AstSteps s = new AstSteps(steps);
  * s.setCurrent(2);                    // 当前在"支付"
- * s.addStepClickListener(idx -> System.out.println("点击第 " + idx));  // 弱引用持有：匿名 lambda 需保持外部引用
- * s.addChangeListener(idx -> System.out.println("切步到 " + idx));     // 切步事件（setCurrent/next/prev/←/→ 同源，弱引用同上）
+ * s.addStepClickListener(idx -> System.out.println("点击第 " + idx));
+ * s.addChangeListener(idx -> System.out.println("切步到 " + idx));     // 切步事件（setCurrent/next/prev/←/→ 同源）
  * s.setStepDescription(2, "请在下一步完成支付");  // 第 2 步描述（标签下方小字一行）
  * s.next();                           // 前进到第 3 步
  * s.prev();                           // 回退到第 2 步
@@ -109,12 +109,12 @@ public class AstSteps extends AstAbstractComponent {
     private boolean simple = false;
     /** 步骤点击事件回调。 */
     private Consumer<Integer> stepClickListener;
-    /** A5：步骤点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> stepClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
-    /** W14-T2：切步多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> changeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** A5：步骤点击多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> stepClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
+    /** W14-T2：切步多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> changeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
     /** 步骤点击起点（拖拽判据，W6 批次 B——press 记点 / release 派发）。 */
     private java.awt.Point stepClickPress;
     /** 切换动画的插值起点索引（上一次的 current 值）；-1 表示无需插值。 */
@@ -334,7 +334,7 @@ public class AstSteps extends AstAbstractComponent {
      * 回调载荷为<b>新 current 索引</b>（{@code Consumer<Integer>} 口径，W14-T2 裁定——
      * setCurrent 的状态载荷即新步进，旧值业务侧可自行持有）；同值 setCurrent 无状态
      * 变化不触发；{@link #setSteps(List)} 整表重置回 0 属列表重建语义，不触发。
-     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
      * 单监听器异常逐个隔离留痕（ThemeManager/AstForm fireFieldChange 先例——不影响
      * 其余监听器，也不窜出 setCurrent 调用链）。</p>
      *
@@ -1633,7 +1633,7 @@ public class AstSteps extends AstAbstractComponent {
                             new java.util.function.Consumer<Integer>() {
                                 public void accept(Integer step) { hits6.add(step); }
                             };
-                    pin.addStepClickListener(held6); // 强持有（局部 final 保命——A5）
+                    pin.addStepClickListener(held6);
                     // 正钉：节点 2 圆心左键单击 → 恰派发一次、序号 2
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot6, pin, node2X6, nodeY6,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

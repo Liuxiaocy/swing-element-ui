@@ -670,13 +670,13 @@ public class AstWaferMap extends AstDisplayComponent {
 
     // ==================== die 点击回调（W6 批次 B，T2） ====================
 
-    private final org.swelement.core.WeakListenerList<
+    private final org.swelement.core.ListenerList<
             java.util.function.BiConsumer<Integer, Integer>> dieClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, Integer>>();
 
     /**
-     * 注册 die 点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，
-     * 请保持引用）。命中几何与 hover 气泡同 {@code dieAt}：左键无拖拽（&lt;4px）单击命中
+     * 注册 die 点击监听（W6 批次 B；监听器由组件强引用持有，开发规范 §8.1，匿名 lambda
+     * 可以直接传入）。命中几何与 hover 气泡同 {@code dieAt}：左键无拖拽（&lt;4px）单击命中
      * 已绘制 die 时回调 {@code accept(row, col)}；无 die（圆外/NONE/未装数据）不派发。
      *
      * @param l 监听器（BiConsumer&lt;行, 列&gt;）
@@ -1315,7 +1315,7 @@ public class AstWaferMap extends AstDisplayComponent {
                                     hitsW.add(new int[]{r.intValue(), c.intValue()});
                                 }
                             };
-                    pin.addDieClickListener(heldW); // 强持有（局部 final 保命——A5）
+                    pin.addDieClickListener(heldW);
                     // 正钉：die 中心左键单击 → 恰派发一次，(row,col) 与探针一致
                     assert AstHeatmap.selfCheckMatrixRobotClick(robotW6, pin, hitX, hitY,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

@@ -1,7 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.ElementTheme;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
@@ -85,9 +85,9 @@ public class AstMarkdown extends AstDisplayComponent {
     private static final AtomicInteger LIVE_THEME_LISTENERS = new AtomicInteger();
 
     // ===== W15-T2：流式追加 + 链接回调 =====
-    /** 链接回调注册表（A5 弱表四件套——W13-T1 AstCheckbox.Group 先例；匿名 lambda 无外部引用会随 GC 静默失效，请保持外部强引用）。 */
-    private final WeakListenerList<java.util.function.Consumer<String>> linkListeners =
-            new WeakListenerList<java.util.function.Consumer<String>>();
+    /** 链接回调注册表（多播监听，强引用，开发规范 §8.1）。 */
+    private final ListenerList<java.util.function.Consumer<String>> linkListeners =
+            new ListenerList<java.util.function.Consumer<String>>();
     /** 链接文本属性键（link run 落档；点击时 viewToModel 反查命中即回喂——HTML HyperlinkListener 需 HTMLEditorKit，组合 StyledDocument 走属性标记同口径）。 */
     private static final Object ATTR_LINK_TEXT = new Object() {
         @Override public String toString() { return "ast.markdown.linkText"; }
@@ -962,8 +962,8 @@ public class AstMarkdown extends AstDisplayComponent {
     /**
      * 注册链接点击回调（W15-T2）：点击渲染文本中的链接段时回喂<b>链接文本</b>
      * （{@code [text](url)} 的 text；URL 不参与回调）。回调在 EDT 派发。
-     * <p>弱引用持有（A5 口径——匿名 lambda 无外部引用会随 GC 静默失效，请保持外部
-     * 强引用）；单监听器异常逐个隔离留痕（ThemeManager/AstCheckbox.Group 先例）；
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
+     * 单监听器异常逐个隔离留痕（ThemeManager/AstCheckbox.Group 先例）；
      * null 抛 IllegalArgumentException。</p>
      *
      * @param listener 回调（收链接文本）

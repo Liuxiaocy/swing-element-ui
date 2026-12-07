@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  * 用法：
  *   AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
  *   num.setValue(50);
- *   num.addValueListener(v -&gt; System.out.println("值: " + v));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   num.addValueListener(v -&gt; System.out.println("值: " + v));
  *
  * 设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
  * 长按按钮 500ms 后每 100ms 自动步进（加速）。键盘上下箭头也可步进。
@@ -36,7 +36,7 @@ import java.util.function.Consumer;
  * <pre>
  *   AstInputNumber num = new AstInputNumber(0, 100, 1, 0);
  *   num.setValue(50);
- *   num.addValueListener(v -&gt; System.out.println("值: " + v));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   num.addValueListener(v -&gt; System.out.println("值: " + v));
  * </pre>
  *
  * <p>设计：输入框居中，左右两侧 +/- 按钮。按钮 hover 动画（150ms easeInOut）。
@@ -72,9 +72,9 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     private boolean disabled;
     /** 值变化监听器。 */
     private Consumer<Double> valueListener;
-    /** A5：值变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Double>> valueListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Double>>();
+    /** A5：值变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Double>> valueListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Double>>();
 
     /** 内嵌文本框，显示并编辑当前值。 */
     private final JTextField field;
@@ -879,8 +879,8 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         in.setValue(9d);
         assert a5order.equals(java.util.Arrays.asList("三:9.0", "二:9.0"))
                 : "⑤ legacy 先/多播后: " + a5order;
-        // ⑥ GC 哨兵钉（全库样板一条，钉在本组件；实现见 a5GcSentinelSelfCheck）
-        a5GcSentinelSelfCheck();
+        // ⑥ 监听器强引用钉（全库样板一条，钉在本组件；实现见 strongListenerSelfCheck）
+        strongListenerSelfCheck();
 
         // paint
         final Throwable[] err = {null};
@@ -1200,7 +1200,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         }}); } catch (Throwable t) { holdErr[0] = t; }
         if (holdErr[0] != null) throw new RuntimeException(holdErr[0]);
 
-        // B7：构造中断实例（构造器 IAE 残留弱引用监听）不得在主题切换时冒监听器噪声
+        // B7：构造中断实例（构造器 IAE 残留监听）不得在主题切换时冒监听器噪声
         try {
             java.io.PrintStream savedErr = System.err;
             java.io.ByteArrayOutputStream errBuf = new java.io.ByteArrayOutputStream();
@@ -1296,36 +1296,32 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         System.out.println("AstInputNumber self-check OK");
     }
 
-    // ==================== A5（2026-11-08）：GC 哨兵钉（弱引用失效样板）====================
+    // ==================== 监听器强引用钉（2026-12-07，取代 A5 的 GC 哨兵钉）====================
 
     /**
-     * A5 GC 哨兵钉（全库样板一条，钉在本组件）：弱引用多播的核心承诺——除注册表外
-     * 无强引用的监听器随 GC 静默出表。判别力：WeakReference 直接指向监听器本体，
-     * 「哨兵出表 = GC 确实发生且监听器确被回收」，其后的不再回调断言不靠计数侥幸。
-     * 注册放独立方法（{@link #a5RegisterWeakAnon}）：帧返回后无栈槽驻留——
-     * 在 selfCheck 内联注册会因局部槽存活而永远收不掉、误报为泄漏。
+     * 监听器强引用钉（全库样板一条，钉在本组件）：组件级监听器由组件强引用持有——除注册表外
+     * 无强引用的匿名监听器在 GC 之后仍然存活、仍然回调。
+     * 判别力：WeakReference 直接指向监听器本体；先经 {@link SelfCheckBase#forceGc()} 确认 GC
+     * 确实发生，再断言监听器未被回收且回调计数增加。
+     * 注册放独立方法（{@link #registerAnonymousListener}），避免调用帧的栈槽驻留干扰判别。
      */
-    private static void a5GcSentinelSelfCheck() {
+    private static void strongListenerSelfCheck() {
         AstInputNumber g = new AstInputNumber(0, 100, 1, 0);
         final int[] fired = {0};
-        java.lang.ref.WeakReference<java.util.function.Consumer<Double>> gone = a5RegisterWeakAnon(g, fired);
+        java.lang.ref.WeakReference<java.util.function.Consumer<Double>> kept = registerAnonymousListener(g, fired);
         g.setValue(1d);
-        assert fired[0] == 1 : "A5 GC 钉：GC 前弱引用监听应正常触发";
-        for (int i = 0; i < 100 && gone.get() != null; i++) {
-            System.gc();   // 建议性回收，循环至哨兵出表（JVM 不保证单次生效）
-            try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        }
-        assert gone.get() == null
-                : "A5 GC 钉：哨兵监听器 100 轮 GC 后仍强可达——要么实现强引用泄漏，要么测试无判别力";
+        assert fired[0] == 1 : "强引用钉：注册后监听应正常触发";
+        org.swelement.core.SelfCheckBase.forceGc();
+        assert kept.get() != null : "强引用钉：组件持有监听器，GC 之后不得被回收";
         g.setValue(2d);
-        assert fired[0] == 1 : "A5 GC 钉：监听器回收后 fire 不得再回调, got " + fired[0];
+        assert fired[0] == 2 : "强引用钉：GC 之后 fire 仍应回调, got " + fired[0];
     }
 
     /**
-     * 注册匿名监听并返回其弱引用哨兵（独立方法：帧返回后监听器无栈槽强引用驻留，
-     * 仅剩 WeakListenerList 弱引用；返回的计数器数组≠监听器本体，不阻碍回收）。
+     * 注册匿名监听并返回其弱引用哨兵（独立方法：帧返回后监听器没有栈槽强引用驻留，
+     * 只剩组件的强引用）。
      */
-    private static java.lang.ref.WeakReference<java.util.function.Consumer<Double>> a5RegisterWeakAnon(
+    private static java.lang.ref.WeakReference<java.util.function.Consumer<Double>> registerAnonymousListener(
             AstInputNumber g, final int[] fired) {
         java.util.function.Consumer<Double> anon = new java.util.function.Consumer<Double>() {
             /** 计数回调。 */

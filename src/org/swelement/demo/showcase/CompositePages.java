@@ -1763,12 +1763,9 @@ public final class CompositePages {
                 new AstButton(AstMessages.get("demo.shell.logout")));
         shell.setUserArea(userArea);
         final JLabel pageEcho = lbl(AstMessages.getFmt("demo.shell.page-echo", "dash.overview"));
-        final Consumer<String> onPage = new Consumer<String>() {
+        shell.addPageChangeListener(new Consumer<String>() {
             public void accept(String id) { pageEcho.setText(AstMessages.getFmt("demo.shell.page-echo", id)); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        shell.putClientProperty("demo.a5.pageEcho", onPage);
-        shell.addPageChangeListener(onPage);                   // 先挂回调：setNav 自动落首叶即触发一次
+        });                                                    // 先挂回调：setNav 自动落首叶即触发一次
         shell.setNav(Arrays.asList(
                 new AstShellPage.NavItem("dash", AstMessages.get("demo.shell.nav-dashboard"), null)
                         .child(new AstShellPage.NavItem("dash.overview", AstMessages.get("demo.shell.nav-overview"),

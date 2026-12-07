@@ -35,7 +35,7 @@ import java.util.List;
  *   });
  *   wizard.setFinishAction(() -> submit());
  *   wizard.addStepChangeListener((oldStep, newStep) ->
- *           System.out.println("切步 " + oldStep + "→" + newStep));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *           System.out.println("切步 " + oldStep + "→" + newStep));
  *   wizard.next();                       // 前进一步（校验通过才动）
  *   wizard.previous();                   // 回退（不做校验，并收起错误行）
  *   wizard.setCurrentStep(2);            // 直接跳步（不过 validator——定位跳转语义）
@@ -98,9 +98,9 @@ public class AstWizard extends AstContainerComponent {
     private int current = 0;
     /** 完成回调；null = 未设置。 */
     private Runnable finishAction;
-    /** W14-T2：切步多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>> stepChangeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+    /** W14-T2：切步多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, Integer>> stepChangeListeners =
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, Integer>>();
 
     /** 步骤条（首个 addStep 时创建，后续重建）。 */
     private AstSteps stepsBar;
@@ -247,7 +247,7 @@ public class AstWizard extends AstContainerComponent {
      * {@link #reset()} 回零——经 {@code showStep} 单点汇入广播，回调 (old, new) 步索引
      * （均从 0 开始）；同值不触发（无步进）；<b>校验阻止不触发</b>（next 被当前步
      * 校验器挡下时步进未发生）。
-     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
      * 单监听器异常逐个隔离留痕（ThemeManager/AstForm fireFieldChange 先例——不影响
      * 其余监听器，也不窜出切步调用链）。</p>
      *

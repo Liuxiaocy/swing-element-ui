@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  * opts.add(root);
  * AstCascader cascader = new AstCascader(opts, 3);
  * cascader.setPlaceholder("请选择城市");
- * cascader.addSelectionListener(path -> System.out.println("选中: " + path));  // 弱引用持有：匿名 lambda 需保持外部引用
+ * cascader.addSelectionListener(path -> System.out.println("选中: " + path));
  * }</pre>
  *
  * <h3>设计要点：</h3>
@@ -168,9 +168,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
     /** 选择变更监听器 */
     private Consumer<List<String>> selectionListener;
-    /** A5：选择变更多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<String>>> selectionListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<String>>>();
+    /** A5：选择变更多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<List<String>>> selectionListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<List<String>>>();
 
     /** 当前选中的路径 */
     private final List<Option> selectedPath = new ArrayList<Option>();

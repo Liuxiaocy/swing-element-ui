@@ -33,7 +33,7 @@ import java.util.function.Consumer;
  * <pre>
  *   AstSearchInput search = new AstSearchInput("搜索关键词");
  *   search.setColumns(24);
- *   search.addSearchListener(keyword -&gt; doSearch(keyword));   // 回车或点按钮触发；弱引用持有：匿名 lambda 需保持外部引用
+ *   search.addSearchListener(keyword -&gt; doSearch(keyword));   // 回车或点按钮触发
  *   search.setShowButton(false);                              // 无按钮模式（仅回车）
  * </pre>
  */
@@ -45,9 +45,9 @@ public class AstSearchInput extends AstAbstractComponent {
     private final AstButton button;
     /** 搜索回调（回车或点按钮触发，EDT；收当前输入文本）。null = 未设置。 */
     private Consumer<String> searchListener;
-    /** A5：搜索多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> searchListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+    /** A5：搜索多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<String>> searchListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<String>>();
     /** 是否显示右侧搜索按钮（默认 true）。 */
     private boolean showButton = true;
     /** 实时搜索开关（I4：开 = 键入停顿去抖后即触发回调，回车/按钮即时触发不受影响）。 */

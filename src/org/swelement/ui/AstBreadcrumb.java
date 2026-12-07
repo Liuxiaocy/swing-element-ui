@@ -31,7 +31,7 @@ import java.util.function.Consumer;
  * <pre>{@code
  * AstBreadcrumb bc = new AstBreadcrumb(Arrays.asList("首页", "用户管理", "详情"));
  * bc.setSeparator("/");
- * bc.addItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));  // 弱引用持有：匿名 lambda 需保持外部引用
+ * bc.addItemClickListener(idx -> System.out.println("点击第 " + idx + " 段"));
  * }</pre>
  *
  * <h3>设计要点：</h3>
@@ -51,9 +51,9 @@ public class AstBreadcrumb extends AstAbstractComponent {
     private String separator = "/";
     /** 点击事件监听器，接收被点击项的索引。 */
     private Consumer<Integer> itemClickListener;
-    /** A5：项点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> itemClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    /** A5：项点击多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> itemClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
     /** 当前鼠标悬停的项索引，-1 表示无悬停。 */
     private int hoverIndex = -1;
     /** hover 动画当前作用的项（M3#16 脏区供应商用）：退出淡出（hoverIndex=-1）仍作用在

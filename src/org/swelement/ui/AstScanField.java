@@ -44,7 +44,7 @@ import java.util.function.Consumer;
  * <p>用法示例：
  * <pre>
  *   AstScanField scan = new AstScanField("扫描批次条码");
- *   scan.addScanListener(code -&gt; bindLot(code));   // 非空提交回调（EDT；trim 后）；弱引用持有：匿名 lambda 需保持外部引用
+ *   scan.addScanListener(code -&gt; bindLot(code));   // 非空提交回调（EDT；trim 后）
  *   scan.setDuplicateWindowMs(500);                // 同码去重窗口（0 = 关闭）
  * </pre>
  *
@@ -62,9 +62,9 @@ public class AstScanField extends AstInput {
 
     /** 非空提交回调（EDT；收 trim 后码；A5 前弃用单槽——注册走 {@link #addScanListener}）；null = 未设置（组件仍可用）。 */
     private Consumer<String> scanListener;
-    /** A5：扫码提交多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> scanListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+    /** A5：扫码提交多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<String>> scanListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<String>>();
     /** 同码去重窗口（ms）；0 = 关闭；&lt;0 抛 IAE（构造默认 {@value #DEFAULT_DUPLICATE_WINDOW_MS}）。 */
     private long duplicateMs = DEFAULT_DUPLICATE_WINDOW_MS;
     /** 提交/接受后清空并重聚焦（默认 true）。 */

@@ -72,7 +72,7 @@ import java.util.List;
  * <p>用法示例：
  * <pre>
  *   AstAlarmPanel panel = new AstAlarmPanel();
- *   panel.addAlarmListener(new AstAlarmPanel.AlarmListener() {  // 弱引用持有：匿名 lambda/类需保持外部引用
+ *   panel.addAlarmListener(new AstAlarmPanel.AlarmListener() {
  *       public void onAdd(long id, AstAlarmPanel.AlarmLevel level) { }
  *       public void onAcknowledge(long id, AstAlarmPanel.AlarmLevel level) { }
  *       public void onRemove(long id, AstAlarmPanel.AlarmLevel level) { }
@@ -196,9 +196,9 @@ public class AstAlarmPanel extends AstContainerComponent {
     private long nextId = 1;
     /** 生命周期回调；null = 未设置。 */
     private AlarmListener listener;
-    /** A5：生命周期多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<AlarmListener> alarmListeners =
-            new org.swelement.core.WeakListenerList<AlarmListener>();
+    /** A5：生命周期多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<AlarmListener> alarmListeners =
+            new org.swelement.core.ListenerList<AlarmListener>();
     /** 呼吸循环（懒建单实例复用；EDT 专用）。 */
     private Animator breathAnim;
     /** 呼吸当前相位 ∈ [0,1)：竖条 alpha = BREATH_ALPHA_MIN + (1-MIN)×|sin(π·phase)|。 */
@@ -378,11 +378,11 @@ public class AstAlarmPanel extends AstContainerComponent {
     // ==================== 行点击回调（W6 批次 B，T4） ====================
 
     /**
-     * 行点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 行点击监听注册表（强引用多播，开发规范 §8.1）。
      * 负载 = 行序（排序视图 {@code viewOrder} 下标——排序规则见类 javadoc；已确认条目同样可派发）。
      */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>> rowClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Integer>>();
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Integer>> rowClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Integer>>();
 
     /**
      * 注册行点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（&lt;4px）、命中条目行且
@@ -1223,7 +1223,7 @@ public class AstAlarmPanel extends AstContainerComponent {
                                 new java.util.function.Consumer<Integer>() {
                                     public void accept(Integer row) { hits8.add(row); }
                                 };
-                        pin.addRowClickListener(held8); // 强持有（局部 final 保命——A5）
+                        pin.addRowClickListener(held8);
                         // 正钉：行 1 消息区左端（view 坐标）左键单击 → 恰派发一次、行序 1
                         final int msgX8 = BAR_W + TEXT_PAD + 4;
                         final int row1Y8 = ROW_H + ROW_H / 2;

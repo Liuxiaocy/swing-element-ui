@@ -6,10 +6,14 @@ import java.util.Iterator;
 import java.util.List;
 
 /**
- * 弱引用监听器注册表（A1 dispose 生命周期 · spec 2026-10-26-dispose-lifecycle §2.1）。
+ * 弱引用监听器注册表，只用于进程级注册表（{@code ThemeManager} 的主题监听、{@code AstMessages}
+ * 的语言监听——开发规范 §8.2）。这两处的持有者是静态管理器，与进程同寿，而每个组件在构造时
+ * 就向它们注册，强引用会让从未上屏的组件永远回收不了。
  * <p>防呆兜底层：除本表外无任何强引用的监听器（离屏构造、业务侧已弃用的组件）随 GC 自动出表；
  * <b>活</b>监听器（可从窗口树/业务字段强达）的弱引用始终存活，广播语义与强引用表逐字一致。
  * 与显式注销（removeNotify/dispose）构成双轨：weak 兜底防漏，显式注销保证时序确定。</p>
+ * <p>组件级事件一律用 {@link ListenerList}（强引用）：匿名 lambda 直接传入不会被垃圾回收
+ * 静默吞掉。历史与取舍见决策日志 D27。</p>
  *
  * <p>语义不变量：identity 去重幂等注册（活引用中已含同实例则跳过）、快照遍历顺带清理死引用、
  * 全操作 synchronized（旧裸 ArrayList 存在构造线程与 EDT 的注册竞态，顺带收敛）。

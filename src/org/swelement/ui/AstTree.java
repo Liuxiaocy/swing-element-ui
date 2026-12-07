@@ -32,7 +32,7 @@ import java.util.function.Function;
  *   root.addChild(users);
  *   root.addChild(new AstTree.TreeNode("角色管理"));
  *   AstTree tree = new AstTree(root);
- *   tree.addNodeClickListener(node -> System.out.println("点击: " + node.label));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   tree.addNodeClickListener(node -> System.out.println("点击: " + node.label));
  * }</pre>
  *
  * 设计要点：
@@ -161,15 +161,15 @@ public class AstTree extends AstInteractiveComponent {
     /** II5 节点右键菜单提供器（null=未设置且右键透传）。 */
     private java.util.function.Function<TreeNode, AstContextMenu> nodeContextMenuProvider;
     private Consumer<TreeNode> nodeToggleListener;
-    /** A5：节点点击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>> nodeClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>>();
-    /** A5：节点双击多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>> nodeDoubleClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>>();
-    /** A5：节点展开/折叠多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>> nodeToggleListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreeNode>>();
+    /** A5：节点点击多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<TreeNode>> nodeClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<TreeNode>>();
+    /** A5：节点双击多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<TreeNode>> nodeDoubleClickListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<TreeNode>>();
+    /** A5：节点展开/折叠多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<TreeNode>> nodeToggleListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<TreeNode>>();
     // --- 节点级渲染定制（批六追加 B1） ---
     /** 节点 styler：userObject → NodeKind（未设 / userObject 为 null / 返回 null = 默认墨色现状）。 */
     private Function<Object, NodeKind> nodeStyler;

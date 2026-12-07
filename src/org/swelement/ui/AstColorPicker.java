@@ -55,9 +55,9 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
     private float svCacheHue = -1;
     /** 颜色变更回调。 */
     private java.util.function.Consumer<Color> colorListener;
-    /** A5：颜色变更多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Color>> colorListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Color>>();
+    /** A5：颜色变更多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Color>> colorListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Color>>();
     /** 弹层。 */
     private final AnimatedPopup popup = new AnimatedPopup();
     /** 弹层是否已懒注册。 */

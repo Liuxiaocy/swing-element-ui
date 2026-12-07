@@ -4,7 +4,7 @@ import org.swelement.core.Animator;
 import org.swelement.core.AnimatedPopup;
 import org.swelement.core.Easing;
 import org.swelement.core.PopupPositioner;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.HoverRelay;
@@ -638,7 +638,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
 
     /**
      * 注册变更监听（2026-11-05 批二）：任何文本变化（键入或程序 setText）回调新文本。
-     * 弱引用持有（匿名 lambda 请保持外部引用）。
+     * 监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param l 监听器 Consumer&lt;新文本&gt;（null 抛 IllegalArgumentException）
      */
@@ -683,15 +683,15 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
     @Override public boolean isFocusOwner() { return field.isFocusOwner(); }
     @Override public boolean hasFocus() { return field.hasFocus(); }
 
-    /** A1：回车提交监听（字段激活语义；建议弹层高亮期 Enter 选建议不触发此路）。弱引用持有。 */
-    private final WeakListenerList<ActionListener> actionListeners = new WeakListenerList<ActionListener>();
+    /** A1：回车提交监听（字段激活语义；建议弹层高亮期 Enter 选建议不触发此路）。强引用持有。 */
+    private final ListenerList<ActionListener> actionListeners = new ListenerList<ActionListener>();
 
     /**
      * 注册回车提交监听（A1）：Enter 触发（字段激活语义；内层 field 的 notify-field-accept 绑定
      * 在有存活监听时启用并多播，事件源重定向为 AstInput，actionCommand = 当前文本）。
      * <b>有人听才吞</b>：无存活监听时 Enter 不被内层消费，照常落到祖先/窗口级 Enter 绑定与
      * JRootPane 默认按钮；注册后 Enter 由本通道消费（Swing JTextField 原语义）。
-     * 弱引用持有（匿名 lambda 请保持外部引用）。
+     * 监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param l 监听器（null 抛 IllegalArgumentException）
      */
@@ -1836,7 +1836,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 sg2.setSuggestions("one", "two", "three");
                 sg2.setShowSuggestionsOnFocus(true);
                 final int[] fired5 = {0};
-                final ActionListener l5 = e -> fired5[0]++;   // 弱引用持有：局部变量保活
+                final ActionListener l5 = e -> fired5[0]++;
                 sg2.addActionListener(l5);
                 try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     ((java.awt.Container) a1f[0].getContentPane()).add(sg2);
@@ -1884,7 +1884,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                         "⑥a 无提交监听时 ENTER 应落回 JRootPane 默认按钮（内层不得吞 Enter）");
                 // (b) 注册监听 → 同一 Enter 仅回调监听器，默认按钮计数不变
                 final int[] fired6 = {0};
-                final ActionListener l6 = e -> fired6[0]++;   // 弱引用持有：局部变量保活
+                final ActionListener l6 = e -> fired6[0]++;
                 a6.addActionListener(l6);
                 a1PressEnter(a1Inner(a6));
                 AwaitUtil.edtAwait(() -> fired6[0] == 1, 3000, "⑥b 有提交监听时 ENTER 应回调监听器");
@@ -1899,7 +1899,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
                 // (d) Swing 契约「Enter 与 postActionEvent 同一出口」：程序 postActionEvent 应达外层监听
                 //     （库内 AstFilterBar 自检与下游代码以 postActionEvent 等价 Enter——出口不得与绑定解耦）
                 final int[] fired6d = {0};
-                final ActionListener l6d = e -> fired6d[0]++;   // 弱引用持有：局部变量保活
+                final ActionListener l6d = e -> fired6d[0]++;
                 a6.addActionListener(l6d);
                 try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
                     ((javax.swing.JTextField) a1Inner(a6)).postActionEvent();

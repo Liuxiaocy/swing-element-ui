@@ -179,9 +179,9 @@ public class AstRadio extends AstInteractiveComponent {
     public static class Group {
         private final java.util.List<AstRadio> radios = new java.util.ArrayList<AstRadio>();
         private AstRadio selected;
-        /** 整组选中变化监听表（W13-T2；A5 弱表口径，快照遍历 + 消费方逐监听器隔离）。 */
-        private final org.swelement.core.WeakListenerList<java.util.function.Consumer<AstRadio>> groupListeners =
-                new org.swelement.core.WeakListenerList<java.util.function.Consumer<AstRadio>>();
+        /** 整组选中变化监听表（W13-T2；多播监听，强引用，开发规范 §8.1；快照遍历 + 消费方逐监听器隔离）。 */
+        private final org.swelement.core.ListenerList<java.util.function.Consumer<AstRadio>> groupListeners =
+                new org.swelement.core.ListenerList<java.util.function.Consumer<AstRadio>>();
 
         /**
          * 将单选按钮添加到分组，自动监听选中变化。
@@ -550,7 +550,6 @@ public class AstRadio extends AstInteractiveComponent {
         AstRadio.Group gi = new AstRadio.Group();
         gi.add(g0); gi.add(g1); gi.add(g2);
         final java.util.List<AstRadio> gotSel = new java.util.ArrayList<AstRadio>();
-        // 强引用持有（WeakListenerList 弱表防 GC 提前回收——InputNumber A5 钉同款前提）
         final java.util.function.Consumer<AstRadio> groupCb = new java.util.function.Consumer<AstRadio>() {
             public void accept(AstRadio r) { gotSel.add(r); }
         };

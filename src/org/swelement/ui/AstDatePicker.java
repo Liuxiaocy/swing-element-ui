@@ -28,7 +28,7 @@ import java.util.function.Supplier;
  * 单值用法：
  *   AstDatePicker dp = new AstDatePicker();
  *   dp.setDate(LocalDate.of(2026, 8, 21));
- *   dp.addDateChangeListener(date -&gt; System.out.println("选中: " + date));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   dp.addDateChangeListener(date -&gt; System.out.println("选中: " + date));
  *
  * 区间模式（日期范围选择）：
  *   AstDatePicker rp = new AstDatePicker();
@@ -74,9 +74,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
 
     private String placeholder = AstMessages.get("datepicker.placeholder"); // i18n 批 2 key 化
     private Consumer<LocalDate> dateChangeListener;
-    /** A5：日期变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<LocalDate>> dateChangeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<LocalDate>>();
+    /** A5：日期变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<LocalDate>> dateChangeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<LocalDate>>();
     private final AstButton invoker;
     private final AnimatedPopup popup;
     private final CalendarPanel calendarPanel;   // 单值模式面板

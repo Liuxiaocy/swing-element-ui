@@ -237,9 +237,9 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         if (group != null) group.onMemberChanged();   // W13-T5：整组回调（挂组时）
     }
 
-    /** B6 反馈修复：变更监听注册表（弱引用——同库内监听族纪律）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Boolean>> changeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Boolean>>();
+    /** B6 反馈修复：变更监听注册表（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Boolean>> changeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Boolean>>();
 
     /** B6：变更监听转发（onSelectedChanged 必经——交互与程序 set 同源）。 */
     private void fireChangeListeners(boolean selected) {
@@ -250,7 +250,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
 
     /**
      * B6 反馈修复：注册变更监听——任何值变化（用户交互或程序 {@code setSelected}）时回调新值。
-     * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
      * 回调线程跟随 {@code setSelected} 调用线程（交互路径为 EDT，程序设置请按 Swing 惯例在 EDT）。
      * 既有 AWT 口径 {@code addItemListener(ItemListener)}（继承自基类）保留，两口径同源触发择一使用。</p>
      *
@@ -303,7 +303,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
      * group.add(cb1); group.add(cb2); group.add(cb3);
      * group.setSelectedItems("甲;乙");          // 回显：只勾甲乙
      * group.setMax(2);                          // 第 3 件勾选将被阻断
-     * group.addChangeListener(val -> log(val)); // 弱引用：请保持外部引用
+     * group.addChangeListener(val -> log(val));
      * }</pre>
      */
     public static class Group {
@@ -313,9 +313,9 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         private int min = 0;
         /** 上限（勾选方向拦截；0=不设限，默认）。 */
         private int max = 0;
-        /** 整组选中变化监听表（A5 弱表口径——同 {@link AstRadio.Group} groupListeners；监听器请保持外部强引用）。 */
-        private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> groupListeners =
-                new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
+        /** 整组选中变化监听表（强引用，开发规范 §8.1——同 {@link AstRadio.Group} groupListeners）。 */
+        private final org.swelement.core.ListenerList<java.util.function.Consumer<String>> groupListeners =
+                new org.swelement.core.ListenerList<java.util.function.Consumer<String>>();
 
         /**
          * 将复选框加入分组（引用置入；重复 add 幂等）。
@@ -401,7 +401,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
          * 覆盖成员勾选/取消（交互与程序同源）、{@link #setSelectedItems(String)} 批量写回
          * （逐成员生效序）、已勾选成员 {@link #remove} 出组的组值缩减；
          * <b>达限阻断不触发</b>（无状态变化）。
-         * <p>弱引用持有（匿名 lambda 无外部引用会被 GC 回收后静默失效，请保持引用）；
+         * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
          * 单监听器异常逐个隔离留痕（ThemeManager/AstForm fireFieldChange 先例）。</p>
          *
          * @param l 监听器（null 抛 IllegalArgumentException）
@@ -873,7 +873,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
             // ⑦ Group 不入 FormValueProvider 面（spec §5 登记——后续波次）
             assert !(vg instanceof FormValueProvider) : "Group 不入 FormValueProvider 面（spec §5 登记）";
 
-            grp.removeChangeListener(grpCb);   // 收尾注销（顺带钉 grpCb 存活至块尾——WeakListenerList 前提）
+            grp.removeChangeListener(grpCb);   // 收尾注销
             cb3.removeChangeListener(cb3L);
             cb1.anim.stopAll(); cb2.anim.stopAll(); cb3.anim.stopAll();
         }

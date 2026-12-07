@@ -83,16 +83,16 @@ public class AstStatistic extends AstDisplayComponent {
      * selfCheck 经 40ms 缝实证倒计时节奏，默认值不受影响）。
      */
     private int countdownTickMs = 1000;
-    /** 倒计时结束回调注册表（A5 弱引用——匿名 Runnable 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<Runnable> finishListeners =
-            new org.swelement.core.WeakListenerList<Runnable>();
+    /** 倒计时结束回调注册表（多播监听，强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<Runnable> finishListeners =
+            new org.swelement.core.ListenerList<Runnable>();
 
     /**
      * 设置倒计时结束回调（W15-T1；单槽语义：二次设置覆盖，null 清除）。倒计时值
      * 递减至 0 时在 EDT 上触发该轮一次（{@link #stopCountdown} 中途停不触发；
      * 重复 {@link #startCountdown} 重置后各轮完成时各触发一次）。
-     * <p>A5 弱引用持有（匿名 lambda/Runnable 无外部引用会被 GC 回收后静默失效，
-     * 请保持引用）；派发走快照多播 + 逐监听器异常隔离留痕（AstForm fireFieldChange
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
+     * 派发走快照多播 + 逐监听器异常隔离留痕（AstForm fireFieldChange
      * 先例）。</p>
      *
      * @param r 结束回调；null 清除

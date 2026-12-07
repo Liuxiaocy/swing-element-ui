@@ -205,12 +205,12 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     private String placeholder = AstMessages.get("cascader.placeholder");
     /** 选择变化监听器（路径口径，与 AstCascader.setSelectionListener 同形；仅单选模式触发——多选载荷歧义，改走 nodesSelectionListeners）。 */
     private Consumer<String> selectionListener;
-    /** A5：选择变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用；仅单选模式触发）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<String>> selectionListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String>>();
-    /** W12-T4：多选变化多播监听（弱引用；仅多选模式触发，载荷 = 当前选中集合快照，选中序）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Node>>> nodesSelectionListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Node>>>();
+    /** A5：选择变化多播监听（强引用，开发规范 §8.1；仅单选模式触发）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<String>> selectionListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<String>>();
+    /** W12-T4：多选变化多播监听（强引用，开发规范 §8.1；仅多选模式触发，载荷 = 当前选中集合快照，选中序）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<List<Node>>> nodesSelectionListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<List<Node>>>();
 
     // --- 多选触发器标签区（W12-T4；仅 multiple 时挂载为唯一子组件） ---
     /** 多选标签容器（FlowLayout 单行 + 垂直居中；AstSelect tagsPanel 兄弟形态）。 */

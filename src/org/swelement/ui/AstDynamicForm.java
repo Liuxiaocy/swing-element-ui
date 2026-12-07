@@ -537,8 +537,7 @@ public class AstDynamicForm extends AstForm {
         /** 队列摘要行标签（空队列不可见——不占位）。 */
         final JLabel summaryLabel;
         /**
-         * 队列监听（字段行强持有——{@code removeListeners} 为弱引用表，匿名实例无外部
-         * 强引用会被 GC 后静默出表，A5 纪律）。同一实例<b>双口注册</b>：
+         * 队列监听。同一实例<b>双口注册</b>：
          * {@link AstUpload#addListener}（onChanged：登记/状态转移/进度——主列表只广播
          * onChanged）+ {@link AstUpload#addRemoveListener}（onRemoved：条目移除——
          * {@code fireRemoved} 只广播 removeListeners 注册口，W13-T6 修复轮对照
@@ -559,7 +558,7 @@ public class AstDynamicForm extends AstForm {
             add(upload, BorderLayout.CENTER);
             add(summaryLabel, BorderLayout.SOUTH);
             upload.addListener(queueListener);          // onChanged 路（主列表强表）
-            upload.addRemoveListener(queueListener);    // onRemoved 路（W13-T4 弱表——字段强持）
+            upload.addRemoveListener(queueListener);    // onRemoved 路（只广播 removeListeners 注册口）
             syncSummary();   // defaultValue 预置名不产生队列条目 → 初态不渲染；真实入队由监听刷新
         }
 
@@ -1036,7 +1035,7 @@ public class AstDynamicForm extends AstForm {
                 new java.util.function.BiConsumer<String, String>() {
                     public void accept(String label, String value) { dgot.add(label + "=" + value); }
                 };
-        w13.addFieldChangeListener(dprobe);   // 弱引用表：先存强引用再注册
+        w13.addFieldChangeListener(dprobe);
         ((AstInput) w13.getField("姓名")).setText("李四");
         ((AstSwitch) w13.getField("启用")).setFormValue("true");
         assert dgot.contains("姓名=李四") && dgot.contains("启用=true")

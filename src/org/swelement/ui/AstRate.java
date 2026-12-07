@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  * 用法：
  *   AstRate rate = new AstRate(5, true); // 5星，允许半星
  *   rate.setValue(3.5f);
- *   rate.addValueListener(v -&gt; System.out.println("评分: " + v));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   rate.addValueListener(v -&gt; System.out.println("评分: " + v));
  *
  * 设计：5 边星形自绘；已选星用 WARNING 金色填充，未选为 BORDER_BASE；
  * hover 时实时预览（不改变 value，仅视觉），离开恢复。点击设置 value。
@@ -35,9 +35,9 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
      *  仅只读态可写（非只读态调用抛 IAE），退出只读联动清除。真实值 getValue/getFormValue 不受影响。 */
     private Float displayValue;
     private Consumer<Float> valueListener;
-    /** A5：值变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<Float>> valueListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<Float>>();
+    /** A5：值变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<Float>> valueListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<Float>>();
     private int starSize = 24;
     /** 星间距（评审批 D S-14：4→6，缝隙不再计入相邻星命中，见 valueAt；间距 S1：6→8 = getSpaceSm() 尺码档）。 */
     private int gap = 8;

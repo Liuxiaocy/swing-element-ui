@@ -2,7 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
@@ -318,11 +318,11 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     private final List<Item> items = new ArrayList<Item>();
     /** 状态监听器（fire 时拷贝快照，允许监听器内再操作队列）。 */
     private final List<Listener> listeners = new ArrayList<Listener>();
-    /** 移除监听器（W13-T4；弱引用多播，纪律见 addRemoveListener javadoc）。 */
-    private final WeakListenerList<Listener> removeListeners = new WeakListenerList<Listener>();
-    /** 拒绝监听器（W13-T4；弱引用多播，纪律见 addRejectListener javadoc）。 */
-    private final WeakListenerList<java.util.function.BiConsumer<File, RejectReason>> rejectListeners =
-            new WeakListenerList<java.util.function.BiConsumer<File, RejectReason>>();
+    /** 移除监听器（W13-T4；强引用多播，纪律见 addRemoveListener javadoc）。 */
+    private final ListenerList<Listener> removeListeners = new ListenerList<Listener>();
+    /** 拒绝监听器（W13-T4；强引用多播，纪律见 addRejectListener javadoc）。 */
+    private final ListenerList<java.util.function.BiConsumer<File, RejectReason>> rejectListeners =
+            new ListenerList<java.util.function.BiConsumer<File, RejectReason>>();
     /** 传输执行者；null = 暂停（WAITING 条目挂起，置回非 null 时统一 dispatch）。 */
     private UploadHandler handler;
     /** 队列上限；0 = 无限制（默认）。 */
@@ -514,8 +514,8 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
      * {@link RejectReason#FILTERED_OUT}。既有口径不变：addFiles 返回值仍只计超限被拒数
      * （滤除不计）、被拒文件不入队。守卫拒绝（null/不存在/目录的部分非法跳过路径）
      * 不在本回调范围（非法入参无归因价值；全部非法直接 IAE）。
-     * <p>监听器经 {@link WeakListenerList} 弱引用持有（null 忽略、identity 去重幂等）
-     * ——匿名实例直接内联进注册参数则无外部强引用，GC 后静默失效，请保持外部引用
+     * <p>监听器经 {@link ListenerList} 强引用持有（开发规范 §8.1；null 忽略、identity 去重幂等），
+     * 匿名 lambda 可以直接传入
      * （AstSwitch/AstCheckbox 的 B6 注册口同口径）。
      *
      * @param l 监听器（null 忽略）
@@ -620,9 +620,9 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
     /**
      * 注册移除监听器（W13-T4）：条目被移除时回调 {@link Listener#onRemoved}——行内
      * × 按钮与程序 {@link #remove(Item)} 双路同源；静默路径（UPLOADING 不可移除、
-     * 已移除条目）不通知。监听器经 {@link WeakListenerList} 弱引用持有（null 忽略、
-     * identity 去重幂等）——匿名实例直接内联进注册参数则无外部强引用，GC 后静默失效，
-     * 请保持外部引用（AstSwitch/AstCheckbox 的 B6 注册口同口径）。同一监听器也可经
+     * 已移除条目）不通知。监听器经 {@link ListenerList} 强引用持有（开发规范 §8.1，null 忽略、
+     * identity 去重幂等），匿名 lambda 可以直接传入
+     * （AstSwitch/AstCheckbox 的 B6 注册口同口径）。同一监听器也可经
      * {@link #addListener} 注册——两注册口独立，onChanged/onRemoved 各走各的广播面。
      *
      * @param l 监听器（其 {@link Listener#onRemoved} 被回调；null 忽略）
@@ -2709,7 +2709,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                  */
                 public void onRemoved(AstUpload.Item item) { removed.add(item.getName()); }
             };
-            up.addRemoveListener(rl);   // 弱引用表：先存强引用再注册（库内 A5/B6 同口径）
+            up.addRemoveListener(rl);
             File fr = tempFile("astup-rm-a", ".pdf");
             up.addFiles(fr);   // 无 handler → WAITING
             assert removed.isEmpty() : "登记（非移除）不触发 onRemoved";
@@ -2786,7 +2786,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
             assert removed.size() == 2 : "removeRemoveListener 后不再通知, got " + removed;
             assert up.getItems().isEmpty() : "移除本身照常生效";
 
-            // null 宽容（WeakListenerList 语义）
+            // null 宽容（存量口径：ListenerList.add 忽略 null）
             up.addRemoveListener(null);
             up.removeRemoveListener(null);
         }});
@@ -2811,7 +2811,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                             rejReasons.add(r);
                         }
                     };
-            up.addRejectListener(probe);   // 弱引用表：先存强引用再注册
+            up.addRejectListener(probe);
             File ra = tempFile("astup-rej-a", ".pdf"), rb = tempFile("astup-rej-b", ".pdf");
             assert up.addFiles(ra, rb) == 1 : "前置：第 2 笔超限被拒（返回值口径不变）";
             assert rejFiles.size() == 1 && rejFiles.get(0) == rb
@@ -2984,7 +2984,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                     : "拖入超限逐笔 OVER_LIMIT 回调, got " + lFiles + "/" + lReasons;
             assert upl.getItems().size() == 1 : "超限 drop 不入队";
 
-            // 摘除监听器 + null 宽容（WeakListenerList 语义）
+            // 摘除监听器 + null 宽容（存量口径：ListenerList.add 忽略 null）
             up.removeRejectListener(probe);
             up.addRejectListener(null);
             up.removeRejectListener(null);

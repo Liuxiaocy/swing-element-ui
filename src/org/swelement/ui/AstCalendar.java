@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  * <h3>用法示例：</h3>
  * <pre>{@code
  * AstCalendar cal = new AstCalendar();
- * cal.addDateListener(date -> System.out.println(date[0]+"-"+(date[1]+1)+"-"+date[2]));  // 弱引用持有：匿名 lambda 需保持外部引用
+ * cal.addDateListener(date -> System.out.println(date[0]+"-"+(date[1]+1)+"-"+date[2]));
  * frame.add(cal);
  * }</pre>
  *
@@ -60,12 +60,12 @@ public class AstCalendar extends AstInteractiveComponent {
 
     /** 日期选择监听器，接收 [year, month0, day] 格式的日期数组 */
     private Consumer<int[]> dateListener;
-    /** A5：日期选择多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> dateListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
-    /** W13-T5：月份变化多播监听（A5 先例 dateListeners 同源弱表——匿名 lambda 请保持外部引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>> monthListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>>();
+    /** A5：日期选择多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<int[]>> dateListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<int[]>>();
+    /** W13-T5：月份变化多播监听（强引用，开发规范 §8.1；A5 先例 dateListeners 同源）。 */
+    private final org.swelement.core.ListenerList<java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>> monthListeners =
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<java.time.YearMonth, java.time.YearMonth>>();
 
     /** W13-T5：当前日渲染器（null=默认回退既有三态绘制——选中/今日/hover 既有语言，默认路径像素零变化）。 */
     private DayRenderer dayRenderer;
@@ -245,8 +245,8 @@ public class AstCalendar extends AstInteractiveComponent {
      * <p>触发路径 = 四向导航（prevMonth/nextMonth/prevYear/nextYear——跨年导航
      * YearMonth 变化同样回调）与 {@link #setDisplayedMonth(java.time.YearMonth)}，
      * 全路径汇入单点派发；{@link #setSelected(int, int, int)} 程序写值不回调。
-     * {@link java.time.YearMonth} 不可变，无负载篡改面。弱引用持有（匿名 lambda
-     * 无外部引用会被 GC 回收后静默失效，请保持引用）。</p>
+     * {@link java.time.YearMonth} 不可变，无负载篡改面。监听器由组件强引用持有
+     * （开发规范 §8.1），匿名 lambda 可以直接传入。</p>
      *
      * @param l 监听器（null 抛 IllegalArgumentException）
      * @throws IllegalArgumentException l 为 null

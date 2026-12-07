@@ -122,6 +122,25 @@ public abstract class SelfCheckBase {
     // （srgb 私有实现已删除：WCAG 数学收敛到 ElementTheme 单源，2026-10-30 四点七①，
     //   见 luminance/contrastRatio 的单行委托；原实现与 ElementTheme.srgb 逐字一致。）
 
+    /**
+     * 促发 GC 直到哨兵出表，证明一次真正的回收已经发生。
+     * 供「GC 之后仍应回调」这类断言做前置：没有它，「GC 后监听器还在」可能只是因为 GC 没发生。
+     * 哨兵在独立方法里创建，避免调用帧的栈槽驻留让它收不掉。
+     */
+    public static void forceGc() {
+        java.lang.ref.WeakReference<Object> canary = newCanary();
+        for (int i = 0; i < 100 && canary.get() != null; i++) {
+            System.gc();   // 建议性回收，循环至哨兵出表（JVM 不保证单次生效）
+            try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        assert canary.get() == null : "GC 哨兵 100 轮后仍存活，System.gc 未生效";
+    }
+
+    /** GC 哨兵（独立方法创建：帧返回即无强引用）。 */
+    private static java.lang.ref.WeakReference<Object> newCanary() {
+        return new java.lang.ref.WeakReference<Object>(new Object());
+    }
+
     // === 自检 ===
 
     /**

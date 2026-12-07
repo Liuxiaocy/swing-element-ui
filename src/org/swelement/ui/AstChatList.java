@@ -3,7 +3,7 @@ package org.swelement.ui;
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
@@ -70,7 +70,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       即收口内嵌 Typewriter）；{@link #setThinking(boolean)} 思考态指示行（复用
  *       model.status.thinking 文案、三点弹跳通道，不占消息计数）；
  *       {@link #addLinkListener(Consumer)} 气泡内链接点击转发列表级回调（内嵌
- *       AstMarkdown 链接回调经本组件强持有的转发器汇入——A5 弱表四件套）。</li>
+ *       AstMarkdown 链接回调经本组件强持有的转发器汇入）。</li>
  * </ul></p>
  */
 public class AstChatList extends AstDisplayComponent implements Scrollable {
@@ -140,10 +140,10 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
     private final Animator thinkingLoop;
     /** 思考点弹跳相位 [0,1)（EDT 写，循环回调更新）。 */
     private float thinkingPhase;
-    /** 链接回调注册表（A5 弱表四件套——W13-T1 AstCheckbox.Group 先例；匿名 lambda 无外部引用会随 GC 静默失效，请保持外部强引用）。 */
-    private final WeakListenerList<java.util.function.Consumer<String>> linkListeners =
-            new WeakListenerList<java.util.function.Consumer<String>>();
-    /** 内嵌 Markdown 链接转发器（本字段强持有 → Markdown 侧弱表不丢；挂接于每个助手气泡换装/创建时）。 */
+    /** 链接回调注册表（强引用多播，开发规范 §8.1——W13-T1 AstCheckbox.Group 先例）。 */
+    private final ListenerList<java.util.function.Consumer<String>> linkListeners =
+            new ListenerList<java.util.function.Consumer<String>>();
+    /** 内嵌 Markdown 链接转发器（本字段强持有；挂接于每个助手气泡换装/创建时）。 */
     private final java.util.function.Consumer<String> linkRelay = new java.util.function.Consumer<String>() {
         public void accept(String link) { fireLink(link); }
     };
@@ -374,8 +374,8 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
      * 注册链接点击回调（W15-T2）：助手气泡内（AstMarkdown 渲染）链接被点击时回喂
      * <b>链接文本</b>（{@code [text](url)} 的 text；USER 纯文本气泡与流式中
      * Typewriter 无链接语义）。回调在 EDT 派发。
-     * <p>弱引用持有（A5 口径——匿名 lambda 无外部引用会随 GC 静默失效，请保持外部
-     * 强引用）；单监听器异常逐个隔离留痕（ThemeManager/AstCheckbox.Group 先例）；
+     * <p>监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入；
+     * 单监听器异常逐个隔离留痕（ThemeManager/AstCheckbox.Group 先例）；
      * null 抛 IllegalArgumentException。</p>
      *
      * @param listener 回调（收链接文本）

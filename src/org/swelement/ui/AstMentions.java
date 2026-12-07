@@ -68,14 +68,14 @@ public class AstMentions extends AstAbstractComponent {
     private int activeIndex = -1;
     /** 触发中（@ 后的起始 offset，-1 = 无触发）。 */
     private int triggerStart = -1;
-    /** A5：提及变更多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+    /** A5：提及变更多播监听（强引用，开发规范 §8.1）。
      * 特例：无 legacy 双轨——旧名 addMentionListener 本身即新语义（spec §5.1 名实修复）。 */
-    private final org.swelement.core.WeakListenerList<Consumer<List<String>>> mentionListeners =
-            new org.swelement.core.WeakListenerList<Consumer<List<String>>>();
-    /** A5：提交监听（W11-T3，弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+    private final org.swelement.core.ListenerList<Consumer<List<String>>> mentionListeners =
+            new org.swelement.core.ListenerList<Consumer<List<String>>>();
+    /** A5：提交监听（W11-T3，多播，强引用，开发规范 §8.1）。
      * 负载 = 提交时的全文（String）。 */
-    private final org.swelement.core.WeakListenerList<Consumer<String>> submitListeners =
-            new org.swelement.core.WeakListenerList<Consumer<String>>();
+    private final org.swelement.core.ListenerList<Consumer<String>> submitListeners =
+            new org.swelement.core.ListenerList<Consumer<String>>();
     /** setText 期间抑制 DocumentListener（S4：防双触发）。 */
     private boolean suppressDoc = false;
     /** 已识别的提及集合。 */
@@ -331,8 +331,7 @@ public class AstMentions extends AstAbstractComponent {
      * {@code setSubmitListener(null)} 清除全部（AstScanField.setScanListener(null) 同款）。
      * 多播需求用 {@link #addSubmitListener}。</p>
      *
-     * <p>A5 弱引用纪律：底层为弱引用多播——匿名 lambda/内部类监听器若无外部强引用，GC 后
-     * 静默失效（不报错、不再回调）。请以业务字段、页面级 client property 等强持有监听器。</p>
+     * <p>监听器由组件强引用持有，匿名 lambda 可以直接传入。短命对象监听长命组件时，在销毁时调用 {@code remove}。</p>
      *
      * @param l 提交监听器（null = 清除全部）
      */
@@ -842,7 +841,6 @@ public class AstMentions extends AstAbstractComponent {
                     final java.util.List<String> added = new ArrayList<String>();
                     AstMentions mm = new AstMentions();
                     mm.setItems("张三", "李四");
-                    // 强持有（A5 弱引用多播——匿名监听器无外部引用会被 GC 静默失效）
                     final Consumer<String> submitL = new Consumer<String>() {
                         public void accept(String t) { submitted.add(t); ctrlSubmitted.add(t); }
                     };

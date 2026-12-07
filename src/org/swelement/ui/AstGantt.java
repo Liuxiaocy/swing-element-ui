@@ -136,9 +136,9 @@ public class AstGantt extends AstDisplayComponent {
 
     private boolean dragEnabled = false;
     private ScheduleListener scheduleListener;
-    /** A5：调度提交多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<ScheduleListener> scheduleListeners =
-            new org.swelement.core.WeakListenerList<ScheduleListener>();
+    /** A5：调度提交多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<ScheduleListener> scheduleListeners =
+            new org.swelement.core.ListenerList<ScheduleListener>();
     private int dragMode = DRAG_NONE, dragRow = -1, dragBar = -1;
     private long dragOrigStart, dragOrigEnd;   // 按下时刻的原始起止（提交/取消的基准）
     private long dragCurStart, dragCurEnd;     // 拖动中的预览起止（实时跟随）
@@ -385,11 +385,11 @@ public class AstGantt extends AstDisplayComponent {
     // ==================== 任务条点击回调（W6 批次 B，T3） ====================
 
     /**
-     * 任务条点击监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。
+     * 任务条点击监听注册表（多播监听，强引用，开发规范 §8.1）。
      */
-    private final org.swelement.core.WeakListenerList<
+    private final org.swelement.core.ListenerList<
             java.util.function.BiConsumer<Integer, Integer>> taskClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<Integer, Integer>>();
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<Integer, Integer>>();
 
     /**
      * 注册任务条点击监听（W6 批次 B）：mouseReleased 左键、无拖拽（press→release 距离
@@ -2233,7 +2233,7 @@ public class AstGantt extends AstDisplayComponent {
                                     hitsT3.add(new int[]{row.intValue(), bar.intValue()});
                                 }
                             };
-                    pinT3.addTaskClickListener(heldT3); // 强持有（局部 final 保命——A5）
+                    pinT3.addTaskClickListener(heldT3);
                     // 正钉：条体中心左键单击 → 恰派发一次，(行,条) 与探针一致
                     assert AstHeatmap.selfCheckMatrixRobotClick(robotT3, pinT3, barXT3, barYT3,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

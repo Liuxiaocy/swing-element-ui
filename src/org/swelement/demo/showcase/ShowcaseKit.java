@@ -262,13 +262,10 @@ public final class ShowcaseKit {
             "AstDatePicker withValue = new AstDatePicker(LocalDate.now().plusDays(7)); // sample: skip（LocalDate 非组件 API）\n" +
             "dp.setEnabled(false);                    // 禁用\n" +
             "dp.setDateRange(LocalDate.now(), LocalDate.now().plusDays(30)); // sample: skip（同上）\n" +
-            "// 选择变化监听为弱引用多播：先存引用再注册，方法内局部变量在方法返回后同样失效——\n" +
-            "// 实际工程存为页面/控制器字段（生命周期随面板）；\n" +
-            "// 匿名类直接内联进注册参数且无外部强引用，会被 GC 后静默失效\n" +
             "java.util.function.Consumer<LocalDate> onDate = new java.util.function.Consumer<LocalDate>() {\n" +
             "    public void accept(LocalDate d) { /* 选中日期回调 */ }\n" +
             "};\n" +
-            "dp.addDateChangeListener(onDate);        // 注册已持有的引用（多播，注册序触发）";
+            "dp.addDateChangeListener(onDate);        // 注册（多播，注册序触发）";
 
     public static final String CODE_SAMPLE_DIALOG =
             "// owner: 宿主 Window（如 JFrame）；body 可为任意 JComponent\n" +
@@ -871,7 +868,7 @@ public final class ShowcaseKit {
     /** 实时监控实景页（W7 批次 B T3）的存活定时器：500ms 推 sparkline.appendValue /
      *  controlChart.appendSample。进页停旧 + 离页全局熄火（ComponentShowcase.navigate /
      *  buildSection 两路），Timer → ActionListener → 组件全链强持有（javax.swing.Timer
-     *  本就强持监听器，无 A5 弱引用面）——停表即整链可回收。 */
+     *  本就强持监听器）——停表即整链可回收。 */
     public static javax.swing.Timer liveMonitorTimer;
     /** 停掉实时监控实景定时器（暂停开关 / 页面重建 / 离页时调用；null 安全）。 */
     public static void stopLiveMonitorTimer() {

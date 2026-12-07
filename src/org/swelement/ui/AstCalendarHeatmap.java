@@ -172,13 +172,13 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
 
     // ==================== 单元格点击回调（W6 批次 B，T2） ====================
 
-    private final org.swelement.core.WeakListenerList<
+    private final org.swelement.core.ListenerList<
             java.util.function.BiConsumer<LocalDate, Integer>> cellClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<LocalDate, Integer>>();
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<LocalDate, Integer>>();
 
     /**
-     * 注册日历格点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，
-     * 请保持引用）。左键无拖拽（&lt;4px）单击<b>已绘制</b>日历格时回调 {@code accept(日期, 值)}：
+     * 注册日历格点击监听（W6 批次 B）。监听器由组件强引用持有（开发规范 §8.1），匿名 lambda
+     * 可以直接传入。左键无拖拽（&lt;4px）单击<b>已绘制</b>日历格时回调 {@code accept(日期, 值)}：
      * <ul>
      *   <li>值口径（模型 Double → 回调 Integer）：无数据/零值日回调 0（灰底格在绘制侧为一等
      *       公民，点击查值语义 = 该日计数缺省 0）；有值日四舍五入取整。</li>
@@ -227,7 +227,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
      *   <li>{@code f} 为 null 回默认文案：标题列 = ISO 日期（{@link LocalDate#toString()}）、
      *       值列 = 同口径取整值——平移姊妹件 AstHeatmap「标题 + 值」双列默认同款。</li>
      *   <li>formatter 抛出异常不捕获（随被平移件 AstHeatmap 无捕获口径），沿事件线程传播；
-     *       定制器由组件强持有（字段引用，非 A5 弱监听面）。</li>
+     *       定制器由组件强持有（字段引用）。</li>
      * </ul>
      *
      * @param f 文案定制器（null = 默认文案）
@@ -835,7 +835,7 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
                                     hits8.add(new Object[]{d, v});
                                 }
                             };
-                    pin.addCellClickListener(held8); // 强持有（局部 final 保命——A5）
+                    pin.addCellClickListener(held8);
                     // 正钉1：探针首命中格中心左键单击 → 恰派发一次，(日期,值) 与模型一致
                     int hitX8 = origin8.x + probeCol * pitch8 + cell8 / 2;
                     int hitY8 = origin8.y + probeRow * pitch8 + cell8 / 2;

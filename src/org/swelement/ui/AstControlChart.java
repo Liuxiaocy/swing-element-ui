@@ -79,8 +79,8 @@ import java.util.Set;
  * 窗口派生（D4·MR̄）——fixed 只固定 I 图三线。{@link #clearControlLimitsFixed()}
  * 恢复派生通道（rebuild 按窗口重算，零变异降级随之恢复）。
  * <p>违例快照监听（W16-T3，{@link #addViolationListener}）：appendSample/setSamples
- * 判异后派发违例索引快照（防御拷贝，与 {@code getViolations()} 同内容；弱引用注册
- * ——请保持监听器强引用，匿名 lambda 会被 GC 静默失效）。
+ * 判异后派发违例索引快照（防御拷贝，与 {@code getViolations()} 同内容；监听器由组件
+ * 强引用持有，匿名 lambda 可以直接传入）。
  * <p>不做（V2+）：Westgard 等其他规则族内建
  * （可经 {@link CustomRule} 自行组合）、每图多规则集、规格线自动绘制。
  */
@@ -168,13 +168,13 @@ public class AstControlChart extends AstChart {
      */
     private List<boolean[]> customMarks = new ArrayList<boolean[]>();
     /**
-     * 违例快照监听注册表（W16-T3 A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后
-     * 静默失效，业务侧须保持强引用）。负载 = 判异点索引快照（升序、防御拷贝——监听器
+     * 违例快照监听注册表（W16-T3 多播监听，强引用，开发规范 §8.1）。
+     * 负载 = 判异点索引快照（升序、防御拷贝——监听器
      * 可安全持有/变异，不反噬组件判异状态）。派发时机钉在两个数据入口
      * （{@link #appendSample}/{@link #setSamples} 判异后；空快照亦派发）。
      */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Integer>>> violationListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Integer>>>();
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<List<Integer>>> violationListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<List<Integer>>>();
     /** 规格限 {USL, LSL}（null = 未设，仅作 Cp/Cpk 角标依据，不绘制）。 */
     private double[] specLimits;
     /** 单一系列（折线色经 effectiveColor）。 */
@@ -437,16 +437,16 @@ public class AstControlChart extends AstChart {
     }
 
     /**
-     * 注册违例快照监听（W16-T3，A5 弱引用多播）：{@link #appendSample}/
+     * 注册违例快照监听（W16-T3，强引用多播，开发规范 §8.1）：{@link #appendSample}/
      * {@link #setSamples} 判异后派发当前违例索引快照（升序，与 {@link #getViolations()}
      * 同内容；每监听器独立防御拷贝——监听器可安全持有/变异，监听间互不交叉篡改、
      * 不反噬组件判异状态；空快照亦派发）。
      * 其余判异重算入口（setViolationRules/setShowMr/add·removeCustomRule/
      * setSubgroupSize/set·clearControlLimitsFixed/setMaxSamples）不派发——派发时机钉在
      * 两个数据入口；子组模式短样本静默积累（未判异）不派发，满组 rebuild 判异后派发。
-     * <p><b>弱引用注册</b>：监听器无其他强引用（匿名 lambda/匿名类字面量）会被 GC 后
-     * 静默失效——请业务侧保持引用。单监听器 RuntimeException 隔离留痕（System.err）
-     * 不阻断后续监听器（W13-T1 AstAlert 先例）。
+     * <p><b>注册口径</b>：监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以
+     * 直接传入。单监听器 RuntimeException 隔离留痕（System.err）不阻断后续监听器
+     * （W13-T1 AstAlert 先例）。
      *
      * @param l 监听器（null 抛 IAE——addCloseListener 同款先例）
      * @throws IllegalArgumentException l 为 null

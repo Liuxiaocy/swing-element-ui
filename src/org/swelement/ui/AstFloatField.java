@@ -1,7 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Easing;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.HoverRelay;
@@ -35,9 +35,9 @@ import java.awt.image.BufferedImage;
  *   <li>{@code setError(String)} / {@code clearError()}：错误态（红描边 + 底部红字，
  *       组件首选高度自动增加一行错误文字空间）</li>
  *   <li>{@code addChangeListener(Consumer<String>)} / {@code removeChangeListener}：文本变化多播
- *       （A1，与 AstInput/AstTextArea 同款 TextFieldSupport；键入或程序 setText 均回调；弱引用持有）</li>
+ *       （A1，与 AstInput/AstTextArea 同款 TextFieldSupport；键入或程序 setText 均回调；强引用持有）</li>
  *   <li>{@code addActionListener(ActionListener)} / {@code removeActionListener}：回车提交
- *       （A1，事件源为本组件；弱引用持有）</li>
+ *       （A1，事件源为本组件；强引用持有）</li>
  *   <li>焦点直达（A1）：{@code requestFocusInWindow} 等五件套转发内层输入框，外层非 Tab 停靠点；
  *       点击组件任意区域（含 label 占位区）聚焦输入框</li>
  *   <li>W9 表单集成：{@code getFormValue()} / {@code setFormValue(String)}——机器格式 = 输入文本
@@ -389,13 +389,13 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
 
     // ==================== A1（2026-11-08）：变更监听 + 焦点转发 + 回车提交 ====================
 
-    /** A1：文本变化多播（与 AstInput/AstTextArea 同款 TextFieldSupport；弱引用，null IAE）。 */
+    /** A1：文本变化多播（与 AstInput/AstTextArea 同款 TextFieldSupport；强引用，null IAE）。 */
     private final org.swelement.framework.util.TextFieldSupport textSupport =
             new org.swelement.framework.util.TextFieldSupport();
 
     /**
      * 注册变更监听（A1）：任何文本变化（键入或程序 setText）回调新文本——按 Document 事件
-     * 逐次回调（与 AstInput/AstTextArea 同口径）。弱引用持有（匿名 lambda 请保持外部引用）。
+     * 逐次回调（与 AstInput/AstTextArea 同口径）。监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param l 监听器 Consumer&lt;新文本&gt;（null 抛 IllegalArgumentException）
      */
@@ -415,15 +415,15 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
     @Override public boolean isFocusOwner() { return field.isFocusOwner(); }
     @Override public boolean hasFocus() { return field.hasFocus(); }
 
-    /** A1：回车提交监听（字段激活语义）。弱引用持有。 */
-    private final WeakListenerList<ActionListener> actionListeners = new WeakListenerList<ActionListener>();
+    /** A1：回车提交监听（字段激活语义）。强引用持有。 */
+    private final ListenerList<ActionListener> actionListeners = new ListenerList<ActionListener>();
 
     /**
      * 注册回车提交监听（A1）：Enter 触发（字段激活语义；内层 field 的 notify-field-accept 绑定
      * 在有存活监听时启用并多播，事件源重定向为 AstFloatField，actionCommand = 当前文本）。
      * <b>有人听才吞</b>：无存活监听时 Enter 不被内层消费，照常落到祖先/窗口级 Enter 绑定与
      * JRootPane 默认按钮；注册后 Enter 由本通道消费（Swing JTextField 原语义）。
-     * 弱引用持有（匿名 lambda 请保持外部引用）。
+     * 监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param l 监听器（null 抛 IllegalArgumentException）
      */

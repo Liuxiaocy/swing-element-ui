@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  *   AstCollapse c = new AstCollapse(true); // 手风琴
  *   c.addItem("标题一", createContentA());
  *   c.addItem("标题二", createContentB());
- *   c.addChangeListener(openIdx -&gt; System.out.println("open=" + java.util.Arrays.toString(openIdx)));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   c.addChangeListener(openIdx -&gt; System.out.println("open=" + java.util.Arrays.toString(openIdx)));
  *
  * 设计：每个面板标题栏（44px，评审批 D 38→44）+ 内容区。标题栏：白底 + 底部 1px 分隔线，
  * 右侧 ▶/▼ 箭头，展开时旋转 90°（AnimationManager 220ms easeInOut）。
@@ -31,9 +31,9 @@ public class AstCollapse extends AstAbstractComponent {
     private final List<CollapseItem> items = new ArrayList<CollapseItem>();
     private boolean accordion;
     private Consumer<int[]> changeListener; // 当前展开项索引数组（legacy 单槽）
-    /** A5：展开/折叠变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>> changeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<int[]>>();
+    /** A5：展开/折叠变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<int[]>> changeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<int[]>>();
 
     /**
      * 使用默认模式（非手风琴）构造折叠面板。

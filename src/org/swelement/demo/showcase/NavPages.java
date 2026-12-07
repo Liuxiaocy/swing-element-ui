@@ -418,14 +418,11 @@ public final class NavPages {
         w14w.addStep(AstMessages.get("demo.wizard.w14-step-a"), w14BodyA);
         w14w.addStep(AstMessages.get("demo.wizard.w14-step-b"), w14BodyB);
         final JLabel wizStepEcho = lbl(AstMessages.get("demo.wizard.w14-echo-init"));
-        final java.util.function.BiConsumer<Integer, Integer> onWizStep = new java.util.function.BiConsumer<Integer, Integer>() {
+        w14w.addStepChangeListener(new java.util.function.BiConsumer<Integer, Integer>() {
             public void accept(Integer oldIdx, Integer newIdx) {
                 wizStepEcho.setText(AstMessages.getFmt("demo.wizard.w14-echo", oldIdx, newIdx));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w14w.putClientProperty("demo.a5.wizardStep", onWizStep);
-        w14w.addStepChangeListener(onWizStep);
+        });
         AstButton w14Jump = new AstButton(AstMessages.get("demo.wizard.w14-jump"));
         w14Jump.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -615,14 +612,11 @@ public final class NavPages {
         // ---- tab 点击回调（W6 批次 B）：addTabClickListener——mouseReleased 左键无拖拽且
         //      命中表头标签时回调页序，含重复点当前页（@tab-click 口径）；×/禁用不派发 ----
         final JLabel tabClickEcho = lbl(AstMessages.get("demo.tabs.click-echo-init"));
-        final java.util.function.Consumer<Integer> onTabClick = new java.util.function.Consumer<Integer>() {
+        h.addTabClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer tab) {
                 tabClickEcho.setText(AstMessages.getFmt("demo.tabs.click-echo", tab));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        h.putClientProperty("demo.a5.tabsClick", onTabClick);
-        h.addTabClickListener(onTabClick);
+        });
         p.add(section(AstMessages.get("demo.tabs.h-section"),
                 row(null, fixed(h, 480, 160)),
                 ShowcaseSections.interactionArea(AstMessages.get("demo.tabs.click-echo-init"), tabClickEcho)
@@ -738,12 +732,9 @@ public final class NavPages {
         AstBreadcrumb bc = new AstBreadcrumb(new ArrayList<String>(Arrays.asList(
                 AstMessages.get("demo.breadcrumb.home"), AstMessages.get("demo.menu.v-components"), "AstBreadcrumb")));
         bc.setSeparator("/");
-        final java.util.function.Consumer<Integer> onItemClick = new java.util.function.Consumer<Integer>() {
+        bc.addItemClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer idx) { echo.setText(AstMessages.getFmt("demo.breadcrumb.echo", idx)); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        bc.putClientProperty("demo.a5.breadcrumbEcho", onItemClick);
-        bc.addItemClickListener(onItemClick);
+        });
         p.add(section(AstMessages.get("demo.breadcrumb.section"),
                 row(null, bc, echo)
         ));
@@ -773,12 +764,9 @@ public final class NavPages {
         JPanel p = vstack();
         final JLabel echo = lbl(AstMessages.get("demo.pageheader.echo-init"));
         AstPageHeader ph = new AstPageHeader(AstMessages.get("demo.pageheader.content"));
-        final Runnable onBack = new Runnable() {
+        ph.addBackListener(new Runnable() {
             public void run() { echo.setText(AstMessages.get("demo.pageheader.echo-back")); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        ph.putClientProperty("demo.a5.pageheaderBack", onBack);
-        ph.addBackListener(onBack);
+        });
         // extra 槽：右侧操作区（刷新按钮回显——证明 extra 已挂接且可交互）
         AstButton refresh = new AstButton(AstMessages.get("demo.pageheader.extra-refresh"),
                 AstButton.Type.DEFAULT, true);
@@ -829,16 +817,13 @@ public final class NavPages {
         //      size 通知）；removePageSizeChangeListener 注销（add(null) IAE / remove(null) 无操作）----
         final AstPagination w14pg = new AstPagination(250, 10, 3);
         final JLabel pageSizeEcho = lbl(AstMessages.get("demo.pagination.w14-init"));
-        final java.util.function.IntConsumer onPageSize = new java.util.function.IntConsumer() {
+        w14pg.addPageSizeChangeListener(new java.util.function.IntConsumer() {
             public void accept(int size) {
                 // 回调内 getCurrentPage() 已重置回 1——重置先于派发（T3 钉口径）
                 pageSizeEcho.setText(AstMessages.getFmt("demo.pagination.w14-echo",
                         Integer.valueOf(size), Integer.valueOf(w14pg.getCurrentPage())));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w14pg.putClientProperty("demo.a5.paginationSize", onPageSize);
-        w14pg.addPageSizeChangeListener(onPageSize);
+        });
         AstButton w14Size20 = new AstButton(AstMessages.get("demo.pagination.w14-size20"));
         w14Size20.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -892,7 +877,7 @@ public final class NavPages {
         });
         final JLabel dynEcho = lbl(AstMessages.getFmt("demo.dropdown.dyn-echo",
                 Integer.valueOf(ddDyn.getItemCount())));
-        final AstDropdown dynRef = ddDyn;   // 匿名监听器捕获用 final 引用（AstButton 监听表强持有）
+        final AstDropdown dynRef = ddDyn;   // 匿名监听器捕获用别名
         final int[] seq = {0};
         AstButton dynDisable = new AstButton(AstMessages.get("demo.dropdown.dyn-disable"), AstButton.Type.DEFAULT, false);
         dynDisable.addActionListener(new java.awt.event.ActionListener() {
@@ -1005,14 +990,11 @@ public final class NavPages {
         //      mouseReleased 左键 + 无拖拽（<4px）判据（统一手势仲裁口径），命中节点圆/标签带
         //      时回调步序；含当前步。旧 setStepClickListener 单槽口已弃用（真实触发自本波起）----
         final JLabel stepClickEcho = lbl(AstMessages.get("demo.steps.click-echo-init"));
-        final java.util.function.Consumer<Integer> onStepClick = new java.util.function.Consumer<Integer>() {
+        s.addStepClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer step) {
                 stepClickEcho.setText(AstMessages.getFmt("demo.steps.click-echo", step));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        s.putClientProperty("demo.a5.stepsClick", onStepClick);
-        s.addStepClickListener(onStepClick);
+        });
         s.setStepIcon(2, AstIcon.Type.MESSAGE);   // 自定义步骤图标（demo 补齐）：优先于序号/对勾/叉绘制
         p.add(section(AstMessages.get("demo.steps.section"),
                 row(null, s, lbl(AstMessages.get("demo.steps.icon-hint"))),
@@ -1071,14 +1053,11 @@ public final class NavPages {
         w14s.setStepDescription(0, AstMessages.get("demo.steps.w14-d1"));
         w14s.setStepDescription(1, AstMessages.get("demo.steps.w14-d2"));
         final JLabel stepsChangeEcho = lbl(AstMessages.get("demo.steps.w14-echo-init"));
-        final java.util.function.Consumer<Integer> onStepsChange = new java.util.function.Consumer<Integer>() {
+        w14s.addChangeListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer cur) {
                 stepsChangeEcho.setText(AstMessages.getFmt("demo.steps.w14-echo", cur));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        w14s.putClientProperty("demo.a5.stepsChange", onStepsChange);
-        w14s.addChangeListener(onStepsChange);
+        });
         AstButton w14StepSet = new AstButton(AstMessages.get("demo.steps.w14-set"), AstButton.Type.PRIMARY, false);
         w14StepSet.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {

@@ -126,20 +126,20 @@ public class AstTreemap extends AstDisplayComponent {
 
     // ==================== drill 监听与状态查询（W16-T4，A5 四件套） ====================
 
-    /** drill 监听注册表（A5 弱引用多播——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<
+    /** drill 监听注册表（多播监听（强引用，开发规范 §8.1））。 */
+    private final org.swelement.core.ListenerList<
             java.util.function.Consumer<TreemapNode>> drillListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<TreemapNode>>();
+            new org.swelement.core.ListenerList<java.util.function.Consumer<TreemapNode>>();
 
     /**
-     * 注册 drill 状态变更监听（W16-T4，A5 弱引用多播）：<b>三条触发路径全覆盖</b>——
+     * 注册 drill 状态变更监听（W16-T4，强引用多播，开发规范 §8.1）：<b>三条触发路径全覆盖</b>——
      * 叶子点击（press 自动下钻，走 {@link #drillDown(int...)}）、{@link #drillDown(int...)}、
      * {@link #drillUp()} 成功后回调 {@code accept(新当前根节点)}（与
      * {@link #getCurrentNode()} 同引用）。非法路径 IAE 失败、空栈 drillUp no-op 均不派发；
      * <b>{@link #setRoot(TreemapNode) setRoot} 换根重置不派发</b>（javadoc 写死——换根是
      * 数据面替换而非下钻导航）。
-     * <p><b>弱引用注册</b>：监听器无其他强引用（匿名 lambda/匿名类字面量）会被 GC 后
-     * 静默失效——请业务侧保持引用。单监听器 RuntimeException 隔离留痕（System.err）
+     * <p><b>强引用注册</b>：监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
+     * 单监听器 RuntimeException 隔离留痕（System.err）
      * 不阻断后续监听器（W13-T1 先例）。
      *
      * @param l 监听器（null 抛 IAE）
@@ -290,13 +290,13 @@ public class AstTreemap extends AstDisplayComponent {
 
     // ==================== 叶子点击回调（W6 批次 B，T2） ====================
 
-    private final org.swelement.core.WeakListenerList<
+    private final org.swelement.core.ListenerList<
             java.util.function.Consumer<String[]>> leafClickListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<String[]>>();
+            new org.swelement.core.ListenerList<java.util.function.Consumer<String[]>>();
 
     /**
-     * 注册叶子点击监听（W6 批次 B；A5 弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，
-     * 请保持引用）。左键无拖拽（&lt;4px）单击命中叶子矩形时回调 {@code accept(路径名链)}：
+     * 注册叶子点击监听（W6 批次 B；监听器由组件强引用持有，开发规范 §8.1，匿名 lambda
+     * 可以直接传入）。左键无拖拽（&lt;4px）单击命中叶子矩形时回调 {@code accept(路径名链)}：
      * <ul>
      *   <li>链 = 从当前根到被点叶子的名称序列（与 hover tooltip 路径名链同源走查，如
      *       {@code ["华东","上海"]}）；当前根本身为叶子（path 空）时为单名链 {@code [叶子名]}
@@ -880,7 +880,7 @@ public class AstTreemap extends AstDisplayComponent {
                             new java.util.function.Consumer<String[]>() {
                                 public void accept(String[] chain) { hits10.add(chain); }
                             };
-                    pin.addLeafClickListener(held10); // 强持有（局部 final 保命——A5）
+                    pin.addLeafClickListener(held10);
                     // 正钉：叶块中心左键单击 → 恰派发一次，路径名链与 oracle 一致
                     assert AstHeatmap.selfCheckMatrixRobotClick(robot10, pin, hitX10, hitY10,
                             java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 0, 0)

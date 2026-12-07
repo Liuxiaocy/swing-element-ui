@@ -2,7 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Animator;
 import org.swelement.core.Easing;
-import org.swelement.core.WeakListenerList;
+import org.swelement.core.ListenerList;
 import org.swelement.core.theme.Theme;
 import org.swelement.framework.AstDisplayComponent;
 import org.swelement.framework.util.AwaitUtil;
@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>线程模型：append/complete/setText 任意线程可调（内部 invokeLater 落 EDT，EDT 直行）；
  *       {@link #removeNotify()} 停光标通道（直持 Animator 出层停表，AstLoading 同款），
  *       重挂（addNotify）或下一分片（append）即恢复——流式态不随出层复位。</li>
- *   <li>完成回调：{@link WeakListenerList} 弱引用注册（离屏组件随 GC 自动出表），
+ *   <li>完成回调：{@link ListenerList} 强引用注册（开发规范 §8.1，匿名 lambda 可以直接传入），
  *       逐监听器异常隔离。</li>
  *   <li>W15-T2：{@link #stop()} 停 typeAll 逐字打印通道并保留已打文字（文本/流式态
  *       原样，不触发完成回调）；{@link #finishNow()} 立即完成（全文一次上屏 +
@@ -70,8 +70,8 @@ public class AstTypewriter extends AstDisplayComponent {
     private volatile boolean streaming = false;
     /** 打字光标开关（EDT 写、paint 读）。 */
     private boolean caretEnabled = true;
-    /** 完成回调注册表（弱引用：离屏/弃用组件的监听器随 GC 出表）。 */
-    private final WeakListenerList<Runnable> completionListeners = new WeakListenerList<Runnable>();
+    /** 完成回调注册表（强引用，开发规范 §8.1）。 */
+    private final ListenerList<Runnable> completionListeners = new ListenerList<Runnable>();
 
     /** 光标闪烁循环通道（直持实例，AstLoading.spinLoop 模式；removeNotify 停表）。 */
     private final Animator caretLoop;
@@ -348,7 +348,8 @@ public class AstTypewriter extends AstDisplayComponent {
     }
 
     /**
-     * 注册完成回调（complete 状态迁移时触发一次；弱引用，null 忽略，identity 去重）。
+     * 注册完成回调（complete 状态迁移时触发一次；null 忽略，identity 去重）。
+     * 监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
      *
      * @param listener 回调
      */

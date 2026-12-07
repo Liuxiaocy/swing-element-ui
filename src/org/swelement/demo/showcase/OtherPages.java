@@ -272,8 +272,6 @@ public final class OtherPages {
         tourClose.addActionListener(kbdAct);
         AstFloatButton tourFloat = new AstFloatButton(AstIcon.Type.PLUS, "FloatButton");
         tourFloat.addActionListener(kbdAct);
-        // 三件监听表均强持有（AstButton EventListenerList / CloseButton·FloatButton ArrayList），
-        // 匿名 kbdAct 无 GC 失效风险——A5 弱引用纪律不适用（弱引用表组件才需 client property 强持）
         p.add(section(AstMessages.get("demo.kbd.act-title"),
                 lbl(AstMessages.get("demo.kbd.act-hint")),
                 row(null, tourBtn, tourClose, tourFloat, firedEcho)));
@@ -386,13 +384,10 @@ public final class OtherPages {
         final JPanel preview = new JPanel();
         preview.setPreferredSize(new java.awt.Dimension(80, 40));
         preview.setBackground(cp.getColor());
-        final java.util.function.Consumer<java.awt.Color> onColor = new java.util.function.Consumer<java.awt.Color>() {
+        cp.addColorListener(new java.util.function.Consumer<java.awt.Color>() {
             /** 预览联动。 */
             public void accept(java.awt.Color c) { preview.setBackground(c); }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        cp.putClientProperty("demo.a5.colorPreview", onColor);
-        cp.addColorListener(onColor);
+        });
         p.add(section(AstMessages.get("demo.colorpicker.section"),
                 row(null, cp, preview, cpDis, lbl(AstMessages.get("demo.common.disabled")),
                         lbl(AstMessages.get("demo.colorpicker.hint")))
@@ -748,15 +743,12 @@ public final class OtherPages {
         root.addChild(line2);
         AstTree tree = new AstTree(root);
         tree.setPreferredSize(new Dimension(260, 180));
-        final java.util.function.Consumer<AstTree.TreeNode> onNodeDbl = new java.util.function.Consumer<AstTree.TreeNode>() {
+        tree.addNodeDoubleClickListener(new java.util.function.Consumer<AstTree.TreeNode>() {
             public void accept(AstTree.TreeNode n) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + n.label);
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        tree.putClientProperty("demo.a5.nodeDbl", onNodeDbl);
-        tree.addNodeDoubleClickListener(onNodeDbl);
+        });
         tree.setNodeContextMenuProvider(new java.util.function.Function<AstTree.TreeNode, AstContextMenu>() {
             public AstContextMenu apply(AstTree.TreeNode n) {
                 AstContextMenu m = new AstContextMenu();
@@ -773,15 +765,12 @@ public final class OtherPages {
         tbl.addRow("LOT-2102", "待检");
         tbl.addRow("LOT-2103", "完工");
         tbl.setPreferredSize(new Dimension(280, 140));
-        final java.util.function.Consumer<Integer> onRowDbl = new java.util.function.Consumer<Integer>() {
+        tbl.addRowDoubleClickListener(new java.util.function.Consumer<Integer>() {
             public void accept(Integer row) {
                 if (frame != null) AstMessage.show(frame, AstMessage.MessageType.INFO,
                         AstMessages.get("demo.advint.dbl-prefix") + "行 " + row);
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        tbl.putClientProperty("demo.a5.rowDbl", onRowDbl);
-        tbl.addRowDoubleClickListener(onRowDbl);
+        });
         tbl.setRowContextMenuProvider(new java.util.function.Function<Integer, AstContextMenu>() {
             public AstContextMenu apply(Integer row) {
                 AstContextMenu m = new AstContextMenu();
@@ -805,14 +794,11 @@ public final class OtherPages {
         AstSearchInput si = new AstSearchInput();
         si.setLiveSearchEnabled(true);
         si.setPreferredSize(new Dimension(240, si.getPreferredSize().height));
-        final java.util.function.Consumer<String> onLiveSearch = new java.util.function.Consumer<String>() {
+        si.addSearchListener(new java.util.function.Consumer<String>() {
             public void accept(String text) {
                 echo.setText(AstMessages.get("demo.advint.echo-prefix") + text);
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        si.putClientProperty("demo.a5.liveSearchEcho", onLiveSearch);
-        si.addSearchListener(onLiveSearch);
+        });
         JPanel delayRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
         delayRow.setOpaque(false);
         delayRow.add(menu);
@@ -1027,17 +1013,14 @@ public final class OtherPages {
         // ---- 五件（W15-T2）：scrollToBottom 显式贴底（无视 sticky/autoScroll）；setAutoScroll
         //      贴底跟随开关（默认 true 零变化，距底 40px 阈值带内跟随）；removeLastMessage
         //      删末条（空表 no-op）；setThinking 独立思考行（不占消息计数）；addLinkListener
-        //      经助手气泡 relay 收**链接文本**。A5 弱引用纪律：link 回调 client property 强持 ----
+        //      经助手气泡 relay 收**链接文本** ----
         chat.addMessage(AstChatList.Role.ASSISTANT, AstMessages.get("demo.chatlist.w15-link-msg"));
         final JLabel chatLinkEcho = lbl(AstMessages.get("demo.chatlist.w15-link-echo"));
-        final java.util.function.Consumer<String> onChatLink = new java.util.function.Consumer<String>() {
+        chat.addLinkListener(new java.util.function.Consumer<String>() {
             public void accept(String linkText) {
                 chatLinkEcho.setText(AstMessages.getFmt("demo.chatlist.w15-link-hit", linkText));
             }
-        };
-        // A5 弱引用纪律：client property 挂事件源强持（生命周期 = 组件；详 InputPages.demoMentions）
-        chat.putClientProperty("demo.a5.chatLink", onChatLink);
-        chat.addLinkListener(onChatLink);
+        });
         AstButton chatScroll = new AstButton(AstMessages.get("demo.chatlist.w15-scroll"));
         chatScroll.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) { chat.scrollToBottom(); }

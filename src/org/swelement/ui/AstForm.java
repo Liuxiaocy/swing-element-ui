@@ -776,12 +776,11 @@ public class AstForm extends AstContainerComponent {
     // ===================== 字段规则整体替换与值变更监听（W13-T1，2026-11-15） =====================
 
     /**
-     * 字段值变更监听器表（弱引用，A5 语义：null 忽略 + identity 去重幂等 + 全操作
-     * synchronized；匿名监听器须由业务侧保持外部强引用，GC 后静默出表）。
+     * 字段值变更监听器表（强引用：null 忽略 + identity 去重幂等 + 全操作 synchronized；匿名 lambda 可以直接传入）。
      */
-    private final org.swelement.core.WeakListenerList<java.util.function.BiConsumer<String, String>>
+    private final org.swelement.core.ListenerList<java.util.function.BiConsumer<String, String>>
             fieldChangeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.BiConsumer<String, String>>();
+            new org.swelement.core.ListenerList<java.util.function.BiConsumer<String, String>>();
 
     /**
      * 整体替换字段校验规则（W13-T1）：以给定规则数组<b>整体替换</b>该字段在
@@ -839,9 +838,7 @@ public class AstForm extends AstContainerComponent {
      * 监听口扩充适配表。
      * <p>语义与生命周期：
      * <ul>
-     *   <li>监听器经 {@link org.swelement.core.WeakListenerList} 弱引用持有（null 忽略、
-     *       identity 去重幂等）——匿名实例直接内联进注册参数则无外部强引用，GC 后静默
-     *       失效，请保持外部引用（AstSwitch/AstCheckbox 的 B6 注册口同口径）；</li>
+     *   <li>监听器经 {@link org.swelement.core.ListenerList} 强引用持有（null 忽略、identity 去重幂等）——匿名 lambda 可以直接传入，由表单持有；</li>
      *   <li>回调线程跟随值变化源线程（组件交互路径为 EDT，程序赋值请按 Swing 惯例在 EDT）；</li>
      *   <li>单监听器异常隔离（修复轮 1，ThemeManager.fireThemeChanged 同款）：监听器抛
      *       RuntimeException 被捕获并 System.err 留痕（附监听器类名）——不影响其余监听器、
@@ -849,8 +846,8 @@ public class AstForm extends AstContainerComponent {
      *   <li>同值赋值是否触发随各件监听口既有语义（AstInput/AstTextArea 同值也发事件；
      *       AstSwitch/AstCheckbox/AstRate/AstTriStateCheckBox 同值早退不触发）；</li>
      *   <li>重名 label 的字段行各自独立触发（事件 label 相同，值取各自行的当前值）；
-     *       {@link #removeField(String)}/{@link #clearFields()} 摘除字段后其适配器随行
-     *       失去强引用，组件侧弱引用表自然清出；</li>
+     *       {@link #removeField(String)}/{@link #clearFields()} 摘除字段时注销其适配器
+     *       ——摘除后调用方即使仍持有输入组件并改值，也不再触发本回调；</li>
      *   <li>表单级 {@link #reset()} 经 setFormValue 回填初值同样视为值变化（触发回调）。</li>
      * </ul>
      *
@@ -863,9 +860,8 @@ public class AstForm extends AstContainerComponent {
     /**
      * 广播字段值变化（适配器落点）：新值经既有取值通道（FormValueProvider 优先）读取，
      * 与 {@link #getValues()} 值面同源。
-     * <p>单监听器异常隔离（修复轮 1）：WeakListenerList javadoc 明文「单监听器异常隔离
-     * 由消费方在广播循环承担」，照 {@code ThemeManager.fireThemeChanged} 先例逐监听器
-     * try/catch + System.err 留痕附监听器类名——业务监听器抛 RuntimeException 不得吞掉
+     * <p>单监听器异常隔离（修复轮 1，存量口径）：照 {@code ThemeManager.fireThemeChanged} 先例
+     * 逐监听器 try/catch + System.err 留痕附监听器类名——业务监听器抛 RuntimeException 不得吞掉
      * 其余监听器，也不得窜入 Swing 文本事件分发链（AstInput/AstTextArea 的 fire 在
      * DocumentListener 钩内）。
      */
@@ -886,58 +882,72 @@ public class AstForm extends AstContainerComponent {
     /**
      * addField 时按字段件类型挂载值变更适配器（W13-T1 适配表，表面见
      * {@link #addFieldChangeListener} javadoc）。未命中适配表的类型不挂（裸件/未适配件
-     * 不触发——javadoc 口径）。适配器对象由字段行 {@link FormField#changeAdapters} 强引用：
-     * 字段摘除后适配器失去强引用，组件侧弱引用表自然清出（无泄漏、无陈旧触发）。
+     * 不触发——javadoc 口径）。适配器由输入组件强引用持有；字段行记下注销动作，
+     * 摘除字段时经 {@link #unmountFieldChangeAdapters} 逐一注销——调用方在摘除后
+     * 仍持有输入组件并改值，不会再触发已摘除字段的回调。
      *
      * @param f 字段行（非 null）
      */
     private void mountFieldChangeAdapters(final FormField f) {
         JComponent in = f.input;
         if (in instanceof AstInput) {
+            final AstInput src = (AstInput) in;
             java.util.function.Consumer<String> a = new java.util.function.Consumer<String>() {
                 public void accept(String v) { fireFieldChange(f); }
             };
-            ((AstInput) in).addChangeListener(a);
-            f.changeAdapters.add(a);
+            src.addChangeListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeChangeListener(a); } });
         } else if (in instanceof AstTextArea) {
+            final AstTextArea src = (AstTextArea) in;
             java.util.function.Consumer<String> a = new java.util.function.Consumer<String>() {
                 public void accept(String v) { fireFieldChange(f); }
             };
-            ((AstTextArea) in).addChangeListener(a);
-            f.changeAdapters.add(a);
+            src.addChangeListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeChangeListener(a); } });
         } else if (in instanceof AstAutoComplete) {
+            final AstInput src = ((AstAutoComplete) in).getInput();
             java.util.function.Consumer<String> a = new java.util.function.Consumer<String>() {
                 public void accept(String v) { fireFieldChange(f); }
             };
-            ((AstAutoComplete) in).getInput().addChangeListener(a);
-            f.changeAdapters.add(a);
+            src.addChangeListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeChangeListener(a); } });
         } else if (in instanceof AstSwitch) {
+            final AstSwitch src = (AstSwitch) in;
             java.util.function.Consumer<Boolean> a = new java.util.function.Consumer<Boolean>() {
                 public void accept(Boolean v) { fireFieldChange(f); }
             };
-            ((AstSwitch) in).addChangeListener(a);
-            f.changeAdapters.add(a);
+            src.addChangeListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeChangeListener(a); } });
         } else if (in instanceof AstCheckbox) {
+            final AstCheckbox src = (AstCheckbox) in;
             java.util.function.Consumer<Boolean> a = new java.util.function.Consumer<Boolean>() {
                 public void accept(Boolean v) { fireFieldChange(f); }
             };
-            ((AstCheckbox) in).addChangeListener(a);
-            f.changeAdapters.add(a);
+            src.addChangeListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeChangeListener(a); } });
         } else if (in instanceof AstTriStateCheckBox) {
+            final AstTriStateCheckBox src = (AstTriStateCheckBox) in;
             java.awt.event.ItemListener a = new java.awt.event.ItemListener() {
                 public void itemStateChanged(java.awt.event.ItemEvent e) { fireFieldChange(f); }
             };
-            ((AstTriStateCheckBox) in).addItemListener(a);
-            f.changeAdapters.add(a);
+            src.addItemListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeItemListener(a); } });
         } else if (in instanceof AstRate) {
+            final AstRate src = (AstRate) in;
             java.util.function.Consumer<Float> a = new java.util.function.Consumer<Float>() {
                 public void accept(Float v) { fireFieldChange(f); }
             };
-            ((AstRate) in).addValueListener(a);
-            f.changeAdapters.add(a);
+            src.addValueListener(a);
+            f.changeAdapterRemovers.add(new Runnable() { public void run() { src.removeValueListener(a); } });
         }
         // 其余类型（裸 JTextField/JComboBox 等非 provider 裸件与未适配 provider 件）不挂——
         // addFieldChangeListener javadoc「不触发的组件」口径（javadoc 写死）
+    }
+
+    /** 摘除字段时注销其值变更适配器（与 {@link #mountFieldChangeAdapters} 登记的注销动作一一对应）。 */
+    private static void unmountFieldChangeAdapters(FormField f) {
+        for (Runnable r : f.changeAdapterRemovers) r.run();
+        f.changeAdapterRemovers.clear();
     }
 
     // ===================== 运行时字段面（W9 批次 C：增删/服务端错误/定位/批量值） =====================
@@ -967,8 +977,9 @@ public class AstForm extends AstContainerComponent {
         for (FormField f : new ArrayList<FormField>(fields)) removeFormField(f);
     }
 
-    /** 摘除单个字段的内部路径：fields 列表 + fieldsGrid 行 + 错误态；自适应标签宽重算。 */
+    /** 摘除单个字段的内部路径：注销适配器 + fields 列表 + fieldsGrid 行 + 错误态；自适应标签宽重算。 */
     private void removeFormField(FormField f) {
+        unmountFieldChangeAdapters(f);
         fields.remove(f);
         fieldsGrid.remove(f);
         fieldErrors.remove(f);
@@ -1369,9 +1380,8 @@ public class AstForm extends AstContainerComponent {
         final JComponent input;
         /** 校验规则数组（W13-T1 起 {@link AstForm#setFieldRules} 可整体替换）。 */
         ValidationRule[] rules;
-        /** 已挂载的值变更适配器强引用（W13-T1：组件侧监听表为弱引用，无此强引用会被
-         *  GC 静默出表——库内 B6/A5「保持外部引用」口径的行内承载；随字段行退役）。 */
-        final List<Object> changeAdapters = new ArrayList<Object>();
+        /** 值变更适配器的注销动作（addField 时登记，字段摘除时执行；见 {@link #mountFieldChangeAdapters}）。 */
+        final List<Runnable> changeAdapterRemovers = new ArrayList<Runnable>();
         /** 错误提示标签。 */
         final JLabel errorLabel;
         /** 抖动动画的水平偏移量。 */
@@ -2554,7 +2564,7 @@ public class AstForm extends AstContainerComponent {
                 new java.util.function.BiConsumer<String, String>() {
                     public void accept(String label, String value) { got.add(label + "=" + value); }
                 };
-        lc.addFieldChangeListener(lcProbe);   // 弱引用表：先存强引用再注册（库内 B6/A5 同口径）
+        lc.addFieldChangeListener(lcProbe);
         // 注册晚于 addField：addField 时已挂的适配器对后注册监听器照常广播
         lcName.setText("张三");
         assert got.contains("名称=张三") : "AstInput setText 应回调 (label,新值), got " + got;
@@ -2575,7 +2585,7 @@ public class AstForm extends AstContainerComponent {
         assert got.contains("备注=多行") : "AstTextArea setText 应回调, got " + got;
         lcAc.setFormValue("swing");
         assert got.contains("框架=swing") : "AstAutoComplete setFormValue 应经内嵌 AstInput 通道回调, got " + got;
-        // null 监听宽容忽略（WeakListenerList 语义，与 ThemeManager 同口径）
+        // null 宽容（存量口径：ListenerList.add 忽略 null）
         lc.addFieldChangeListener(null);
 
         // ---- W13-T1 修复轮 1（2026-11-16）③：单监听器异常隔离钉（照 ThemeManager

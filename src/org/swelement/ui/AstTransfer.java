@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  *   data.add(new AstTransfer.Item("1", "选项一"));
  *   data.add(new AstTransfer.Item("2", "选项二"));
  *   AstTransfer tf = new AstTransfer(data);
- *   tf.addChangeListener(selected -> System.out.println("已选 " + selected.size() + " 项"));  // 弱引用持有：匿名 lambda 需保持外部引用
+ *   tf.addChangeListener(selected -> System.out.println("已选 " + selected.size() + " 项"));
  *   frame.add(tf);
  *
  *   // 预设已选：
@@ -65,9 +65,9 @@ public class AstTransfer extends AstContainerComponent {
     private final java.util.LinkedHashSet<String> leftChecked = new java.util.LinkedHashSet<String>();
     private final java.util.LinkedHashSet<String> rightChecked = new java.util.LinkedHashSet<String>();
     private Consumer<List<Item>> changeListener;
-    /** A5：转移变化多播监听（弱引用——匿名 lambda 无外部引用会被 GC 后静默失效，请保持引用）。 */
-    private final org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Item>>> changeListeners =
-            new org.swelement.core.WeakListenerList<java.util.function.Consumer<List<Item>>>();
+    /** A5：转移变化多播监听（强引用，开发规范 §8.1）。 */
+    private final org.swelement.core.ListenerList<java.util.function.Consumer<List<Item>>> changeListeners =
+            new org.swelement.core.ListenerList<java.util.function.Consumer<List<Item>>>();
     private boolean filterable = false;
     private String leftFilter = "";
     private String rightFilter = "";
