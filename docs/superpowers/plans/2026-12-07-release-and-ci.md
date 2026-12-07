@@ -1136,7 +1136,7 @@ git push github main
 - macOS：Zulu 8 是否能在 `macos-15` 上装上；JUnit 是否通过。第一次不通过不阻塞，但要记录原因。
 - Maven 任务：`maven-jar-plugin` 的 manifest、`api-diff` 的报告是否生成。
 
-- [ ] **Step 4: 第一次全绿之后换徽章**
+- [x] **Step 4: 第一次全绿之后换徽章**（2026-12-07 执行：提交 `eaae261c` 在 GitHub 上八个作业全部通过）
 
 `README.md` 第 12 行的固定图片徽章换成实时状态：
 
@@ -1258,6 +1258,7 @@ git commit -m "docs(standards,ci): 规范 §9.3/§14 转为生效、CONTRIBUTING
 | 任务 5 Step 1 | 包校验的通配符会先抓到 javadoc jar；没有超时、权限收敛、去重；报告上传路径与实际不符 | 钉死主 jar；加 `timeout-minutes`、`permissions`、`concurrency`；上传路径改为 `target/japicmp/api-diff.html` |
 | 任务 6 Step 2 | 「见下文『构建与验证』」指向不存在的章节 | 改指「开发流程」 |
 | 任务 6 Step 5 | `CONTRIBUTING.md`、`docs/framework/ci.md`、`mcp-server/README.md` 被拆在两次提交里 | 文档全部放进第二次提交 |
+| 任务 5 | CI 第一次真实运行暴露两层问题：Windows 四个格因 Python 工具的输出编码首跑即败；修掉之后全量门禁在 runner 上有 6 项失败（系统语言、默认字符集、JDK 8 的小版本），不是字体 | 七个 Python 脚本启动时把输出切到 UTF-8；`AstMessages` 的回落不随系统语言；五处自检改为不依赖机器的默认设置。记录见决策日志「落地记录 · API 差异项与 CI 首跑」和 CHANGELOG |
 
 
 ## 自检记录

@@ -675,7 +675,7 @@ public void removeXxxListener(XxxListener l);
   或重定向接走时 Python 默认按系统区域选编码，英文 Windows
   上是 cp1252，打印中文会直接崩溃。本仓库 CI 的 Windows 作业首跑即败就是这个原因，而开发机因为全局设了
   `PYTHONUTF8=1` 一直看不出来。
-- 徽章反映真实的 CI 状态，不用固定图片。过渡期：GitHub 镜像首次跑绿之前，`README.md` 的 Gate 徽章仍是固定图片。
+- 徽章反映真实的 CI 状态，不用固定图片。
 
 ## 15. 代码审查检查清单
 
