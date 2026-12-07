@@ -1,5 +1,10 @@
 ## [未发布]
 
+- **ci: macOS 观察通道拆成独立工作流**——macOS 格放在 CI 矩阵里时，runner 排不上会被平台取消，
+  `continue-on-error` 不覆盖「被取消」，整次运行被判失败、徽章变红（提交 `92193c17` 的运行实证：
+  排队约 15 分钟后被取消，其余七个作业全部通过）。现在它单独放在 `.github/workflows/ci-macos.yml`，
+  步骤不变，只观察，不影响 CI 的结论和徽章。
+
 ## [1.16.0] —— 2026-12-07
 
 - **fix(tools,ci): Python 工具的输出统一 UTF-8，修复 CI 的 Windows 作业首跑即败**——`run-checks.py` 等

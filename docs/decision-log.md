@@ -356,3 +356,10 @@ U1 命名空间一并切回。
    JDK（11、17、21）上还从没跑过全量自检，目前只跑 JUnit 与离屏冒烟；CI 的 JDK 8 不钉小版本，跟随最新。
 
 **GitHub 镜像首次全绿（2026-12-07）**：提交 `eaae261c` 的八个作业全部通过——Windows 的全量门禁与 JDK 11、17、21，Ubuntu 的 JDK 8、17，macOS 的 Zulu 8，以及 Maven 任务。`README.md` 的徽章换成工作流状态，规范 §14.2 里「首次跑绿之前仍是固定图片」的过渡期条款到期删除。
+
+**macOS 观察通道拆成独立工作流（2026-12-07）**：提交 `92193c17` 的运行里，macOS 格排队约 15 分钟后被
+平台取消（注解：The job was not acquired by Runner of type hosted even after multiple attempts；
+macOS arm64 runner 容量紧张），`continue-on-error` 不覆盖「被取消」，整次运行被判失败、徽章变红，
+其余七个作业全部通过。D27 裁定 3 的本意是 macOS 只观察、不阻断，放在矩阵里做不到不阻断，所以把它移到
+`.github/workflows/ci-macos.yml`，步骤不变。首次跑绿已在提交 `eaae261c` 上记录（Zulu 8 能装在
+macos-15 上，JUnit 与离屏冒烟通过）。规范 §14.2 相应改写。

@@ -4,8 +4,8 @@
 # - JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 字体栅格校准，是行为基准）；
 # - JDK 11 / 17 / 21（Windows）与 Linux（JDK 8、17）只跑「编译 + JUnit + 离屏冒烟」（数据层与无头安全的
 #   组件测试，组件目录逐个实例化、绘制）——现代运行时兼容冒烟；
-# - macOS 用 Apple Silicon runner（macos-13 已于 2025-12-04 退役）+ Zulu 8，首次跑绿之前
-#   只观察不阻断；
+# - macOS 用 Apple Silicon runner（macos-13 已于 2025-12-04 退役）+ Zulu 8 跑同一通道，只观察：
+#   放在单独的工作流 ci-macos.yml 里，不影响本工作流的结论与 README 徽章；
 # - Maven 任务验证 pom：能打包、manifest 的关键条目在、资源齐全；API 对比先出报告不阻断。
 name: CI
 on: [push, pull_request]
@@ -13,7 +13,7 @@ on: [push, pull_request]
 permissions:
   contents: read
 
-# 同一分支连续推送时取消还在跑的旧一轮（全量门禁约十分钟，Windows 与 macOS runner 按分钟计费）。
+# 同一分支连续推送时取消还在跑的旧一轮（全量门禁约十分钟，Windows runner 按分钟计费）。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -43,13 +43,7 @@ jobs:
           - os: ubuntu-latest
             java: '17'
             suite: junit
-          - os: macos-15
-            java: '8'
-            suite: junit
-            distribution: zulu
-            experimental: true
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

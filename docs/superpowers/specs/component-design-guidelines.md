@@ -669,7 +669,8 @@ public void removeXxxListener(XxxListener l);
 ### 14.2 CI
 
 - `main` 分支的门禁全绿才能合并。
-- JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 的字体栅格校准）。JDK 11、17、21（Windows）与 Linux（JDK 8、17）只跑编译、JUnit 快速通道与离屏冒烟。macOS 在 Apple Silicon runner 上用 Zulu 8 跑同一通道，首次跑绿之前只观察、不阻断。另有一个 Maven 任务验证 `pom.xml` 能打包、manifest 的关键条目在、资源齐全。配置在 `.github/workflows/ci.yml`。
+- JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 的字体栅格校准）。JDK 11、17、21（Windows）与 Linux（JDK 8、17）只跑编译、JUnit 快速通道与离屏冒烟。macOS 在 Apple Silicon runner 上用 Zulu 8 跑同一通道，放在单独的工作流（`.github/workflows/ci-macos.yml`）里，只观察，不影响 CI 的结论和徽章：
+  放在矩阵里时，runner 排不上被平台取消会让整次运行判失败（2026-12-07 实证）。另有一个 Maven 任务验证 `pom.xml` 能打包、manifest 的关键条目在、资源齐全。配置在 `.github/workflows/ci.yml` 和 `ci-macos.yml`。
 - 脚本不依赖 runner 或开发机的区域与环境变量设置：仓库里会打印中文的 Python 脚本（`tools/` 下的六个与
   `docs/generate-offline.py`）在启动时把标准输出和标准错误切到 UTF-8（需要 Python 3.7 或更高）。输出被管道
   或重定向接走时 Python 默认按系统区域选编码，英文 Windows
