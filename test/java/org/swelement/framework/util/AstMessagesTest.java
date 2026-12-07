@@ -3,6 +3,7 @@ package org.swelement.framework.util;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import org.junit.Test;
 
@@ -48,5 +49,25 @@ public class AstMessagesTest {
         }
         assertTrue("第二次调用不应再产生告警输出",
                 second.toByteArray().length == 0);
+    }
+
+    /**
+     * 没有语言包的 locale 回落到基础包（zh-CN 内容）——类注释与自检③写明的取值链。
+     * 缺陷：ResourceBundle 找不到目标语言包时会先按 JVM 默认语言再找一轮，所以英文系统上
+     * {@code ja} 拿到的是英文，行为随运行机器的系统语言而变（GitHub windows-latest 的系统语言
+     * 是 en-US，CI 上 AstMessages 自检因此失败）。这里临时把默认语言改成英文来复现。
+     */
+    @Test
+    public void unsupportedLocaleFallsBackToBaseBundleRegardlessOfSystemLocale() {
+        Locale originalDefault = Locale.getDefault();
+        Locale original = AstMessages.getLocale();
+        try {
+            Locale.setDefault(Locale.ENGLISH);
+            AstMessages.setLocale(Locale.JAPANESE);
+            assertEquals("没有语言包的 locale 应取基础包的值", "信息", AstMessages.get("common.title.info"));
+        } finally {
+            Locale.setDefault(originalDefault);
+            AstMessages.setLocale(original);
+        }
     }
 }

@@ -30,7 +30,7 @@ wm.setText("工号 10086");    // 换水印文字（重绘）
 | 方法 | 说明 |
 |---|---|
 | `AstWatermark(JComponent, String)` | 构造：内容 + 水印文字（null/空白 IAE） |
-| `setText(String)` / `getText()` | 换水印文字（重绘）；null/空白 IAE |
+| `setText(String)` / `setText(String...)` / `getText()` | 换水印文字（重绘）；null/空白 IAE。多参以 `\n` 连接为多行 |
 | `setGap(int)` / `getGap()` | 平铺间距（>= 24，默认 100）；越界 IAE |
 | `setRotation(double)` / `getRotation()` | 旋转角 ±90（默认 -22°）；越界 IAE |
 | `setOpacity(float)` / `getOpacity()` | 透明度 0.02..0.30（默认 0.10）；越界 IAE |
@@ -52,9 +52,12 @@ wm.setText("工号 10086");    // 换水印文字（重绘）
 
 `setWatermarkVisible(boolean)` / `isWatermarkVisible()` 水印显隐（false 时整件不绘水印、
 内容照常交互——离屏逐像素等于纯内容）；`setText(String...)` 可变参**多行**（多参以 \n
-连接逐行绘制；单参退化兼容；空参/null/含 null 行/全空白抛 IAE——既有口径写死）；覆写
+连接逐行绘制；单参走 `setText(String)` 重载；空参/null/含 null 行/全空白抛 IAE——既有口径写死）；覆写
 `isPaintingOrigin()` 返回 true——水印以 `paint()` 在整 bounds 之上叠加，子区脏区重绘提升
 为整件重绘（RepaintManager 重绘原点语义），滚动容器内水印不漂移/残缺。
+
+单参 `setText(String)` 是 1.11.0 发布时的原签名，与可变参版并存：按 1.11.0 编译的使用方升级后
+照常可用（2026-12-07 恢复——W15-T3 加多行时漏留了旧签名，运行期会抛 `NoSuchMethodError`）。
 
 ```java
 import org.swelement.ui.AstWatermark;

@@ -14,7 +14,11 @@ JDK 11 / 17 / 21 与 Linux 只跑编译 + JUnit + 离屏冒烟，macOS 首次跑
 - `run-checks.bat` 随后执行全量自检（项数以 run-checks.bat 清单为准，含 DocSnippetCheck 文档-代码一致性），
   退出码 0 = 全部通过、1 = 存在失败；
 - JDK 8：本仓库目标 JDK 1.8（`build.bat` 等脚本经 `tools/jdk8.bat` 定位 JDK 8，
-  都找不到则回落 PATH 上的 javac/java——CI 上装好 Temurin 8 并保证其在 PATH 上）。
+  都找不到则回落 PATH 上的 javac/java——CI 上装好 Temurin 8 并保证其在 PATH 上）；
+- 仓库里会打印中文的 Python 脚本（`tools/` 下的六个与 `docs/generate-offline.py`，需要 Python 3.7 或更高）自己把输出
+  切成 UTF-8，不依赖 runner 的语言设置：输出被管道接走时 Python
+  默认按系统区域选编码，英文 Windows 上是 cp1252，打印中文会直接崩溃（本仓库 CI 的 Windows 作业首跑
+  就是这样失败的）。自己写脚本时同理，不要靠 `PYTHONUTF8` 这类环境变量兜底。
 
 ## GitHub Actions（windows-latest）
 

@@ -42,6 +42,15 @@ public final class AstMessages {
     private static final ResourceBundle.Control UTF8_CONTROL = new ResourceBundle.Control() {
         // 记录在案（审查定档 defer）：本 Control 无视请求的 format（java.class/java.properties），
         // 一律按 properties 读取——本库资源只有 .properties 一种形态。
+
+        // 不按 JVM 默认语言回退：JDK 的默认做法是目标语言包找不到时再按系统默认语言找一轮，
+        // 英文系统上 ja 因此拿到英文，行为随运行机器的系统语言而变（GitHub windows-latest 的
+        // 系统语言是 en-US，CI 上自检③因此失败，2026-12-07）。取值链写明的是「目标语言包 →
+        // 基础包」，与机器无关。
+        @Override
+        public Locale getFallbackLocale(String baseName, Locale locale) {
+            return null;
+        }
         @Override
         public ResourceBundle newBundle(String baseName, Locale l, String format,
                 ClassLoader loader, boolean reload) throws IllegalAccessException, java.lang.InstantiationException, java.io.IOException {

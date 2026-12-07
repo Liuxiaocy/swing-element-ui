@@ -52,6 +52,14 @@ import subprocess
 import sys
 import time
 
+# 输出编码与系统区域无关（2026-12-07 GitHub windows-latest 首跑实证）：stdout/stderr 被管道
+# 或重定向接走时，Python 按系统区域选编码——英文 Windows 是 cp1252，第一条中文进度行
+# （「bat 清单检查 …」/「JUnit: 编译 …」）就 UnicodeEncodeError，任何检查都没跑。本机
+# 看不出来是因为全局设了 PYTHONUTF8=1/PYTHONIOENCODING=utf-8。统一按 UTF-8 输出，编不出
+# 的字符替换成 ? 而不中断门禁（会打印中文的 tools/*.py 同此守卫）。
+for _stream in (sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BAT = os.path.join(ROOT, "run-checks.bat")
 TEST_DIR = os.path.join(ROOT, "test")

@@ -1861,10 +1861,14 @@ System.out.println("AstLineChart self-check OK");
     }
 
     /**
-     * ⑬ 自检辅助：在 [y0,y1) 行带内按列扫描墨迹（alpha ≥ 200，与主题无关），相邻列
+     * ⑬ 自检辅助：在 [y0,y1) 行带内按列扫描墨迹（alpha ≥ 128，与主题无关），相邻列
      * 间隙 ≤ 5px 的合并为一个竖簇（AA 碎片与字形内小间隙——冒号/点号侧距可达 4~5px
      * ——同簇；标签间墨迹间隙 ≥ 最小间隙 8px − AA 2px = 6px，恒不误并），返回升序
      * 簇列表 {x0, x1}。x 扫描限 plot 横向范围 ±2px。
+     * <p>阈值由 200 降到 128（2026-12-07）：冒号、点号所在列的最大 alpha 在 JDK 8u311 是
+     * 208~229，在 8u514 是 182~207，200 恰好夹在中间——后者把这几列判成空白，标签被从
+     * 冒号处拆成两簇（抽稀用例得到 7 簇，期望 4）。阈值 ≤ 160 时两种 JDK 的簇划分完全
+     * 一致：字形内间隙 ≤ 4px，标签间 12~14px，与下面的合并规则两边都留有余量。
      */
     private static List<int[]> xLabelInkClusters(BufferedImage img, Rectangle plot, int y0, int y1) {
         List<int[]> clusters = new ArrayList<int[]>();
@@ -1876,7 +1880,7 @@ System.out.println("AstLineChart self-check OK");
         for (int x = xStart; x < xEnd; x++) {
             boolean ink = false;
             for (int y = yStart; y < yEnd && !ink; y++) {
-                ink = ((img.getRGB(x, y) >>> 24) & 0xFF) >= 200;
+                ink = ((img.getRGB(x, y) >>> 24) & 0xFF) >= 128;
             }
             if (ink) {
                 if (cur == null || blankRun > 5) {

@@ -719,6 +719,17 @@ public class AstMasterDetailView extends AstContainerComponent {
         }
     }
 
+    /** 自检截获 System.err 用：显式 UTF-8。两参的 PrintStream 按平台默认字符集编码，英文
+     *  Windows（Cp1252）上中文全成 ?，「留痕含中文文案」的断言会假失败（2026-12-07 GitHub
+     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。 */
+    private static java.io.PrintStream utf8Err(java.io.ByteArrayOutputStream buf) {
+        try {
+            return new java.io.PrintStream(buf, true, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     /**
      * 自检（java -ea）：W18-T3 未入窗失败路钉（㉕b：加载态必退出+stderr 留痕+不抛 IAE）→
      * 守卫（列/数据/渲染器/占位 null 的 IAE）→ 构造（40/60 分栏、初始占位、无选择）→
@@ -737,7 +748,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         {
             final java.io.ByteArrayOutputStream mdErr = new java.io.ByteArrayOutputStream();
             final java.io.PrintStream mdPrevErr = System.err;
-            System.setErr(new java.io.PrintStream(mdErr, true));
+            System.setErr(utf8Err(mdErr));
             final AstMasterDetailView mdOff = new AstMasterDetailView();   // 未入窗真实形态
             mdOff.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
             mdOff.setMasterLoader(new DataLoader() {
@@ -749,7 +760,7 @@ public class AstMasterDetailView extends AstContainerComponent {
             boolean mdOffSettled = false;
             for (int i = 0; i < 40 && !mdOffSettled; i++) { sleepMs(100); mdOffSettled = mdOffSplit.isVisible(); }
             System.setErr(mdPrevErr);
-            String mdErrText = mdErr.toString();
+            String mdErrText = new String(mdErr.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             assert mdOffSettled : "未入窗失败路加载态必须退出（收尾不依赖呈现——守卫分支亦必达）";
             assert mdErrText.contains("[AstMasterDetailView]")
                     && mdErrText.contains(AstMessages.get("masterview.load-error-title"))

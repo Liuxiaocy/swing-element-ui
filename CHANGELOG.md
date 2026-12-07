@@ -1,5 +1,30 @@
 ## [未发布]
 
+- **fix(tools,ci): Python 工具的输出统一 UTF-8，修复 CI 的 Windows 作业首跑即败**——`run-checks.py` 等
+  会打印中文的七个脚本没有自带输出编码，输出被管道接走时按系统区域选编码：英文 Windows 上是 cp1252，
+  第一条中文进度行就 `UnicodeEncodeError`，任何检查都没跑（GitHub 的 Windows 作业首跑时四个格全红）。
+  开发机全局设了 `PYTHONUTF8=1`，所以一直看不出来。现在这些脚本启动时把标准输出和标准错误切到 UTF-8
+  （脚本因此需要 Python 3.7 或更高）。
+
+- **fix(ui,composite): 五处自检不再依赖运行机器的默认设置**——CI 的 Windows runner（系统语言 en-US、
+  默认字符集 Cp1252、JDK 8u514）第一次真正跑完全量门禁时有 6 项失败，除下一条的文案回落外都是自检自身的
+  问题：`AstCrudPage`、`AstMasterDetailView`、`AstWorkOrderReportPage` 截获 `System.err` 时按平台默认字符集
+  编解码，中文全成 `?`，改为显式 UTF-8；`AstIcon` 的左右箭头镜像比对改为容 1px 栅格抖动（较新的 JDK 下
+  圆头线帽的栅格化与 8u311 不同，逐像素严格比对只有 83.6%）；`AstLineChart` 标签墨迹的 alpha 阈值由
+  200 降到 128（冒号、点号所在列的 alpha 在 8u514 上是 182~207，恰好落在原阈值两侧）。
+
+- **行为变更 · fix(framework): 没有语言包的语言回落到基础包，不再随系统语言变**——`ResourceBundle` 找不到
+  目标语言包时会先按 JVM 默认语言再找一轮，所以英文系统上 `setLocale(Locale.JAPANESE)` 之后取到的是英文，
+  与取值链写明的「目标语言包 → 基础包（zh-CN 内容）」不一致，`AstMessages` 的自检在系统语言为英文的机器上
+  必红。现在直接回落基础包，行为与机器无关。检查并入 JUnit 的 `AstMessagesTest`。
+
+- **fix(ui): 恢复 `AstWatermark.setText(String)`（1.11.0 的原签名）**——W15-T3 加多行水印时把签名换成了
+  `setText(String...)`，旧签名没有保留：源码调用不受影响（可变参吃单参），但按 1.11.0 编译的使用方升级后
+  运行期抛 `NoSuchMethodError`，违反规范 §9.3（公共方法的删除和签名更改只在主版本号里做）。现在两个重载并存，
+  单参版委托给可变参版，校验口径一致（null/空白抛 IAE）。两个重载并存后，字面量 `setText(null)`
+  不再能编译（重载有歧义）；它原来在运行期就会抛 IAE，没有可用的代码受影响。
+  新增 JUnit 检查 `AstWatermarkTest`。
+
 - **行为变更 · refactor(core,framework,ui): 测试分离第 0 期（决策日志 D27 补充裁定）**——
   `AnimatedPopup.setVisible(true)` 由「不开 `-ea` 时静默空操作」改为抛 `UnsupportedOperationException`；
   文案缺键改为返回键名并告警一次（原来 `-ea` 下抛断言错误）；绘制路径上的开发期检查（对比度等）

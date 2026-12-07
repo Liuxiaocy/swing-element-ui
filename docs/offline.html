@@ -1552,6 +1552,9 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
   ④ key 本身（裸键兜底）</code></pre>
 <p>四级各有存在理由：①是运行态；②是构建期完备性锚点；③保证<strong>类路径上 properties 缺失/损坏时组件仍可渲染</strong>（消费方误删资源的兜底——教学项目</p>
 <p>「缺配置文件也不出问题」的实践沉淀）；④让未知键可被肉眼发现而非静默空白。</p>
+<p><strong>语言包找不到时落到哪一级</strong>（2026-12-07）：没有语言包的语言（例如 <code>ja</code>）直接落到 ②，与</p>
+<p>运行机器的系统语言无关。JDK 的 <code>ResourceBundle</code> 默认会先按 JVM 默认语言再找一轮，英文系统上</p>
+<p>因此拿到的是英文，与这条链不一致；<code>UTF8_CONTROL</code> 关掉了这一步，由 <code>AstMessagesTest</code> 钉住。</p>
 <p><strong>缺键怎么被发现</strong>（2026-12-07 起）：get 命中第④级时返回键名本身，并每键每进程</p>
 <p>往标准错误输出告警一次——不开 <code>-ea</code> 也一样，不再抛断言错误。缺键仍然是</p>
 <p>「资源/类不同步或笔误」，所以它仍然是构建期错误，只是发现的位置从产品代码</p>
@@ -14573,7 +14576,7 @@ wm.setText("工号 10086");    // 换水印文字（重绘）</code></pre>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
 <tr><td><code>AstWatermark(JComponent, String)</code></td><td>构造：内容 + 水印文字（null/空白 IAE）</td></tr>
-<tr><td><code>setText(String)</code> / <code>getText()</code></td><td>换水印文字（重绘）；null/空白 IAE</td></tr>
+<tr><td><code>setText(String)</code> / <code>setText(String...)</code> / <code>getText()</code></td><td>换水印文字（重绘）；null/空白 IAE。多参以 <code>\n</code> 连接为多行</td></tr>
 <tr><td><code>setGap(int)</code> / <code>getGap()</code></td><td>平铺间距（&gt;= 24，默认 100）；越界 IAE</td></tr>
 <tr><td><code>setRotation(double)</code> / <code>getRotation()</code></td><td>旋转角 ±90（默认 -22°）；越界 IAE</td></tr>
 <tr><td><code>setOpacity(float)</code> / <code>getOpacity()</code></td><td>透明度 0.02..0.30（默认 0.10）；越界 IAE</td></tr>
@@ -14593,9 +14596,11 @@ wm.setText("工号 10086");    // 换水印文字（重绘）</code></pre>
 <h2>可见性与多行（W15-T3）</h2>
 <p><code>setWatermarkVisible(boolean)</code> / <code>isWatermarkVisible()</code> 水印显隐（false 时整件不绘水印、</p>
 <p>内容照常交互——离屏逐像素等于纯内容）；<code>setText(String...)</code> 可变参<strong>多行</strong>（多参以 \n</p>
-<p>连接逐行绘制；单参退化兼容；空参/null/含 null 行/全空白抛 IAE——既有口径写死）；覆写</p>
+<p>连接逐行绘制；单参走 <code>setText(String)</code> 重载；空参/null/含 null 行/全空白抛 IAE——既有口径写死）；覆写</p>
 <p><code>isPaintingOrigin()</code> 返回 true——水印以 <code>paint()</code> 在整 bounds 之上叠加，子区脏区重绘提升</p>
 <p>为整件重绘（RepaintManager 重绘原点语义），滚动容器内水印不漂移/残缺。</p>
+<p>单参 <code>setText(String)</code> 是 1.11.0 发布时的原签名，与可变参版并存：按 1.11.0 编译的使用方升级后</p>
+<p>照常可用（2026-12-07 恢复——W15-T3 加多行时漏留了旧签名，运行期会抛 <code>NoSuchMethodError</code>）。</p>
 <pre><code>import org.swelement.ui.AstWatermark;
 import javax.swing.JPanel;
 

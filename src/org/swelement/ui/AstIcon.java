@@ -2792,10 +2792,26 @@ public class AstIcon extends AstDisplayComponent implements Icon {
                         assert Math.abs((rx0 + rx1) / 2.0 - (sz - 1) / 2.0) <= 1.5
                             : pair[1] + " ink bbox not centered: [" + rx0 + ".." + rx1 + "]";
                         // RIGHT 墨迹 bbox 水平镜像（x → rx0+rx1−x）后与 LEFT 像素重合率 ≥95%
+                        // 容 1px 栅格抖动：命中 = 镜像后的墨迹像素落在 LEFT 墨迹的 3×3 邻域内。
+                        // 较新的 JDK（8u514、JDK 26）下圆头线帽的栅格化与 8u311 不同，左右两个
+                        // 箭头的臂端相差 1px，不再是严格的逐像素镜像，严格比对只有 83.6%
+                        // （8u311 是 100%）。容 1px 后两种渲染都是 100%；方向画反的负例仍在
+                        // 60% 以下，95% 的门槛照旧有区分度（2026-12-07 实测）。
                         int hit = 0;
                         for (int x = rx0; x <= rx1; x++)
-                            for (int y = 0; y < sz; y++)
-                                if (rm[x][y] && lm[rx0 + rx1 - x][y]) hit++;
+                            for (int y = 0; y < sz; y++) {
+                                if (!rm[x][y]) continue;
+                                int mx = rx0 + rx1 - x;
+                                outer:
+                                for (int dx = -1; dx <= 1; dx++)
+                                    for (int dy = -1; dy <= 1; dy++) {
+                                        int nx = mx + dx, ny = y + dy;
+                                        if (nx >= 0 && nx < sz && ny >= 0 && ny < sz && lm[nx][ny]) {
+                                            hit++;
+                                            break outer;
+                                        }
+                                    }
+                            }
                         float ratio = hit / (float) Math.min(lc, rc);
                         assert ratio >= 0.95f : pair[0] + "/" + pair[1] + " mirror overlap only "
                             + Math.round(ratio * 1000f) / 10f + "% (< 95%)";

@@ -321,3 +321,36 @@ U1 命名空间一并切回。
    - `run-checks.bat` 里不带失败门的编译行补上 `|| set /a FAILED+=1`（否则编译失败而 `out/` 里留着旧 class 时，单独跑 bat 会误报通过）。
    - `LayerBoundaryCheck` 取代 `CompositeBoundaryCheck`：依赖方向的检查从「基础四包不引用 composite」推广到五个包的全部产品代码（含全限定名的内联引用），存量例外登记在工具的 `EXCEPTIONS` 里，例外消失后必须删掉，否则报 stale。产品代码引用五个分层包之外的任何 `org.swelement.*` 也算违规（登记时为 0 处）。「产品代码到哪为止」的计算收进 `SourceScan`，与 `RuntimeAssertCheck` 共用同一份规则。
    - `run-checks.py --junit` 改为从 `*Test.java` 源文件推导测试类清单，与 `run-tests.bat` 对称——`out-test` 里留着已删除测试的旧 class 时不再被跑。`run-tests.bat` 编译 `test/java` 下的全部源文件。
+
+**落地记录 · API 差异项与 CI 首跑（2026-12-07）**
+
+1. **`AstWatermark.setText(String)` 恢复为重载**（「执行中发现并一并处理的三件事」第 1 项里待裁定的差异）。
+   这个方法是 1.11.0 发布的换水印文字口；W15-T3 加多行水印时把签名换成了可变参 `setText(String...)`，没有留
+   旧签名。源码调用不受影响（可变参吃单参），按 1.11.0 编译的使用方升级后运行期抛 `NoSuchMethodError`——用
+   1.11.0 的 jar 编译一个探针，对着修复前后的类各跑一次，结果如此。用户询问了这个方法的作用，尚未裁定。恢复它属于
+   兼容的新增，符合 §9.3「公共方法的删除和签名更改只在主版本号里做」，所以先行恢复：单参重载委托给可变参版，
+   校验口径一致，由 `AstWatermarkTest` 钉住。如果要改为接受破坏性变更，删掉这个重载即可。连带的影响：两个重载并存后，字面量
+   `setText(null)` 不再能编译（重载有歧义）；它原来在运行期就会抛 IAE，没有可用的代码受影响。
+2. **CI 的 Windows 作业首跑即败，根因是 Python 工具的输出编码。** 四个 Windows 格都在第一条中文进度行上抛
+   `UnicodeEncodeError`，任何检查都没跑：输出被管道接走时 Python 按系统区域选编码，英文 Windows runner 是
+   cp1252。开发机全局设了 `PYTHONUTF8=1`，所以本地从没暴露；Linux 与 macOS 的默认编码是 UTF-8，所以只有
+   Windows 红。修复：`tools/` 下会打印中文的六个脚本和 `docs/generate-offline.py` 启动时把标准输出和标准
+   错误切到 UTF-8；本机把输出编码强制成 cp1252 复现后验证。规范 §14.2 据此补一条。作业日志的下载需要仓库
+   管理员权限，取证的办法是在一个用完即删的分支上把各步骤日志的尾部写成检查运行的输出，再用公开接口读出来。
+
+3. **编码问题解决后，runner 上的全量门禁有 6 项失败，逐项定位后处理如下。** runner 是 Windows Server 2025，
+   系统语言 en-US，默认字符集 Cp1252，JDK 是最新的 Temurin 8u514；本机是中文 Windows、8u311。字体经排查
+   不是原因（runner 上同样解析到微软雅黑，度量一致）。从清华镜像取来 Temurin 8u514（SHA-256 与 Adoptium
+   公布的一致），在本机复现了其中与 JDK 相关的两项。
+   - `AstMessages` 是产品缺陷：没有语言包的语言按 JVM 默认语言回落，英文系统上拿到英文。按取值链的本意
+     改为直接回落基础包（`ResourceBundle.Control.getFallbackLocale` 返回 null），检查并入 `AstMessagesTest`。
+   - `AstCrudPage`、`AstMasterDetailView`、`AstWorkOrderReportPage` 是自检的问题：截获 `System.err` 时按平台默认
+     字符集编解码，中文全成 `?`。改为显式 UTF-8。产品直接往 `System.err` 打印的中文在 Cp1252 的平台上同样
+     会变成问号，这一条归批次二的日志整改。
+   - `AstIcon` 与 `AstLineChart` 是自检按 8u311 的栅格校准得过严：8u514 的抗锯齿描边结果与 JDK 26 一致、
+     与 8u311 不同（同一条圆头线，8u311 的像素覆盖与解析几何吻合，8u514 偏细）。左右箭头的镜像比对改为
+     容 1px 栅格抖动：正确的图标在 8u311、8u514、JDK 26 上都是 100%，方向画反的负例在 60% 以下。标签墨迹
+     判定的 alpha 阈值由 200 降到 128：两种 JDK 下簇的划分一致。
+
+   规范 §12.3 据此补一条：自检不依赖运行机器的系统语言、默认字符集和 JDK 小版本。留给后续的两件事：现代
+   JDK（11、17、21）上还从没跑过全量自检，目前只跑 JUnit 与离屏冒烟；CI 的 JDK 8 不钉小版本，跟随最新。

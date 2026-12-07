@@ -45,6 +45,11 @@ import subprocess
 import sys
 import zipfile
 
+# 输出按 UTF-8、与系统区域无关（英文 Windows 管道/重定向输出是 cp1252，中文 print 会崩）；
+# 根因与实证见 run-checks.py 的同名守卫
+for _stream in (sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", errors="replace")
+
 # ---- 常量 -------------------------------------------------------------
 # GROUP_PATH 不再硬编码（D26 教训：portal 将 GitHub 命名空间规范为全小写，
 # 硬编码 io/github/Liuxiaocy 与已验证命名空间 io.github.liuxiaocy 不一致致校验拒绝）

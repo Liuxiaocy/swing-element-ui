@@ -619,6 +619,10 @@ public void removeXxxListener(XxxListener l);
 
 - 等待条件用 `AwaitUtil.edtAwait(condition, timeoutMs, what)`，不许新增 `Thread.sleep`。条件满足即返回，超时抛 `AssertionError`，在 EDT 内外都不阻塞事件派发。
 - 像素断言依赖字体栅格，只能在 JDK 8 的基准环境里执行。其余断言必须能在 JDK 11、17、21 上通过。
+- **自检不依赖运行机器的默认设置**（2026-12-07 起，CI 的 Windows runner 首次跑全量门禁时实证）：系统语言、
+  默认字符集、JDK 8 的小版本都会变，runner 用的是最新的 JDK 8。断言不依赖 JVM 的默认语言；截获 `System.out` 或 `System.err` 做
+  中文断言时显式用 UTF-8 编解码；按像素硬阈值做的断言要给 JDK 小版本之间的抗锯齿差异留容差，改动这类断言
+  时在本机的 JDK 8 和最新的 JDK 8 上各跑一遍。
 - 需要真实窗口才触发的行为（例如循环动画要宿主可见才推进），把组件放进 `JFrame`，并在 `finally` 里 `dispose()`。
 - 不依赖字体栅格的绘制检查写成离屏冒烟：在 `BufferedImage` 上布局、绘制，只断言不抛异常。全库级的离屏冒烟是 `org.swelement.agent.SmokeCheck`：把组件目录逐个实例化、绘制，再切主题、切语言各绘制一遍；不参与的目录条目登记在工具的 `SKIP` 里并写明原因。它在 JDK 8、11、17、21 上运行。
 
@@ -666,6 +670,11 @@ public void removeXxxListener(XxxListener l);
 
 - `main` 分支的门禁全绿才能合并。
 - JDK 8 + Windows 跑全量门禁（像素断言按 JDK 8 的字体栅格校准）。JDK 11、17、21（Windows）与 Linux（JDK 8、17）只跑编译、JUnit 快速通道与离屏冒烟。macOS 在 Apple Silicon runner 上用 Zulu 8 跑同一通道，首次跑绿之前只观察、不阻断。另有一个 Maven 任务验证 `pom.xml` 能打包、manifest 的关键条目在、资源齐全。配置在 `.github/workflows/ci.yml`。
+- 脚本不依赖 runner 或开发机的区域与环境变量设置：仓库里会打印中文的 Python 脚本（`tools/` 下的六个与
+  `docs/generate-offline.py`）在启动时把标准输出和标准错误切到 UTF-8（需要 Python 3.7 或更高）。输出被管道
+  或重定向接走时 Python 默认按系统区域选编码，英文 Windows
+  上是 cp1252，打印中文会直接崩溃。本仓库 CI 的 Windows 作业首跑即败就是这个原因，而开发机因为全局设了
+  `PYTHONUTF8=1` 一直看不出来。
 - 徽章反映真实的 CI 状态，不用固定图片。过渡期：GitHub 镜像首次跑绿之前，`README.md` 的 Gate 徽章仍是固定图片。
 
 ## 15. 代码审查检查清单

@@ -838,6 +838,17 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
      *  （不抛 IAE+不入列+stderr 留痕）。 */
     public static void main(String[] args) { new AstWorkOrderReportPage().selfCheck(); }
 
+    /** 自检截获 System.err 用：显式 UTF-8。两参的 PrintStream 按平台默认字符集编码，英文
+     *  Windows（Cp1252）上中文全成 ?，「留痕含中文文案」的断言会假失败（2026-12-07 GitHub
+     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。 */
+    private static java.io.PrintStream utf8Err(java.io.ByteArrayOutputStream buf) {
+        try {
+            return new java.io.PrintStream(buf, true, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     /**
      * 自检：EDT 上跑 {@code runSelfCheck}（三区骨架/工单卡与进度/五字段与校验/全零警告/
      * 提交链路与连续报工/addReport 入列汇总/渲染与对比度/i18n；W17-T5 增删改/防重/
@@ -973,7 +984,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         {
             final java.io.ByteArrayOutputStream woErr = new java.io.ByteArrayOutputStream();
             final java.io.PrintStream woPrevErr = System.err;
-            System.setErr(new java.io.PrintStream(woErr, true));
+            System.setErr(utf8Err(woErr));
             final AstWorkOrderReportPage offP = new AstWorkOrderReportPage();   // 未入窗真实形态
             offP.setStations(java.util.Arrays.asList("OP10", "OP20"));
             offP.setTeams(java.util.Arrays.asList("甲班", "乙班"));
@@ -983,7 +994,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
             try { offP.submitBtn.doClick(); }          // 三数字默认 0 → 全零警告路
             catch (RuntimeException ex) { offThrew = ex; }
             System.setErr(woPrevErr);
-            String woErrText = woErr.toString();
+            String woErrText = new String(woErr.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             assert offThrew == null : "未入窗全零提交不得抛异常（呈现静默跳过）, got " + offThrew;
             assert offP.getEntryCount() == 0 : "全零提交不应入列";
             assert woErrText.contains("[AstWorkOrderReportPage]")

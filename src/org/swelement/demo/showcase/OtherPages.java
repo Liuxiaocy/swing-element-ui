@@ -594,8 +594,8 @@ public final class OtherPages {
         p.add(row(null, lbl(AstMessages.get("demo.watermark.hint"))));
 
         // ---- 可见性与多行（W15-T3）：setWatermarkVisible(false) 整件不绘水印（内容照常
-        //      交互，逐像素等于纯内容）；setText(String...) 多行（多参 \n 连接、单参退化
-        //      兼容）；isPaintingOrigin()=true 使子区脏区提升为整件重绘（滚动容器内水印
+        //      交互，逐像素等于纯内容）；setText(String...) 多行（多参 \n 连接；单参
+        //      setText(String) 是另一个重载）；isPaintingOrigin()=true 使子区脏区提升为整件重绘（滚动容器内水印
         //      不漂移——坑④，行为钉已入 selfCheck）----
         final AstCard w15WmHost = new AstCard(AstMessages.get("demo.watermark.w15-host"));
         JPanel w15WmBody = new JPanel(new GridLayout(2, 1, 0, 4));
@@ -621,7 +621,7 @@ public final class OtherPages {
                     wm15.setText(AstMessages.get("demo.watermark.w15-text"),
                             AstMessages.get("demo.watermark.w15-line-b"));   // 多参：\n 连接两行
                 } else {
-                    wm15.setText(AstMessages.get("demo.watermark.w15-text"));   // 单参退化兼容
+                    wm15.setText(AstMessages.get("demo.watermark.w15-text"));   // 单参重载 setText(String)（1.11.0 的原签名）
                 }
             }
         });

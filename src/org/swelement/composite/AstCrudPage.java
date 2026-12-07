@@ -1651,6 +1651,17 @@ public class AstCrudPage extends AstListPage {
         }
     }
 
+    /** 自检截获 System.err 用：显式 UTF-8。两参的 PrintStream 按平台默认字符集编码，英文
+     *  Windows（Cp1252）上中文全成 ?，「留痕含中文文案」的断言会假失败（2026-12-07 GitHub
+     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。 */
+    private static java.io.PrintStream utf8Err(java.io.ByteArrayOutputStream buf) {
+        try {
+            return new java.io.PrintStream(buf, true, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     /**
      * 自检（java -ea）：守卫 IAE → 装配/双模式数据装载口径 → CRUD 三通道回调时序 →
      * DirtyBar 可见性接线 → 列设置面板（V2-1）→ W17-T2（筛选回填/重置/getFilterBar 转正/
@@ -1669,7 +1680,7 @@ public class AstCrudPage extends AstListPage {
         {
             final java.io.ByteArrayOutputStream errA = new java.io.ByteArrayOutputStream();
             final java.io.PrintStream prevErrA = System.err;
-            System.setErr(new java.io.PrintStream(errA, true));
+            System.setErr(utf8Err(errA));
             final java.util.concurrent.atomic.AtomicBoolean cbA = new java.util.concurrent.atomic.AtomicBoolean();
             final AstCrudPage offA = new AstCrudPage();   // 未入窗真实形态
             offA.setColumns(new AstTableColumn("名称", 120), new AstTableColumn("数量", 80));
@@ -1684,7 +1695,7 @@ public class AstCrudPage extends AstListPage {
             boolean offASettled = false;
             for (int i = 0; i < 40 && !offASettled; i++) { sleep(100); offASettled = cbA.get(); }
             System.setErr(prevErrA);
-            String errAText = errA.toString();
+            String errAText = new String(errA.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             assert offASettled : "未入窗失败路应照发 onLoadError（呈现静默跳过不得炸回调链）";
             assert !offA.loadingCard.isVisible() && offA.getTable().isVisible()
                     : "失败路加载态必须退出（收尾不依赖呈现——守卫分支亦必达）";

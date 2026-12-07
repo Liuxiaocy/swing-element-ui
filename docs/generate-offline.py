@@ -4,7 +4,12 @@
 生成离线单文件 HTML 文档（零外部依赖、零网络）。
 用法：python generate-offline.py  → 生成 docs/offline.html
 """
-import os, re, html
+import os, re, html, sys
+
+# 输出按 UTF-8、与系统区域无关（英文 Windows 管道/重定向输出是 cp1252，中文 print 会崩）；
+# 根因与实证见 tools/run-checks.py 的同名守卫
+for _stream in (sys.stdout, sys.stderr):
+    _stream.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 

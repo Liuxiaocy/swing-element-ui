@@ -89,11 +89,23 @@ public class AstWatermark extends AstContainerComponent {
     // ==================== 属性 API ====================
 
     /**
+     * 换水印文字（单行）。1.11.0 的原签名，按规范 §9.3 保留：W15-T3 把它换成可变参
+     * {@link #setText(String...)} 时漏留旧签名，按 1.11.0 编译的使用方运行期会抛
+     * NoSuchMethodError（源码调用不受影响——可变参吃单参）。委托给可变参版，校验口径
+     * 一致（null/空白抛 IllegalArgumentException）。
+     *
+     * @param text 水印文字（null/空白抛 IllegalArgumentException）
+     */
+    public void setText(String text) {
+        setText(new String[] { text });
+    }
+
+    /**
      * 换水印文字（重绘；W15-T3 起可变参多行口）。
      *
      * <p>多参调用按 {@code '\n'} 连接为多行水印文本（{@link #getText()} 读回含
-     * {@code '\n'}；绘制按 {@code '\n'} 拆行，行距 = 字体行高）；单参调用行为与历史
-     * 版本一致（可变参退化）。契约写死：{@code lines} 为 null/空参、或拼接后全文空白、
+     * {@code '\n'}；绘制按 {@code '\n'} 拆行，行距 = 字体行高）；单参调用绑定到上方的单参重载 {@link #setText(String)}
+     * （1.11.0 的原签名），行为一致。契约写死：{@code lines} 为 null/空参、或拼接后全文空白、
      * 或任一元素为 null 时抛 {@code IllegalArgumentException}（消息沿用既有
      * 「text must not be null or empty」口径；行内空串元素合法——绘制为空行）。</p>
      *
