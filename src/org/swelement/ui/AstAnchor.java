@@ -97,10 +97,10 @@ public class AstAnchor extends AstContainerComponent {
      */
     public AstAnchor(AnchorItem... anchors) {
         if (anchors == null || anchors.length == 0) {
-            throw new IllegalArgumentException("anchors must not be null or empty");
+            throw failConstruction("anchors must not be null or empty");
         }
         for (AnchorItem a : anchors) {
-            if (a == null) throw new IllegalArgumentException("anchor must not be null");
+            if (a == null) throw failConstruction("anchor must not be null");
         }
         items.addAll(java.util.Arrays.asList(anchors));
         setLayout(new BorderLayout());

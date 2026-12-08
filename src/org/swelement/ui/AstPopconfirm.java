@@ -82,8 +82,8 @@ public class AstPopconfirm extends AstAbstractComponent {
      * @throws IllegalArgumentException invoker / message 为 null
      */
     public AstPopconfirm(JComponent invoker, String message) {
-        if (invoker == null) throw new IllegalArgumentException("invoker must not be null");
-        if (message == null) throw new IllegalArgumentException("message must not be null");
+        if (invoker == null) throw failConstruction("invoker must not be null");
+        if (message == null) throw failConstruction("message must not be null");
         this.message = message;
         this.popup = new AnimatedPopup();
         popup.setDismissListener(new Runnable() {

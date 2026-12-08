@@ -109,7 +109,7 @@ public class AstDescriptions extends AstDisplayComponent {
      * @throws IllegalArgumentException columns &lt; 1（消息附值）
      */
     public AstDescriptions(int columns) {
-        if (columns < 1) throw new IllegalArgumentException("columns must be >= 1: " + columns);
+        if (columns < 1) throw failConstruction("columns must be >= 1: " + columns);
         this.columns = columns;
         // 截断项 tooltip（内容显示硬规则）：经库内 AstTooltip.attachDynamic 挂载（P2，
         // 样式与库内自绘统一）。文案按悬停点在停驻到期时动态解析（fullTextAt）——截断与否

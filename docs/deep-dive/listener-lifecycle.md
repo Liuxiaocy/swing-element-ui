@@ -74,6 +74,7 @@ WeakListenerList（进程级注册表）只是容器；正确的生命周期在�
 
 ```
 构造：ThemeManager.addThemeChangeListener(this) + AstMessages.addLocaleChangeListener(this)
+      构造器校验失败：failConstruction(...)——先摘掉这两个监听，再把异常抛出去（2026-12-08）
 addNotify：if (!disposed) 重挂（A1：dispose 终态不重挂——防死而复生半僵态）
 removeNotify：摘全局监听 + anim.stopAll + 瞬态进度复位
 dispose()：removeThemeChangeListener + onDispose() 钩子（终局收口）
@@ -81,8 +82,11 @@ dispose()：removeThemeChangeListener + onDispose() 钩子（终局收口）
 
 三段式的意义：**每个阶段有独立的语义**——构造是「表达意愿」，出层是
 「暂停」（可复活），dispose 是「终局」（不可逆）。B7 的半构造僵尸正是
-违反了「构造」段的完整性（基类段成功注册、子类段 IAE 中断）；B1 复审
-的 dispose 门正是终局段的强化。任何新增全局监听都应走同一三段式。
+违反了「构造」段的完整性（基类段成功注册、子类段 IAE 中断）；2026-12-08
+起构造器里的校验失败经基类的 `failConstruction` 抛出，先摘监听再抛，
+「构造」段不再留半成品（规范 §9.2；`AstAbstractComponentTest` 对全部后代类
+的带参公共构造器做普查）。B1 复审的 dispose 门正是终局段的强化。
+任何新增全局监听都应走同一三段式。
 
 ### 4.1 两类注册表的分工
 
@@ -121,7 +125,7 @@ A5 批次把全库 20 个组件的 24 个单槽监听位（直赋字段 + 单 fi
 2. **简单循环与异常隔离的分工收口**：组件级多播 fire = `snapshot()` **简单循环、不逐个 try/catch**
    ——监听器是组件使用方自己的代码，抛错即沿触发调用栈冒泡、尽早暴露；**异常隔离 + 附类名日志**
    （§3）只属于**全局资源广播**（ThemeManager/AstMessages）：那里的监听方是全库任意组件
-   （含半构造僵尸），一个坏监听器不得拖垮整个主题/语言切换。两种 fire 形态各守其域，
+   （历史上含半构造僵尸；源头已堵，见 §4），一个坏监听器不得拖垮整个主题/语言切换。两种 fire 形态各守其域，
    组件级不为「看起来更稳」而加 catch 吞错。
 3. **legacy 双轨过渡**：既有单槽 setter（`setValueListener`/`setChangeListener`/…）**原行为逐字保留**
    （含各自 null 语义：抛 IAE 的继续抛、清除的继续清）+ `@Deprecated`；legacy 单槽与多播表分离双轨，

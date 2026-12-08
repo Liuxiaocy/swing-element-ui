@@ -70,7 +70,7 @@ public class AstFloatButton extends AstInteractiveComponent {
      * @param tooltip 原生 tooltip（可 null）
      */
     public AstFloatButton(AstIcon.Type icon, String tooltip) {
-        if (icon == null) throw new IllegalArgumentException("icon must not be null");
+        if (icon == null) throw failConstruction("icon must not be null");
         this.icon = icon;
         this.tooltip = tooltip;
         if (tooltip != null && !tooltip.trim().isEmpty()) setToolTipText(tooltip);

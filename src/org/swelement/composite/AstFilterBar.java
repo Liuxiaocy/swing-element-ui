@@ -176,13 +176,13 @@ public class AstFilterBar extends AstContainerComponent {
      *                                  或默认值与类型不符（消息附标签与值）
      */
     public AstFilterBar(FilterFieldSpec... specs) {
-        if (specs == null) throw new IllegalArgumentException("specs must not be null");
+        if (specs == null) throw failConstruction("specs must not be null");
         this.specs = new ArrayList<FilterFieldSpec>();
         java.util.Set<String> seenLabels = new java.util.HashSet<String>();
         for (FilterFieldSpec s : specs) {
-            if (s == null) throw new IllegalArgumentException("spec must not be null");
+            if (s == null) throw failConstruction("spec must not be null");
             if (!seenLabels.add(s.getLabel())) {
-                throw new IllegalArgumentException("duplicate filter label: " + s.getLabel());
+                throw failConstruction("duplicate filter label: " + s.getLabel());
             }
             this.specs.add(s);
         }
@@ -205,7 +205,12 @@ public class AstFilterBar extends AstContainerComponent {
 
         AstGrid grid = new AstGrid(Math.max(1, Math.min(this.specs.size(), 4)));
         for (FilterFieldSpec s : this.specs) {
-            ControlBuilt built = createControl(s);
+            ControlBuilt built;
+            try {
+                built = createControl(s);   // 规格与类型不符时在 createControl 里抛：构造期抛出要先摘监听
+            } catch (RuntimeException e) {
+                throw failConstruction(e);
+            }
             controls.put(s.getLabel(), built.control);
             resetValues.put(s.getLabel(), built.resetValue);
 

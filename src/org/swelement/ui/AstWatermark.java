@@ -75,9 +75,9 @@ public class AstWatermark extends AstContainerComponent {
      * @param text    水印文字，null 或空白抛 IllegalArgumentException
      */
     public AstWatermark(JComponent content, String text) {
-        if (content == null) throw new IllegalArgumentException("content must not be null");
+        if (content == null) throw failConstruction("content must not be null");
         if (text == null || text.trim().isEmpty()) {
-            throw new IllegalArgumentException("text must not be null or empty");
+            throw failConstruction("text must not be null or empty");
         }
         this.content = content;
         this.text = text;

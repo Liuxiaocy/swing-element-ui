@@ -108,11 +108,11 @@ public class AstDropdown extends AstInteractiveComponent {
      * @throws IllegalArgumentException 当参数为 null 或 items 为空时
      */
     public AstDropdown(String invokerLabel, Item[] items, AnimatedPopup.Direction dir) {
-        if (invokerLabel == null) throw new IllegalArgumentException("invokerLabel must not be null");
-        if (items == null) throw new IllegalArgumentException("items array must not be null");
-        if (items.length == 0) throw new IllegalArgumentException("items array must have at least one entry");
-        if (dir == null) throw new IllegalArgumentException("direction must not be null");
-        for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
+        if (invokerLabel == null) throw failConstruction("invokerLabel must not be null");
+        if (items == null) throw failConstruction("items array must not be null");
+        if (items.length == 0) throw failConstruction("items array must have at least one entry");
+        if (dir == null) throw failConstruction("direction must not be null");
+        for (Item it : items) if (it == null) throw failConstruction("item must not be null");
         for (Item it : items) this.items.add(it);   // defensive copy（W11-T3：入模型表）
         this.dir = dir;
         // 评审批 D：触发器「▾」文本字符箭头 → AstButton 右置矢量 caret 图标

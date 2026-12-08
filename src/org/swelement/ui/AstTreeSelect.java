@@ -439,7 +439,11 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
      */
     public AstTreeSelect(Node root) {
         this();
-        setTree(root);
+        try {
+            setTree(root);   // 校验在 setTree 里：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
     }
 
     // ==================== 数据 API ====================

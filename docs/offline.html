@@ -1356,7 +1356,9 @@ Theme brand = BrandTheme.overlay(ThemeManager.getCurrent())
 <p><code>AstAbstractComponent</code> 中转（final 方法防覆写漏 super）。</p>
 <p>监听器异常隔离（B7 噪声教训）：单监听器抛错不影响其他监听器，但日志附</p>
 <p><strong>监听器类名</strong>——半构造僵尸实例（构造器 IAE 时基类已注册、字段未赋值）的</p>
-<p>NPE 从「无法定位」变为「一眼定位」。</p>
+<p>NPE 从「无法定位」变为「一眼定位」。这类噪声的源头在 2026-12-08 堵上：</p>
+<p>构造器校验失败经基类的 <code>failConstruction</code> 先摘监听再抛（规范 §9.2，</p>
+<p>见<a href="listener-lifecycle.md">监听器生命周期</a> §4）。</p>
 <h2>6. 不变式清单</h2>
 <table class="md-table">
 <tr><th>不变式</th><th>锚</th></tr>

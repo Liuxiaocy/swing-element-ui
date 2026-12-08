@@ -128,7 +128,7 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
      * @throws IllegalArgumentException 如果 input 为 null
      */
     public AstAutoComplete(AstInput input) {
-        if (input == null) throw new IllegalArgumentException("input must not be null");
+        if (input == null) throw failConstruction("input must not be null");
         this.input = input;
         setLayout(new BorderLayout());
         add(input, BorderLayout.CENTER);
@@ -140,7 +140,7 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
         // 行 hover 过渡（评审批 D）：fast 档 150ms（与 Select 行 hover 同节奏）
         anim.register("rowHover", theme().getAnimFast(), Easing::easeInOut);
         if (editor == null) {   // 批二十一复审：assert 在 -ea 关闭后变裸 NPE——生产路径用 IAE
-            throw new IllegalArgumentException("AstInput 内未找到文本组件（内部结构变更？）");
+            throw failConstruction("AstInput 内未找到文本组件（内部结构变更？）");
         }
         // 文本变化 → 刷新候选浮层（未挂载/回写守卫时跳过）
         editor.getDocument().addDocumentListener(new DocumentListener() {

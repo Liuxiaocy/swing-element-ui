@@ -122,7 +122,7 @@ public class AstSankey extends AstDisplayComponent {
 
     /** data null → IAE。构造即订阅 {@link SankeyData#addListener}（W16-T4 自动重排）。 */
     public AstSankey(SankeyData data) {
-        if (data == null) throw new IllegalArgumentException("data cannot be null");
+        if (data == null) throw failConstruction("data cannot be null");
         relayoutTimer.setRepeats(false);   // 单发（W16-T4 合并去抖——restart 合并连发变异）
         anim.register(A_FADE, Math.max(1, theme().getAnimSlow()), Easing::easeOut);
         this.data = data;

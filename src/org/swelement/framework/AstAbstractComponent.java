@@ -68,6 +68,36 @@ public abstract class AstAbstractComponent extends JComponent
         initComponent();
     }
 
+    /**
+     * 构造器里的参数校验失败时用它抛（规范 §9.2）：先把自己从主题、语言两个进程级注册表里摘掉，
+     * 再返回要抛的异常。基类构造器先登记监听、后跑子类构造体，直接 {@code throw new IllegalArgumentException}
+     * 会让构造了一半的对象留在注册表里，继续接收广播。
+     * <p>只摘监听，不调 {@link #dispose()}——那会触发子类钩子 {@link #onDispose()}，而子类字段还没初始化完。
+     * 调用点保持 {@code throw failConstruction(message)} 的写法：编译器据此知道后面的代码不会执行。
+     *
+     * @param message 异常消息
+     * @return 待抛出的 IllegalArgumentException
+     */
+    protected final IllegalArgumentException failConstruction(String message) {
+        ThemeManager.removeThemeChangeListener(this);
+        org.swelement.framework.util.AstMessages.removeLocaleChangeListener(this);
+        return new IllegalArgumentException(message);
+    }
+
+    /**
+     * 校验写在别的方法里时用它：构造器把参数交给会校验的 setter 或辅助方法，调用处写成
+     * {@code try { ... } catch (RuntimeException e) { throw failConstruction(e); }}——先摘监听，
+     * 再把那个异常原样抛出，类型和消息都不变。
+     *
+     * @param e 构造期间抛出的异常
+     * @return 同一个异常
+     */
+    protected final RuntimeException failConstruction(RuntimeException e) {
+        ThemeManager.removeThemeChangeListener(this);
+        org.swelement.framework.util.AstMessages.removeLocaleChangeListener(this);
+        return e;
+    }
+
     // ==================== 主题 ====================
 
     /**

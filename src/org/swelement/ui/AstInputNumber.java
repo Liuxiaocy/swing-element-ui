@@ -143,13 +143,13 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      * @throws IllegalArgumentException 参数不合法时抛出
      */
     public AstInputNumber(double min, double max, double step, double initial, int precision) {
-        if (min > max) throw new IllegalArgumentException("min > max");
+        if (min > max) throw failConstruction("min > max");
         // 批 B：量程守卫——|value| 超 2^53 后 double 无精确整数码，2^63 处 long 强转饱和截断
         // （getFormValue 的 Long.toString((long) v) 与 format 的 (long) Math.round(v) 均失真）
         if (min < -RANGE_LIMIT || max > RANGE_LIMIT)
-            throw new IllegalArgumentException("range too wide for precise integer display");
-        if (step <= 0) throw new IllegalArgumentException("step must be > 0");
-        if (precision < 0 || precision > 6) throw new IllegalArgumentException("precision in [0,6]");
+            throw failConstruction("range too wide for precise integer display");
+        if (step <= 0) throw failConstruction("step must be > 0");
+        if (precision < 0 || precision > 6) throw failConstruction("precision in [0,6]");
         this.min = min; this.max = max; this.step = step; this.precision = precision;
         this.value = clamp(initial);
         this.field = new JTextField(format(value)) {

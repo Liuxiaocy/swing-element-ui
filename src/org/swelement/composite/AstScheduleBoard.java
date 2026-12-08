@@ -196,18 +196,18 @@ public class AstScheduleBoard extends AstContainerComponent {
      */
     public AstScheduleBoard(String title, String... slots) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         if (slots == null || slots.length == 0) {
-            throw new IllegalArgumentException("slots must not be null or empty");
+            throw failConstruction("slots must not be null or empty");
         }
         Set<String> seen = new LinkedHashSet<String>();
         for (String s : slots) {
             if (s == null || s.trim().isEmpty()) {
-                throw new IllegalArgumentException("slot must not be null or empty");
+                throw failConstruction("slot must not be null or empty");
             }
             if (!seen.add(s)) {
-                throw new IllegalArgumentException("duplicate slot: " + s);
+                throw failConstruction("duplicate slot: " + s);
             }
         }
         this.slots = new ArrayList<String>(seen);

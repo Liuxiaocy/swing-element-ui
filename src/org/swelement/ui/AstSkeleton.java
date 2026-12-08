@@ -187,7 +187,7 @@ public class AstSkeleton extends AstDisplayComponent {
      * @throws IllegalArgumentException kind 为 null 时抛出
      */
     public AstSkeleton(Kind kind) {
-        if (kind == null) throw new IllegalArgumentException("kind must not be null");
+        if (kind == null) throw failConstruction("kind must not be null");
         this.kind = kind;
         this.rows = defaultRows(kind);
         updatePulse();   // 构造器体：字段初始化器已完成（active/animated/style 已就位）

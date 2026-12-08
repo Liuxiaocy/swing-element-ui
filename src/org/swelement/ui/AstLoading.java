@@ -155,14 +155,14 @@ public class AstLoading extends AstAbstractComponent {
      * @throws IllegalArgumentException 参数不合法时抛出
      */
     public AstLoading(Mode mode, JComponent target) {
-        if (mode == null) throw new IllegalArgumentException("mode must not be null");
+        if (mode == null) throw failConstruction("mode must not be null");
         this.mode = mode;
         this.target = target;
         // setOpaque(false) handled by AstAbstractComponent
         // Initially not visible; caller shows via showLoading
         setVisible(false);
         if (mode == Mode.WRAP) {
-            if (target == null) throw new IllegalArgumentException("target must not be null in WRAP mode");
+            if (target == null) throw failConstruction("target must not be null in WRAP mode");
             setLayout(new BorderLayout());
             add(target, BorderLayout.CENTER);
         } else {

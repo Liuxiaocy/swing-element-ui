@@ -90,8 +90,8 @@ public class AstImage extends AstAbstractComponent {
      * @param thumbHeight 缩略高
      */
     public AstImage(Image image, int thumbWidth, int thumbHeight) {
-        if (image == null) throw new IllegalArgumentException("image must not be null");
-        if (thumbWidth < 8 || thumbHeight < 8) throw new IllegalArgumentException("thumb size must be >= 8");
+        if (image == null) throw failConstruction("image must not be null");
+        if (thumbWidth < 8 || thumbHeight < 8) throw failConstruction("thumb size must be >= 8");
         this.image = image;
         this.thumbW = thumbWidth;
         this.thumbH = thumbHeight;

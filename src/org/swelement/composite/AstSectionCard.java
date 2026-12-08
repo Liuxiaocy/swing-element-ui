@@ -111,7 +111,7 @@ public class AstSectionCard extends AstContainerComponent {
      */
     public AstSectionCard(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         // 2026-11-30 间距审计：AstCard 带 hover 阴影时常驻内缩 10px（SHADOW_PAD 环带），

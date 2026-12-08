@@ -60,8 +60,12 @@ public class AstHeatmap extends AstDisplayComponent {
      */
     public AstHeatmap(HeatmapData data, ColorScale scale) {
         anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
-        setData(data);
-        setColorScale(scale);
+        try {
+            setData(data);
+            setColorScale(scale);
+        } catch (RuntimeException e) {
+            throw failConstruction(e);   // 校验在两个 setter 里：构造期抛出要先摘监听
+        }
         initHover();
     }
 

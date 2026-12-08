@@ -128,10 +128,14 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
      * @param placeholder 占位符文本
      * @param rows        显示行数
      * @param columns     显示列数（字符数）
+     * @throws IllegalArgumentException 当 {@code rows} 或 {@code columns} 为负时抛出
      */
     public AstTextArea(String placeholder, int rows, int columns) {
         // null 占位符绘制 NPE 修复（二审）：字段归一（参数被内类引用不可重赋）
         this.placeholder = placeholder == null ? "" : placeholder;
+        // 先于 Swing 自己的校验：JTextArea 对负数同样抛 IllegalArgumentException，但那时组件已经登记了监听
+        if (rows < 0) throw failConstruction("rows: " + rows);
+        if (columns < 0) throw failConstruction("columns: " + columns);
         setLayout(new BorderLayout());
         area = new JTextArea(rows, columns) {
             @Override protected void paintComponent(Graphics g) {

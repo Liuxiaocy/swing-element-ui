@@ -124,9 +124,9 @@ public class AstCarousel extends AstInteractiveComponent {
      * @throws IllegalArgumentException 如果 slides 为 null、为空或包含 null 元素
      */
     public AstCarousel(List<SlidePainter> slides) {
-        if (slides == null) throw new IllegalArgumentException("slides must not be null");
-        if (slides.isEmpty()) throw new IllegalArgumentException("slides must not be empty");
-        for (SlidePainter s : slides) if (s == null) throw new IllegalArgumentException("slide must not be null");
+        if (slides == null) throw failConstruction("slides must not be null");
+        if (slides.isEmpty()) throw failConstruction("slides must not be empty");
+        for (SlidePainter s : slides) if (s == null) throw failConstruction("slide must not be null");
         this.slides.addAll(slides);
         // II4 滚轮切换：聚焦时上滚 prev / 下滚 next
         addMouseWheelListener(new java.awt.event.MouseWheelListener() {

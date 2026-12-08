@@ -81,7 +81,7 @@ public class AstGauge extends AstDisplayComponent {
      * @throws IllegalArgumentException min ≥ max
      */
     public AstGauge(double value, double min, double max) {
-        if (min >= max) throw new IllegalArgumentException("min must be < max: " + min + " >= " + max);
+        if (min >= max) throw failConstruction("min must be < max: " + min + " >= " + max);
         anim.register("count", theme().getAnimSlow(), Easing::easeOut);
         this.min = min;
         this.max = max;

@@ -53,7 +53,7 @@ public class AstFunnel extends AstDisplayComponent {
      * @throws IllegalArgumentException data 为 null
      */
     public AstFunnel(ChartData data) {
-        if (data == null) throw new IllegalArgumentException("data cannot be null");
+        if (data == null) throw failConstruction("data cannot be null");
         anim.register("enter", theme().getAnimSlow(), org.swelement.core.Easing::easeOut);
         palette = ChartPalette.resolve(theme());
         setData(data);

@@ -125,9 +125,9 @@ public class AstDivider extends AstDisplayComponent {
     @Deprecated
     public AstDivider(int direction, String text, int align) {
         if (direction != HORIZONTAL && direction != VERTICAL)
-            throw new IllegalArgumentException("direction must be HORIZONTAL or VERTICAL");
+            throw failConstruction("direction must be HORIZONTAL or VERTICAL");
         if (align != ALIGN_LEFT && align != ALIGN_CENTER && align != ALIGN_RIGHT)
-            throw new IllegalArgumentException("align must be ALIGN_LEFT/CENTER/RIGHT");
+            throw failConstruction("align must be ALIGN_LEFT/CENTER/RIGHT");
         this.direction = direction;
         this.text = text;
         this.align = align;

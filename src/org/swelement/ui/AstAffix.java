@@ -56,7 +56,7 @@ public class AstAffix extends AstContainerComponent {
      * @param content 内容，null 抛 IllegalArgumentException
      */
     public AstAffix(JComponent content) {
-        if (content == null) throw new IllegalArgumentException("content must not be null");
+        if (content == null) throw failConstruction("content must not be null");
         this.content = content;
         setLayout(new BorderLayout());
         add(content, BorderLayout.CENTER);

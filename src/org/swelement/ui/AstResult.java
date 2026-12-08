@@ -81,9 +81,9 @@ public class AstResult extends AstContainerComponent {
      * @param title 标题，null 或空白抛 IllegalArgumentException
      */
     public AstResult(Type type, String title) {
-        if (type == null) throw new IllegalArgumentException("type must not be null");
+        if (type == null) throw failConstruction("type must not be null");
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         this.type = type;
         this.title = title;

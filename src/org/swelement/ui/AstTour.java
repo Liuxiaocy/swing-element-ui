@@ -136,10 +136,10 @@ public class AstTour extends AstDisplayComponent {
      */
     public AstTour(TourStep... tourSteps) {
         if (tourSteps == null || tourSteps.length == 0) {
-            throw new IllegalArgumentException("steps must not be null or empty");
+            throw failConstruction("steps must not be null or empty");
         }
         for (TourStep s : tourSteps) {
-            if (s == null) throw new IllegalArgumentException("step must not be null");
+            if (s == null) throw failConstruction("step must not be null");
         }
         steps.addAll(java.util.Arrays.asList(tourSteps));
     }

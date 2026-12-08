@@ -565,6 +565,12 @@ public void removeXxxListener(XxxListener l);
 ### 9.2 null 与异常
 
 - 必填参数为 null 时抛 `IllegalArgumentException`，消息里带参数名。
+- 构造器里的校验失败用基类的 `failConstruction` 抛，不直接 `new IllegalArgumentException`（2026-12-08 起）：
+  基类构造器先登记主题、语言监听，再跑子类构造体，直接抛会把构造了一半的对象留在注册表里。校验直接写在
+  构造器里，用 `throw failConstruction(message)`；校验写在 setter 或辅助方法里、构造器只是调用它，就在调用处写
+  `try { … } catch (RuntimeException e) { throw failConstruction(e); }`——先摘监听，再把异常原样抛出。
+  异常在 `this(…)` 的实参表达式里抛出的不用改：那时基类构造器还没跑，对象还没登记。
+  `AstAbstractComponentTest` 对全部后代类的带参公共构造器做普查。
 - 可选属性的 setter 接受 null，表示恢复默认值，javadoc 必须写明。
 - javadoc 里标注「永不抛」的方法在任何启动参数下都不抛异常，开了 `-ea` 也一样。
 

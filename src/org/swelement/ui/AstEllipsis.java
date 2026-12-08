@@ -41,7 +41,7 @@ public class AstEllipsis extends AstAbstractComponent {
      * @param text 全文（null IAE）
      */
     public AstEllipsis(String text) {
-        if (text == null) throw new IllegalArgumentException("text must not be null");
+        if (text == null) throw failConstruction("text must not be null");
         this.text = text;
         setToolTipText(text);
     }

@@ -169,7 +169,7 @@ public class AstDescCard extends AstContainerComponent {
      */
     public AstDescCard(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         viewHost.setOpaque(false);

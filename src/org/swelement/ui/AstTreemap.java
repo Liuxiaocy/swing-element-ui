@@ -73,7 +73,7 @@ public class AstTreemap extends AstDisplayComponent {
 
     /** root null → IAE。 */
     public AstTreemap(TreemapNode root) {
-        if (root == null) throw new IllegalArgumentException("root cannot be null");
+        if (root == null) throw failConstruction("root cannot be null");
         anim.register(A_FADE, Math.max(1, theme().getAnimSlow()), Easing::easeOut);
         this.current = root;
         anim.go(A_FADE, 0f, 1f); // 首帧即全 alpha（禁动画时 go 同步完成）

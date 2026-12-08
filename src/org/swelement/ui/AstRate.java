@@ -91,13 +91,13 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
      * @throws IllegalArgumentException 参数不合法时抛出
      */
     public AstRate(int max, boolean allowHalf, float initialValue) {
-        if (max < 1 || max > 20) throw new IllegalArgumentException("max must be in [1,20]");
+        if (max < 1 || max > 20) throw failConstruction("max must be in [1,20]");
         if (initialValue < 0 || initialValue > max)
-            throw new IllegalArgumentException("initialValue out of range");
+            throw failConstruction("initialValue out of range");
         if (allowHalf && initialValue * 2 != Math.floor(initialValue * 2))
-            throw new IllegalArgumentException("half value must be multiple of 0.5");
+            throw failConstruction("half value must be multiple of 0.5");
         if (!allowHalf && initialValue != Math.floor(initialValue))
-            throw new IllegalArgumentException("non-half value must be integer");
+            throw failConstruction("non-half value must be integer");
         this.max = max;
         this.allowHalf = allowHalf;
         this.value = initialValue;

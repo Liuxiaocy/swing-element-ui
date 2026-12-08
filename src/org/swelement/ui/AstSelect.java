@@ -544,10 +544,12 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     /**
      * 便捷构造：单选、不可筛选、以标签文本为选项值。
      *
-     * @param labels 标签数组
+     * @param labels 标签数组，不能为 null
+     * @throws IllegalArgumentException 当 {@code labels} 为 {@code null} 时抛出
      */
     public AstSelect(String[] labels) {
         this(false, false);
+        if (labels == null) throw failConstruction("labels must not be null");
         for (String s : labels) addOption(new Option(s, s));
     }
 

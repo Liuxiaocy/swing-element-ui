@@ -123,7 +123,13 @@ public class AstPageHeader extends AstAbstractComponent {
      * @param content 内容标题文字
      * @throws IllegalArgumentException 当 {@code content} 为 {@code null} 时抛出
      */
-    public AstPageHeader(String content) { setContent(content); }
+    public AstPageHeader(String content) {
+        try {
+            setContent(content);   // 校验在 setContent 里：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
+    }
 
     // ==================== 公开 API ====================
 

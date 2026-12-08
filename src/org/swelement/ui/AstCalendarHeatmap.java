@@ -70,8 +70,12 @@ public class AstCalendarHeatmap extends AstDisplayComponent {
      */
     public AstCalendarHeatmap(CalendarHeatmapData data, ColorScale scale) {
         anim.register("fade", theme().getAnimSlow(), Easing::easeOut);
-        setData(data);
-        setColorScale(scale);
+        try {
+            setData(data);
+            setColorScale(scale);
+        } catch (RuntimeException e) {
+            throw failConstruction(e);   // 校验在两个 setter 里：构造期抛出要先摘监听
+        }
         // 评审批 D：hover 单元格描边（对照 AstHeatmap 的 hover 反馈）；W13 终审 I-1：
         // hover 变更时同步挂载/销毁 tooltip 浮层（showTipForDate——平移 AstHeatmap onMoved）
         addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {

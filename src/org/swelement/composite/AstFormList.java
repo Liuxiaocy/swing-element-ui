@@ -141,9 +141,9 @@ public class AstFormList extends AstContainerComponent {
      */
     public AstFormList(String groupLabel, GroupSpec template) {
         if (groupLabel == null || groupLabel.isEmpty()) {
-            throw new IllegalArgumentException("groupLabel must not be null or empty");
+            throw failConstruction("groupLabel must not be null or empty");
         }
-        if (template == null) throw new IllegalArgumentException("template must not be null");
+        if (template == null) throw failConstruction("template must not be null");
         this.groupLabel = groupLabel;
         this.template = template;
         setLayout(new BorderLayout(0, theme().getSpaceMd()));   // 组列 ↔ 添加行 = md（element 档）

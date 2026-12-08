@@ -412,3 +412,17 @@ JDK 8 和 JDK 26 上离屏冒烟全绿，其余 JDK 与平台由 CI 覆盖。`SK
 「未入清单」，`quick-checks.py` 用同一张表——改到别名文件时跑的是实现类的自检。门禁项、文档页和
 聊天列表文档里的示例改从 `framework` 包引入。检查：新增 JUnit `AstScrollBarUITest`（基类装的是
 framework 的实现、旧名的六个方法都转发、旧名仍标废弃且不可实例化）。
+
+**构造失败不留孤儿监听器（2026-12-08）**：基类构造器先向主题、语言两个注册表登记自己，再跑子类构造体；
+子类构造器校验参数抛异常时，构造了一半的对象留在表里继续接收广播，直到被回收。2026-12-07 冒烟分诊给
+`AstSplit` 等三个组件的回调加过判空守卫，治的是症状。这次治根：基类加 `failConstruction`，构造器校验失败
+先摘监听再抛。取证时发现范围比最初设想的大——只看构造器体里的 `throw`（88 处）不够：构造器把参数交给
+setter、辅助方法的，异常抛在方法里；还有缺显式校验抛 `NullPointerException` 的、把参数交给 Swing 构造器的。
+运行期普查把每个带参公共构造器拿坏实参真调一遍才看清全貌（整组都坏不够，要逐个参数单独放坏），普查因此
+留下来当检查，写进 `AstAbstractComponentTest`，取代原来那三个只钉着守卫的用例。取舍三条。其一，校验写在
+setter 里时，构造器在调用处包一层 `try/catch` 原样重抛：不把校验抄一份（两份规则会漂移），也不在 setter 里用
+`failConstruction`（构造完成之后 setter 失败，不该把活着的组件摘出注册表）。其二，`AstSelect(String[])`、
+`AstTabs(String[], int)` 补上 `null` 校验，异常从 `NullPointerException` 变成 `IllegalArgumentException`——
+规范 §9.2 本来就这么要求，按行为变更记进 CHANGELOG。其三，规范 §9.4 要求触碰大文件时顺手抽一个内聚类，
+这次是逐行的机械替换、铺开近六十个源文件，没有夹带重构，留给单独的批次。三个组件回调里的判空守卫保留，
+作为兜底。设计文档 `docs/superpowers/specs/2026-12-08-construction-failure-leaves-no-listener-design.md`。

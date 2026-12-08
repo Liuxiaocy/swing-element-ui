@@ -245,9 +245,9 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
      * @throws IllegalArgumentException 如果参数不满足要求
      */
     public AstCascader(List<Option> options, int levels) {
-        if (options == null) throw new IllegalArgumentException("options must not be null");
-        if (levels < 1) throw new IllegalArgumentException("levels must be >= 1");
-        for (Option o : options) if (o == null) throw new IllegalArgumentException("option must not be null");
+        if (options == null) throw failConstruction("options must not be null");
+        if (levels < 1) throw failConstruction("levels must be >= 1");
+        for (Option o : options) if (o == null) throw failConstruction("option must not be null");
         this.rootOptions = new ArrayList<Option>(options);
         this.levels = levels;
         // 评审中-9：触发器由 AstButton 按钮外观（文本 "▾" 字符箭头）改为 AstSelect 同款

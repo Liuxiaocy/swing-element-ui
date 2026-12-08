@@ -157,7 +157,7 @@ public class AstApprovalView extends AstContainerComponent {
      */
     public AstApprovalView(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         card.setContent(buildBody());

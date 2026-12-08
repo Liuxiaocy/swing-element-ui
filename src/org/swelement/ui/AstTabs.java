@@ -266,11 +266,13 @@ public class AstTabs extends AstAbstractComponent {
     /**
      * 便捷构造器：根据标题数组创建标签页并自动添加空内容面板。
      *
-     * @param tabTitles   标签标题数组
+     * @param tabTitles   标签标题数组，不能为 null
      * @param initialIndex 初始选中索引，范围为 0 到数组长度-1
+     * @throws IllegalArgumentException 当 {@code tabTitles} 为 {@code null} 时抛出
      */
     public AstTabs(String[] tabTitles, int initialIndex) {
         this();
+        if (tabTitles == null) throw failConstruction("tabTitles must not be null");
         for (String t : tabTitles) {
             JPanel p = new JPanel(new BorderLayout());
             p.setOpaque(false);

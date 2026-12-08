@@ -215,9 +215,9 @@ public class AstTimeline extends AstDisplayComponent {
      * @throws IllegalArgumentException 如果 items 或任一 item 为 null，或 items 为空
      */
     public AstTimeline(List<Item> items) {
-        if (items == null) throw new IllegalArgumentException("items must not be null");
-        if (items.isEmpty()) throw new IllegalArgumentException("items must not be empty");
-        for (Item it : items) if (it == null) throw new IllegalArgumentException("item must not be null");
+        if (items == null) throw failConstruction("items must not be null");
+        if (items.isEmpty()) throw failConstruction("items must not be empty");
+        for (Item it : items) if (it == null) throw failConstruction("item must not be null");
         this.items = new ArrayList<Item>(items);
         setLayout(null);   // B3：content 子件由 doLayout 手工定位（无布局管理器参与）
         syncContentChildren();

@@ -157,10 +157,14 @@ public class AstBarcode extends AstDisplayComponent {
      */
     public AstBarcode(String text) {
         if (text == null || text.trim().isEmpty()) {
-            throw new IllegalArgumentException("text must not be null or empty");
+            throw failConstruction("text must not be null or empty");
         }
         this.text = text;
-        this.symbols = encode(text);
+        try {
+            this.symbols = encode(text);   // 超出可编码字符集时在 encode 里抛：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
     }
 
     // ==================== 属性 API ====================

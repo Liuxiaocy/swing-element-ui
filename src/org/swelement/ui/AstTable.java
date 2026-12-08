@@ -230,9 +230,13 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @throws IllegalArgumentException 如果 cols 为 null、为空或包含 null 元素
      */
     public AstTable(AstTableColumn[] cols) {
-        if (cols == null) throw new IllegalArgumentException("cols must not be null");
-        if (cols.length == 0) throw new IllegalArgumentException("cols must have at least one column");
-        this.model = new AstTableModel(Arrays.asList(cols));   // null 元素守卫在模型
+        if (cols == null) throw failConstruction("cols must not be null");
+        if (cols.length == 0) throw failConstruction("cols must have at least one column");
+        try {
+            this.model = new AstTableModel(Arrays.asList(cols));   // null 元素守卫在模型
+        } catch (RuntimeException e) {
+            throw failConstruction(e);   // 含 null 元素时模型抛 IllegalArgumentException
+        }
         this.core = new AstTableCore(model);
         this.footer = new SummaryFooter();
         this.emptyHost = new JPanel(new BorderLayout());
@@ -244,14 +248,18 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * 创建表格，使用向后兼容的 {@link Column} 列定义。
      *
      * @param cols 列定义数组，不能为 null、不能为空
-     * @throws IllegalArgumentException 如果 cols 为 null 或为空
+     * @throws IllegalArgumentException 如果 cols 为 null、为空或包含 null 元素
      */
     public AstTable(Column[] cols) {
-        if (cols == null) throw new IllegalArgumentException("cols must not be null");
-        if (cols.length == 0) throw new IllegalArgumentException("cols must have at least one column");
+        if (cols == null) throw failConstruction("cols must not be null");
+        if (cols.length == 0) throw failConstruction("cols must have at least one column");
         AstTableColumn[] a = new AstTableColumn[cols.length];
         for (int i = 0; i < cols.length; i++) a[i] = cols[i];
-        this.model = new AstTableModel(Arrays.asList(a));
+        try {
+            this.model = new AstTableModel(Arrays.asList(a));   // null 元素守卫在模型
+        } catch (RuntimeException e) {
+            throw failConstruction(e);   // 含 null 元素时模型抛 IllegalArgumentException
+        }
         this.core = new AstTableCore(model);
         this.footer = new SummaryFooter();
         this.emptyHost = new JPanel(new BorderLayout());
@@ -266,7 +274,7 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      * @throws IllegalArgumentException 如果 model 为 null
      */
     public AstTable(AstTableModel model) {
-        if (model == null) throw new IllegalArgumentException("model must not be null");
+        if (model == null) throw failConstruction("model must not be null");
         this.model = model;
         this.core = new AstTableCore(model);
         this.footer = new SummaryFooter();

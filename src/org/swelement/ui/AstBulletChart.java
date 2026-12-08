@@ -123,7 +123,11 @@ public class AstBulletChart extends AstDisplayComponent {
      * @param rows 行，null 数组 / 空数组 / 含 null 元素抛 IllegalArgumentException
      */
     public AstBulletChart(BulletRow... rows) {
-        setRows(rows);
+        try {
+            setRows(rows);   // 校验在 setRows 里：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
     }
 
     /**

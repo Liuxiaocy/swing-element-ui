@@ -416,9 +416,9 @@ public class AstIcon extends AstDisplayComponent implements Icon {
      * @throws IllegalArgumentException 参数不合法时抛出
      */
     public AstIcon(Type type, Color color, int size) {
-        if (type == null) throw new IllegalArgumentException("type must not be null");
-        if (color == null) throw new IllegalArgumentException("color must not be null");
-        if (size < 12 || size > 64) throw new IllegalArgumentException("size must be in [12,64]");
+        if (type == null) throw failConstruction("type must not be null");
+        if (color == null) throw failConstruction("color must not be null");
+        if (size < 12 || size > 64) throw failConstruction("size must be in [12,64]");
         this.type = type;
         this.color = color;
         this.size = size;

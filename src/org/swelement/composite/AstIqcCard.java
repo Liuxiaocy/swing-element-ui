@@ -152,7 +152,7 @@ public class AstIqcCard extends AstContainerComponent {
      */
     public AstIqcCard(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         JPanel body = new JPanel();
@@ -623,7 +623,7 @@ public class AstIqcCard extends AstContainerComponent {
 
     /** 结论条刷新（tag 色档重建 + 未判提示 + 让步/提交可用性；显式重绘——审查 B5）。 */
     private void syncVerdictBar() {
-        if (verdictTag == null || concessionBtn == null || submitBtn == null) return;   // 构造未完成的孤儿监听器（构造抛出后残留）——无 UI 可刷新
+        if (verdictTag == null || concessionBtn == null || submitBtn == null) return;   // 兜底：字段未就绪时无 UI 可刷新（构造失败已由 failConstruction 摘监听）
         Verdict v = concession ? Verdict.CONCESSION : suggestVerdict();
         if (verdictTag.getParent() != null) {
             java.awt.Container p = verdictTag.getParent();

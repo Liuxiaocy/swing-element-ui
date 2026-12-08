@@ -200,7 +200,7 @@ public class AstHandoverLog extends AstContainerComponent {
      */
     public AstHandoverLog(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         // W17-T6 班次头当前用户标签（未设时隐藏——文本撤 + visible false 双确定性；

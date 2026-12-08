@@ -152,7 +152,7 @@ public class AstAndonBoard extends AstContainerComponent {
      */
     public AstAndonBoard(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         JPanel body = new JPanel(new BorderLayout(0, 8));

@@ -127,9 +127,9 @@ public class AstPopover extends AstAbstractComponent {
      * @throws IllegalArgumentException title/body/dir 为 null
      */
     public AstPopover(String title, JComponent body, AnimatedPopup.Direction dir, String triggerText) {
-        if (title == null) throw new IllegalArgumentException("title must not be null");
-        if (body == null) throw new IllegalArgumentException("body must not be null");
-        if (dir == null) throw new IllegalArgumentException("direction must not be null");
+        if (title == null) throw failConstruction("title must not be null");
+        if (body == null) throw failConstruction("body must not be null");
+        if (dir == null) throw failConstruction("direction must not be null");
         this.title = title;
         this.body = body;
         this.dir = dir;

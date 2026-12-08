@@ -700,14 +700,18 @@ public class AstQrCode extends AstDisplayComponent {
      */
     public AstQrCode(String text, EcLevel level) {
         if (text == null || text.trim().isEmpty()) {
-            throw new IllegalArgumentException("text must not be null or empty");
+            throw failConstruction("text must not be null or empty");
         }
         if (level == null) {
-            throw new IllegalArgumentException("level must not be null");
+            throw failConstruction("level must not be null");
         }
         this.text = text;
         this.level = level;
-        this.symbol = encode(text, level);
+        try {
+            this.symbol = encode(text, level);   // 超容量在 encode 里抛：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
     }
 
     // ==================== 属性 API ====================

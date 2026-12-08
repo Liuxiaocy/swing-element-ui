@@ -129,7 +129,11 @@ public class AstTransfer extends AstContainerComponent {
      * @throws IllegalArgumentException 如果 items 或其中任一 Item 为 null
      */
     public AstTransfer(List<Item> items) {
-        allItems.putAll(assembleItems(items));
+        try {
+            allItems.putAll(assembleItems(items));   // 校验在 assembleItems 里：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
         setFont(theme().getFontSmall()); // S-9：容器字体走主题（原 LAF 字体）；单元格/搜索/计数本就显式 small 档
         cellFont = theme().getFontSmall();
         applyTier();

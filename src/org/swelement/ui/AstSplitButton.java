@@ -100,7 +100,7 @@ public class AstSplitButton extends AstInteractiveComponent {
      * @throws IllegalArgumentException 当 text 为 null 时
      */
     public AstSplitButton(String text) {
-        if (text == null) throw new IllegalArgumentException("text must not be null");
+        if (text == null) throw failConstruction("text must not be null");
         this.text = text;
     }
 

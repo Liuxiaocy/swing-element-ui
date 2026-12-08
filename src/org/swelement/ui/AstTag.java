@@ -149,7 +149,7 @@ public class AstTag extends AstDisplayComponent {
     @Deprecated
     public AstTag(String text, int type, boolean closable) {
         if (type < 0 || type >= 5) // 批 C 范围校验：5 = Type.values().length，防 LIGHT_BG[type] 等 AIOOBE
-            throw new IllegalArgumentException("type must be 0-4: " + type);
+            throw failConstruction("type must be 0-4: " + type);
         this.text = text == null ? "" : text;   // 2026-11-30 审计：null 文本曾致 getPreferredSize/paint NPE（AstCheckbox 同款归一）
 
         this.type = type;

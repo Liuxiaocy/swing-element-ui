@@ -83,7 +83,9 @@ protected void selfCheck() {
 
 - **B7 半构造僵尸监听器**：ThemeManager 噪声日志附监听器类名 + 两组件
   selfCheck 补 stderr 捕获断言（切主题零「theme listener」行）——噪声
-  本身成为被断言消灭的对象
+  本身成为被断言消灭的对象；源头在 2026-12-08 治掉（构造器经
+  `failConstruction` 先摘监听再抛，`AstAbstractComponentTest` 对全部后代类
+  做构造器普查，见[监听器生命周期](listener-lifecycle.md) §4）
 - **A5/A6 failures 污染**：预期异常不打栈（单行标记附消息）——selfCheck
   的输出卫生成为组件纪律
 - **awaitCell 家族**：竞态修复的产物直接变成测试基建（后续组件复用）

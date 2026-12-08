@@ -257,7 +257,7 @@ public class AstTree extends AstInteractiveComponent {
      * @throws IllegalArgumentException 如果 root 为 null
      */
     public AstTree(TreeNode root) {
-        if (root == null) throw new IllegalArgumentException("root must not be null");
+        if (root == null) throw failConstruction("root must not be null");
         this.root = root;
         // 根节点默认展开（仅首次挂根——与 setRoot 同口径；rebuild 不再强制，见 rebuildFlatRows）
         if (this.root.hasChildren()) this.root.setExpanded(true);

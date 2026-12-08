@@ -1,5 +1,14 @@
 ## [未发布]
 
+- **行为变更 · fix(framework,ui,composite): 构造失败的组件不再留在主题、语言监听表里（孤儿监听器）**——
+  组件基类 `AstAbstractComponent` 的构造器先登记监听、再跑子类构造体；子类构造器校验参数抛异常时，
+  构造了一半的对象留在注册表里继续接收广播，主题或语言每次切换都往标准错误打一行告警，直到对象被回收。
+  现在构造器里的校验失败先把自己从两张表里摘掉再抛：基类新增 `failConstruction`，构造器里直接写的校验
+  全部改走它，校验写在 setter、辅助方法里的在调用处原样重抛，另补上三处缺失的显式校验。异常类型和消息
+  都不变，只有两处例外：`new AstSelect(null)`、`new AstTabs(null, 0)` 现在抛 `IllegalArgumentException`
+  （规范 §9.2 要求的写法），原来是 `NullPointerException`。检查是 `AstAbstractComponentTest` 里的构造器
+  普查：对每个后代类的每个带参公共构造器拿坏实参真调一遍，抛出之后按同一性查两张表。
+
 - **行为变更 · refactor(framework,ui): `AstScrollBarUI` 下沉到 framework 包，ui 包留废弃的转发别名**——
   组件基类 `AstAbstractComponent` 在每个组件的构造器里全局安装主题化滚动条，而它在 `framework` 包，
   按分层规则 `framework` 不得引用 `ui`（规范 §2.1）。实现原样搬到 `org.swelement.framework.AstScrollBarUI`，

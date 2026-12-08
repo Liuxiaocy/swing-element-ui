@@ -133,8 +133,7 @@ public class AstDeviceMonitorView extends AstContainerComponent {
      */
     public AstDeviceMonitorView(int columns) {
         if (columns < 1 || columns > MAX_COLUMNS) {
-            throw new IllegalArgumentException(
-                    "columns " + columns + " 超出区间 1.." + MAX_COLUMNS);
+            throw failConstruction("columns " + columns + " 超出区间 1.." + MAX_COLUMNS);
         }
         this.grid = new AstGrid(columns);
         this.empty = new AstEmpty(AstMessages.get("devicemonitor.empty"));

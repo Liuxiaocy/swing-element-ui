@@ -63,7 +63,7 @@ public class AstGrid extends AstContainerComponent {
 
     /** 全参构造。columns 越界（<1 或 >8）抛 IAE。 */
     public AstGrid(int columns, Space hGap, Space vGap) {
-        if (columns < 1 || columns > 8) throw new IllegalArgumentException("columns: " + columns);
+        if (columns < 1 || columns > 8) throw failConstruction("columns: " + columns);
         this.columns = columns;
         this.hGap = hGap;
         this.vGap = vGap;

@@ -152,7 +152,7 @@ public class AstChecklistCard extends AstContainerComponent {
      */
     public AstChecklistCard(String title) {
         if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("title must not be null or empty");
+            throw failConstruction("title must not be null or empty");
         }
         card = new AstCard(title, true, true);
         JPanel body = new JPanel();
@@ -579,7 +579,7 @@ public class AstChecklistCard extends AstContainerComponent {
 
     /** 结论条刷新（tag 色档重建 + 未检提示 + 提交可用性；显式重绘——IqcCard B5 同口径）。 */
     private void syncResultBar() {
-        if (resultTag == null || submitBtn == null) return;   // 构造未完成的孤儿监听器（构造抛出后残留）——无 UI 可刷新
+        if (resultTag == null || submitBtn == null) return;   // 兜底：字段未就绪时无 UI 可刷新（构造失败已由 failConstruction 摘监听）
         CheckResult r = suggestResult();
         if (resultTag.getParent() != null) {
             java.awt.Container p = resultTag.getParent();

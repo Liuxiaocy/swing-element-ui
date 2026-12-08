@@ -189,7 +189,11 @@ public class AstSteps extends AstAbstractComponent {
                 for (java.util.function.Consumer<Integer> l : stepClickListeners.snapshot()) l.accept(idx);   // A5 多播
             }
         });
-        setSteps0(steps);
+        try {
+            setSteps0(steps);   // 校验在 setSteps0 里：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
     }
 
     /**

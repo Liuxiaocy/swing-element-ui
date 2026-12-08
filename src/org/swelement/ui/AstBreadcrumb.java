@@ -116,7 +116,12 @@ public class AstBreadcrumb extends AstAbstractComponent {
      * @param items 路径项列表，不能包含 {@code null} 元素
      * @throws IllegalArgumentException 当 {@code items} 为 {@code null} 或包含 {@code null} 时抛出
      */
-    public AstBreadcrumb(List<String> items) { setItems0(items);
+    public AstBreadcrumb(List<String> items) {
+        try {
+            setItems0(items);   // 校验在 setItems0 里：构造期抛出要先摘监听
+        } catch (RuntimeException e) {
+            throw failConstruction(e);
+        }
         addMouseListener(new MouseAdapter() {
             @Override public void mouseExited(MouseEvent e) {
                 hoverIndex = -1; anim.goTo("hover", 0f);

@@ -61,8 +61,8 @@ public class AstSplit extends AstContainerComponent {
      * @throws IllegalArgumentException 如果 first 或 second 为 null
      */
     public AstSplit(Component first, Component second) {
-        if (first == null) throw new IllegalArgumentException("first must not be null");
-        if (second == null) throw new IllegalArgumentException("second must not be null");
+        if (first == null) throw failConstruction("first must not be null");
+        if (second == null) throw failConstruction("second must not be null");
         setLayout(new BorderLayout());
         split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, first, second);
         applyMinimums();
@@ -269,7 +269,7 @@ public class AstSplit extends AstContainerComponent {
 
     /** 分隔线主题化：底色 = borderBase（divider 由 L&F 自行着色，需显式跟随）。 */
     private void applyDividerTheme() {
-        if (split == null) return;   // 构造未完成的孤儿监听器（构造抛出后残留）——无分隔条可着色
+        if (split == null) return;   // 兜底：字段未就绪时无分隔条可着色（构造失败已由 failConstruction 摘监听）
         Color base = theme().getBorderBase();
         split.setBackground(base);
         if (split.getUI() instanceof BasicSplitPaneUI) {
