@@ -320,14 +320,11 @@ public class AstRadio extends AstInteractiveComponent {
     }
 
     /**
-     * 禁用态统一淡出墨：textRegular 沿"淡向底面"方向派生到刚好 ≥4.5:1
-     * （评审批 D：圆形态原 paint 不判断 isEnabled、禁用无任何视觉变化；
-     * 外圈/内点/文字统一用本墨；按钮模式原硬编码 #C0C4CC 亦收敛于此）。
-     * 禁用控件 WCAG 1.4.3/1.4.11 豁免，本派生仅保证"淡出但仍可辨"的最低可读下限。
+     * 禁用态统一墨色（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （外圈/内点/文字与按钮样式共用，明暗两主题均 >= 3:1）。
      */
     private Color disabledInk() {
-        return org.swelement.core.ElementTheme.fadeUntilContrast(
-                theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+        return theme().getTextDisabled();
     }
 
     /**
@@ -380,7 +377,7 @@ public class AstRadio extends AstInteractiveComponent {
         boolean enabled = isEnabled();
         Color primary = theme().getPrimary();
         Color fillBlank = theme().getFillBlank();
-        // 评审批 D：禁用灰 #C0C4CC → fadeUntilContrast 派生（dark 下不再生硬浅灰）
+        // 禁用态统一取主题禁用令牌（批次二 · 6 收口）
         Color muted = disabledInk();
 
         Color bg, border, fg;
@@ -594,7 +591,7 @@ public class AstRadio extends AstInteractiveComponent {
 
         // ---- 评审批 D：disabled 分支（圆形淡出 + 按钮模式灰派生）----
         Color disInk = disabledInk();
-        assertContrast(disInk, theme().getFillBlank(), "AstRadio 禁用淡出墨 on fillBlank");
+        assertContrast(disInk, theme().getFillBlank(), "AstRadio 禁用淡出墨 on fillBlank", 3.0f);
         assert !disInk.equals(theme().getTextRegular()) : "禁用墨应较 textRegular 淡出";
         // 圆形禁用：选中态 + 禁用 → 内点中心应为淡出墨（非 primary 系 checkInk）
         AstRadio dr = new AstRadio("选项");

@@ -948,7 +948,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
     private LocalDate minBound, maxBound;
 
     /**
-     * 设置日期禁用谓词：返回 true 的日期不可选——渲染禁用文字（textRegular）+ 日格点击/
+     * 设置日期禁用谓词：返回 true 的日期不可选——渲染禁用文字（textDisabled）+ 日格点击/
      * footer 今天/快捷/键盘 Enter 全拦截；键盘导航可路过不可选定。传 null 清除。
      * <p>注：{@link #setMinDate(LocalDate)}/{@link #setMaxDate(LocalDate)} 便捷重载会<b>覆盖</b>
      * 既有谓词（min/max 组合式重写，spec §4.2 单一状态源）。已 setDate 的禁用值不回退。</p>
@@ -1443,11 +1443,11 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     boolean isDisabledDay = AstDatePicker.this.isDateDisabled(cellDate);
 
                     if (isDisabledDay) {
-                        // 面板底 + textRegular 文字（AstButton 禁用口径；无特殊底色）
+                        // 面板底 + textDisabled 令牌文字（批次二 · 6 收口 >= 3:1；无特殊底色）
                         g2.setColor(bg);
                         g2.fill(new RoundRectangle2D.Float(cellX + 2, cellY + 2, CELL_W - 4, CELL_H - 4, 4, 4));
-                        g2.setColor(AstDatePicker.this.theme().getTextRegular());
-                        AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextRegular(), bg, "AstDatePicker 禁用日");
+                        g2.setColor(AstDatePicker.this.theme().getTextDisabled());
+                        AstDatePicker.this.assertContrast(AstDatePicker.this.theme().getTextDisabled(), bg, "AstDatePicker 禁用日", 3.0f);
                     } else if (isStart || isEnd || isSelectedSingle) {
                         // 端点/单值选中：实心主色加深变体底 + 白字（列表选中格，非按钮实心例外范畴）
                         Color endpointBg = AstDatePicker.this.endpointBg();
@@ -3070,9 +3070,9 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
                     int norDiff = countDiff(img0R, img1R, nX0 + 3, nY0 + 3, nX0 + CELL_W - 3, nY0 + CELL_H - 3);
                     assert disDiff > 20 : "禁用日格应立即反映禁用态（文字变灰）, diff=" + disDiff;
                     assert norDiff == 0 : "正常日格不应受谓词影响, diff=" + norDiff;
-                    Color trR = theme().getTextRegular(), tpR = theme().getTextPrimary();
-                    assert inkNear(img1R, dX0 + 4, dY0 + 4, dX0 + CELL_W - 4, dY0 + CELL_H - 4, trR, 30)
-                            : "禁用日文字应为 textRegular(" + trR + ")";
+                    Color disR = theme().getTextDisabled(), tpR = theme().getTextPrimary();
+                    assert inkNear(img1R, dX0 + 4, dY0 + 4, dX0 + CELL_W - 4, dY0 + CELL_H - 4, disR, 30)
+                            : "禁用日文字应为 textDisabled(" + disR + ")";
                     assert !inkNear(img1R, dX0 + 4, dY0 + 4, dX0 + CELL_W - 4, dY0 + CELL_H - 4, tpR, 30)
                             : "禁用日文字不应为 textPrimary(" + tpR + ")";
                     assert inkNear(img1R, nX0 + 4, nY0 + 4, nX0 + CELL_W - 4, nY0 + CELL_H - 4, tpR, 30)
@@ -3087,7 +3087,7 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                assertContrast(theme().getTextRegular(), theme().getFillBlank(), tn + " AstDatePicker 禁用日");
+                assertContrast(theme().getTextDisabled(), theme().getFillBlank(), tn + " AstDatePicker 禁用日", 3.0f);
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedA2Theme);

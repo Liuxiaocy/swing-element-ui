@@ -57,9 +57,6 @@ public class ElementLightTheme implements Theme {
     /** 占位文字色 #C0C4CC */
     private static final Color TEXT_PLACEHOLDER = new Color(0xC0C4CC);
 
-    /** 禁用文字色 #C0C4CC */
-    private static final Color TEXT_DISABLED = new Color(0xC0C4CC);
-
     // 边框色常量
     /** 基础边框色 #DCDFE6 */
     private static final Color BORDER_BASE = new Color(0xDCDFE6);
@@ -108,6 +105,9 @@ public class ElementLightTheme implements Theme {
 
     /** 危险文字色：默认公式 ensureContrast(DANGER, FILL_BLANK, 4.5) 构造期算一次（#BE5454）。 */
     private static final Color DANGER_TEXT = ElementTheme.ensureContrast(DANGER, FILL_BLANK, 4.5f);
+
+    /** 禁用文字色（2026-12-07 裁定 ≥3:1，批次二 · 6 收口）：原浅灰 #C0C4CC 向黑派生至对白底 ≥ 3.3:1（#86898F，覆盖全部浅色禁用底面 ≥ 3:1）。 */
+    private static final Color TEXT_DISABLED = ElementTheme.ensureContrast(new Color(0xC0C4CC), FILL_BLANK, 3.3f);
 
     /** 主色淡染填充面：默认公式 light 分支历史字面值 #ECF5FF。 */
     private static final Color PRIMARY_FILL_TINT = new Color(0xEC, 0xF5, 0xFF);
@@ -224,7 +224,8 @@ public class ElementLightTheme implements Theme {
      */
     public Color getTextPlaceholder() { return TEXT_PLACEHOLDER; }
     /**
-     * 禁用文字色 #C0C4CC：禁用状态文字（与占位同档弱化）。
+     * 禁用文字色 #86898F：由 #C0C4CC 经 {@code ensureContrast(..., FILL_BLANK, 3.3f)} 派生，
+     * 覆盖全部浅色禁用底面 >= 3:1（2026-12-07 裁定，批次二 · 6 收口）。
      *
      * @return 禁用文字色常量
      */
@@ -501,7 +502,9 @@ public class ElementLightTheme implements Theme {
         assert theme.getTextRegular().getRGB() == new Color(0x606266).getRGB() : "TEXT_REGULAR mismatch";
         assert theme.getTextSecondary().getRGB() == new Color(0x909399).getRGB() : "TEXT_SECONDARY mismatch";
         assert theme.getTextPlaceholder().getRGB() == new Color(0xC0C4CC).getRGB() : "TEXT_PLACEHOLDER mismatch";
-        assert theme.getTextDisabled().getRGB() == new Color(0xC0C4CC).getRGB() : "TEXT_DISABLED mismatch";
+        // 禁用文字色（批次二 · 6 收口）：#86898F（派生互证与全 6 面 3:1 矩阵见 JUnit DisabledTokenTest）
+        assert theme.getTextDisabled().getRGB() == new Color(0x86898F).getRGB()
+                : "TEXT_DISABLED mismatch, got " + theme.getTextDisabled();
 
         assert theme.getBorderBase().getRGB() == new Color(0xDCDFE6).getRGB() : "BORDER_BASE mismatch";
         assert theme.getBorderLight().getRGB() == new Color(0xE4E7ED).getRGB() : "BORDER_LIGHT mismatch";

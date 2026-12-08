@@ -16,7 +16,7 @@
 
 - 工具：`ElementTheme.assertContrast(fg, bg, where)` 在 `java -ea` 自检中断言
 - 适用状态：默认、hover、active、loading、plain、text 等所有组合
-- 禁用态（2026-12-07 用户裁定）：对底 ≥ 3:1，禁用墨只取 `theme().getTextDisabled()`；存量组件的统一整改排在批次二
+- 禁用态（2026-12-07 用户裁定，已落地）：对底 ≥ 3:1，禁用墨只取 `theme().getTextDisabled()`（浅色 `#86898F` / 暗色 `#8D9095`）；loading 不算禁用态，仍按 ≥ 4.5:1
 - 禁止：浅色背景配白色/浅色文字（如 plain 模式白字白底、disabled 浅灰字浅蓝底）
 - 每个组件的 `selfCheck()` 必须包含所有状态的对比度断言
 

@@ -139,7 +139,7 @@ run-checks 挂项、违规打印文件行号、退出码非 0 即红）。
 
 **禁用态（2026-12-07 裁定）**：禁用态的文字和图标按对底 ≥ 3:1 执行，不按 4.5:1 断言。WCAG 1.4.3 豁免非活动组件，这里取 3:1 是为了让禁用内容仍然可读，同时与启用态有区分。禁用墨只能取 `theme().getTextDisabled()`，不得手写色值，也不得由各组件自行派生。loading 不算禁用态，仍按 4.5:1。
 
-迁移中：`getTextDisabled()` 在禁用态统一整改完成之前，浅色主题的值仍是 `#C0C4CC`（对白底 1.75:1），各组件的派生方式也不一致。整改（批次二）时由这一个 token 统一派生到 ≥ 3:1。新组件只取 token，不要自己派生。
+**生效**（批次二 · 6 落地，见决策日志 2026-12-09 条目）：浅色主题 `getTextDisabled()` 为 `#86898F`（由 `#C0C4CC` 经 `ensureContrast(..., FILL_BLANK, 3.3f)` 派生，覆盖全部浅色禁用底面 ≥ 3:1），暗色主题为 `#8D9095`（覆盖全部暗色状态面 ≥ 3:1）。内嵌 Swing `JTextComponent` 的组件必须在构造器与 `onThemeUpdated` 中同步设置 `setDisabledTextColor(theme().getTextDisabled())`，避免禁用态落回 LAF 默认色。
 
 ### 3.3 工具方法
 
@@ -265,7 +265,7 @@ theme().getDanger()           // #F56C6C；文字场景用 getDangerText()（AA 
 theme().getInfo()             // #909399
 theme().getTextMain()         // #303133（light）
 theme().getTextRegular()      // #606266
-theme().getTextDisabled()     // 禁用墨唯一来源（迁移中：整改后对底 ≥3:1，见 §3.2）     // #C0C4CC（light）/ #8D9095（dark）——禁用墨一律走此 token
+theme().getTextDisabled()     // #86898F（light）/ #8D9095（dark）——禁用墨唯一来源，对底 ≥3:1（见 §3.2）
 theme().getBorderBase()       // #DCDFE6；浅边框 getBorderLight()=#E4E7ED
 theme().getFillBlank()        // #FFFFFF；浅灰填充 getFillBase()=#F5F7FA
 theme().getRadiusBase()       // 4

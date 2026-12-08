@@ -528,3 +528,46 @@ setter 里时，构造器在调用处包一层 `try/catch` 原样重抛：不把
 `Density` 的类注释却写着「组件默认钩 revalidate+repaint 后按新梯重排」（`setDensity` 的 javadoc 里那句
 不实的已随手删掉，`Density` 的保留作记录）：改密度之后已上屏的组件会不会重排，值得单独查证；
 `AstAbstractComponent.addNotify` 的补发只跟踪主题和语言，不跟踪密度。
+
+## 禁用态对比度统一 3:1 与唯一令牌收口（2026-12-09，批次二 · 6）
+
+2026-12-07 裁定禁用态按对底 ≥ 3:1、禁用墨只取 `theme().getTextDisabled()`、loading 不算禁用态仍按 4.5:1。
+本批完成全库存量整改，记录五处落地取舍：
+
+其一，浅色令牌派生目标取对白底 **≥ 3.3:1**（`ElementTheme.ensureContrast(#C0C4CC, FILL_BLANK, 3.3f)` →
+`#86898F`），而非卡在 3.0 或 3.1。按 2.5% 步进实算：3.0 得 `#909399`，在 `fillLight`/`fillBase` 上跌到
+2.95/2.87；3.1 得 `#8B8E94`，在 `borderLighter` 上跌到 2.83；3.3 得 `#86898F`，覆盖全库全部浅色禁用底面
+（`fillBlank` 3.51、`fillLight` 3.36、`fillBase` 3.27、右键菜单 hover 底 3.25、`borderLighter` 3.02），
+对勾选+禁用白对勾也有 3.51，与常规文字 `#606266`（6.11）保持明显亮度分层（亮度差 0.128）。暗色
+`#8D9095` 在暗色全 6 个状态面及菜单 hover 底上已达 3.09–5.85（主面 4.12–5.75），值不动。
+
+其二，清退全部历史绕道与替身：手写灰 3 处（`AstCascader`、`AstSelect`、`AstTimePicker`）、借用
+`getTextPlaceholder()` 4 处（`AstCloseButton`、`AstInputNumber`、`AstRate`、`AstTree`）、组件自派生
+4.5:1 共 13 处（暗色分支 5 处：`AstCascader`/`AstSelect`/`AstTimePicker`/`AstMenu`/`AstTree`；双主题
+7 处：`AstContextMenu`/`AstDropdown`/`AstPagination`/`AstRadio`/`AstSwitch`/`AstSegmented`/`AstSplitButton`；
+以及 `PrintUtil` 预览按钮 1 处）、禁用态原用 `getTextRegular()`
+（`AstButton`、`AstColorPicker`、`AstDatePicker`、`AstTimePicker` 触发框、`AstCascader` 触发框、
+`AstTreeSelect` 触发框、`AstSelect` 单选显示区），以及 4 处禁用态触发图标（`AstTimePicker` 时钟图标、
+`AstSelect`/`AstCascader`/`AstTreeSelect` 下拉箭头——目检前后对比图时抓出）。全库禁用态对比度断言统一
+迁移到 3.0f，4 个组合件自检中镜像 `AstButton` 禁用口径的断言同步迁移。
+
+其三，拆分三处耦合与三处审查抓出的渲染边界：`AstButton.setLoading(true)` 内部会调 `setEnabled(false)`，
+而 `link`/`textStyle` 分支排在 `loading` 分支之前——改为先判 `loading` 走 `linkFg(type)`/`textStyleFg()`
+（≥ 4.5:1），再判禁用；`AstSwitch` 拆出独立 `loadingInk()` 保旁注 4.5:1、滑块上的旋转加载标记对实际滑块底色
+派生 ≥ 4.5:1、`inlinePrompt` 在淡出轨道上保持白墨以防对比度跌破 3:1；`AstFloatField` 保留 `dimmedTextColor()`
+给启用态浮动标签（4.5:1），禁用态输入框、前导图标与浮动标签走 `getTextDisabled()`；`AstSegmented` 禁用态选中段
+改用下沉底（暗色 `fillBlank` 5.75:1 / 浅色 `borderLighter` 3.02:1，修复暗色原叠加底 `#5C5D5D` 跌至 2.06:1）；
+`AstTimePicker.TimePanel` 列表渲染器去掉禁用项 `c.setEnabled(false)` 并显式设底色（防 Swing `BasicLabelUI`
+忽略 `foreground` 落回 LAF 默认灰，点击拦截仍由 `applySelection` 守卫）。
+
+其四，顺手补齐 9 个内嵌 Swing `JTextComponent` 组件的禁用前景色（`AstInput`、`AstTextArea`、`AstInputNumber`、
+`AstFloatField`、`AstSelect` filterable 模式、`AstMentions`、`AstPagination` 跳页框、`AstTransfer` 左右搜索框、
+`AstMarkdown` 内嵌文本面板）：Swing 在 `setEnabled(false)` 时忽略 `foreground`，绘的是 LAF 默认
+`TextField.inactiveForeground`（Metal 下为 `#B8CFE5`，浅色几乎看不清、暗色发亮失真）。现统一在构造器与
+`onThemeUpdated` 中同步 `setDisabledTextColor(theme().getTextDisabled())`。
+
+其五，顺带修复死工具 `tools/DocScreenshotGen.java`（删掉已随 Mac 主题退场移除的 `MacTrafficLights` 引用），
+刷新 `docs/generated/tokens-light.json` 与发生禁用视觉变化的 4 张文档截图（`button`/`checkbox`/`radio`/`switch`-disabled.png；
+`slider-disabled.png` 与空占位 `input-disabled.png` 未涉及禁用色变化，不无谓改动）。在明暗两主题各自真实底色（`#FFFFFF`/`#141414`）
+下生成覆盖四类视觉变化的前后对比板，经用户目检确认后合入。设计文档
+`docs/superpowers/specs/2026-12-08-disabled-3to1-design.md`。

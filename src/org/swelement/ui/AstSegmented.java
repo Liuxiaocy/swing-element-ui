@@ -673,13 +673,21 @@ public class AstSegmented extends AstInteractiveComponent {
     private Color unselectedTextColor() { return theme().getTextPrimary(); }
 
     /**
-     * 禁用段文字色：由「文字主色在轨道上的合成色」向轨道色淡出 30% 派生。
-     * 不直接用 getTextSecondary/getTextDisabled —— 浅色主题的这两个 token 对浅轨道
-     * 不满足 WCAG AA；按规范禁用态同样须 ≥ 4.5:1，故按主题派生（各主题自检断言）。
+     * 禁用段文字色（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （对浅/暗轨道 fillLight 均 >= 3:1，见规范 §3.2）。
      */
     private Color disabledTextColor() {
-        Color track = trackColor();
-        return lerp(composite(unselectedTextColor(), track), track, 0.30f);
+        return theme().getTextDisabled();
+    }
+
+    /**
+     * 禁用态选中段底色（批次二 · 6 审查修复）：启用态暗色 {@link #selOverlay()} 合成在
+     * {@code fillLight #262727} 上为 {@code #5C5D5D}，禁用墨 {@code #8D9095} 对它仅 2.06:1。
+     * 禁用态改用下沉面（dark 取 {@code fillBlank #141414}，5.75:1；light 取
+     * {@code borderLighter #EBEEF5}，3.02:1），保留选中段区分且双主题均 >= 3:1。
+     */
+    private Color disabledSelBg() {
+        return theme().isDark() ? theme().getFillBlank() : theme().getBorderLighter();
     }
 
     // ==================== 绘制 ====================
@@ -707,7 +715,7 @@ public class AstSegmented extends AstInteractiveComponent {
             float selLeft = selLeftFrom + (selLeftTo - selLeftFrom) * sp;
             float selW = selWFrom + (selWTo - selWFrom) * sp;
             if (selW > 0.01f) {
-                g2.setColor(selOverlay());
+                g2.setColor(isEnabled() ? selOverlay() : disabledSelBg());
                 g2.fill(new RoundRectangle2D.Float(selLeft, 0, selW, h - 1, RADIUS * 2f, RADIUS * 2f));
             }
 
@@ -979,7 +987,7 @@ public class AstSegmented extends AstInteractiveComponent {
         // ---- 组⑥：对比度矩阵（默认主题）----
         assertContrast(selectedTextColor(), composite(selOverlay(), track), "AstSegmented selected/disabled-bg");
         assertContrast(unselectedTextColor(), track, "AstSegmented unselected/track");
-        assertContrast(disabledTextColor(), track, "AstSegmented disabled/track");
+        assertContrast(disabledTextColor(), track, "AstSegmented disabled/track", 3.0f);
         assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), track), "AstSegmented hover/track");
 
         // dark 主题分支：token 派生颜色在深色轨道上同样达标
@@ -989,7 +997,7 @@ public class AstSegmented extends AstInteractiveComponent {
             Color darkTrack = trackColor();
             assertContrast(selectedTextColor(), composite(selOverlay(), darkTrack), "AstSegmented[dark] selected/dark-track");
             assertContrast(unselectedTextColor(), darkTrack, "AstSegmented[dark] unselected/dark-track");
-            assertContrast(disabledTextColor(), darkTrack, "AstSegmented[dark] disabled/dark-track");
+            assertContrast(disabledTextColor(), darkTrack, "AstSegmented[dark] disabled/dark-track", 3.0f);
             assertContrast(unselectedTextColor(), composite(hoverOverlay(1f), darkTrack), "AstSegmented[dark] hover/dark-track");
         } finally {
             if (!theme().getName().equals(saved)) {

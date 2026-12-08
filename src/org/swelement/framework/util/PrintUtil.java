@@ -1687,10 +1687,10 @@ public final class PrintUtil {
         }
 
         /**
-         * 全自绘按钮面：按模型状态取色——PRIMARY = 主色深化到白字 AA（hover ×0.88、
-         * press ×0.78 沿深化方向）；DEFAULT = fillBlank 底 + 淡染 hover/press 面 +
-         * 主墨对实效底派生；禁用 = textSecondary 对 fillBlank 派生；radiusBase 圆角，
-         * DEFAULT 档另描边 + 焦点 2px 主墨框；全部状态随绘 assertContrast。
+         * 全自绘按钮面：按模型状态取色——PRIMARY = 主色原色 + 白字（实心填充白字豁免；
+         * hover 提亮 0.2 / press 压暗 0.78）；DEFAULT = fillBlank 底 + 淡染 hover/press 面 +
+         * 主墨对实效底派生；禁用 = fillBase 底 + borderLight 描边 + textDisabled 墨（>= 3:1）；
+         * radiusBase 圆角，DEFAULT 档与禁用态描边 + 焦点 2px 主墨框。
          *
          * @param g 目标画笔
          */
@@ -1702,8 +1702,8 @@ public final class PrintUtil {
                 Color bg;
                 Color fg;
                 if (!m.isEnabled()) {
-                    bg = theme.getFillBlank();
-                    fg = ElementTheme.ensureContrast(theme.getTextSecondary(), theme.getFillBlank(), 4.5f);
+                    bg = theme.getFillBase();
+                    fg = theme.getTextDisabled();
                 } else if (type == PRIMARY) {
                     // 2026-11-28 提亮裁定（评审 Important-4：本处为全库最后一处白字压暗派生）：
                     // primary 原色 + 白字（实心填充白字豁免），hover 提亮 0.2 / 按下压暗 0.78（AstButton 同口径）
@@ -1725,17 +1725,21 @@ public final class PrintUtil {
                 }
                 // 2026-11-30 提亮裁定（评审 Important-4）：PRIMARY 按钮底 = 原色 + 白字走
                 // 「实心填充白字豁免」——等值断言防回潮（原 ≥4.5 对比断言随裁定撤销）
-                if (type == PRIMARY) {
-                    ElementTheme.check(bg.getRGB() == theme.getPrimary().getRGB(),
-                            "PrintUtil PRIMARY 按钮底应为 primary 原色, got " + bg);
+                if (!m.isEnabled()) {
+                    ElementTheme.assertContrast(fg, bg, "PrintUtil preview button disabled (" + getText() + ")", 3.0f);
+                } else if (type == PRIMARY) {
+                    if (!m.isPressed() && !m.isRollover()) {
+                        ElementTheme.check(bg.getRGB() == theme.getPrimary().getRGB(),
+                                "PrintUtil PRIMARY 按钮底应为 primary 原色, got " + bg);
+                    }
                 } else {
                     ElementTheme.assertContrast(fg, bg, "PrintUtil preview button (" + getText() + ")");
                 }
                 int r = theme.getRadiusBase();
                 g2.setColor(bg);
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), r, r);
-                if (type == DEFAULT) {
-                    g2.setColor(theme.getBorderBase());
+                if (type == DEFAULT || !m.isEnabled()) {
+                    g2.setColor(!m.isEnabled() ? theme.getBorderLight() : theme.getBorderBase());
                     g2.setStroke(new BasicStroke(1f));
                     g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, r, r);
                 }

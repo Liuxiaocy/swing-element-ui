@@ -283,6 +283,7 @@ public class AstTransfer extends AstContainerComponent {
         p.setBorder(BorderFactory.createEmptyBorder()); // 归零内衬：非间距值，用标准空边框（spec §9.3 结构例外）
         leftSearch = new JTextField();
         leftSearch.setFont(theme().getFontSmall());
+        leftSearch.setDisabledTextColor(theme().getTextDisabled());
         leftSearch.setBorder(BorderFactory.createCompoundBorder(
             roundedBorder(),
             BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
@@ -334,6 +335,7 @@ public class AstTransfer extends AstContainerComponent {
         top.add(makeHeader(rightTitle, false));
         rightSearch = new JTextField();
         rightSearch.setFont(theme().getFontSmall());
+        rightSearch.setDisabledTextColor(theme().getTextDisabled());
         rightSearch.setBorder(BorderFactory.createCompoundBorder(
             roundedBorder(),
             BorderFactory.createEmptyBorder(2, theme().getSpaceSm(), 2, theme().getSpaceSm()))); // S1：搜索框左右垫 6→8（sm token）
@@ -907,6 +909,8 @@ public class AstTransfer extends AstContainerComponent {
         }
         if (leftList != null) leftList.setBackground(newTheme.getFillBlank());
         if (rightList != null) rightList.setBackground(newTheme.getFillBlank());
+        if (leftSearch != null) leftSearch.setDisabledTextColor(newTheme.getTextDisabled());
+        if (rightSearch != null) rightSearch.setDisabledTextColor(newTheme.getTextDisabled());
     }
     /** 递归刷新 JLabel 前景色为当前主题文字色（onThemeUpdated 联动）。 */
     private static void refreshHeaderColors(java.awt.Component c, java.awt.Color color) {

@@ -349,15 +349,13 @@ public class AstTree extends AstInteractiveComponent {
     }
 
     /**
-     * 行级禁用行的标签墨（AstSelect 禁用选项 disabledInk 同式）：light 沿用禁用项占位灰惯例
-     * （textPlaceholder=#C0C4CC，WCAG 不要求禁用控件）；dark 派生 fadeUntilContrast(textRegular,
-     * fillBlank, 4.5)——深底上浅灰不可读，派生后仍「比常规文字淡」且 ≥4.5:1。
+     * 行级禁用行的标签墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （明暗两主题均 >= 3:1，见规范 §3.2）。
      *
      * @return 当前主题下禁用行的标签墨
      */
     Color rowDisabledInk() {
-        if (!theme().isDark()) return theme().getTextPlaceholder();
-        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+        return theme().getTextDisabled();
     }
 
     /**
@@ -2503,7 +2501,7 @@ public class AstTree extends AstInteractiveComponent {
             String savedRowOffTheme = theme().getName();
             try {
                 org.swelement.core.theme.ThemeManager.setCurrent("element-dark");
-                assertContrast(dt.rowDisabledInk(), dt.theme().getFillBlank(), "AstTree 禁用行标签墨 dark");
+                assertContrast(dt.rowDisabledInk(), dt.theme().getFillBlank(), "AstTree 禁用行标签墨 dark", 3.0f);
             } finally {
                 org.swelement.core.theme.ThemeManager.setCurrent(savedRowOffTheme);
             }

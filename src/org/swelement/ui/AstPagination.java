@@ -117,6 +117,7 @@ public class AstPagination extends AstAbstractComponent {
     private void applyJumperTokens() {
         jumper.setFont(tierFont(tier));
         jumper.setForeground(regularInk());
+        jumper.setDisabledTextColor(theme().getTextDisabled());
         jumper.setCaretColor(regularInk());
     }
 
@@ -368,11 +369,10 @@ public class AstPagination extends AstAbstractComponent {
     Color activeInk() { return Color.WHITE; }
 
     /**
-     * prev/next 在首尾页的禁用墨：由 textRegular 向卡片底淡到 4.5:1 的极限。
-     * <p>浅灰 token 直接当墨必然违规（{@code textDisabled #C0C4CC} 对白底 1.75:1），
-     * 而 AA 对禁用态同样要求 ≥ 4.5:1，故取"尽可能淡且仍达标"的派生色。</p>
+     * prev/next 在首尾页的禁用墨（批次二 · 6 收口）：直接取主题禁用令牌
+     * {@code theme().getTextDisabled()}（明暗两主题均 >= 3:1，见规范 §3.2）。
      */
-    Color disabledInk() { return ElementTheme.fadeUntilContrast(theme().getTextRegular(), cardBg(), 4.5f); }
+    Color disabledInk() { return theme().getTextDisabled(); }
 
     /**
      * 页码按钮 hover 底色：从卡片底渐变到主题 hover 面。
@@ -740,8 +740,8 @@ public class AstPagination extends AstAbstractComponent {
                 // ② 页码按钮文字：硬编码 0x606266 对深色卡片底不达 AA（element-dark 3.01:1）→ textRegular
                 assertContrast(ElementTheme.composite(t.regularInk(), blank), blank, themeName + " 页码文字");
 
-                // ③ prev/next 禁用墨：AA 对禁用态同样要求 ≥ 4.5，而 textDisabled #C0C4CC 对白底仅 1.75:1
-                assertContrast(t.disabledInk(), blank, themeName + " 禁用箭头");
+                // ③ prev/next 禁用墨（批次二 · 6 收口）：textDisabled 令牌对底 >= 3.0:1
+                assertContrast(t.disabledInk(), blank, themeName + " 禁用箭头", 3.0f);
 
                 // ④ hover 面：硬编码 white→#F5F7FA 在深色主题下是"浅底浅字"（hover 文字对比度仅 1.4:1）
                 assertContrast(ElementTheme.composite(t.regularInk(), t.hoverFill(1f)), t.hoverFill(1f),

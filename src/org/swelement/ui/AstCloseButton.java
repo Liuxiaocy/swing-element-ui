@@ -252,8 +252,8 @@ public class AstCloseButton extends AstInteractiveComponent {
         if (w <= 0 || h <= 0) return;
         Graphics2D g2 = createGraphics(g);
         boolean enabled = isEnabled();
-        // × 颜色：启用态在 color↔hoverColor 间插值；禁用态用主题占位灰
-        Color c = enabled ? lerp(color, hoverColor, hover) : theme().getTextPlaceholder();
+        // × 颜色：启用态在 color↔hoverColor 间插值；禁用态取主题禁用令牌（批次二 · 6）
+        Color c = enabled ? lerp(color, hoverColor, hover) : theme().getTextDisabled();
         g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), a));
         // 2026-11-30 审计挂账清偿：× 字形统一走 AstIcon.CLOSE 单一语言（原自绘 1.2px/臂 0.34
         // 与 AstIcon.CLOSE 1.875px/臂 0.5 双语言并存）——以 0.72 盒宽居中绘制，臂长观感与旧版
@@ -365,7 +365,7 @@ public class AstCloseButton extends AstInteractiveComponent {
         assert f4[0] == 0 : "disabled click must not fire";
         dis.setEnabled(true);
         assert dis.contains(12, 12) : "re-enabled contains true";
-        // 禁用态绘制（离屏）不抛异常，且 × 中心为禁用灰 ~0xC0C4CC
+        // 禁用态绘制（离屏）不抛异常，且 × 中心命中当前主题 textDisabled 令牌（批次二 · 6）
         BufferedImage bi = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
         Graphics2D gx = bi.createGraphics();
         dis.setEnabled(false);
@@ -374,8 +374,10 @@ public class AstCloseButton extends AstInteractiveComponent {
         gx.dispose();
         int px = bi.getRGB(12, 12);
         int r = (px >> 16) & 0xFF, gg = (px >> 8) & 0xFF, bb = px & 0xFF;
-        assert Math.abs(r - 0xC0) <= 10 && Math.abs(gg - 0xC4) <= 10 && Math.abs(bb - 0xCC) <= 10
-                : "disabled × should be gray ~0xC0C4CC, got rgb=" + r + "," + gg + "," + bb;
+        Color want = theme().getTextDisabled();
+        assert Math.abs(r - want.getRed()) <= 10 && Math.abs(gg - want.getGreen()) <= 10
+                && Math.abs(bb - want.getBlue()) <= 10
+                : "disabled × should match textDisabled " + want + ", got rgb=" + r + "," + gg + "," + bb;
 
         // 拉伸渲染（布局解耦）不抛异常
         AstCloseButton stretch = new AstCloseButton(16);

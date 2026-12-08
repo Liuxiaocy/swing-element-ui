@@ -476,14 +476,14 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
             g.translate(-cx, -cy);
         }
         Path2D star = starPath(cx, cy, r);
-        // 禁用灰化（评审批 D）：占位灰填充/描边（WCAG 1.4.3 disabled 豁免，同 AstCloseButton 口径）
+        // 禁用灰化（批次二 · 6 收口）：填充/描边统一取 theme().getTextDisabled() 令牌（>= 3:1）
         boolean dis = !isEnabled();
-        Color ink = dis ? theme().getTextPlaceholder() : starInk();
+        Color ink = dis ? theme().getTextDisabled() : starInk();
         // 星底 = fillBlank（light #FFFFFF 与旧白底逐像素一致；dark 下不再白色星底）
         Color starBase = theme().getFillBlank();
         Color fillCol = (filled > 0f) ? ink : starBase;
         Color borderCol = (filled > 0f) ? ink
-                : (dis ? theme().getTextPlaceholder() : emptyStarInk());
+                : (dis ? theme().getTextDisabled() : emptyStarInk());
         // 背景：星底圆（避免穿透）
         g.setColor(starBase);
         g.fill(star);
@@ -807,13 +807,14 @@ public class AstRate extends AstInteractiveComponent implements FormValueProvide
                         rt.getPreferredSize().width, rt.getPreferredSize().height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
                 Graphics2D disg = disImg.createGraphics();
                 try { rt.paint(disg); } finally { disg.dispose(); }
-                Color ph = rt.theme().getTextPlaceholder();
-                // 第 3 星（index 2）中心应为灰色填充
+                Color disCol = rt.theme().getTextDisabled();
+                // 第 3 星（index 2）中心应为禁用令牌灰填充
                 int cxDis = 2 + 2 * (24 + 6) + 12;
                 int dpx = disImg.getRGB(cxDis, disImg.getHeight() / 2);
                 int dR = (dpx >> 16) & 0xFF, dG = (dpx >> 8) & 0xFF, dB = dpx & 0xFF;
-                assert Math.abs(dR - ph.getRed()) <= 12 && Math.abs(dG - ph.getGreen()) <= 12 && Math.abs(dB - ph.getBlue()) <= 12
-                        : "disabled 满星应为占位灰 " + ph + ", got rgb=" + dR + "," + dG + "," + dB;
+                assert Math.abs(dR - disCol.getRed()) <= 12 && Math.abs(dG - disCol.getGreen()) <= 12
+                        && Math.abs(dB - disCol.getBlue()) <= 12
+                        : "disabled 满星应为 textDisabled " + disCol + ", got rgb=" + dR + "," + dG + "," + dB;
                 rt.setEnabled(true);
                 rt.setValue(0f);
             } finally {

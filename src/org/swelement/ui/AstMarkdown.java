@@ -590,6 +590,7 @@ public class AstMarkdown extends AstDisplayComponent {
     private void applyTextBasics() {
         pane.setBackground(theme().getFillBlank());
         pane.setForeground(theme().getTextRegular());
+        pane.setDisabledTextColor(theme().getTextDisabled());
         pane.setCaretColor(theme().getTextPrimary());   // 暗色主题光标不可见修复（主题热切同源刷新）
         pane.setFont(theme().getFontBase());
         pane.setBorder(BorderFactory.createEmptyBorder(pad(), pad(), pad(), pad()));

@@ -160,6 +160,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         area.setWrapStyleWord(true);
         area.setFont(theme().getFontSmall()); // S-9：多行输入正文 → small 档 14（与 AstInput default 一致）
         area.setForeground(theme().getTextPrimary());
+        area.setDisabledTextColor(theme().getTextDisabled());
         area.setCaretColor(theme().getTextPrimary());   // 暗色主题光标不可见修复（AstInput 同口径）
         // M3-14 无障碍基础：焦点目标（内层 JTextArea）AccessibleName = placeholder
         //（无 placeholder 不设；placeholder 为 final 无变化联动点，AstInput 同口径）
@@ -519,7 +520,9 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
         super.onThemeUpdated(oldTheme, newTheme);
+        if (area == null) return;
         area.setForeground(newTheme.getTextPrimary());
+        area.setDisabledTextColor(newTheme.getTextDisabled());
         area.setCaretColor(newTheme.getTextPrimary());
         repaint();
     }

@@ -189,9 +189,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             Graphics2D g2 = createGraphics(g);
             Insets in = getInsets();
             g2.setFont(getFont());
-            // W12-T3：占位态 textPlaceholder 墨（提示文字豁免对比度断言，AstInput/AstCascader 同口径），
-            // 选中值 textRegular（原墨不变）
-            g2.setColor(showingPlaceholder ? theme().getTextPlaceholder() : theme().getTextRegular());
+            // 禁用态统一取 textDisabled 令牌（批次二 · 6）；启用态占位走 textPlaceholder、选中值走 textRegular
+            g2.setColor(!AstSelect.this.isEnabled() ? theme().getTextDisabled()
+                    : (showingPlaceholder ? theme().getTextPlaceholder() : theme().getTextRegular()));
             FontMetrics fm = g2.getFontMetrics();
             int maxW = Math.max(0, getWidth() - in.left - TEXT_RESERVE_R);
             String s = ellipsize(fm, text, maxW);
@@ -331,6 +331,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             // 右侧同样预留 × / 箭头间距：输入文本在 inset 内滚动，任何状态下不顶进 × / 箭头绘制区
             field.setBorder(new EmptyBorder(0, multiple ? theme().getSpaceSm() : theme().getSpaceMd(), 0, TEXT_RESERVE_R)); // 归档：6→spaceSm、12→spaceMd（spec §9.3）
             field.setFont(theme().getFontBase());
+            field.setForeground(theme().getTextPrimary());
+            field.setCaretColor(theme().getTextPrimary());
+            field.setDisabledTextColor(theme().getTextDisabled());
             field.addFocusListener(new FocusAdapter() {
                 /**
                  * 筛选输入框聚焦：置 fieldFocus 标记并重绘（焦点态描边）。
@@ -489,6 +492,17 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (tagsPanel != null) {
             for (Component c : tagsPanel.getComponents()) c.setEnabled(en);
             updateClear();
+        }
+    }
+
+    /** 主题热切：同步 filterable 内嵌输入域的前景、光标与禁用前景色令牌。 */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        if (field != null) {
+            field.setForeground(newTheme.getTextPrimary());
+            field.setCaretColor(newTheme.getTextPrimary());
+            field.setDisabledTextColor(newTheme.getTextDisabled());
         }
     }
 
@@ -2029,7 +2043,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         if (clearP < 0.5f) {
             Graphics2D a2 = (Graphics2D) g2.create();
             a2.rotate(Math.PI * arrowAngle, ax, ay);
-            a2.setColor(theme().getTextPlaceholder()); // S-1：原硬编码 0xC0C4CC 系 light 值
+            a2.setColor(isEnabled() ? theme().getTextPlaceholder() : theme().getTextDisabled());
             a2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             a2.drawLine(Math.round(ax - 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));
             a2.drawLine(Math.round(ax + 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));
@@ -2215,14 +2229,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
     Color invalidInk() { return ElementTheme.ensureContrast(theme().getDanger(), theme().getFillBlank(), 3.0f); }
 
     /**
-     * 禁用项文字墨（S-1 token 化）：light 主题保留历史值 #C0C4CC（零变化硬约束——无
-     * 与之逐位相等的达标 token，fadeUntilContrast 直替会使 light 变深，故 light 不动）；
-     * dark 派生 {@code fadeUntilContrast(textRegular, fillBlank, 4.5)} —— 原硬编码浅灰
-     * 在深底上不可读，派生后保留"比常规文字淡"的禁用语义且 ≥4.5:1。
+     * 禁用项文字墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （明暗两主题均 >= 3:1，见规范 §3.2）。
      */
     Color disabledInk() {
-        if (!theme().isDark()) return new Color(0xC0C4CC);
-        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+        return theme().getTextDisabled();
     }
 
     /**
@@ -3353,8 +3364,9 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     : "light textPlaceholder 必须等于旧硬编码 #C0C4CC, got " + theme().getTextPlaceholder();
             assert theme().getTextSecondary().getRGB() == new Color(0x909399).getRGB()
                     : "light textSecondary 必须等于旧硬编码 #909399, got " + theme().getTextSecondary();
-            assert disabledInk().getRGB() == new Color(0xC0C4CC).getRGB()
-                    : "light 禁用项墨必须保留历史值 #C0C4CC（零变化）, got " + disabledInk();
+            assert disabledInk().equals(theme().getTextDisabled())
+                    : "light 禁用项墨应直接取 textDisabled 令牌, got " + disabledInk();
+            assertContrast(disabledInk(), theme().getFillBlank(), "light AstSelect 禁用项墨", 3.0f);
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedSelS1);
         }
@@ -3367,9 +3379,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
             try {
                 for (final String dark : new String[]{"element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(dark);
-                    // 禁用项墨：派生后对 fillBlank ≥4.5:1 且非浅灰
+                    // 禁用项墨：直接取 textDisabled 令牌，对 fillBlank >= 3.0:1 且不残留旧浅灰
                     Color din = disabledInk();
-                    assertContrast(din, theme().getFillBlank(), dark + " AstSelect 禁用项墨");
+                    assert din.equals(theme().getTextDisabled())
+                            : dark + " 禁用项墨应等于 textDisabled 令牌, got " + din;
+                    assertContrast(din, theme().getFillBlank(), dark + " AstSelect 禁用项墨", 3.0f);
                     assert (din.getRGB() & 0xFFFFFF) != 0xC0C4CC : dark + " 禁用项墨不得残留 #C0C4CC";
                     // 分组标题/空态文字：重建列表后 JLabel 前景 == textSecondary
                     AstSelect gsel = new AstSelect(new String[]{"北京", "上海"});

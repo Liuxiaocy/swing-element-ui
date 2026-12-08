@@ -958,10 +958,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
                     x += pw + TAG_GAP;
                 }
                 if (lay[1] > 0) {
-                    g2.setColor(theme().getTextRegular());
-                    assertContrast(theme().getTextRegular(),
+                    Color ovInk = isEnabled() ? theme().getTextRegular() : theme().getTextDisabled();
+                    g2.setColor(ovInk);
+                    assertContrast(ovInk,
                             isEnabled() ? theme().getFillBlank() : theme().getFillBase(),
-                            "AstCascader multiple overflow count");
+                            "AstCascader multiple overflow count",
+                            isEnabled() ? 4.5f : 3.0f);
                     g2.drawString("+" + lay[1], x + TAG_PAD_X, baseY);
                 }
                 g2.dispose();
@@ -970,18 +972,20 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
             String text = displayText();
             int maxW = Math.max(0, getWidth() - textX - caretReserve);
             String s = AstSelect.ellipsize(fm, text, maxW);
-            g2.setColor(has ? theme().getTextRegular() : theme().getTextPlaceholder());
-            if (has) {
-                assertContrast(theme().getTextRegular(),
-                        isEnabled() ? theme().getFillBlank() : theme().getFillBase(),
-                        "AstCascader trigger path text");
+            Color trigInk = !isEnabled() ? theme().getTextDisabled()
+                    : (has ? theme().getTextRegular() : theme().getTextPlaceholder());
+            g2.setColor(trigInk);
+            if (!isEnabled()) {
+                assertContrast(trigInk, theme().getFillBase(), "AstCascader trigger disabled text", 3.0f);
+            } else if (has) {
+                assertContrast(trigInk, theme().getFillBlank(), "AstCascader trigger path text");
             }
             g2.drawString(s, textX, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
             // 右侧矢量 caret（AstDropdown 批 D 同款矢量语言，占位符色）
             int isz = 12;
             Graphics2D ig = (Graphics2D) g2.create();
             ig.translate(getWidth() - 18, (getHeight() - isz) / 2f);
-            AstIcon.paintIcon(ig, AstIcon.Type.CARET_DOWN, theme().getTextPlaceholder(), isz, 0f);
+            AstIcon.paintIcon(ig, AstIcon.Type.CARET_DOWN, isEnabled() ? theme().getTextPlaceholder() : theme().getTextDisabled(), isz, 0f);
             ig.dispose();
             g2.dispose();
         }
@@ -1429,13 +1433,11 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
     }
 
     /**
-     * 禁用项文字墨（W12-T3，AstSelect.disabledInk 同式）：light 保留历史值 #C0C4CC
-     * （零变化硬约束——禁用态豁免对比度断言）；dark 派生 {@code fadeUntilContrast(textRegular,
-     * fillBlank, 4.5)}——保留「比常规文字淡」的禁用语义且 ≥4.5:1。
+     * 禁用项文字墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （明暗两主题均 >= 3:1，见规范 §3.2）。
      */
     Color disabledInk() {
-        if (!theme().isDark()) return new Color(0xC0C4CC);
-        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+        return theme().getTextDisabled();
     }
 
     /**

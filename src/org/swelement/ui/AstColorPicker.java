@@ -356,7 +356,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int h = getHeight(), w = getWidth();
             // A2 禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径、零新增配色）：fillBase 底 +
-            // borderLight 边框 + textRegular 文字；色块保留内容色（色块是内容不是控件 chrome——controller 裁定）。
+            // borderLight 边框 + textDisabled 文字；色块保留内容色（色块是内容不是控件 chrome——controller 裁定）。
             // 键外层 isEnabled：与点击门同一真源（setEnabled 级联保证内外一致）。启用态逐位不变。
             boolean en = AstColorPicker.this.isEnabled();
             // 框底 + 边框（AstInput 同语言）
@@ -382,8 +382,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                 g2.setColor(theme().getTextPrimary());
                 assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstColorPicker 触发框文字");
             } else {
-                g2.setColor(theme().getTextRegular());
-                assertContrast(theme().getTextRegular(), theme().getFillBase(), "AstColorPicker 禁用态文字");
+                g2.setColor(theme().getTextDisabled());
+                assertContrast(theme().getTextDisabled(), theme().getFillBase(), "AstColorPicker 禁用态文字", 3.0f);
             }
             g2.setFont(theme().getFontBase());
             FontMetrics fm = g2.getFontMetrics();
@@ -625,11 +625,11 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                     java.awt.image.BufferedImage en1 = paintTo(tb);
                     // 文字区 x∈[32, w-4)（色块右缘 24 + 8 起笔），纵向内缩 4px 避开边框
                     int tx0 = 32, tx1 = w - 4, ty0 = 4, ty1 = h - 4;
-                    Color inkP = theme().getTextPrimary(), inkR = theme().getTextRegular();
+                    Color inkP = theme().getTextPrimary(), inkD = theme().getTextDisabled();
                     assert inkNear(en0, tx0, ty0, tx1, ty1, inkP, 30) : "启用态 hex 文字应为 textPrimary(" + inkP + ")";
                     int textDiff = countDiff(en0, dis, tx0, ty0, tx1, ty1);
                     assert textDiff > 20 : "禁用前后触发框文字区应有变化（禁用视觉）, diff=" + textDiff;
-                    assert inkNear(dis, tx0, ty0, tx1, ty1, inkR, 30) : "禁用态 hex 文字应为 textRegular(" + inkR + ")";
+                    assert inkNear(dis, tx0, ty0, tx1, ty1, inkD, 30) : "禁用态 hex 文字应为 textDisabled(" + inkD + ")";
                     assert !inkNear(dis, tx0, ty0, tx1, ty1, inkP, 30) : "禁用态 hex 文字不应仍为 textPrimary(" + inkP + ")";
                     // 底色：(w/2, 3) 位于边框内侧、文字上方（纯底像素）
                     assert en0.getRGB(w / 2, 3) == theme().getFillBlank().getRGB()
@@ -663,7 +663,7 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
                 try {
                     for (String tn : new String[]{"element-light", "element-dark"}) {
                         org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                        assertContrast(theme().getTextRegular(), theme().getFillBase(), tn + " AstColorPicker 禁用态文字");
+                        assertContrast(theme().getTextDisabled(), theme().getFillBase(), tn + " AstColorPicker 禁用态文字", 3.0f);
                         assertContrast(theme().getTextPrimary(), theme().getFillBlank(), tn + " AstColorPicker 触发框文字");
                         // Wave3 ⑥ N1+N10：触发框/色块/预设块描边（controlBorder 派生墨，1.4.11 ≥3:1；
                         // 白色块在浅色底的唯一边界）

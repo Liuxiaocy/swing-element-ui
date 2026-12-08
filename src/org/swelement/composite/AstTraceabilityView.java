@@ -763,18 +763,18 @@ public class AstTraceabilityView extends AstContainerComponent {
         assert fullInk > phInk : "数据态墨迹应多于占位态, " + fullInk + " vs " + phInk;
 
         // ---- ⒀ W17-T5：setSelected/selectLot/clearTrace/setTimelineItems/setLoading ----
-        // 禁用文字组合 AA（W17-T5 加载/只读相关态经骨架与禁用控件呈现——AstButton 禁用
-        // 渲染口径：textRegular 墨对 fillBase(钮底)/fillBlank(plain 底)，本件容器底双主题钉）
-        assertContrast(th.getTextRegular(), th.getFillBlank(), "trace disabled ink on fillBlank");
-        assertContrast(th.getTextRegular(), th.getFillBase(), "trace disabled ink on fillBase");
+        // 禁用文字对比度（批次二 · 6 收口——AstButton 禁用渲染口径：
+        // textDisabled 墨对 fillBase(钮底)/fillBlank(plain 底) >= 3:1，双主题钉）
+        assertContrast(th.getTextDisabled(), th.getFillBlank(), "trace disabled ink on fillBlank", 3.0f);
+        assertContrast(th.getTextDisabled(), th.getFillBase(), "trace disabled ink on fillBase", 3.0f);
         String savedTheme5 = ThemeManager.getCurrent().getName();
         try {
             ThemeManager.setCurrent("element-dark");
             Theme dth5 = ThemeManager.getCurrent();
-            assertContrast(dth5.getTextRegular(), dth5.getFillBlank(),
-                    "trace disabled ink on fillBlank (dark)");
-            assertContrast(dth5.getTextRegular(), dth5.getFillBase(),
-                    "trace disabled ink on fillBase (dark)");
+            assertContrast(dth5.getTextDisabled(), dth5.getFillBlank(),
+                    "trace disabled ink on fillBlank (dark)", 3.0f);
+            assertContrast(dth5.getTextDisabled(), dth5.getFillBase(),
+                    "trace disabled ink on fillBase (dark)", 3.0f);
         } finally {
             ThemeManager.setCurrent(savedTheme5);
         }

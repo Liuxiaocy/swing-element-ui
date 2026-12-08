@@ -1119,13 +1119,13 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
                 Theme t = ThemeManager.getCurrent();
                 assertContrast(t.getTextPrimary(), t.getFillBlank(), tn + " woreport 主文本", 4.5f);
                 assertContrast(t.getTextRegular(), t.getFillBlank(), tn + " woreport 正文", 4.5f);
-                // W18-T5 disabled 墨双主题化：只读/提交中禁用钮渲染口径（textRegular 墨对
-                // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源）随 ⑻ 循环
+                // 禁用钮渲染口径（批次二 · 6 收口：textDisabled 墨对
+                // fillBase(钮底)/fillBlank(plain 底) >= 3:1——AstButton 禁用渲染分支同源）随 ⑻ 循环
                 // 双主题覆盖（原构造期单主题断言移入本循环，旧注「随 ⑻ 循环一致」名实相符）
-                assertContrast(t.getTextRegular(), t.getFillBase(),
-                        tn + " woreport disabled ink on fillBase", 4.5f);
-                assertContrast(t.getTextRegular(), t.getFillBlank(),
-                        tn + " woreport disabled ink on fillBlank", 4.5f);
+                assertContrast(t.getTextDisabled(), t.getFillBase(),
+                        tn + " woreport disabled ink on fillBase", 3.0f);
+                assertContrast(t.getTextDisabled(), t.getFillBlank(),
+                        tn + " woreport disabled ink on fillBlank", 3.0f);
             }
         } finally {
             ThemeManager.setCurrent(saved);

@@ -1,5 +1,24 @@
 ## [未发布]
 
+- **行为变更 · feat(core,framework,ui,composite): 禁用态对比度统一 3:1 与唯一令牌收口**——
+  按 2026-12-07 禁用态裁定（规范 §3.2），浅色主题 `ElementLightTheme.getTextDisabled()` 由 `#C0C4CC`
+  （对白底 1.75:1）经 `ensureContrast(..., FILL_BLANK, 3.3f)` 派生为 `#86898F`，覆盖全库全部浅色禁用
+  底面均 ≥ 3:1（白底 3.51、`fillLight` 3.36、`fillBase` 3.27、菜单 hover 底 3.25、`borderLighter` 3.02）；
+  暗色主题保持 `#8D9095` 不动（全 6 面 3.09–5.85，主面 4.12–5.75）。全库存量组件的禁用文字与图标全部
+  收口到 `theme().getTextDisabled()`：清退 3 处手写灰、4 处借用 `getTextPlaceholder()`、13 处自派生 4.5:1
+  （5 处暗色分支、7 处双主题、1 处 `PrintUtil` 预览按钮）以及多处用 `getTextRegular()` 替代的禁用文字与触发图标；
+  禁用态对比度断言统一迁移到 3.0f。拆分 `AstButton`（`link`/`textStyle` 加载态不再因内部 `setEnabled(false)` 误入
+  禁用灰）、`AstSwitch`（独立 `loadingInk()` 保旁注 4.5:1、滑块旋转标记对滑块底保 4.5:1、`inlinePrompt` 保持白墨）
+  与 `AstFloatField`（启用态浮动标签仍保 4.5:1）的耦合；修复 `AstSegmented` 禁用态选中段暗色底面对比度与
+  `AstTimePicker.TimePanel` 列表渲染器因 `setEnabled(false)` 忽略 `foreground` 的缺陷。9 个内嵌 Swing `JTextComponent`
+  的组件（`AstInput`、`AstTextArea`、`AstInputNumber`、`AstFloatField`、`AstSelect` filterable、`AstMentions`、
+  `AstPagination` 跳页框、`AstTransfer` 搜索框、`AstMarkdown`）补齐构造与主题热切时的
+  `setDisabledTextColor(theme().getTextDisabled())`，禁用带值输入不再回落到 LAF 默认浅蓝灰。同步刷新
+  `docs/generated/tokens-light.json` 与 4 张发生视觉变化的禁用文档截图（`button`/`checkbox`/`radio`/`switch`），
+  修复 `tools/DocScreenshotGen.java` 残留的已删类 `MacTrafficLights` 死引用。新增无窗 JUnit 契约测试
+  `DisabledTokenTest` 与 `DisabledStateContractTest`（跨 JDK 8/26 验证）。**视觉变更**：浅色禁用态在原先
+  发白的手写灰控件上变深更清晰、在原先 4.5 自派生与 `textRegular` 控件上变为统一的静音灰（明暗两主题前后对比
+  经目检确认）。
 - **fix(framework): i18n 资源包经私有垫片类加载器取，`ResourceBundle` 缓存键与应用隔离**——
   `ResourceBundle` 的缓存键只含（包名、语言、类加载器）不含 `Control`：应用若抢在库之前用默认 API
   读过本库的文案包，JDK 8 上默认 `Control` 按 ISO-8859-1 解码的那份基础包进了缓存，库的 UTF-8

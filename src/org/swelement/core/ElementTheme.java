@@ -262,10 +262,10 @@ public final class ElementTheme {
         Color faded = fadeUntilContrast(new Color(0x606266), Color.WHITE, 4.5f);
         assertContrast(faded, Color.WHITE, "fadeUntilContrast(regular, white)");
         assert luminance(faded) > luminance(new Color(0x606266)) : "淡出应更浅";
-        // 反证：色板里的浅灰 token 直接当墨必然违规（light textDisabled #C0C4CC 对白底仅 1.75:1）
-        // —— 这正是"淡到刚好达标"派生存在的理由
+        // 反证：浅灰 #C0C4CC（如 textPlaceholder）直接当 AA 墨必然不达标（对白底仅 1.75:1）
+        // —— 这正是"淡到刚好达标"派生存在的理由（用于加载态等需淡出但仍须 >= 4.5:1 的场景）
         assert ratio(new Color(0xC0C4CC), Color.WHITE) < 4.5f
-                : "light textDisabled 对白底应 < 4.5:1，got " + ratio(new Color(0xC0C4CC), Color.WHITE);
+                : "浅灰 #C0C4CC 对白底应 < 4.5:1，got " + ratio(new Color(0xC0C4CC), Color.WHITE);
         assert fadeUntilContrast(new Color(0xC0C4CC), Color.WHITE, 4.5f).equals(new Color(0xC0C4CC))
                 : "本就低于阈值的墨原样返回（不冒名顶替为达标色）";
 
@@ -641,9 +641,8 @@ public final class ElementTheme {
      * 把 {@code color} 向 {@code reference} 淡出"尽可能多"（每步 2.5%，至多 40 步），
      * 只要对比度仍 ≥ {@code minRatio}；返回最后一个达标色。
      * <p>
-     * 用于禁用/次级态：AA 要求禁用态同样 ≥ 4.5:1，而色板里的浅灰 token 必然违规
-     * （{@code textDisabled #C0C4CC} 对白底仅 1.75:1），故按"淡到刚好达标"派生：
-     * 既保留"比常规文字更淡"的禁用语义，又不越线。
+     * 用于加载态/次级态等需要"比常规文字更淡、但仍保持 ≥ 指定阈值"的场景
+     * （禁用态文字按规范 §3.2 统一直接取 {@code theme().getTextDisabled()}，不再走本方法自派生）。
      *
      * @param color     待淡出的墨（可带 alpha，先按 reference 合成）
      * @param reference 底色（须不透明）

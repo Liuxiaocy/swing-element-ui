@@ -1497,14 +1497,11 @@ public class AstMenu extends AstInteractiveComponent {
     Color caretInk() { return theme().getTextSecondary(); }
 
     /**
-    /**
-     * 子项禁用文字墨：light = textDisabled token（#C0C4CC 逐位，原「无逐位相等 token」
-     * 的注释系陈旧认知——getTextDisabled() light 恰为该字面值）；dark 派生
-     * {@code fadeUntilContrast(textRegular, fillBlank, 4.5)}（原浅灰在深底上不可辨）。
+     * 子项禁用文字墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （明暗两主题均 >= 3:1，见规范 §3.2）。
      */
     Color disabledInk() {
-        if (!theme().isDark()) return theme().getTextDisabled();
-        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+        return theme().getTextDisabled();
     }
     /**
      * 自检：activeFill 等主题迁移回归钉与交互/渲染断言。
@@ -1907,15 +1904,12 @@ public class AstMenu extends AstInteractiveComponent {
                 assertContrast(theme().getTextRegular(), rowFill(), tn + " AstMenu 子项文字 on 行底");
                 // S-1：caret 墨 = textSecondary（非文字图形 ≥3.0；light #909399 对白底 3.08:1）
                 assertContrast(caretInk(), rowFill(), tn + " AstMenu caret 墨（非文字 3.0）", 3.0f);
-                // S-1：子项禁用墨——light 保留历史值 #C0C4CC（零变化）；dark 派生 ≥4.5:1
-                if (!theme().isDark()) {
-                    assert disabledInk().getRGB() == new Color(0xC0C4CC).getRGB()
-                            : "light 禁用墨必须保留历史值 #C0C4CC, got " + disabledInk();
-                } else {
-                    assertContrast(disabledInk(), rowFill(), tn + " AstMenu 子项禁用墨");
-                    assert (disabledInk().getRGB() & 0xFFFFFF) != 0xC0C4CC
-                            : tn + " 禁用墨不得残留 #C0C4CC";
-                }
+                // 子项禁用墨（批次二 · 6 收口）：双主题统一取 textDisabled 令牌，>= 3.0:1 且不残留旧 #C0C4CC
+                assert disabledInk().equals(theme().getTextDisabled())
+                        : tn + " 禁用墨应等于 textDisabled 令牌, got " + disabledInk();
+                assertContrast(disabledInk(), rowFill(), tn + " AstMenu 子项禁用墨", 3.0f);
+                assert (disabledInk().getRGB() & 0xFFFFFF) != 0xC0C4CC
+                        : tn + " 禁用墨不得残留 #C0C4CC";
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedMenuInkTheme);

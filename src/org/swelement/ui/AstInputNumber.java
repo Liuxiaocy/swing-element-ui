@@ -260,6 +260,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
         field.setOpaque(false);
         field.setBackground(isEnabled() ? theme().getFillBlank() : theme().getFillBase());
         field.setForeground(isEnabled() ? theme().getTextPrimary() : theme().getTextDisabled());
+        field.setDisabledTextColor(theme().getTextDisabled());
         field.setCaretColor(theme().getTextPrimary());
     }
 
@@ -731,7 +732,7 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
             else g2.drawLine(w - 1, 0, w - 1, h);
             // 符号：AstIcon 加/减矢量绘制（替代原 +/− drawString 字形），
             // 12px 居中于 32px 宽步进按钮，墨色随启用态联动
-            Color ink = isEnabled() ? theme().getTextPrimary() : theme().getTextPlaceholder();
+            Color ink = isEnabled() ? theme().getTextPrimary() : theme().getTextDisabled();
             if (isEnabled()) assertContrast(theme().getTextPrimary(), bg, "AstInputNumber btn");
             int isz = 12;
             Graphics2D ig = (Graphics2D) g2.create();

@@ -452,11 +452,9 @@ public class AstSplitButton extends AstInteractiveComponent {
         return base;
     }
 
-    /** 主区文字色（禁用态按主题派生，保证对实际底色 ≥ 4.5:1）。 */
+    /** 主区文字色（禁用态直取主题禁用令牌，对 fillLight >= 3:1，批次二 · 6 收口）。 */
     private Color textColor() {
-        if (isEnabled()) return theme().getTextPrimary();
-        Color bg = theme().getFillLight();
-        return lerp(composite(theme().getTextPrimary(), bg), bg, 0.30f);
+        return isEnabled() ? theme().getTextPrimary() : theme().getTextDisabled();
     }
 
     /** ▾ 箭头色：随文字色（稍淡）。 */
@@ -700,7 +698,7 @@ public class AstSplitButton extends AstInteractiveComponent {
         assertContrast(theme().getTextPrimary(), blank, "AstSplitButton text/surface");
         assertContrast(theme().getTextPrimary(), hoverBg, "AstSplitButton text/hover");
         assertContrast(theme().getTextPrimary(), pressBg, "AstSplitButton text/press");
-        assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton disabled-text/fillLight");
+        assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton disabled-text/fillLight", 3.0f);
 
         // element-dark 分支
         String saved = theme().getName();
@@ -710,7 +708,7 @@ public class AstSplitButton extends AstInteractiveComponent {
             assertContrast(theme().getTextPrimary(), darkSurface, "AstSplitButton[dark] text/surface");
             assertContrast(theme().getTextPrimary(), theme().hoverSurface(darkSurface), "AstSplitButton[dark] text/hover");
             assertContrast(theme().getTextPrimary(), theme().pressSurface(darkSurface), "AstSplitButton[dark] text/press");
-            assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton[dark] disabled-text/fillLight");
+            assertContrast(sb.textColor(), theme().getFillLight(), "AstSplitButton[dark] disabled-text/fillLight", 3.0f);
         } finally {
             if (!theme().getName().equals(saved)) {
                 org.swelement.core.theme.ThemeManager.setCurrent(saved);

@@ -975,13 +975,13 @@ public class AstToolLifeView extends AstContainerComponent {
                 // light 卡面 3.08 不达 AA 禁用——textRegular 双主题达标）
                 assertContrast(theme().getTextRegular(), theme().getOverlaySurface(),
                         "toollife 次级文字墨色", 4.5f);
-                // W18-T5 disabled 墨双主题化：只读/加载态禁用钮渲染口径（textRegular 墨对
-                // fillBase(钮底)/fillBlank(plain 底)——AstButton 禁用渲染分支同源）随 ④ 循环
+                // 禁用钮渲染口径（批次二 · 6 收口：textDisabled 墨对
+                // fillBase(钮底)/fillBlank(plain 底) >= 3:1——AstButton 禁用渲染分支同源）随 ④ 循环
                 // 双主题覆盖（原构造期单主题断言移入本循环，旧注「随循环一致」名实相符）
-                assertContrast(theme().getTextRegular(), theme().getFillBase(),
-                        tn + " toollife disabled ink on fillBase", 4.5f);
-                assertContrast(theme().getTextRegular(), theme().getFillBlank(),
-                        tn + " toollife disabled ink on fillBlank", 4.5f);
+                assertContrast(theme().getTextDisabled(), theme().getFillBase(),
+                        tn + " toollife disabled ink on fillBase", 3.0f);
+                assertContrast(theme().getTextDisabled(), theme().getFillBlank(),
+                        tn + " toollife disabled ink on fillBlank", 3.0f);
                 smoke.setSize(560, 300);
                 java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(
                         560, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);

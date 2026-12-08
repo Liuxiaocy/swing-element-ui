@@ -44,8 +44,7 @@ import java.util.List;
  *       （{@code lerp(弹层面板底, primary, 0.08)}——AstMenu 库存 hover 色 dark 分支是 fillLight，
  *       与 dark 弹层面板底 overlaySurface 同为 0x262727 会不可见，故按 spec"primary 8%"公式
  *       双主题直派）；分隔线 = borderBase 1px 全宽；危险项 = {@code getDangerText()}；
- *       禁用项 = {@code fadeUntilContrast(textRegular, 弹层底, 4.5)}（AA 派生静音灰，
- *       AstPagination.disabledInk 同族——色板 textDisabled #C0C4CC 对白底仅 1.75:1 必然违规）。</li>
+ *       禁用项 = {@code theme().getTextDisabled()}（批次二 · 6 收口，对弹层底与 hover 底均 >= 3:1）。</li>
  *   <li>文字全部状态（常规/hover 激活/危险/禁用）对弹层面板底与 hover 淡染底均 ≥4.5:1，
  *       selfCheck 双主题 {@code assertContrast} 背书。</li>
  *   <li>不做（YAGNI，V2 再议）：子菜单、图标列、加速键显示、多级、超长列表滚屏。</li>
@@ -281,12 +280,12 @@ public class AstContextMenu extends AstAbstractComponent {
     /** hover/激活淡染底：spec"primary 8%"公式，对弹层面板底双主题直派（理由见类注释）。 */
     Color hoverFill() { return ElementTheme.lerp(surface(), theme().getPrimary(), HOVER_TINT); }
 
-    /** 禁用墨：textRegular 向弹层底淡出到刚好 ≥4.5:1（AA 派生静音灰，AstPagination.disabledInk 同族）。 */
-    Color disabledInk() { return disabledInk(false); }
+    /** 禁用墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}（>= 3:1）。 */
+    Color disabledInk() { return theme().getTextDisabled(); }
 
-    /** 禁用墨（对当前底）：hover 淡染底/弹层底两版都须 ≥4.5:1（selfCheck 双底断言背书）。 */
+    /** 禁用墨（对当前底）：统一取主题禁用令牌（在弹层底与 hover 淡染底上均 >= 3:1）。 */
     Color disabledInk(boolean hovered) {
-        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), hovered ? hoverFill() : surface(), 4.5f);
+        return theme().getTextDisabled();
     }
 
     /** 危险墨：getDangerText() 对当前底（hover 淡染底 / 弹层底）派生到 ≥4.5:1。 */
@@ -515,8 +514,8 @@ public class AstContextMenu extends AstAbstractComponent {
                         mpx.assertContrast(theme().getTextPrimary(), mpx.hoverFill(), "menu main/hover");
                         mpx.assertContrast(mpx.dangerInk(false), mpx.surface(), "menu danger/surface");
                         mpx.assertContrast(mpx.dangerInk(true), mpx.hoverFill(), "menu danger/hover");
-                        mpx.assertContrast(mpx.disabledInk(false), mpx.surface(), "menu disabled/surface");
-                        mpx.assertContrast(mpx.disabledInk(true), mpx.hoverFill(), "menu disabled/hover");
+                        mpx.assertContrast(mpx.disabledInk(false), mpx.surface(), "menu disabled/surface", 3.0f);
+                        mpx.assertContrast(mpx.disabledInk(true), mpx.hoverFill(), "menu disabled/hover", 3.0f);
                         // ---- hover 行：primary 8% 淡染底 + textMain 墨 ----
                         mp.activeIndex = 0;
                         BufferedImage himg = new BufferedImage(pf.width, pf.height, BufferedImage.TYPE_INT_ARGB);

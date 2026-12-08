@@ -97,6 +97,7 @@ public class AstMentions extends AstAbstractComponent {
     public AstMentions() {
         setLayout(new BorderLayout());
         textArea.setFont(theme().getFontBase());
+        textArea.setDisabledTextColor(theme().getTextDisabled());
         textArea.setLineWrap(true);
         textArea.setWrapStyleWord(true);
         add(new JScrollPane(textArea), BorderLayout.CENTER);
@@ -241,6 +242,13 @@ public class AstMentions extends AstAbstractComponent {
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         textArea.setEnabled(enabled);
+    }
+
+    /** 主题热切：同步内层文本域禁用前景色令牌。 */
+    @Override
+    protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+        super.onThemeUpdated(oldTheme, newTheme);
+        if (textArea != null) textArea.setDisabledTextColor(newTheme.getTextDisabled());
     }
 
     // ==================== W12-T2（2026-11-15）：search 监听（远程检索通道） ====================

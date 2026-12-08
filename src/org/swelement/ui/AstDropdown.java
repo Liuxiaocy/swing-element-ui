@@ -558,9 +558,9 @@ public class AstDropdown extends AstInteractiveComponent {
                 textColor = lerp(theme().getTextPrimary(), hoverInk(), hover);
             }
             assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstDropdown.ItemRow idle");
-            // W11-T3：禁用态墨对实际行底（fillBlank）断言（fadeUntilContrast 派生恒 ≥4.5，此处锁口径）
+            // 禁用态墨（批次二 · 6 收口）：textDisabled 令牌对实际行底 >= 3.0:1
             if (!item.enabled) {
-                assertContrast(textColor, theme().getFillBlank(), "AstDropdown.ItemRow disabled");
+                assertContrast(textColor, theme().getFillBlank(), "AstDropdown.ItemRow disabled", 3.0f);
             }
             // W11-T2 修复：半透明淡染底必须先合成到底色再断言（luminance 不计 α——原断言把
             // α18 淡染当生主色比，仅 hover=0/1 两个端点侥幸通过；键盘高亮动画首次触发真实
@@ -568,7 +568,9 @@ public class AstDropdown extends AstInteractiveComponent {
             Color bgOpaque = (hover > 0.01f)
                     ? ElementTheme.composite(bg, theme().getFillBlank())
                     : bg;
-            assertContrast(textColor, bgOpaque, "AstDropdown.ItemRow hover-text");
+            if (item.enabled) {
+                assertContrast(textColor, bgOpaque, "AstDropdown.ItemRow hover-text");
+            }
             g2.setColor(bg);
             g2.fillRect(0, 0, getWidth(), getHeight());
             // Update JLabel foreground so text matches hover lerp
@@ -663,12 +665,11 @@ public class AstDropdown extends AstInteractiveComponent {
     }
 
     /**
-     * 禁用墨（W11-T3）：textRegular 向行底（fillBlank）淡出到恰好 ≥4.5:1
-     * （AA 派生静音灰——AstContextMenu.disabledInk / AstPagination.disabledInk 同族公式，
-     * 对照面取本组件实际行底）。
+     * 禁用墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （明暗两主题均 >= 3:1，见规范 §3.2）。
      */
     Color disabledInk() {
-        return ElementTheme.fadeUntilContrast(theme().getTextRegular(), theme().getFillBlank(), 4.5f);
+        return theme().getTextDisabled();
     }
     // --- Self-check ---
     /**
@@ -1030,7 +1031,7 @@ public class AstDropdown extends AstInteractiveComponent {
                     for (String tn : new String[]{"element-light", "element-dark"}) {
                         org.swelement.core.theme.ThemeManager.setCurrent(tn);
                         assertContrast(rdd.disabledInk(), theme().getFillBlank(),
-                                tn + " AstDropdown.ItemRow disabled on fillBlank");
+                                tn + " AstDropdown.ItemRow disabled on fillBlank", 3.0f);
                     }
                 } finally {
                     org.swelement.core.theme.ThemeManager.setCurrent(savedT3Theme);

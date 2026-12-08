@@ -137,6 +137,7 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
         field.setBorder(BorderFactory.createEmptyBorder());
         field.setFont(theme().getFontSmall());
         field.setForeground(theme().getTextPrimary());
+        field.setDisabledTextColor(theme().getTextDisabled());
         field.setCaretColor(theme().getTextPrimary());
         add(field);
 
@@ -357,7 +358,8 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         field.setEnabled(enabled);
-        field.setForeground(enabled ? theme().getTextPrimary() : dimmedTextColor());
+        field.setForeground(enabled ? theme().getTextPrimary() : theme().getTextDisabled());
+        field.setDisabledTextColor(theme().getTextDisabled());
         field.setCaretColor(field.getForeground());
         repaint();
     }
@@ -598,16 +600,16 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
                 int iy = tierLabelRow() + (tierFieldRow() - ICON_SIZE) / 2;
                 Graphics2D gi = (Graphics2D) g2.create();
                 gi.translate(PAD_X, iy);
-                AstIcon.paintIcon(gi, leadingIcon, isEnabled() ? iconColor() : dimmedTextColor(),
+                AstIcon.paintIcon(gi, leadingIcon, isEnabled() ? iconColor() : theme().getTextDisabled(),
                         ICON_SIZE, 0f);
                 gi.dispose();
             }
 
-            // 浮动 label：y + 字号随进度插值；占位灰（任何状态 ≥ 4.5:1）
+            // 浮动 label：y + 字号随进度插值；启用态用 dimmedTextColor (>= 4.5:1)，禁用态用 textDisabled (>= 3:1)
             float p = floatProgress();
             Font labelFont = theme().getFontBase().deriveFont(labelFontSize());
             g2.setFont(labelFont);
-            g2.setColor(dimmedTextColor());
+            g2.setColor(isEnabled() ? dimmedTextColor() : theme().getTextDisabled());
             FontMetrics fm = g2.getFontMetrics();
             g2.drawString(placeholder, textLeftX(), labelBaselineY());
 
@@ -633,8 +635,11 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
     /** 主题切换：刷新输入框字体 token 并重绘。 */
     @Override
     protected void onThemeUpdated(org.swelement.core.theme.Theme oldTheme, org.swelement.core.theme.Theme newTheme) {
+        if (field == null) return;
         field.setFont(newTheme.getFontSmall());
-        field.setForeground(isEnabled() ? newTheme.getTextPrimary() : dimmedTextColor());
+        field.setForeground(isEnabled() ? newTheme.getTextPrimary() : newTheme.getTextDisabled());
+        field.setDisabledTextColor(newTheme.getTextDisabled());
+        field.setCaretColor(field.getForeground());
         revalidate();
         repaint();
     }
@@ -906,7 +911,7 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
         assertContrast(theme().getTextPrimary(), bg, "AstFloatField input-text");
         assertContrast(iconColor(), bg, "AstFloatField icon");
         assertContrast(errorTextColor(), bg, "AstFloatField error-text");
-        assertContrast(dimmedTextColor(), bg, "AstFloatField disabled-text");
+        assertContrast(theme().getTextDisabled(), bg, "AstFloatField disabled-text", 3.0f);
 
         // dark 主题分支：派生色在深色底上同样达标（切主题 + finally 恢复现场）
         String saved = theme().getName();

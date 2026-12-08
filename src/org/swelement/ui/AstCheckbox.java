@@ -520,7 +520,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         // 与 AstTriStateCheckBox.checkedFill / AstRadio.checkInk 收敛同口径
         Color border = isEnabled()
             ? lerp(theme().getControlBorder(), checkedInk(), Math.max(fill, hover))
-            : theme().getTextDisabled();   // light=#C0C4CC 逐位；dark=#8D9095（旧字面值残留浅色）
+            : theme().getTextDisabled();   // light=#86898F 派生；dark=#8D9095
         if (isEnabled() && focus > 0.01f) border = lerp(border, focusInk(), focus); // S-3 聚焦外框
         Color bg = lerp(theme().getFillBlank(), checkedInk(), fill);
         if (!isEnabled()) bg = lerp(theme().getFillBlank(), theme().getTextDisabled(), fill);
@@ -566,7 +566,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
         boolean enabled = isEnabled();
         Color primary = theme().getPrimary();
         Color fillBlank = theme().getFillBlank();
-        Color muted = theme().getTextDisabled();   // light=#C0C4CC 逐位；dark 派生
+        Color muted = theme().getTextDisabled();   // light=#86898F 派生；dark=#8D9095
 
         Color bg, border, fg;
         if (!enabled) {

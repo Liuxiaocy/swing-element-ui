@@ -667,8 +667,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         Graphics2D g2 = createGraphics(g);
         float hover = anim.getProgress("hover");
         int w = getWidth(), h = getHeight();
-        // A2 禁用视觉（spec §12「触发框灰」；Cascader TriggerField 同口径、零新增配色）：
-        // fillBase 底 + borderLight 边框（无 hover）+ textRegular 文字；启用态逐位不变
+        // 禁用视觉（批次二 · 6 收口）：fillBase 底 + borderLight 边框（无 hover）+ textDisabled 文字/图标
         boolean en = isEnabled();
         // 触发框：fillBlank 底 + controlBorder 边框（Wave3 ⑥ N1 派生墨 ≥3:1；hover 插值
         // 到 primary 派生 ink——原生 primary 对白底 2.78:1，hover 末态同样须达 1.4.11）
@@ -695,8 +694,8 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                 assertContrast(theme().getTextPrimary(), theme().getFillBlank(), "AstTimePicker field text");
             }
         } else {
-            g2.setColor(theme().getTextRegular());
-            assertContrast(theme().getTextRegular(), theme().getFillBase(), "AstTimePicker 禁用态文字");
+            g2.setColor(theme().getTextDisabled());
+            assertContrast(theme().getTextDisabled(), theme().getFillBase(), "AstTimePicker 禁用态文字", 3.0f);
         }
         g2.setFont(theme().getFontBase());
         // metrics 与首选宽测量（rangeTriggerWidth）同源取组件口径，且绘制关闭
@@ -711,7 +710,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         g2.drawString(text, theme().getSpaceMd(), baseY); // S1：触发框文字左缘 12→16（md token）
         // 时钟图标（右侧）
         int ix = w - ICON_SIZE - theme().getSpaceMd(), iy = (h - ICON_SIZE) / 2; // S1：右缘 10→16（md token）
-        drawClockIcon(g2, ix, iy, ICON_SIZE, theme().getTextRegular());   // A2：启用/禁用同为 textRegular
+        drawClockIcon(g2, ix, iy, ICON_SIZE, isEnabled() ? theme().getTextRegular() : theme().getTextDisabled());
         g2.dispose();
     }
 
@@ -947,11 +946,14 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                 @Override public Component getListCellRendererComponent(JList<?> l, Object v, int index, boolean isSel, boolean cellHasFocus) {
                     Component c = super.getListCellRendererComponent(l, v, index, isSel, cellHasFocus);
                     if (endMode && disabled[col][index]) {
-                        // 禁用项：token 派生静音灰（S-1：light 历史值 #BFBFBF，dark fadeUntilContrast 派生）
+                        // 禁用项：直取 textDisabled 令牌；保持渲染器 JLabel 启用态，否则 Swing LAF 会忽略
+                        // foreground 改用 Label.disabledForeground（点击拦截由 applySelection 独立守卫）
                         c.setForeground(TimePanel.disabledItemInk());
-                        c.setEnabled(false);
+                        c.setBackground(theme().getFillBlank());
+                        c.setEnabled(true);
                     } else {
                         c.setForeground(isSel ? Color.WHITE : theme().getTextPrimary());
+                        c.setEnabled(true);
                     }
                     return c;
                 }
@@ -1028,15 +1030,11 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
         }
 
         /**
-         * 禁用项文字墨（S-1 token 化）：light 主题保留历史值 #BFBFBF（零变化硬约束——
-         * 无与之逐位相等的达标 token，fadeUntilContrast 直替会使 light 变深）；dark 派生
-         * {@code fadeUntilContrast(textRegular, fillBlank, 4.5)} —— 原硬编码浅灰在深底
-         * （#141414）上仅 ~1.9:1 不可辨，派生后保留禁用淡出语义且 ≥4.5:1。
+         * 禁用项文字墨（批次二 · 6 收口）：直接取主题禁用令牌 {@code getTextDisabled()}
+         * （明暗两主题均 >= 3:1，见规范 §3.2）。
          */
         static Color disabledItemInk() {
-            org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
-            if (!t.isDark()) return new Color(0xBFBFBF);
-            return ElementTheme.fadeUntilContrast(t.getTextRegular(), t.getFillBlank(), 4.5f);
+            return org.swelement.core.theme.ThemeManager.getCurrent().getTextDisabled();
         }
 
         /** TimePanel 无需自检。 */
@@ -1554,16 +1552,13 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                 // W9：invalid 边框（danger 派生墨，1.4.11 ≥3:1——DatePicker 同口径）
                 assertContrast(invalidInk(), theme().getFillBlank(),
                         tn + " AstTimePicker invalid 边框 on fillBlank (1.4.11)", 3.0f);
-                // S-1：禁用项墨——light 保留历史值 #BFBFBF（零变化）；dark 派生且 ≥4.5:1、不残留浅灰
-                if (!theme().isDark()) {
-                    assert TimePanel.disabledItemInk().getRGB() == new Color(0xBFBFBF).getRGB()
-                            : "light 禁用项墨必须保留历史值 #BFBFBF, got " + TimePanel.disabledItemInk();
-                } else {
-                    assertContrast(TimePanel.disabledItemInk(), theme().getFillBlank(),
-                            tn + " AstTimePicker 禁用项墨");
-                    assert (TimePanel.disabledItemInk().getRGB() & 0xFFFFFF) != 0xBFBFBF
-                            : tn + " 禁用项墨不得残留 #BFBFBF";
-                }
+                // 禁用项墨（批次二 · 6 收口）：双主题统一取 textDisabled 令牌，>= 3.0:1 且不残留旧 #BFBFBF
+                assert TimePanel.disabledItemInk().equals(theme().getTextDisabled())
+                        : tn + " 禁用项墨应等于 textDisabled 令牌, got " + TimePanel.disabledItemInk();
+                assertContrast(TimePanel.disabledItemInk(), theme().getFillBlank(),
+                        tn + " AstTimePicker 禁用项墨", 3.0f);
+                assert (TimePanel.disabledItemInk().getRGB() & 0xFFFFFF) != 0xBFBFBF
+                        : tn + " 禁用项墨不得残留 #BFBFBF";
             }
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedTpTheme);
@@ -1733,11 +1728,11 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                     java.awt.image.BufferedImage en1 = paintTo(tv);
                     // 文字区 x∈[spaceMd, 90)（"14:30:00" 约 70px，远离右侧时钟图标 148 起），纵向内缩 4px 避开边框
                     int tx0 = theme().getSpaceMd(), tx1 = 90, ty0 = 4, ty1 = tvH - 4;
-                    Color inkP = theme().getTextPrimary(), inkR = theme().getTextRegular();
+                    Color inkP = theme().getTextPrimary(), inkD = theme().getTextDisabled();
                     assert inkNear(en0, tx0, ty0, tx1, ty1, inkP, 30) : "启用态时间文字应为 textPrimary(" + inkP + ")";
                     int textDiff = countDiff(en0, dis, tx0, ty0, tx1, ty1);
                     assert textDiff > 20 : "禁用前后触发框文字区应有变化（禁用视觉）, diff=" + textDiff;
-                    assert inkNear(dis, tx0, ty0, tx1, ty1, inkR, 30) : "禁用态时间文字应为 textRegular(" + inkR + ")";
+                    assert inkNear(dis, tx0, ty0, tx1, ty1, inkD, 30) : "禁用态时间文字应为 textDisabled(" + inkD + ")";
                     assert !inkNear(dis, tx0, ty0, tx1, ty1, inkP, 30) : "禁用态时间文字不应仍为 textPrimary(" + inkP + ")";
                     // 底色：(90, 3) 位于边框内侧、文字与图标上方（纯底像素）
                     assert en0.getRGB(90, 3) == theme().getFillBlank().getRGB()
@@ -1759,7 +1754,7 @@ public class AstTimePicker extends AstInteractiveComponent implements FormValueP
                 try {
                     for (String tn : new String[]{"element-light", "element-dark"}) {
                         org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                        assertContrast(theme().getTextRegular(), theme().getFillBase(), tn + " AstTimePicker 禁用态文字");
+                        assertContrast(theme().getTextDisabled(), theme().getFillBase(), tn + " AstTimePicker 禁用态文字", 3.0f);
                     }
                 } catch (Throwable at) { aaErr[0] = at; }
                 finally { org.swelement.core.theme.ThemeManager.setCurrent(savedVisTheme); }

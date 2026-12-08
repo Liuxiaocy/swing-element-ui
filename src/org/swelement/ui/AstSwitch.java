@@ -23,17 +23,17 @@ import java.awt.geom.RoundRectangle2D;
  *   <li>滑杆动画时长 300ms，使用 {@link Easing#easeInOut(float)} 缓动</li>
  *   <li>轨道背景在灰色（未选中）和 PRIMARY 色（选中）之间插值过渡</li>
  *   <li>白色圆形滑块在轨道内滑动</li>
- *   <li>禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk（fadeUntilContrast 派生，
- *       评审批 D 库内 disabled 口径）淡出，不消费 hover/focus 通道；启用/禁用立即重绘</li>
+ *   <li>禁用态（批次二 · 6 收口）：轨道/滑块/旁注统一取主题禁用令牌 {@code getTextDisabled()}
+ *       （>= 3:1），不消费 hover/focus 通道；启用/禁用立即重绘</li>
  *   <li>hover 零视觉变化（2026-12-06 用户裁定）：hover 1px 轨道描边已移除（原 S-1
  *       反馈项）——开关的视觉语义只随状态走，悬停不改任何颜色</li>
  *   <li>文字描述（2026-12-06 变体扩展，二轮优化）：setActiveText/setInactiveText——
  *       开关固定居左、文字固定居右、内容随状态切换（原「文字换边」跳动感已去除）；
  *       setInlinePrompt(true) 内嵌变体：文字画在轨道点内（与滑块相反一侧白墨小字，
  *       Element inline-prompt 口径；同侧内置图标让位）</li>
- *   <li>加载状态（2026-12-06 二轮裁定）：setLoading(true)——滑块上 disabledInk 墨系
- *       加载标记随 1000ms 线性循环连续旋转 + 视觉向禁用态看齐（轨道/滑块整体淡出，
- *       与正常开关有区分）+ 交互全阻止（点击/拖拽/键盘）；程序 setSelected 不受限</li>
+ *   <li>加载状态（2026-12-06 二轮裁定；批次二 · 6 拆分）：setLoading(true)——滑块上加载标记
+ *       对滑块底色派生 >= 4.5:1、旁注文字走 {@code loadingInk()} 保 >= 4.5:1 + 视觉类禁用淡出 +
+ *       交互全阻止（点击/拖拽/键盘）；程序 setSelected 不受限</li>
  *   <li>聚焦零视觉变化（2026-11-28 用户裁定）：开关不绘制任何聚焦反馈（原 1.5px 焦点
  *       描边已移除；键盘可达性由 Space 绑定直驱翻转承担）</li>
  *   <li>继承 {@link AstInteractiveComponent}，支持键盘操作和鼠标点击</li>
@@ -456,11 +456,18 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     private boolean interactionBlocked() { return !isEnabled() || loading; }
 
     /**
-     * 禁用统一淡出墨（S-1 终审悬空项）：textRegular 沿"淡向底面"方向派生到刚好 ≥4.5:1
-     * （评审批 D 同款口径，与 AstRadio/AstSelect/AstPagination disabled 一致）。禁用控件
-     * WCAG 1.4.3/1.4.11 豁免，本派生仅保证"淡出但仍可辨"的最低可读下限。
+     * 禁用态统一墨色（批次二 · 6 收口）：直接取主题禁用令牌 {@code theme().getTextDisabled()}
+     * （>= 3:1，见规范 §3.2）。
      */
     private Color disabledInk() {
+        return theme().getTextDisabled();
+    }
+
+    /**
+     * 加载态淡出墨（规范 §3.2：loading 不算禁用态，仍按 >= 4.5:1）：textRegular 向底面淡出到
+     * 刚好 >= 4.5:1，供加载旋转标记、加载态旁注与轨道/滑块类禁用淡出使用。
+     */
+    private Color loadingInk() {
         return org.swelement.core.ElementTheme.fadeUntilContrast(
                 theme().getTextRegular(), theme().getFillBlank(), 4.5f);
     }
@@ -577,11 +584,11 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     /**
      * 绘制开关组件。
      * 绘制顺序：渐变轨道（灰色→PRIMARY）→ 轨道内图标 / 内嵌文字（与滑块相反一侧，
-     * 白墨）→ 白色圆形滑块 → 加载标记（加载态：滑块变暗类禁用 + disabledInk 墨系
+     * 白墨）→ 白色圆形滑块 → 加载标记（加载态：滑块变暗类禁用 + 对滑块底派生 >= 4.5:1
      * 旋转标记）→ 旁注文字（开关固定居左、文字固定居右，内容随状态切换）。
      * hover 零视觉变化（2026-12-06 用户裁定）；焦点零视觉变化（2026-11-28 裁定）。
-     * 加载态（2026-12-06 二轮裁定）：视觉向禁用态看齐（轨道/滑块整体淡出，与正常
-     * 开关有区分）+ disabledInk 墨系旋转加载标记；交互全阻止。
+     * 加载态（2026-12-06 二轮裁定；批次二 · 6 拆分）：轨道/滑块向 {@code loadingInk()} 淡出、
+     * 滑块上加载标记对滑块底色保 >= 4.5:1、旁注保 >= 4.5:1；交互全阻止。
      * 禁用态（S-1 终审悬空项）：轨道/滑块整体向 disabledInk 淡出，不消费 hover/focus 通道。
      *
      * @param g 图形上下文
@@ -600,11 +607,12 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         boolean hasText = sideText != null && !sideText.isEmpty();
         int w = pillW - 1;
         // 轨道颜色：关态轨道色（controlBorder 派生墨，Wave3 ⑥ N4）到开态派生 ink 之间插值；
-        // 禁用与加载态均向 disabledInk 淡出 0.55（禁用评审批 D 口径；加载态类禁用区分——
-        // 2026-12-06 二轮裁定）
-        boolean dimmed = !isEnabled() || loading;
+        // 禁用向 disabledInk 淡出，加载态向 loadingInk 淡出（批次二 · 6 拆分：loading 保 4.5:1）
+        boolean dis = !isEnabled();
+        boolean dimmed = dis || loading;
+        Color dimInk = dis ? disabledInk() : loadingInk();
         Color track = lerp(trackOff(), trackOn(), slide);
-        if (dimmed) track = lerp(track, disabledInk(), 0.55f);
+        if (dimmed) track = lerp(track, dimInk, 0.55f);
         g2.setColor(track);
         g2.fill(new RoundRectangle2D.Float(pillX, 0, w, h, h, h));
         boolean inlineText = inlinePrompt && hasText;
@@ -622,35 +630,38 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
                 ig.dispose();
             }
         }
-        // 滑块：白色圆形；禁用/加载时向 disabledInk 轻淡出 0.35（保留明度分离，不糊成一块）
+        // 滑块：白色圆形；禁用/加载时向 dimInk 轻淡出 0.35（保留明度分离，不糊成一块）
         int knob = h - 4;
         int x = pillX + Math.round(2 + slide * (pillW - knob - 3));
-        g2.setColor(!dimmed ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
+        Color knobColor = !dimmed ? Color.WHITE : lerp(Color.WHITE, dimInk, 0.35f);
+        g2.setColor(knobColor);
         g2.fillOval(x, 2, knob, knob);
         // 内嵌文字（inlinePrompt 变体，2026-12-06）：文字画在轨道内与滑块相反一侧，
-        // 白墨小字（开态对原色走实心白字豁免、关态对派生轨道 ≥3:1）
+        // 保持白墨（同轨道内图标 innerIcon，禁用/加载态轨道已淡出，再淡文字会把对比度压到 < 3:1）
         if (inlineText) {
             g2.setFont(theme().getFontSmall());
-            g2.setColor(!dimmed ? Color.WHITE : lerp(Color.WHITE, disabledInk(), 0.35f));
+            g2.setColor(Color.WHITE);
             int tw = fm.stringWidth(sideText);
             int tx = pillX + (isSelected() ? 6 : pillW - tw - 7);
             int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             g2.drawString(sideText, tx, ty);
         }
-        // 加载标记（2026-12-06 二轮裁定）：叠加在滑块上随 loadSpin 通道旋转，
-        // disabledInk 墨系（对变暗后的滑块仍可辨）；加载态交互被阻止（见 interactionBlocked）
+        // 加载标记（2026-12-06 二轮裁定；批次二 · 6 审查修复）：叠加在滑块上随 loadSpin 通道旋转，
+        // 对实际滑块底色 knobColor 派生 >= 4.5:1（双主题下变暗滑块均为浅灰，避免暗底墨落在浅滑块上对比度不足）
         if (loading) {
             int lg = Math.max(8, knob - 9);
+            Color spinInk = org.swelement.core.ElementTheme.ensureContrastMemo(
+                    theme().getTextRegular(), knobColor, 4.5f);
             Graphics2D lg2 = (Graphics2D) g2.create();
             lg2.translate(x + (knob - lg) / 2, 2 + (knob - lg) / 2);
             lg2.rotate(loadAngle, lg / 2f, lg / 2f);
-            AstIcon.paintIcon(lg2, AstIcon.Type.LOADING, disabledInk(), lg, 0f);
+            AstIcon.paintIcon(lg2, AstIcon.Type.LOADING, spinInk, lg, 0f);
             lg2.dispose();
         }
-        // 旁注文字（非内嵌变体）：固定居右、内容随状态切换；textRegular；禁用随 disabledInk 淡出
+        // 旁注文字（非内嵌变体）：启用 textRegular；禁用取 textDisabled；加载取 loadingInk（>= 4.5:1）
         if (hasText && !inlineText) {
             g2.setFont(theme().getFontSmall());
-            g2.setColor(!dimmed ? theme().getTextRegular() : disabledInk());
+            g2.setColor(dis ? disabledInk() : (loading ? loadingInk() : theme().getTextRegular()));
             int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             g2.drawString(sideText, pillW + theme().getSpaceSm(), ty);
         }

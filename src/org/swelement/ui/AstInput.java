@@ -211,6 +211,7 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         field.setOpaque(false);
         field.setFont(theme().getFontBase());
         field.setForeground(theme().getTextPrimary());
+        field.setDisabledTextColor(theme().getTextDisabled());
         // 2026-11-30 暗色主题缺陷（用户实测）：光标色继承 LAF 默认（黑）——暗色底上不可见。
         // 光标 = textPrimary（与文字同墨，双主题对各自底面可达标）
         field.setCaretColor(theme().getTextPrimary());
@@ -456,8 +457,11 @@ public class AstInput extends AstAbstractComponent implements FormValueProvider,
         applyAddonInsets();   // 主题字体/尺码 token 变化 → addon 宽度重算
         // 主题字体变化 → 行高变化 → 文字带内边距随行高重算（内边距自 tierFont 度量派生，
         // 须与内层文本框实际字体一致——字体一并跟随主题刷新）
+        if (field == null) return;
         field.setFont(tierFont(tier));
         applyFieldInsets();
+        field.setForeground(newTheme.getTextPrimary());
+        field.setDisabledTextColor(newTheme.getTextDisabled());
         field.setCaretColor(newTheme.getTextPrimary());   // 暗色光标不可见修复：随主题刷新
     }
 

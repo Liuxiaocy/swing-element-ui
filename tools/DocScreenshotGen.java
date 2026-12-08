@@ -276,8 +276,7 @@ public class DocScreenshotGen {
         setAnim(steps, "switch", 1f);
         renderPanel("steps-default.png", steps);
 
-        // mac 批 3 新组件
-        render("traffic-lights.png", new MacTrafficLights());
+        // mac 批 3 保留组件（MacTrafficLights 已随 Mac 主题退场移除）
         AstTriStateCheckBox ts1 = new AstTriStateCheckBox(); ts1.setState(AstTriStateCheckBox.State.UNSELECTED);
         AstTriStateCheckBox ts2 = new AstTriStateCheckBox(); ts2.setState(AstTriStateCheckBox.State.INDETERMINATE);
         AstTriStateCheckBox ts3 = new AstTriStateCheckBox(); ts3.setState(AstTriStateCheckBox.State.SELECTED);

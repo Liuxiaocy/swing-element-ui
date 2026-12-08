@@ -1561,12 +1561,14 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         FontMetrics fm = g2.getFontMetrics();
         int textX = theme().getSpaceMd();
         String s = drawText ? AstSelect.ellipsize(fm, displayText(), Math.max(0, getWidth() - textX - ICON_RESERVE)) : "";
-        if (has) {
-            assertContrast(theme().getTextRegular(),
-                    isEnabled() ? theme().getFillBlank() : theme().getFillBase(),
-                    "AstTreeSelect trigger path text");
+        Color trigInk = !isEnabled() ? theme().getTextDisabled()
+                : (has ? theme().getTextRegular() : theme().getTextPlaceholder());
+        if (!isEnabled()) {
+            assertContrast(trigInk, theme().getFillBase(), "AstTreeSelect trigger disabled text", 3.0f);
+        } else if (has) {
+            assertContrast(trigInk, theme().getFillBlank(), "AstTreeSelect trigger path text");
         }
-        g2.setColor(has ? theme().getTextRegular() : theme().getTextPlaceholder());
+        g2.setColor(trigInk);
         if (drawText) g2.drawString(s, textX, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
 
         // 右侧 caret（随 arrow 进度旋转）/ 清空 ×（随 clear 进度淡入）——AstSelect 同款
@@ -1575,7 +1577,7 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
         if (clearP < 0.5f) {
             Graphics2D a2 = (Graphics2D) g2.create();
             a2.rotate(Math.PI * arrowAngle, ax, ay);
-            a2.setColor(theme().getTextPlaceholder());
+            a2.setColor(isEnabled() ? theme().getTextPlaceholder() : theme().getTextDisabled());
             a2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             a2.drawLine(Math.round(ax - 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));
             a2.drawLine(Math.round(ax + 4), Math.round(ay - 1), Math.round(ax), Math.round(ay + 2));

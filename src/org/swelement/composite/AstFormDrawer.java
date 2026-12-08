@@ -952,9 +952,9 @@ public class AstFormDrawer {
                 AstButton cancel = findButtonByText(card, AstMessages.get("messagebox.button.cancel"));
                 assert cancel != null && !cancel.isEnabled() : "处理中自带取消按钮禁用";
                 org.swelement.core.ElementTheme.assertContrast(
-                        org.swelement.core.theme.ThemeManager.getCurrent().getTextRegular(),
+                        org.swelement.core.theme.ThemeManager.getCurrent().getTextDisabled(),
                         org.swelement.core.theme.ThemeManager.getCurrent().getFillBase(),
-                        "A3 AstFormDrawer 处理中取消按钮禁用文字 AA");
+                        "A3 AstFormDrawer 处理中取消按钮禁用文字", 3.0f);
             }});
             final Thread drFail1 = new Thread(new Runnable() { public void run() { drDone[0].fail(); }});
             drFail1.start(); drFail1.join(2000);

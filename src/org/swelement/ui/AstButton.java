@@ -929,15 +929,21 @@ public class AstButton extends AstInteractiveComponent {
         Color bg, fg, border;
         if (link) {
             // link 变体（AntD link button）：无边框无底色，文字 = 类型语义色（AA 派生）
-            // + 下划线；hover 文字加深 10%（lerp 黑）
+            // + 下划线；hover 文字加深 10%（lerp 黑）。loading 内部会置 enabled=false，
+            // 先判 loading 以保持 >= 4.5:1（规范 §3.2：loading 不算禁用态）
             bg = new Color(0, 0, 0, 0);
             border = new Color(0, 0, 0, 0);
-            fg = !isEnabled() ? theme().getTextRegular()
-                    : lerp(linkFg(type), linkHoverFg(type), hover);
+            fg = loading ? linkFg(type)
+                    : (!isEnabled() ? theme().getTextDisabled()
+                    : lerp(linkFg(type), linkHoverFg(type), hover));
         } else if (textStyle) {
-            if (!isEnabled()) {
+            if (loading) {
                 bg = new Color(0, 0, 0, 0);
-                fg = theme().getTextRegular();
+                fg = textStyleFg();
+                border = new Color(0, 0, 0, 0);
+            } else if (!isEnabled()) {
+                bg = new Color(0, 0, 0, 0);
+                fg = theme().getTextDisabled();
                 border = new Color(0, 0, 0, 0);
             } else {
                 // hover 淡染底：light 保持 #ECF5FF 惯例（逐像素不变）；dark 改 α18 主色淡染
@@ -965,10 +971,9 @@ public class AstButton extends AstInteractiveComponent {
             bg = new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 200);
             fg = new Color(fg.getRed(), fg.getGreen(), fg.getBlue(), 230);
         } else if (!isEnabled()) {
-            // 禁用底/边走令牌：light 与历史字面值逐位一致（FILL_BASE=#F5F7FA、BORDER_LIGHT=#E4E7ED），
-            // dark 自动切深色（旧字面值在 dark 下 textRegular 对 #F5F7FA 仅 ~1.4:1 不可读）
+            // 禁用底/边/字全走令牌（批次二 · 6 收口：fg 走 textDisabled >= 3:1）
             bg = plain ? theme().getFillBlank() : theme().getFillBase();
-            fg = theme().getTextRegular();
+            fg = theme().getTextDisabled();
             border = plain ? theme().getBorderBase() : theme().getBorderLight();
         } else {
             bg = lerp(lerp(baseBg(type), hoverBg(type), hover), activeBg(type), active);
@@ -1480,8 +1485,8 @@ public class AstButton extends AstInteractiveComponent {
             assert baseFg(t).equals(Color.WHITE) && hoverFg(t).equals(Color.WHITE)
                     : "solid type=" + t + " 白字三态保持";
         }
-        assertContrast(new Color(0x606266), new Color(0xF5F7FA), "disabled on gray");
-        assertContrast(new Color(0x606266), Color.WHITE, "disabled on white");
+        assertContrast(theme().getTextDisabled(), theme().getFillBase(), "disabled on gray", 3.0f);
+        assertContrast(theme().getTextDisabled(), theme().getFillBlank(), "disabled on white", 3.0f);
 
         // 排版（评审批 D）：default/small 档字号统一 fontSmall 14，large 保持 fontLarge 18
         assert sizeFont(SIZE_DEFAULT).equals(theme().getFontSmall()) : "default 档字号应为 fontSmall 14";
@@ -1582,8 +1587,8 @@ public class AstButton extends AstInteractiveComponent {
             Color gotBg = new Color(di.getRGB(12, 6));   // 边框内、文字上方，避开描边与文本墨
             assert gotBg.equals(db.theme().getFillBase())
                 : "dark 禁用底应为 fillBase token, got " + gotBg;
-            assertContrast(db.theme().getTextRegular(), db.theme().getFillBase(),
-                    "dark AstButton 禁用文字 on 禁用底");
+            assertContrast(db.theme().getTextDisabled(), db.theme().getFillBase(),
+                    "dark AstButton 禁用文字 on 禁用底", 3.0f);
         } finally {
             org.swelement.core.theme.ThemeManager.setCurrent(savedBtnDisTheme);
         }
