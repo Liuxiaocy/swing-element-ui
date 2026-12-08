@@ -1,7 +1,9 @@
 package org.swelement.framework.util;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.PrintStream;
+import java.util.Scanner;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -86,8 +88,9 @@ public class AstMessagesTest {
         Locale original = AstMessages.getLocale();
         try {
             // 键集直接读文件，不走 ResourceBundle.getBundle 的默认 Control：ResourceBundle 的缓存只按
-            // （包名、语言、类加载器）区分，不区分 Control。默认 Control 在 JDK 8 上按 ISO-8859-1 读，
-            // 它加载过的基础包会被 AstMessages 的 UTF-8 Control 命中，中文变成乱码。
+            // （包名、语言、类加载器）区分，不区分 Control，默认 Control 在 JDK 8 上按 ISO-8859-1 读。
+            // 直读文件还避免往应用类加载器的缓存槽里塞条目——AstMessages 自身经垫片加载器取包、键已
+            // 隔离（见 aDefaultControlLoadBeforehandDoesNotPoisonTheLookups），这里不再依赖那层保护。
             java.util.ResourceBundle base;
             try (java.io.InputStream in = AstMessages.class.getClassLoader()
                     .getResourceAsStream("org/swelement/resources/messages.properties")) {
@@ -259,5 +262,37 @@ public class AstMessagesTest {
             AstMessages.loader = realLoader;
             AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);
         }
+    }
+    /**
+     * 缓存键串味的防御（决策日志其六）：应用若抢在库之前用默认 Control 读过同一资源包，
+     * JDK 8 上那份按 ISO-8859-1 解码的基础包进了缓存；ResourceBundle 的缓存键只含
+     * （包名、语言、类加载器）不含 Control，库随后的 UTF-8 Control 查找会命中它，中文变乱码。
+     * 修复后库经私有垫片加载器取包（键按加载器隔离），不再串味。
+     * 演示放在独立 JVM（{@link CachePoisonProbe}，AstLogTest 的探针同款）：基础包的缓存槽
+     * （包名 + ROOT + 加载器）全语言共享、先到先得，本套件的其他用例会先把干净的那份装进去，
+     * 同 JVM 里污染演示不了；全新 JVM 里污染必先占槽。JDK 9 起默认编码就是 UTF-8（JEP 226），
+     * 本用例在那些版本上无论修不修都绿——红只出现在 JDK 8 上。
+     */
+    @Test
+    public void aDefaultControlLoadBeforehandDoesNotPoisonTheLookups() throws Exception {
+        String javaBin = new File(System.getProperty("java.home"), "bin" + File.separator + "java").getPath();
+        Process process = new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8",
+                "-cp", System.getProperty("java.class.path"),
+                CachePoisonProbe.class.getName())   // 先例（AstLogTest）同款：不写死字符串，改名时跟得住
+                .redirectErrorStream(true).start();
+        String out;
+        try (Scanner scanner = new Scanner(process.getInputStream(), "UTF-8").useDelimiter("\\A")) {
+            out = scanner.hasNext() ? scanner.next() : "";
+            assertTrue("探针应在 30s 内退出（stdout: " + out + "）",
+                    process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();   // 超时/中断路径不留孤儿进程
+            }
+        }
+        assertTrue("探针应正常退出（stdout: " + out + "）", process.exitValue() == 0);
+        assertTrue("应用先用默认 Control 读过之后，库里取到的仍应是干净的中文（stdout: " + out + "）",
+                out.contains("RESULT=CLEAN"));
+        assertFalse("缓存被污染了（stdout: " + out + "）", out.contains("RESULT=POISONED"));
     }
 }

@@ -34,8 +34,33 @@ public final class AstMessages {
     /** 最近一次加载失败的语言：ResourceBundle 找不到包靠抛异常表达，逐次取文案都抛一遍太贵，同一语言只试一次。 */
     private static volatile Locale loadFailedFor;
 
-    /** 取包用的类加载器。包私有：检查换一个找不到资源的加载器，演练「资源包缺失」。 */
-    static volatile ClassLoader loader = AstMessages.class.getClassLoader();
+    /**
+     * 取包用的类加载器。默认是一个私有垫片（父委托到真实加载器）：ResourceBundle 的缓存键只含
+     * （包名、语言、类加载器）不含 Control，应用若抢先用默认 Control 读过同一资源包（JDK 8 上按
+     * ISO-8859-1 解码），垫片的缓存键与它的不同，库里取到的仍是 UTF-8 的那份（设计文档 2026-12-08，
+     * 决策日志其六的收口）。垫片的 getResourceAsStream 直接委托真实加载器的同名方法：宿主若只在
+     * 流级覆写加载器（虚拟化/解密类加载器），行为与改造前逐字节相同。创建垫片受 SecurityManager
+     * 限制时告警一次并退回真实加载器——那时串味风险回来，但比整库类初始化失败好。
+     * 包私有：检查换一个找不到资源的加载器，演练「资源包缺失」。
+     */
+    static volatile ClassLoader loader = defaultLoader();
+
+    /** 垫片工厂：静态初始化期调用；SecurityManager 拦「createClassLoader」权限时降级为真实加载器。 */
+    private static ClassLoader defaultLoader() {
+        final ClassLoader real = AstMessages.class.getClassLoader();
+        try {
+            return new ClassLoader(real) {
+                @Override
+                public java.io.InputStream getResourceAsStream(String name) {
+                    return real.getResourceAsStream(name);   // 与改造前「直接用真实加载器读流」等价
+                }
+            };
+        } catch (SecurityException e) {
+            LOG.warn("无法创建垫片类加载器（SecurityManager），资源包缓存键与应用共享，"
+                    + "默认 Control 先读可能串味: " + e);
+            return real;
+        }
+    }
 
     /** 资源包缺失的说明已打过（每进程一次）。 */
     private static final java.util.concurrent.atomic.AtomicBoolean BUNDLE_MISSING_REPORTED =

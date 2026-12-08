@@ -1,5 +1,12 @@
 ## [未发布]
 
+- **fix(framework): i18n 资源包经私有垫片类加载器取，`ResourceBundle` 缓存键与应用隔离**——
+  `ResourceBundle` 的缓存键只含（包名、语言、类加载器）不含 `Control`：应用若抢在库之前用默认 API
+  读过本库的文案包，JDK 8 上默认 `Control` 按 ISO-8859-1 解码的那份基础包进了缓存，库的 UTF-8
+  `Control` 按同一个键查找会命中它，界面中文变乱码。现在 `AstMessages` 的取包加载器默认是一个
+  私有垫片（父委托到真实加载器），键按加载器隔离，应用污染的条目命中不到库的查找。防御性修复：
+  正常路径的取值逐字节不变；Java 9 及以后默认编码已是 UTF-8，本就踩不到。新增探针用例
+  （独立 JVM 复现污染路径）钉住。
 - **行为变更 · feat(core,framework): 全局切换的线程契约，有窗口显示时切换在 EDT 上执行**——
   `ThemeManager.setCurrent`、`setDensity`、`AstMessages.setLocale` 原先在调用线程上同步切换，
   有窗口显示时从后台线程调用，监听器就在非 EDT 上改动 Swing 组件。现在这三个入口经
