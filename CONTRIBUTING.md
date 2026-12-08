@@ -88,7 +88,7 @@ python tools/release.py build --skip-sign  # 只演练，不签名
 python tools/release.py verify <版本号>    # 上传并 Publish 之后核对
 ```
 
-发布前先把全部改动提交掉：`bump` 要求工作树干净。签名需要环境变量 `CENTRAL_GPG_PASSPHRASE`。`package` 会先清空 `dist/` 再重建，旧的发布产物要留着的话先备份。上传到 Central Portal 和点 Publish 是手工步骤；之后打 tag，用 `verify` 核对，再把 `pom.xml` 的 `api.diff.baseline` 改成刚发布的版本，跑一遍门禁后提交。门禁里的 `VersionCheck` 保证 pom、README、CHANGELOG 的版本号和 scm tag 一致；改版本号只用 `release.py bump`。
+发布前先把全部改动提交掉：`bump` 要求工作树干净。签名需要环境变量 `CENTRAL_GPG_PASSPHRASE`；gpg 依次从环境变量 `GPG`、PATH、Git for Windows 自带的 `usr/bin` 里找，所以 PowerShell 和 cmd 里也能直接用 Git 自带的 gpg。`build` 在清空 `dist/` 之前、带版本号的用法在改版本号之前，先检查 gpg、私钥、口令这三项，缺哪一项都以退出码 2 退出、什么都不动；可以单独跑 `python tools/make-central-bundle.py --check-signing` 预先确认。`package` 会先清空 `dist/` 再重建，旧的发布产物要留着的话先备份。上传到 Central Portal 和点 Publish 是手工步骤；之后打 tag，用 `verify` 核对，再把 `pom.xml` 的 `api.diff.baseline` 改成刚发布的版本，跑一遍门禁后提交。门禁里的 `VersionCheck` 保证 pom、README、CHANGELOG 的版本号和 scm tag 一致；改版本号只用 `release.py bump`。
 
 ## 提交规范
 

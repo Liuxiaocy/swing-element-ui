@@ -660,6 +660,7 @@ public void removeXxxListener(XxxListener l);
 
 ### 14.1 发布
 
+- 签名的前置条件先于一切（2026-12-08，1.16.0 发布时实证）：`build` 在清空 `dist/`、编译之前，带版本号的用法在改版本号之前，先确认 gpg、私钥和口令环境变量都在，缺任何一项就以退出码 2 退出，不动版本号，不产出任何东西。gpg 依次从环境变量 `GPG`、PATH、Git for Windows 自带的 `usr/bin` 里找——写进系统 PATH 的只有 Git 的 cmd 目录，只查 PATH 的话 PowerShell 和 cmd 里签不了名。发布脚本的这些行为由 `ReleaseSigningPrereqsTest` 用 gpg 桩检查，不接触真实钥匙串；改动 `tools/release.py`、`tools/make-central-bundle.py` 或 `tools/run-checks.py` 时让它保持通过。
 - 用一条命令发布：`python tools/release.py <版本号>`。它先改版本号（pom、README、CHANGELOG），再干净编译、打 jar（带全部资源文件）、出 sources 和 javadoc jar、签名、生成校验和、打包、本地校验。上传 Central Portal 和点 Publish 是手工步骤，脚本会打印出来；发布后用 `python tools/release.py verify <版本号>` 核对。
 - 版本号一致：`pom.xml` 的工程版本、`README.md` 的引入片段、`CHANGELOG.md` 最新的版本标题、`pom.xml` 的 scm tag 四处一致，由门禁的 `VersionCheck` 检查。改版本号只用 `python tools/release.py bump <版本号>`。
 - 版本号只在准备发布时才改：`bump` 之后紧接着发布，所以 `README.md` 的引入片段写的就是已发布或即将发布的版本。没有发布计划时不要改版本号。

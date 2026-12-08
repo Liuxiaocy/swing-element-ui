@@ -20,14 +20,19 @@
 用法：
     python tools/make-central-bundle.py                # 完整签名模式（需 CENTRAL_GPG_PASSPHRASE）
     python tools/make-central-bundle.py --skip-sign    # 本地结构验证（12 件，无 .asc）
+    python tools/make-central-bundle.py --check-signing # 只检查签名的前置条件，不产出任何文件
 
 签名模式前置条件（缺一即清晰报错退出码 2，绝不交互阻塞）：
     * dist/swing-element-ui-<VER>.jar 已由 python tools/release.py package 产出
-      （package-jar.bat 是它的薄包装，跑它也行）
-    * gpg 在 PATH，且 `gpg --list-secret-keys --keyid-format short` 至少一把密钥
-      （keyid 自动取首个 sec 行）
+      （package-jar.bat 是它的薄包装，跑它也行；--check-signing 不看这一条）
+    * gpg：依次找环境变量 GPG（值按可执行文件的规则解析，可以是裸名字或不带扩展名的路径）→ PATH 上的 gpg
+      → Git for Windows 自带的 gpg（git 安装目录的 usr/bin——写进系统 PATH 的只有 Git 的 cmd 目录，
+      所以 PowerShell 和 cmd 里只查 PATH 找不到它）；且 `gpg --list-secret-keys --keyid-format short`
+      至少一把密钥（keyid 自动取首个 sec 行）
     * 环境变量 CENTRAL_GPG_PASSPHRASE 已设（--passphrase 参数传入，
       --pinentry-mode loopback，不弹 pinentry）
+
+release.py 在改版本号、清空 dist/ 之前先用 --check-signing 检查后两条，缺项时不产出任何东西。
 
 源清单口径与 tools/release.py 的 package 完全一致：`for /r src` 全部 .java，
 排除 src/test/java、src/org/swelement/demo、src/org/swelement/agent。
@@ -64,6 +69,7 @@ _rc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_rc)
 JAVA8_BIN = os.path.dirname(_rc.JAVA)
 PASSPHRASE_ENV = "CENTRAL_GPG_PASSPHRASE"
+GPG_ENV = "GPG"   # 指定 gpg 可执行文件的位置（gpg 不在 PATH 上、也不是随 git 安装时用）
 
 
 def fail(msg, code=1):
@@ -151,6 +157,57 @@ def detect_gpg_keyid(gpg):
     return m.group(1) if m else None
 
 
+def find_gpg():
+    """gpg 可执行文件的位置；找不到返回 None。依次找：环境变量 GPG → PATH 上的 gpg →
+    Git for Windows 自带的 gpg（git 安装目录的 usr/bin 下）。后者单列是因为写进系统 PATH 的
+    只有 Git 的 cmd 目录：这个 gpg 在 Git Bash 里直接可用，在 PowerShell 和 cmd 里找不到
+    （1.16.0 发布时签名即因此失败）。"""
+    override = os.environ.get(GPG_ENV)
+    if override:
+        # 按可执行文件的查找规则解析：裸名字到 PATH 上找，Windows 上不带扩展名也能对上 gpg.exe。
+        # 解析不到时原样返回，由 check_signing 报错
+        return shutil.which(override) or override
+    found = shutil.which("gpg")
+    if found:
+        return found
+    git = shutil.which("git")
+    folder = os.path.dirname(git) if git else None
+    for _ in range(3):   # git 可能装在 <安装目录>\cmd、\bin、\usr\bin 或 \mingw64\bin 下
+        if not folder:
+            break
+        # 把这一层下的 usr/bin 当成一条额外的 PATH：Windows 上按 PATHEXT 认 gpg.exe，与上面 PATH 上的查找同一套规则
+        bundled = shutil.which("gpg", path=os.path.join(folder, "usr", "bin"))
+        if bundled:
+            return bundled
+        folder = os.path.dirname(folder)
+    return None
+
+
+def check_signing():
+    """签名的前置条件：返回 (gpg, 短 keyid, 口令)。缺任何一项都以退出码 2 结束，不交互。
+    release.py 在改版本号、清空 dist/ 之前先用 --check-signing 跑一遍这里的检查。"""
+    gpg = find_gpg()
+    if not gpg:
+        fail("gpg not found (required for signing): looked at the %s environment variable, PATH, "
+             "and the gpg bundled with git. Set %s to the gpg executable, or add its folder to PATH; "
+             "use --skip-sign for local structure verification" % (GPG_ENV, GPG_ENV), 2)
+    if not os.path.isfile(gpg):
+        fail("gpg not found: %s does not point to an executable file: %s" % (GPG_ENV, gpg), 2)
+    passphrase = os.environ.get(PASSPHRASE_ENV)
+    if not passphrase:
+        # 先于列出私钥：列私钥会拉起 gpg-agent，口令都没设时不该去动它
+        fail("env %s not set — signing passphrase required (or use --skip-sign); "
+             "refusing to fall into interactive pinentry" % PASSPHRASE_ENV, 2)
+    try:
+        keyid = detect_gpg_keyid(gpg)
+    except OSError as exc:   # 文件在但跑不起来：没有执行位，或者不是合法的可执行文件
+        fail("gpg cannot be run: %s (%s)" % (gpg, exc), 2)
+    if not keyid:
+        fail("no secret key found via `gpg --list-secret-keys --keyid-format short` "
+             "(use --skip-sign for local structure verification)", 2)
+    return gpg, keyid, passphrase
+
+
 def write_checksum(path):
     """对单个文件生成 <path>.md5 与 <path>.sha1（小写 hex + 换行，Central 口径）。"""
     data = open(path, "rb").read()
@@ -165,10 +222,19 @@ def main():
     ap.add_argument("--skip-sign", action="store_true",
                     help="skip gpg signing: main artifacts + checksums + zip only "
                          "(local structure verification; 12 entries instead of 16)")
+    ap.add_argument("--check-signing", action="store_true",
+                    help="only check the signing prerequisites (gpg, secret key, passphrase): "
+                         "build nothing; exit 2 if one is missing")
     args = ap.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     os.chdir(root)  # 一律仓库根执行，相对路径口径与 tools/release.py 对齐
+
+    # ---- 0) 只查签名前置条件：不产出任何东西，也不读 pom ------------------
+    if args.check_signing:
+        # release.py 在改版本号、清空 dist/ 之前先跑这一遍，所以这里不看主 jar 在不在
+        print("Signing prerequisites OK: gpg key " + check_signing()[1])
+        return
 
     # ---- 1) VER + GROUP_PATH 解析（均出自 pom，杜绝硬编码漂移） --------
     ver = parse_version("pom.xml")
@@ -196,20 +262,9 @@ def main():
     if not jar_tool or not javadoc_tool:
         fail("jar/javadoc not found (JDK8 %s nor PATH)" % JAVA8_BIN, 2)
 
-    gpg = shutil.which("gpg")
-    keyid = passphrase = None
+    gpg = keyid = passphrase = None
     if not args.skip_sign:
-        if not gpg:
-            fail("gpg not found in PATH (required for signing; use --skip-sign for local "
-                 "structure verification)", 2)
-        keyid = detect_gpg_keyid(gpg)
-        if not keyid:
-            fail("no secret key found via `gpg --list-secret-keys --keyid-format short` "
-                 "(use --skip-sign for local structure verification)", 2)
-        passphrase = os.environ.get(PASSPHRASE_ENV)
-        if not passphrase:
-            fail("env %s not set — signing passphrase required (or use --skip-sign); "
-                 "refusing to fall into interactive pinentry" % PASSPHRASE_ENV, 2)
+        gpg, keyid, passphrase = check_signing()
         print("Signing with gpg key: " + keyid)
 
     # ---- 3) sources jar（清单口径 = tools/release.py 的 package） ------------------

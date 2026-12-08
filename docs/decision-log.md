@@ -363,3 +363,16 @@ macOS arm64 runner 容量紧张），`continue-on-error` 不覆盖「被取消�
 其余七个作业全部通过。D27 裁定 3 的本意是 macOS 只观察、不阻断，放在矩阵里做不到不阻断，所以把它移到
 `.github/workflows/ci-macos.yml`，步骤不变。首次跑绿已在提交 `eaae261c` 上记录（Zulu 8 能装在
 macos-15 上，JUnit 与离屏冒烟通过）。规范 §14.2 相应改写。
+
+**发布脚本的签名前置条件（2026-12-08）**：1.16.0 发布时，`python tools/release.py build` 在 PowerShell 里报
+`gpg not found in PATH`。根因有两个。其一，`make-central-bundle.py` 只在 PATH 上找 gpg，而开发机唯一的 gpg 是
+Git for Windows 自带的（git 安装目录下的 `usr/bin`），写进系统 PATH 的只有 Git 的 cmd 目录——所以 1.11.0 在
+Git Bash 里签得成，换到 PowerShell 就不行。其二，签名的前置条件排在清空 `dist/`、编译打包之后才检查，
+产物全部重建完才报错。之前发布演练都带 `--skip-sign`，不覆盖签名；签名只在 Git Bash 里走通过，在 PowerShell
+和 cmd 里从没试过。处理：gpg 依次从环境变量 `GPG`（按可执行文件的规则解析，指向跑不起来的文件时以退出码 2
+报错）、PATH、git 安装目录的 `usr/bin` 里找；`make-central-bundle.py` 新增 `--check-signing`（只检查、不产出），
+`release.py` 的 `build` 在清空 `dist/` 之前、`<版本号>` 的用法在改版本号之前先跑它，缺项时以退出码 2 退出。
+新增 JUnit 检查 `ReleaseSigningPrereqsTest`：用临时的 gpg 桩和干净的环境变量驱动脚本，不接触真实钥匙串——
+子进程的 PATH 里不放系统目录，因为 Linux 的 CI runner 自带 gpg。另在一次性钥匙串里用真实的 gpg 把签名构建
+从头跑了一遍：新开终端的 PATH（没有 gpg、有 git）下构建成功，签名验证通过。没有做的：不校验口令是否正确，
+只查环境变量在不在，口令错了仍要到签名那一步才报错。规范 §14.1 和 CONTRIBUTING 相应补充。

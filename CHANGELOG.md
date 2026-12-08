@@ -1,5 +1,12 @@
 ## [未发布]
 
+- **行为变更 · fix(tools): 发布脚本在 PowerShell 和 cmd 里找不到 gpg**——1.16.0 发布时 `python tools/release.py build` 报
+  `gpg not found in PATH`。脚本只在 PATH 上找 gpg，而开发机上唯一的 gpg 是 Git for Windows 自带的，写进系统
+  PATH 的只有 Git 的 cmd 目录，此前只有 Git Bash 里签得了名。现在 gpg 依次从环境变量 `GPG`、PATH、git 安装目录的
+  `usr/bin` 里找。同时 `build` 在清空 `dist/`、编译之前（带版本号的用法在改版本号之前）先检查签名的前置条件
+  （gpg、私钥、口令），缺哪一项都以退出码 2 退出、什么都不动——此前是产物全部重建完才报错。新增 JUnit 检查
+  `ReleaseSigningPrereqsTest`。
+
 - **ci: macOS 观察通道拆成独立工作流**——macOS 格放在 CI 矩阵里时，runner 排不上会被平台取消，
   `continue-on-error` 不覆盖「被取消」，整次运行被判失败、徽章变红（提交 `92193c17` 的运行实证：
   排队约 15 分钟后被取消，其余七个作业全部通过）。现在它单独放在 `.github/workflows/ci-macos.yml`，

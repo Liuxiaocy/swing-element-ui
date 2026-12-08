@@ -10,7 +10,8 @@
     python tools/release.py <版本号> [--skip-sign]  还没 bump 就先 bump，然后 build
     python tools/release.py verify <版本号>          发布后核对 Maven Central，并提示打 tag
 
-签名需要环境变量 CENTRAL_GPG_PASSPHRASE。上传 Central Portal 和点 Publish 是手工步骤，
+签名需要 gpg（查找顺序见 make-central-bundle.py）和环境变量 CENTRAL_GPG_PASSPHRASE；build 在清空 dist/、
+编译之前，带版本号的用法在改版本号之前，先检查这几项。上传 Central Portal 和点 Publish 是手工步骤，
 脚本只在最后打印。bump 和 build 都不提交、不推送。
 """
 import argparse
@@ -265,7 +266,23 @@ def package():
     return jar_path
 
 
+def preflight_signing():
+    """签名的前置条件（gpg、私钥、口令）先于一切。build 一进来就清空 dist/ 并重新编译，
+    <版本号> 的用法还会先改版本号——签不了名时不该先做这些（1.16.0 发布时实证）。
+    前置条件缺项时子脚本以退出码 2 结束，这里原样以 2 退出；子脚本自己崩溃则按 1 报，不冒充缺项。"""
+    proc = subprocess.run([sys.executable, os.path.join(HERE, "make-central-bundle.py"),
+                           "--check-signing"], cwd=ROOT)
+    if proc.returncode == 2:
+        fail("signing prerequisites missing (see above); nothing was built and dist/ was left "
+             "as it was", 2)
+    if proc.returncode != 0:
+        fail("the signing prerequisites check itself failed with exit code %d (see above); "
+             "nothing was built and dist/ was left as it was" % proc.returncode)
+
+
 def build(skip_sign):
+    if not skip_sign:
+        preflight_signing()
     jar_path = package()
     cmd = [sys.executable, os.path.join(HERE, "make-central-bundle.py")]
     if skip_sign:
@@ -349,6 +366,8 @@ def main():
             fail("usage: python tools/release.py verify <版本号>", 2)
         verify(args.arg)
     elif cmd and re.match(r"^\d+\.\d+\.\d+$", cmd):
+        if not args.skip_sign:
+            preflight_signing()   # 签不了名就不改版本号
         bump(cmd)
         try:
             build(args.skip_sign)
