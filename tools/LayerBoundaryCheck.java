@@ -56,7 +56,6 @@ public class LayerBoundaryCheck {
         ALLOWED.get("composite").add("framework");
         ALLOWED.get("composite").add("ui");
 
-        EXCEPTIONS.put("framework/AstAbstractComponent.java", "ui");   // 静态初始化调用 AstScrollBarUI.installGlobally()
         EXCEPTIONS.put("framework/util/AstBindings.java", "ui");       // 引用 FormValueProvider
         EXCEPTIONS.put("framework/BenchRunner.java", "ui");            // 基准工具
         EXCEPTIONS.put("framework/MemoryProbe.java", "ui");

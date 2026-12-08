@@ -1,5 +1,13 @@
 ## [未发布]
 
+- **行为变更 · refactor(framework,ui): `AstScrollBarUI` 下沉到 framework 包，ui 包留废弃的转发别名**——
+  组件基类 `AstAbstractComponent` 在每个组件的构造器里全局安装主题化滚动条，而它在 `framework` 包，
+  按分层规则 `framework` 不得引用 `ui`（规范 §2.1）。实现原样搬到 `org.swelement.framework.AstScrollBarUI`，
+  基类改调同包的新类，`LayerBoundaryCheck` 里登记的例外和规范里的条目删掉。`org.swelement.ui.AstScrollBarUI`
+  保留为 `@Deprecated` 的转发类，六个公共静态方法原签名保留，既有调用不用改。行为变更：滚动条的 UI
+  从此是 `framework.AstScrollBarUI` 的实例，`getUI() instanceof org.swelement.ui.AstScrollBarUI` 不再成立。
+  新增 JUnit 检查 `AstScrollBarUITest`。
+
 - **feat(agent): 反射工厂能构造目录里所有带公共构造器的组件，离屏冒烟随之覆盖它们**——`UiRenderTool`
   此前只会合成空串、0、null 这类稀疏默认值，带「标题非空」「列数至少为 1」「min < max」校验的组件一律
   被构造器拒绝，只能登记在 `SmokeCheck` 的 `SKIP` 里不参与冒烟。现在稀疏默认值被拒后再试富默认值

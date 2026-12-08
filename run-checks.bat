@@ -907,8 +907,8 @@ echo [223/228] ImpactTool selfCheck（import 静态扫描影响面反查）
 set /a TOTAL+=1
 
 echo [224/228] AstScrollBarUI selfCheck（主题化滚动条 UI · B4 反馈修复）
-"%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\ui\AstScrollBarUI.java >nul 2>nul || set /a FAILED+=1
-call :chk org.swelement.ui.AstScrollBarUI
+"%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\framework\AstScrollBarUI.java src\org\swelement\ui\AstScrollBarUI.java >nul 2>nul || set /a FAILED+=1
+call :chk org.swelement.framework.AstScrollBarUI
 set /a TOTAL+=1
 echo [225/228] AstTypewriter selfCheck（流式打字机文本 · AI 组件族 B1）
 "%JAVAC%" -encoding UTF-8 -cp out -d out src\org\swelement\ui\AstTypewriter.java >nul 2>nul || set /a FAILED+=1

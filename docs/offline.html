@@ -3901,7 +3901,7 @@ chat.endStreaming();                    // Typewriter -&gt; Markdown 终渲 + �
 <h2>放入滚动容器</h2>
 <p>组件实现 <code>Scrollable</code>：宽度随视口（不出现横向滚动条），高度按内容增长。放在 <code>JScrollPane</code> 中时自带<strong>贴底滚动</strong>——仅当用户原本停在底部附近（视口底距 &lt; 40px）时新内容才跟随滚动，上翻阅读不打扰。可选安装主题化滚动条（AstScrollBarUI）。</p>
 <pre><code>import org.swelement.ui.AstChatList;
-import org.swelement.ui.AstScrollBarUI;
+import org.swelement.framework.AstScrollBarUI;
 import javax.swing.JScrollPane;
 
 AstChatList chat = new AstChatList();
@@ -10628,10 +10628,14 @@ board.setLoading(false);</code></pre>
 <li>滚动条变细（8px）、圆角 thumb、隐藏上下箭头按钮（零尺寸）</li>
 <li>单位滚动步进 16px（比系统默认更跟手）</li>
 </ul>
+<h2>所在的包（2026-12-08）</h2>
+<p>实现在 <code>org.swelement.framework.AstScrollBarUI</code>。它原本在 <code>org.swelement.ui</code>，但每个 Ast 组件的构造器都会由基类 <code>AstAbstractComponent</code> 做一次全局安装，而基类在 <code>framework</code> 包，按分层规则 <code>framework</code> 不得引用 <code>ui</code>（规范 §2.1），所以下沉到 <code>framework</code>。<code>org.swelement.ui.AstScrollBarUI</code> 保留为废弃的转发别名：六个公共静态方法原样可用，下个主版本删除。</p>
+<p>行为上有一处变化：滚动条的 UI 从此是 <code>org.swelement.framework.AstScrollBarUI</code> 的实例，<code>getUI() instanceof org.swelement.ui.AstScrollBarUI</code> 不再成立。</p>
+<p>顺带一提，全局安装是开箱即用的：只要构造过任意一个 Ast 组件，新建的 <code>JScrollPane</code> 就是细条圆角的主题化滚动条。要退回系统滚动条，调 <code>restore()</code>（demo 里的开关按钮就是这么做的）。</p>
 <h2>基本用法</h2>
 <pre><code>import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import org.swelement.ui.AstScrollBarUI;
+import org.swelement.framework.AstScrollBarUI;
 
 JPanel content = new JPanel();            // 任意内容
 JScrollPane scroll = new JScrollPane(content);
@@ -10646,7 +10650,7 @@ AstScrollBarUI.install(scroll);   // 一行安装：垂直 + 水平滑条都替�
 <p>幂等重入不覆盖首次现场；未安装态 no-op；原值为缺省走 remove 而非 put null）；</p>
 <p><code>createUI(JComponent)</code> 公开工厂（UIManager 反射入口，每次调用新实例）；单实例</p>
 <p><code>install(JScrollPane)</code> 原样保留。</p>
-<pre><code>import org.swelement.ui.AstScrollBarUI;
+<pre><code>import org.swelement.framework.AstScrollBarUI;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 

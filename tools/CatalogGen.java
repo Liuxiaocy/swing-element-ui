@@ -94,11 +94,16 @@ public final class CatalogGen {
      */
     private static final Set<String> KNOWN_DOC_GAPS = Collections.emptySet();
 
-    /** selfCheck 清单别名：bat 中以弃用薄别名跑到的（继承）selfCheck。 */
-    private static final Map<String, String> SELF_CHECK_BAT_ALIAS = Collections.singletonMap(
+    /** selfCheck 清单别名：目录收录的类，它的 selfCheck 在 bat 里以另一个类名跑到。fqcn → bat 里的类名。 */
+    private static final Map<String, String> SELF_CHECK_BAT_ALIAS = new LinkedHashMap<String, String>();
+    static {
         // run-checks.bat:541 为 org.swelement.ui.AstListPage（薄别名未覆写 selfCheck，
         // 实际执行 composite.AstListPage.selfCheck）。
-        "org.swelement.composite.AstListPage", "org.swelement.ui.AstListPage");
+        SELF_CHECK_BAT_ALIAS.put("org.swelement.composite.AstListPage", "org.swelement.ui.AstListPage");
+        // run-checks.bat 跑的是实现所在的 org.swelement.framework.AstScrollBarUI；
+        // 目录只收 ui/composite 两层，所以收录的仍是 ui 包里那个废弃的转发别名。
+        SELF_CHECK_BAT_ALIAS.put("org.swelement.ui.AstScrollBarUI", "org.swelement.framework.AstScrollBarUI");
+    }
 
     public static void main(String[] args) throws IOException {
         if (args.length > 0 && "--selfcheck".equals(args[0])) { selfCheck(); return; }

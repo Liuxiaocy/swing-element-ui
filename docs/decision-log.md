@@ -395,3 +395,20 @@ Git Bash 里签得成，换到 PowerShell 就不行。其二，签名的前置�
 JDK 8 和 JDK 26 上离屏冒烟全绿，其余 JDK 与平台由 CI 覆盖。`SKIP` 的口径随之收紧为两类：不是
 `JComponent` 的、没有公共构造器的；JUnit 的 `UiRenderToolTest` 按此检查这张表，今后合不出构造参数
 先补工厂。设计文档 `docs/superpowers/specs/2026-12-08-reflection-factory-sampling-design.md`。
+
+**`AstScrollBarUI` 下沉到 framework（2026-12-08）**：D27 的分层清单漏登过一处例外——基类 `AstAbstractComponent`
+在每个组件的构造器里调用 `ui.AstScrollBarUI.installGlobally()`（2026-11-30 为了暗色主题下的滚动条开箱即用
+而加），`framework` 反过来引用了 `ui`。当时的登记写明长期的解法是把 `AstScrollBarUI` 下沉到 `framework`、
+`ui` 包留一个废弃的薄别名，这次照此落地：实现原样搬到 `org.swelement.framework.AstScrollBarUI`（自检的断言
+逐条不变），基类改调同包的新类，`LayerBoundaryCheck` 的例外和规范 §2.1 的条目一起删掉。
+`ui.AstScrollBarUI` 保留为 `@Deprecated` 的转发类：它只靠 `createUI` 和私有构造器对外，没有可以继承的
+实例，所以做不成 `AstListPage` 那种「继承新类」的薄别名，只能逐个方法转发；六个公共静态方法原签名保留，
+父类仍是 `BasicScrollBarUI`，公共 API 面没有增减。取舍两条。其一，声明一处行为变更：`installGlobally()`
+往 UIManager 里放的是实现所在的类名，滚动条的 UI 从此是 `framework.AstScrollBarUI` 的实例，
+`getUI() instanceof org.swelement.ui.AstScrollBarUI` 不再成立——要让旧类型继续成立，framework 就得反过来
+继承 ui，分层修不了。其二，组件目录仍以 `ui.AstScrollBarUI` 收录这个组件：目录只收 `ui`、`composite` 两层，
+门禁改为跑实现所在类的自检，`CatalogGen` 里加一条清单别名（`ui.AstScrollBarUI` →
+`framework.AstScrollBarUI`），`components.json` 字节不变；`run-checks.py` 的 `--discover` 不再把别名报成
+「未入清单」，`quick-checks.py` 用同一张表——改到别名文件时跑的是实现类的自检。门禁项、文档页和
+聊天列表文档里的示例改从 `framework` 包引入。检查：新增 JUnit `AstScrollBarUITest`（基类装的是
+framework 的实现、旧名的六个方法都转发、旧名仍标废弃且不可实例化）。

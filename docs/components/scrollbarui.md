@@ -6,12 +6,20 @@ JScrollPane 的主题化滚动条 UI 委托（B4 反馈修复 · 2026-11-02，�
 - 滚动条变细（8px）、圆角 thumb、隐藏上下箭头按钮（零尺寸）
 - 单位滚动步进 16px（比系统默认更跟手）
 
+## 所在的包（2026-12-08）
+
+实现在 `org.swelement.framework.AstScrollBarUI`。它原本在 `org.swelement.ui`，但每个 Ast 组件的构造器都会由基类 `AstAbstractComponent` 做一次全局安装，而基类在 `framework` 包，按分层规则 `framework` 不得引用 `ui`（规范 §2.1），所以下沉到 `framework`。`org.swelement.ui.AstScrollBarUI` 保留为废弃的转发别名：六个公共静态方法原样可用，下个主版本删除。
+
+行为上有一处变化：滚动条的 UI 从此是 `org.swelement.framework.AstScrollBarUI` 的实例，`getUI() instanceof org.swelement.ui.AstScrollBarUI` 不再成立。
+
+顺带一提，全局安装是开箱即用的：只要构造过任意一个 Ast 组件，新建的 `JScrollPane` 就是细条圆角的主题化滚动条。要退回系统滚动条，调 `restore()`（demo 里的开关按钮就是这么做的）。
+
 ## 基本用法
 
 ```java
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import org.swelement.ui.AstScrollBarUI;
+import org.swelement.framework.AstScrollBarUI;
 
 JPanel content = new JPanel();            // 任意内容
 JScrollPane scroll = new JScrollPane(content);
@@ -37,7 +45,7 @@ JScrollBar/JScrollPane 生效（既有实例不追溯）**；`restore()` 现场�
 `install(JScrollPane)` 原样保留。
 
 ```java
-import org.swelement.ui.AstScrollBarUI;
+import org.swelement.framework.AstScrollBarUI;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 

@@ -72,8 +72,7 @@
 - 存量例外，不得再增加（2026-12-07 登记）：
   - `framework` 里的测试与基准工具 `BenchRunner`、`MemoryProbe`、`UiLargeBench` 引用 `ui`；
   - `framework` 的 `AstBindings` 引用 `ui` 包的 `FormValueProvider` 接口；
-  - 已废弃的薄别名 `ui.AstListPage` 继承 `composite.AstListPage`，下个主版本删除；
-  - `framework` 的基类 `AstAbstractComponent` 在静态初始化里调用 `ui.AstScrollBarUI.installGlobally()`（登记清单时漏掉，2026-12-07 补）。长期的解法是把 `AstScrollBarUI` 下沉到 `framework`，`ui` 包留一个废弃的薄别名。
+  - 已废弃的薄别名 `ui.AstListPage` 继承 `composite.AstListPage`，下个主版本删除。
 
 依赖方向由门禁 `tools/LayerBoundaryCheck.java` 断言，范围是全部五个包的产品代码（含全限定名的内联引用；注释和字符串里的提及不算）。引用五个分层包之外的任何 `org.swelement.*`（如 `demo`、`agent`）同样算违规——它们不进产品 jar，产品代码引用它们在运行期必然出错。例外登记在工具的 `EXCEPTIONS` 里，例外消失后要从这里和那里一起删掉，否则门禁报 stale。
 

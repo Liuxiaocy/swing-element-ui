@@ -213,6 +213,7 @@ def main():
     for p in sorted(changed):
         f = src_fqn(p)
         if f:
+            f = rc.SELF_CHECK_FORWARDS.get(f, f)   # 转发别名（如废弃的旧类名）：自检在它转去的那个类里
             if f in ident_set:
                 affected.add(f)
             continue
@@ -228,7 +229,7 @@ def main():
     # 新增 src .java 未入清单 → discover 守卫补跑（自检已写但清单漏登记的漂移口）
     disc_new = []
     if added:
-        disc_new = sorted(rc.discover_selfcheck_classes() - ident_set)
+        disc_new = sorted(rc.discover_selfcheck_classes() - ident_set - set(rc.SELF_CHECK_FORWARDS))
 
     print("变更 %d 个文件；快检子集 %d 项（全量清单 %d 项）：" % (
         len(changed), len(affected) + len(disc_new), len(idents)))

@@ -43,7 +43,7 @@ chat.endStreaming();                    // Typewriter -> Markdown 终渲 + 重�
 
 ```java
 import org.swelement.ui.AstChatList;
-import org.swelement.ui.AstScrollBarUI;
+import org.swelement.framework.AstScrollBarUI;
 import javax.swing.JScrollPane;
 
 AstChatList chat = new AstChatList();

@@ -57,7 +57,7 @@ public final class SmokeCheck {
         // —— 无公共构造器：反射工厂 IllegalStateException（「无可公共调用的构造器」）
         SKIP.put("org.swelement.ui.AstProgressOverlay", "无公共构造器（私有 + 静态 install(JComponent) 附着式），工厂无法实例化");
         SKIP.put("org.swelement.ui.AstRichTooltipManager", "无公共构造器（私有 + getInstance() 单例），工厂无法实例化");
-        SKIP.put("org.swelement.ui.AstScrollBarUI", "无公共构造器（UIManager UI 委托，经 installGlobally 全局安装），工厂无法实例化");
+        SKIP.put("org.swelement.ui.AstScrollBarUI", "无公共构造器（废弃的转发别名，实现在 org.swelement.framework.AstScrollBarUI；UIManager UI 委托），工厂无法实例化");
         SKIP.put("org.swelement.ui.AstSpace", "无公共构造器（私有 + h()/v() 静态工厂），工厂无法实例化");
         SKIP.put("org.swelement.ui.AstTooltip", "无公共构造器（附着式浮层，经宿主 API 使用），工厂无法实例化");
     }

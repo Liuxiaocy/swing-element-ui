@@ -220,6 +220,14 @@ DISCOVER_ARG = {
     "org.swelement.demo.ComponentShowcase": ["--selfcheck"],
 }
 
+# 自检的转发别名：类里声明了 selfCheck，但只是转给另一个类；那个类在 bat 清单里。
+# discover 不再把别名报成「未入清单」（2026-12-08，AstScrollBarUI 下沉到 framework 时引入）。
+# 与 CatalogGen.SELF_CHECK_BAT_ALIAS、run-checks.bat 的编译步保持同步：新增转发别名要三处一起改。
+# discover 只用键（把别名从「未入清单」里排除）；quick-checks 用值把改到的别名文件映射到实现类的自检。
+SELF_CHECK_FORWARDS = {
+    "org.swelement.ui.AstScrollBarUI": "org.swelement.framework.AstScrollBarUI",
+}
+
 PLATFORM_SKIPS = {
     # 平台 → {类: 根因}。macOS：窗口缩放事件不向离屏/后台窗口派发（与键事件同族），
     # 该用例在 macOS 原版即失败（2026-10-04 stash 对照验证），非回归——待自适应回退
@@ -352,7 +360,7 @@ def cmd_junit(records=None, idx_base=0):
 def cmd_discover():
     disc = discover_selfcheck_classes()
     bat = bat_classes(parse_bat_commands())
-    missing = sorted(disc - bat)
+    missing = sorted(disc - bat - set(SELF_CHECK_FORWARDS))
     print("动态发现 selfCheck 类 %d 个；bat 清单 %d 个；未入清单 %d 个：" % (len(disc), len(bat), len(missing)))
     for c in missing:
         print("  - " + c + ("（参数化入口: %s）" % DISCOVER_ARG.get(c, []) if c in DISCOVER_ARG else ""))
