@@ -494,3 +494,31 @@ setter 里时，构造器在调用处包一层 `try/catch` 原样重抛：不把
 那份不会被 `build.bat` 和门禁的资源拷贝清掉：`AstMessagesTest` 里「`zh_CN` 资源应不存在」的断言在有旧
 构建的机器上会红，取值也会命中旧包。现在三处资源同步（`build.bat`、`tools/run-checks.py` 的
 `ensure_resources`、`tools/quick-checks.py`）都先清掉 `src` 里已没有的 `messages*.properties`。
+
+## 全局切换的线程契约（2026-12-08）
+
+其一，规则。`ThemeManager.setCurrent`、`setDensity`、`AstMessages.setLocale` 三个进程级切换入口经新加的
+`org.swelement.core.GlobalSwitch` 执行：调用线程是 EDT 或没有窗口正在显示时，在调用线程上同步执行（与
+之前完全一样）；有窗口显示而从别的线程调用时，整个切换投递到 EDT、调用立即返回，并每个入口每个进程
+告警一次，带上调用位置。「有没有窗口显示」看 `Window.getWindows()` 里有没有 `isShowing()` 的窗口，
+任何 `Window` 都算（工具提示、吐司里也有组件在监听）。参数校验留在调用线程上，调用方接得到
+`IllegalArgumentException`；「与当前值相同则不切换」和旧值的捕获挪到真正执行时判断，连续提交两次
+切换不会用到过期快照。没有选 `invokeAndWait`：调用方持着 EDT 需要的锁时会死锁（`PrintUtil`、
+`UiRenderTool` 的注释里都记着这类教训）。也没有只把广播投递出去、状态先改：切到一半时新主题已在生效
+而组件还是旧的，比「稍后才生效」更难查。
+
+其二，配套的线程安全。`ThemeManager.themes` 换成同步容器，`registerTheme`、`ensureDefaultTheme` 加
+`synchronized`（多线程首访只注册一轮内置主题），`current`、`density`、`ThemeTransition.active` 声明
+`volatile`；`ThemeTransition` 的快照只在 EDT 上截——不在 EDT 上就不截图直接切换，快照要画活着的组件树、
+往里加覆盖层。`AstMessages.setLocale` 的清缓存和发布新语言挪进与 `get` 懒加载同一段临界区，
+`get` 加载完发现语言已变就不落缓存、按新语言重载——原先并发的 `get` 会把切换前开始加载的旧语言包写回
+缓存，把切换盖掉。
+
+其三，自检的口径。门禁（`tools/run-checks.py`）见到 `GlobalSwitch: ` 的告警行就判失败，与缺键告警同一
+个通道。主线程上切换、当时有窗口显示、之后立刻断言的自检会因此被点名，逐处把「切换 + 断言」包进
+`invokeAndWait`。合法的演练（故意从后台线程切换）自己接住 `System.err`。
+
+其四，顺带发现，本批不修。基类的 `onThemeUpdated` 默认只 `repaint()`，`ThemeManager.setDensity` 与
+`Density` 的类注释却写着「组件默认钩 revalidate+repaint 后按新梯重排」（`setDensity` 的 javadoc 里那句
+不实的已随手删掉，`Density` 的保留作记录）：改密度之后已上屏的组件会不会重排，值得单独查证；
+`AstAbstractComponent.addNotify` 的补发只跟踪主题和语言，不跟踪密度。

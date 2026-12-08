@@ -13,18 +13,20 @@ import java.awt.Graphics2D;
  * 被覆盖/中途清理的覆盖层没有收尾回调：switcher 抛异常走兜底 dispose 时，覆盖层从未
  * 完成淡出即被移除，不触发任何 onClose 类回调（淡出 onComplete 是唯一收尾路径）。
  * <p>
- * 有可见窗口时必须在 EDT 上调用（快照绘制与动画回调均在 EDT）。
+ * 不在 EDT 上调用时不截图，直接执行切换：快照要画活着的组件树、往里加覆盖层，只能在 EDT 上做。
+ * 有窗口显示时 {@code ThemeManager.setCurrent} 的线程契约保证切换在 EDT 上执行。
  */
 final class ThemeTransition {
 
-    private static boolean active;
+    private static volatile boolean active;
 
     private ThemeTransition() { }
 
     /** 在交叉淡化掩护下执行 switcher。 */
     static void crossFade(Runnable switcher) {
         if (switcher == null) throw new IllegalArgumentException("switcher must not be null");
-        if (active || !org.swelement.core.Animator.isAnimationsEnabled()) {
+        if (active || !org.swelement.core.Animator.isAnimationsEnabled()
+                || !javax.swing.SwingUtilities.isEventDispatchThread()) {   // 不在 EDT 上不截图
             switcher.run();
             return;
         }

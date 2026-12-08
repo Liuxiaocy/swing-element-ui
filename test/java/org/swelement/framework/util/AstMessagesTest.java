@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.Test;
 
@@ -140,5 +141,123 @@ public class AstMessagesTest {
         }
         assertEquals("说明资源包缺失的 error 应只有一条", 1, errors.size());
         assertTrue(errors.get(0), errors.get(0).contains(AstMessages.BUNDLE_BASE));
+    }
+
+    /** 换掉 GlobalSwitch 的「有窗口显示」判定（包私有字段，经反射）。返回原值，用完复原。 */
+    private static Object windowsShowing(boolean showing) throws Exception {
+        java.lang.reflect.Field f = org.swelement.core.GlobalSwitch.class.getDeclaredField("windowsShowing");
+        f.setAccessible(true);
+        Object original = f.get(null);
+        final boolean value = showing;
+        f.set(null, new java.util.function.BooleanSupplier() {
+            public boolean getAsBoolean() { return value; }
+        });
+        return original;
+    }
+
+    private static void restoreWindowsShowing(Object original) throws Exception {
+        java.lang.reflect.Field f = org.swelement.core.GlobalSwitch.class.getDeclaredField("windowsShowing");
+        f.setAccessible(true);
+        f.set(null, original);
+    }
+
+    /** 等 EDT 把排着的事做完。 */
+    private static void drainEdt() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { } });
+    }
+
+    /**
+     * 线程契约（开发规范 §6.2）：有窗口显示时从别的线程切换语言，切换投递到 EDT、调用立即返回。
+     * 不开窗口：判定经反射换成「有窗口」，并把 EDT 挡在闸前。演练产生的告警自己接住（门禁见
+     * GlobalSwitch 行即红），并断言告警带入口名。
+     */
+    @Test
+    public void aBackgroundLocaleSwitchIsPostedWhenWindowsAreShowing() throws Exception {
+        AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);
+        final java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+        javax.swing.SwingUtilities.invokeLater(new Runnable() { public void run() {
+            try { gate.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }});
+        Object predicate = windowsShowing(true);
+        try {
+            final java.io.ByteArrayOutputStream warnBuf = new java.io.ByteArrayOutputStream();
+            final java.io.PrintStream originalErr = System.err;
+            try {
+                System.setErr(new java.io.PrintStream(warnBuf, true, "UTF-8"));   // 演练「后台投递」的告警自己接住（门禁见 GlobalSwitch 行即红）
+                AstMessages.setLocale(Locale.ENGLISH);
+            } finally {
+                System.setErr(originalErr);
+            }
+            String warns = new String(warnBuf.toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(warns, warns.contains("[WARN] GlobalSwitch: AstMessages.setLocale was called off the EDT"));
+            assertEquals("投递之后读到的还是旧语言", Locale.SIMPLIFIED_CHINESE, AstMessages.getLocale());
+            assertEquals("报工", AstMessages.get("woreport.form.submit"));
+            gate.countDown();
+            drainEdt();
+            assertEquals("放行之后切换生效", Locale.ENGLISH, AstMessages.getLocale());
+            assertEquals("Report", AstMessages.get("woreport.form.submit"));
+        } finally {
+            gate.countDown();
+            try { drainEdt(); } catch (Throwable ignore) { }   // 恢复优先于传播：断言失败也得放开 EDT、还原判定
+            restoreWindowsShowing(predicate);
+            AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);
+        }
+    }
+
+    /**
+     * 切换之前开始的一次语言包加载，不得在切换之后把旧语言包写回缓存。读者停在加载基础包（中文）的半路，
+     * 这时另一个线程切到英文：之后的取值必须是英文。用一个会停在半路的类加载器确定性地摆出这个交错。
+     */
+    @Test
+    public void aLoadStartedBeforeTheSwitchDoesNotOverrideTheNewLocale() throws Exception {
+        ClassLoader realLoader = AstMessages.loader;
+        final java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+        try {
+            AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);          // 基础包还没加载进缓存
+            final java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+            AstMessages.loader = new ClassLoader(realLoader) {
+                @Override public java.io.InputStream getResourceAsStream(String name) {
+                    if (name.endsWith("messages.properties")) {       // 只有基础包（中文）会走到这里
+                        entered.countDown();
+                        try { gate.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    }
+                    return super.getResourceAsStream(name);
+                }
+            };
+            final String[] read = new String[1];
+            final java.util.concurrent.atomic.AtomicReference<Throwable> failure =
+                    new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Thread reader = new Thread(new Runnable() { public void run() {
+                try { read[0] = AstMessages.get("woreport.form.submit"); } catch (Throwable t) { failure.set(t); }
+            }});
+            Thread switcher = new Thread(new Runnable() { public void run() {
+                try { AstMessages.setLocale(Locale.ENGLISH); } catch (Throwable t) { failure.set(t); }
+            }});
+            reader.start();
+            assertTrue("读者应进入加载", entered.await(10, TimeUnit.SECONDS));
+            switcher.start();
+            // 切换线程要么已经返回（它不等读者），要么阻塞在临界区上（它排在读者后面）：两种情况到齐再放行读者
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (switcher.isAlive() && switcher.getState() != Thread.State.BLOCKED
+                    && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            gate.countDown();
+            reader.join(TimeUnit.SECONDS.toMillis(10));
+            switcher.join(TimeUnit.SECONDS.toMillis(10));
+            assertFalse(reader.isAlive());
+            assertFalse(switcher.isAlive());
+            if (failure.get() != null) {
+                throw new AssertionError("读者或切换线程抛了异常", failure.get());
+            }
+            assertEquals("读者按它开始时的语言取值", "报工", read[0]);
+            assertEquals(Locale.ENGLISH, AstMessages.getLocale());
+            assertEquals("切换之后取的是新语言：切换前开始的那次加载不得把旧语言包写回缓存",
+                    "Report", AstMessages.get("woreport.form.submit"));
+        } finally {
+            gate.countDown();                     // 先放行再恢复：读者可能还持着 AstMessages.class 的监视器
+            AstMessages.loader = realLoader;
+            AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);
+        }
     }
 }

@@ -1220,22 +1220,29 @@ public class AstShellPage extends AstContainerComponent {
             assert m.getActiveIndex() == 1 && m.getActiveSubIndex() == 0
                     : "点击后菜单选中应为 (1,0)";
 
-            // ---- 11. 双主题对比度（顶栏/页标题/图标列墨）----
-            String savedTheme = theme().getName();
+            // ---- 11. 双主题对比度（顶栏/页标题/图标列墨）。切换 + 断言在 EDT 上（线程契约 §6.2）：
+            //      整壳窗口开着，主线程切换会被投递、theme() 读到旧主题 ----
+            final String savedTheme = theme().getName();
             try {
-                for (String tn : new String[]{"element-light", "element-dark"}) {
-                    org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                    assertContrast(theme().getTextPrimary(), theme().getFillBase(),
-                            tn + " 顶栏产品名 on fillBase");
-                    assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
-                            tn + " 页标题 on fillBlank");
-                    assertContrast(theme().getTextRegular(), theme().getFillBlank(),
-                            tn + " 图标列常态墨 on fillBlank", 3.0f);
-                    assertContrast(shell.railActiveInkForTest(), shell.railActiveFillForTest(),
-                            tn + " 图标列激活墨 on 激活底", 3.0f);
-                }
-            } finally {
-                org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    try {
+                        for (String tn : new String[]{"element-light", "element-dark"}) {
+                            org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                            assertContrast(theme().getTextPrimary(), theme().getFillBase(),
+                                    tn + " 顶栏产品名 on fillBase");
+                            assertContrast(theme().getTextPrimary(), theme().getFillBlank(),
+                                    tn + " 页标题 on fillBlank");
+                            assertContrast(theme().getTextRegular(), theme().getFillBlank(),
+                                    tn + " 图标列常态墨 on fillBlank", 3.0f);
+                            assertContrast(shell.railActiveInkForTest(), shell.railActiveFillForTest(),
+                                    tn + " 图标列激活墨 on 激活底", 3.0f);
+                        }
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(savedTheme);
+                    }
+                }});
+            } catch (java.lang.reflect.InvocationTargetException | InterruptedException e) {
+                throw new RuntimeException(e);
             }
             assert savedTheme.equals(theme().getName()) : "对比度矩阵后主题现场应恢复";
 

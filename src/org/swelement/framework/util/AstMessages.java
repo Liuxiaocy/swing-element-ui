@@ -8,6 +8,7 @@ import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 
 import org.swelement.core.AstLog;
+import org.swelement.core.GlobalSwitch;
 
 /**
  * i18n 文案服务（P1-E）：ResourceBundle 承载 + Locale 切换 + 两级取值链
@@ -18,7 +19,7 @@ import org.swelement.core.AstLog;
  * <p>
  * JDK 8 适配：自定义 Control 以 UTF-8 读 properties（默认 ISO-8859-1 会乱码）。
  * V1 语义：{@link #setLocale} 后新取值生效；已渲染组件不自动刷新（V2 全局监听）。
- * 线程：bundle 缓存 volatile，get 线程安全。
+ * 线程：静态状态都是 volatile，get 线程安全；切换的线程契约见 {@link #setLocale}。
  * </p>
  */
 public final class AstMessages {
@@ -81,8 +82,8 @@ public final class AstMessages {
     /**
      * 语言变更监听器（批二十四 V2 兑现——已渲染组件自动刷新的广播通道）。
      * <p>镜像 {@code ThemeManager.ThemeChangeListener} 范式：identity 去重幂等注册、
-     * 快照遍历、单监听器异常不阻断其他（经 AstLog 留痕）。须 EDT 注册/触发
-     * （{@link #setLocale} 在 EDT 上调用，广播同步内联）。
+     * 快照遍历、单监听器异常不阻断其他（经 AstLog 留痕）。广播在执行切换的线程上同步内联：
+     * 有窗口显示时就是 EDT（线程契约见 {@link #setLocale}）。
      */
     public interface LocaleChangeListener {
         /**
@@ -135,14 +136,25 @@ public final class AstMessages {
      * 切换语言（null → IAE）；此后 {@link #get} 走新语言，并同步广播
      * {@link LocaleChangeListener}（批二十四 V2：已渲染组件经基类默认钩
      * revalidate+repaint 自动刷新；构造期缓存文案的组件重写 onLocaleUpdated 重建）。
+     * <p>
+     * 线程契约（开发规范 §6.2，{@link org.swelement.core.GlobalSwitch}）：调用线程是 EDT 或者没有窗口正在显示时，
+     * 切换在调用线程上同步执行；有窗口正在显示而从别的线程调用时，切换投递到 EDT、稍后才生效，并告警一次。
+     * null 校验留在调用线程上。清缓存和发布新语言在同一段临界区里做，并发的 {@link #get} 不会把旧语言包写回缓存。
      */
-    public static void setLocale(Locale l) {
+    public static void setLocale(final Locale l) {
         if (l == null) throw new IllegalArgumentException("locale must not be null");
-        Locale old = locale;
-        locale = l;
-        loadFailedFor = null;   // 先清失败标记再清缓存：并发的 get 看到空缓存时一定会重新加载
-        bundle = null;
-        if (!old.equals(l)) fireLocaleChanged(old, l);
+        GlobalSwitch.run("AstMessages.setLocale", new Runnable() { public void run() {
+            Locale old;
+            synchronized (AstMessages.class) {
+                // 与 get 的懒加载同一段临界区：清缓存和发布新语言之间，不夹着一次旧语言包的写回。
+                // 先清后发布：并发的 get 看到空缓存时一定会重新加载
+                old = locale;
+                bundle = null;
+                loadFailedFor = null;
+                locale = l;
+            }
+            if (!old.equals(l)) fireLocaleChanged(old, l);
+        }});
     }
 
     /** 当前语言。 */
@@ -156,16 +168,18 @@ public final class AstMessages {
         // 并发不变量：synchronized 段之后不得再读 volatile bundle——并发 setLocale 置 null
         // 会让复评 NPE（违背"永不抛"契约）；全程用局部变量 b 承载。
         ResourceBundle b = bundle;
-        if (b == null) {
+        while (b == null) {
             synchronized (AstMessages.class) {
-                b = bundle;
-                if (b == null) {
-                    Locale target = locale;
-                    if (!target.equals(loadFailedFor)) {
-                        b = loadBundle(target);
-                        if (b == null) loadFailedFor = target;
-                        else bundle = b;
-                    }
+                b = bundle;                               // 等锁期间别的线程可能已经加载好了
+                if (b != null) break;
+                Locale target = locale;
+                if (target.equals(loadFailedFor)) break;  // 这一语言已经试过：资源包整个不在类路径上（见 loadBundle）
+                ResourceBundle loaded = loadBundle(target);
+                if (target.equals(locale)) {             // 同锁不变量下的第二道防线：setLocale 与本段同一段临界区，
+                                           // 加载期间语言本不会变；防线防的是将来把 setLocale 挪出临界区的回归
+                    if (loaded == null) loadFailedFor = target;
+                    b = bundle = loaded;
+                    break;
                 }
             }
         }

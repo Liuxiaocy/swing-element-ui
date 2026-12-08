@@ -634,18 +634,26 @@ public final class AstProgressOverlay {
             disposeTxFrame(txFrame);   // 失败路径也先拆窗（防自检 JVM 挂死）
             throw new RuntimeException(t);
         }
-        // 文案对比度（AA）：textRegular 对遮罩底（light=白 / dark=fillBase）双主题断言
-        String savedTxTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
+        // 文案对比度（AA）：textRegular 对遮罩底（light=白 / dark=fillBase）双主题断言。
+        // 切换 + 断言在 EDT 上（线程契约 §6.2）：txFrame 开着，主线程切换会被投递、断言读到旧主题。
+        final String savedTxTheme = org.swelement.core.theme.ThemeManager.getCurrent().getName();
         try {
-            for (String tn : new String[]{"element-light", "element-dark"}) {
-                org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                org.swelement.core.theme.Theme tt = org.swelement.core.theme.ThemeManager.getCurrent();
-                Color base = tt.isDark() ? tt.getFillBase() : Color.WHITE;
-                org.swelement.core.ElementTheme.assertContrast(tt.getTextRegular(), base,
-                        tn + " progress-overlay 文案 on 遮罩底", 4.5f);
-            }
-        } finally {
-            org.swelement.core.theme.ThemeManager.setCurrent(savedTxTheme);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                try {
+                    for (String tn : new String[]{"element-light", "element-dark"}) {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        org.swelement.core.theme.Theme tt = org.swelement.core.theme.ThemeManager.getCurrent();
+                        Color base = tt.isDark() ? tt.getFillBase() : Color.WHITE;
+                        org.swelement.core.ElementTheme.assertContrast(tt.getTextRegular(), base,
+                                tn + " progress-overlay 文案 on 遮罩底", 4.5f);
+                    }
+                } finally {
+                    org.swelement.core.theme.ThemeManager.setCurrent(savedTxTheme);
+                }
+            }});
+        } catch (java.lang.reflect.InvocationTargetException | InterruptedException e) {
+            disposeTxFrame(txFrame);   // 失败路径先拆窗（与上方各 catch 同款），再抛
+            throw new RuntimeException(e);
         }
         try {
             SwingUtilities.invokeAndWait(new Runnable() { public void run() {

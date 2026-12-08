@@ -2803,17 +2803,24 @@ public class AstCrudPage extends AstListPage {
         assert "列设置".equals(AstMessages.get("crudpage.colpanel.button")) : "zh crudpage.colpanel.button";
         assert "列显示".equals(AstMessages.get("crudpage.colpanel.title")) : "zh crudpage.colpanel.title";
         assert "恢复默认".equals(AstMessages.get("crudpage.colpanel.reset")) : "zh crudpage.colpanel.reset";
-        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        // i18n 锚点：切换 + 断言在 EDT 上（线程契约 §6.2）——宿主窗口开着，主线程切换会被投递。
         try {
-            assert "Create".equals(AstMessages.get("crudpage.create")) : "en create=" + AstMessages.get("crudpage.create");
-            assert "Delete".equals(AstMessages.get("crudpage.delete")) : "en delete";
-            assert "2 rows modified".equals(AstMessages.getFmt("crudpage.dirty-count", 2)) : "en dirty-count";
-            assert "Columns".equals(AstMessages.get("crudpage.colpanel.button"))
-                    : "en colpanel.button=" + AstMessages.get("crudpage.colpanel.button");
-            assert "Reset".equals(AstMessages.get("crudpage.colpanel.reset"))
-                    : "en colpanel.reset=" + AstMessages.get("crudpage.colpanel.reset");
-        } finally {
-            AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstMessages.setLocale(java.util.Locale.ENGLISH);
+                try {
+                    assert "Create".equals(AstMessages.get("crudpage.create")) : "en create=" + AstMessages.get("crudpage.create");
+                    assert "Delete".equals(AstMessages.get("crudpage.delete")) : "en delete";
+                    assert "2 rows modified".equals(AstMessages.getFmt("crudpage.dirty-count", 2)) : "en dirty-count";
+                    assert "Columns".equals(AstMessages.get("crudpage.colpanel.button"))
+                            : "en colpanel.button=" + AstMessages.get("crudpage.colpanel.button");
+                    assert "Reset".equals(AstMessages.get("crudpage.colpanel.reset"))
+                            : "en colpanel.reset=" + AstMessages.get("crudpage.colpanel.reset");
+                } finally {
+                    AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+                }
+            }});
+        } catch (java.lang.reflect.InvocationTargetException | InterruptedException e) {
+            throw new RuntimeException(e);
         }
 
         // ---- A1（2026-10-26）：dispose 终局作废在途装载——慢 loader 回填不落死页 ----

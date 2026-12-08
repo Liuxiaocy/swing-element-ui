@@ -1359,6 +1359,9 @@ Theme brand = BrandTheme.overlay(ThemeManager.getCurrent())
 <p>NPE 从「无法定位」变为「一眼定位」。这类噪声的源头在 2026-12-08 堵上：</p>
 <p>构造器校验失败经基类的 <code>failConstruction</code> 先摘监听再抛（规范 §9.2，</p>
 <p>见<a href="listener-lifecycle.md">监听器生命周期</a> §4）。</p>
+<p>线程（2026-12-08 契约，规范 §6.2）：有窗口显示时 <code>setCurrent</code> 整个切换在 EDT 上</p>
+<p>执行（含 <code>ThemeTransition</code> 的窗口快照与淡出）；从别的线程调用则投递到 EDT、稍后生效并</p>
+<p>告警一次。没有窗口显示时在调用线程上同步执行。</p>
 <h2>6. 不变式清单</h2>
 <table class="md-table">
 <tr><th>不变式</th><th>锚</th></tr>

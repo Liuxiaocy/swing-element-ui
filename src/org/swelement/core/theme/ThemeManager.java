@@ -1,6 +1,7 @@
 package org.swelement.core.theme;
 
 import org.swelement.core.AstLog;
+import org.swelement.core.GlobalSwitch;
 import org.swelement.core.WeakListenerList;
 
 import java.util.*;
@@ -33,17 +34,19 @@ import java.awt.Font;
  *   <li>主题切换通过名称标识，触发所有监听器</li>
  *   <li>监听器异常不影响其他监听器执行</li>
  *   <li>懒加载机制确保首次访问时有可用主题</li>
+ *   <li>线程契约（开发规范 §6.2）：有窗口显示时切换在 EDT 上执行，见 {@link org.swelement.core.GlobalSwitch}</li>
  * </ul>
  */
 public final class ThemeManager {
     /** 日志记录器（开发规范 §10）。 */
     private static final AstLog.Logger LOG = AstLog.get(ThemeManager.class);
 
-    /** 已注册的主题映射表，按注册顺序排列 */
-    private static Map<String, Theme> themes = new LinkedHashMap<String, Theme>();
+    /** 已注册的主题映射表，按注册顺序排列。多线程注册和读取是常态（getCurrent 首访时懒注册），读写各自同步。 */
+    private static final Map<String, Theme> themes =
+            Collections.synchronizedMap(new LinkedHashMap<String, Theme>());
 
     /** 全局密度档（W3-2 · 2026-10-26）：DEFAULT 与历史梯零漂移；切换复用主题广播。 */
-    private static Density density = Density.DEFAULT;
+    private static volatile Density density = Density.DEFAULT;
 
     /** 主题变更监听器列表 */
     /**
@@ -54,7 +57,7 @@ public final class ThemeManager {
     private static final WeakListenerList<ThemeChangeListener> listeners = new WeakListenerList<ThemeChangeListener>();
 
     /** 当前激活的主题 */
-    private static Theme current;
+    private static volatile Theme current;
 
     /** 私有构造函数，防止实例化 */
     private ThemeManager() {}
@@ -89,23 +92,31 @@ public final class ThemeManager {
     public static Density getDensity() { return density; }
 
     /**
-     * 设置全局密度档：变化时复用主题变更广播（old==new==当前主题——组件默认钩
-     * revalidate+repaint 后按新梯重排；{@link Theme#getControlHeight} 档位唯一来源联动）。
+     * 设置全局密度档：变化时复用主题变更广播（old==new==当前主题；{@link Theme#getControlHeight}
+     * 档位唯一来源联动）。
+     *
+     * <p>
+     * 线程契约（开发规范 §6.2，{@link org.swelement.core.GlobalSwitch}）：调用线程是 EDT 或者没有窗口正在显示时，
+     * 切换在调用线程上同步执行；有窗口正在显示而从别的线程调用时，切换投递到 EDT、稍后才生效，并告警一次。
+     * null 校验留在调用线程上。
      *
      * @param d 密度档
      * @throws IllegalArgumentException d 为 null
      */
-    public static void setDensity(Density d) {
+    public static void setDensity(final Density d) {
         if (d == null) throw new IllegalArgumentException("density must not be null");
-        if (d == density) return;
-        density = d;
-        Theme cur = getCurrent();
-        fireThemeChanged(cur, cur);
+        GlobalSwitch.run("ThemeManager.setDensity", new Runnable() { public void run() {
+            if (d == density) return;
+            density = d;
+            Theme cur = getCurrent();
+            fireThemeChanged(cur, cur);
+        }});
     }
 
     /** Register a theme. The first registered theme becomes the default current theme.
+     * synchronized：多线程注册时「第一个注册的成为当前主题」和 {@link #ensureDefaultTheme} 的幂等都靠它。
      * @param theme 要注册的主题实例 */
-    public static void registerTheme(Theme theme) {
+    public static synchronized void registerTheme(Theme theme) {
         if (theme == null) {
             throw new IllegalArgumentException("theme must not be null");
         }
@@ -127,10 +138,12 @@ public final class ThemeManager {
      *  even callers running before any component has been constructed get a valid theme.
      * @return 当前主题实例 */
     public static Theme getCurrent() {
-        if (current == null) {
-            ensureDefaultTheme();
+        Theme t = current;
+        if (t == null) {
+            ensureDefaultTheme();     // synchronized：两个线程同时首访也只注册一轮
+            t = current;
         }
-        return current;
+        return t;
     }
 
     /**
@@ -142,24 +155,31 @@ public final class ThemeManager {
      * @param themeName 目标主题名称
      * @throws IllegalArgumentException 如果 themeName 为 null 或主题未注册
      */
-    /** Switch to a different theme by name. Notifies all listeners. @throws IllegalArgumentException if not found
-     * @param themeName 目标主题名称 */
-    public static void setCurrent(String themeName) {
+    /** Switch to a different theme by name. Notifies all listeners.
+     * <p>
+     * 线程契约（开发规范 §6.2，{@link org.swelement.core.GlobalSwitch}）：调用线程是 EDT 或者没有窗口正在显示时，
+     * 切换在调用线程上同步执行；有窗口正在显示而从别的线程调用时，切换投递到 EDT、稍后才生效，并告警一次。
+     * 参数校验留在调用线程上；「同名不切换」在真正执行时判断。
+     *
+     * @param themeName 目标主题名称
+     * @throws IllegalArgumentException if not found */
+    public static void setCurrent(final String themeName) {
         if (themeName == null) {
             throw new IllegalArgumentException("themeName must not be null");
         }
-        Theme target = themes.get(themeName);
-        if (target == null) {
+        if (themes.get(themeName) == null) {
             throw new IllegalArgumentException("theme not found: " + themeName);
         }
-        if (current != null && current.getName().equals(themeName)) {
-            return; // 同名不触发通知
-        }
-        final Theme oldTheme = current;
-        final Theme newTheme = target;
-        ThemeTransition.crossFade(new Runnable() { public void run() {
-            current = newTheme;
-            fireThemeChanged(oldTheme, newTheme);
+        GlobalSwitch.run("ThemeManager.setCurrent", new Runnable() { public void run() {
+            Theme newTheme = themes.get(themeName);
+            Theme oldTheme = current;
+            if (newTheme == null || (oldTheme != null && oldTheme.getName().equals(themeName))) {
+                return;   // 校验之后主题没了（本库没有注销接口，防御）；同名不触发通知
+            }
+            ThemeTransition.crossFade(new Runnable() { public void run() {
+                current = newTheme;
+                fireThemeChanged(oldTheme, newTheme);
+            }});
         }});
     }
 
@@ -171,7 +191,9 @@ public final class ThemeManager {
     /** Get list of all registered theme names (in registration order).
      * @return 主题名称列表，按注册顺序排列 */
     public static List<String> getAvailableThemes() {
-        return new ArrayList<String>(themes.keySet());
+        synchronized (themes) {
+            return new ArrayList<String>(themes.keySet());
+        }
     }
 
     /**
@@ -207,12 +229,18 @@ public final class ThemeManager {
      */
     /** Ensure default themes are registered. Idempotently registers the two built-in themes
      *  (element-light + element-dark); missing ones are added, existing ones untouched. */
-    public static void ensureDefaultTheme() {
+    public static synchronized void ensureDefaultTheme() {
+        // 先把缺的内置主题注册全，最后才发布 current：current 是 volatile，经 getCurrent() 拿到
+        // 非 null 的线程必然同时看到两个内置主题都已注册（若走 registerTheme，注册 element-light
+        // 时就把 current 置为非 null，并发方此刻 setCurrent("element-dark") 会吃「theme not found」）
         if (!themes.containsKey("element-light")) {
-            registerTheme(new ElementLightTheme());
+            themes.put("element-light", new ElementLightTheme());
         }
         if (!themes.containsKey("element-dark")) {
-            registerTheme(new ElementDarkTheme());
+            themes.put("element-dark", new ElementDarkTheme());
+        }
+        if (current == null) {
+            current = themes.get("element-light");
         }
     }
 

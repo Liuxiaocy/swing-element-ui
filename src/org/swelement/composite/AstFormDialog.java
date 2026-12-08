@@ -1174,14 +1174,21 @@ public class AstFormDialog {
                     : "zh formdialog.step.prev=" + AstMessages.get("formdialog.step.prev");
             assert "下一步".equals(AstMessages.get("formdialog.step.next"))
                     : "zh formdialog.step.next=" + AstMessages.get("formdialog.step.next");
-            AstMessages.setLocale(java.util.Locale.ENGLISH);
+            // i18n 锚点：切换 + 断言在 EDT 上（线程契约 §6.2）——宿主窗口开着，主线程切换会被投递。
             try {
-                assert "Previous".equals(AstMessages.get("formdialog.step.prev"))
-                        : "en formdialog.step.prev=" + AstMessages.get("formdialog.step.prev");
-                assert "Next".equals(AstMessages.get("formdialog.step.next"))
-                        : "en formdialog.step.next=" + AstMessages.get("formdialog.step.next");
-            } finally {
-                AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+                javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                    AstMessages.setLocale(java.util.Locale.ENGLISH);
+                    try {
+                        assert "Previous".equals(AstMessages.get("formdialog.step.prev"))
+                                : "en formdialog.step.prev=" + AstMessages.get("formdialog.step.prev");
+                        assert "Next".equals(AstMessages.get("formdialog.step.next"))
+                                : "en formdialog.step.next=" + AstMessages.get("formdialog.step.next");
+                    } finally {
+                        AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+                    }
+                }});
+            } catch (java.lang.reflect.InvocationTargetException | InterruptedException e) {
+                throw new RuntimeException(e);
             }
 
             javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() { f.dispose(); }});

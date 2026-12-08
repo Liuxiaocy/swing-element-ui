@@ -1137,14 +1137,21 @@ public class AstMasterDetailView extends AstContainerComponent {
                 : "zh masterview.load-error-title=" + AstMessages.get("masterview.load-error-title");
         assert "数据加载失败：boom".equals(AstMessages.getFmt("masterview.load-error", "boom"))
                 : "zh masterview.load-error=" + AstMessages.getFmt("masterview.load-error", "boom");
-        AstMessages.setLocale(java.util.Locale.ENGLISH);
+        // i18n 锚点：切换 + 断言在 EDT 上（线程契约 §6.2）——宿主窗口开着，主线程切换会被投递。
         try {
-            assert "Load failed".equals(AstMessages.get("masterview.load-error-title"))
-                    : "en masterview.load-error-title=" + AstMessages.get("masterview.load-error-title");
-            assert "Failed to load data: boom".equals(AstMessages.getFmt("masterview.load-error", "boom"))
-                    : "en masterview.load-error=" + AstMessages.getFmt("masterview.load-error", "boom");
-        } finally {
-            AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+            javax.swing.SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+                AstMessages.setLocale(java.util.Locale.ENGLISH);
+                try {
+                    assert "Load failed".equals(AstMessages.get("masterview.load-error-title"))
+                            : "en masterview.load-error-title=" + AstMessages.get("masterview.load-error-title");
+                    assert "Failed to load data: boom".equals(AstMessages.getFmt("masterview.load-error", "boom"))
+                            : "en masterview.load-error=" + AstMessages.getFmt("masterview.load-error", "boom");
+                } finally {
+                    AstMessages.setLocale(java.util.Locale.SIMPLIFIED_CHINESE);
+                }
+            }});
+        } catch (java.lang.reflect.InvocationTargetException | InterruptedException e) {
+            throw new RuntimeException(e);
         }
 
         // ---- ㉓ W17-T1 事件钉：setOnSelectionChanged——真实点击/程序选/清选三路触发、行值快照负载、

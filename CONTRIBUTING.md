@@ -40,6 +40,10 @@
 - [ ] **README 索引**：`README.md` 组件表加行。
 - [ ] **Showcase**：`ComponentShowcase` 页内演示入口。
 
+### 线程
+
+- [ ] 切换主题、密度、语言放在 EDT 上，或在没有窗口显示时做；有窗口显示的后台调用会被投递到 EDT 并告警（规范 §6.2）。
+
 ### 日志
 
 - [ ] **日志经 `AstLog`**：产品代码不直接写 `System.out` / `System.err`，也不调用不带参数的 `printStackTrace()`；每个类取一个 `private static final AstLog.Logger LOG = AstLog.get(本类.class);`（规范 §10，门禁 `LogDirectWriteCheck`）。

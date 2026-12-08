@@ -472,8 +472,14 @@ Swing 是单线程的工具包：组件的状态只能在事件派发线程（ED
 
 `ThemeManager` 和 `AstMessages` 的设计目标是可以在任意线程调用。
 
-- 迁移中：`ThemeManager.setCurrent`、`setDensity` 和 `AstMessages.setLocale` 目前在调用线程上广播，它们的静态字段也没有声明为 `volatile`。应用有窗口显示时在后台线程调用它们，监听器就会在非 EDT 上改动组件。整改（批次二）之后，有窗口显示时广播在 EDT 执行；没有窗口显示时（离屏自检、报表导出、渲染工具）仍在调用线程同步执行。
-- 整改之前，应用代码切主题和语言要放在 EDT 上。
+`ThemeManager.setCurrent`、`setDensity` 和 `AstMessages.setLocale` 走同一条规则（`org.swelement.core.GlobalSwitch`）：
+
+- 调用线程是 EDT，或者没有窗口正在显示（离屏自检、报表导出、渲染工具）：切换在调用线程上同步执行。
+- 有窗口正在显示而从别的线程调用：整个切换投递到 EDT，调用立即返回、稍后才生效，并每个入口每个进程告警一次（带调用位置）。
+  「有没有窗口显示」看 `Window.getWindows()` 里有没有 `isShowing()` 的窗口，任何 `Window` 都算。
+- 参数校验留在调用线程上（`null`、未注册的主题照旧抛）；「与当前值相同则不切换」和旧值的捕获在真正执行时判断。
+- 投递之后、EDT 执行之前的读取拿到的是旧值；要「切完再继续」就把切换放进 `invokeAndWait`。
+- `getCurrent`、`getDensity`、`getLocale`、`AstMessages.get` 可在任意线程调用，读到的一定是某一次完整切换之前或之后的值。
 
 ### 6.3 耗时操作
 
@@ -714,6 +720,7 @@ public void removeXxxListener(XxxListener l);
 **API 与事件**
 
 - [ ] 事件用 add/remove 成对注册（§8.1），动作用 `setOnXxx`（§8.3）
+- [ ] 切换主题、密度、语言放在 EDT 上，或在没有窗口显示时做；有窗口显示的后台调用会被投递到 EDT 并告警（§6.2）
 - [ ] 必填参数为 null 时抛异常，废弃标注的说明里写了替代方法（§9）
 - [ ] 产品代码没有改变行为的 `assert`（§12.1），没有直接写控制台，日志一律经 `AstLog`（§10）
 

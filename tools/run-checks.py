@@ -13,8 +13,9 @@
      ComponentShowcase --selfcheck）以特判表标注。
   3. --junit：编译 test/ 并跑 JUnitCore 全部测试（数据层单测体系入口）。
 
-自检输出门（缺键告警即失败）：AstMessages 缺键不再在 -ea 下断言，改为回落键名并
-每键告警一次（行格式 `[WARN] AstMessages: …`，经 AstLog）；run_checked 在退出码之外逐行查 `AstMessages: ` 这个来源段（setLocale
+自检输出门（缺键/线程契约告警即失败）：AstMessages 缺键不再在 -ea 下断言，改为回落键名并
+每键告警一次（行格式 `[WARN] AstMessages: …`，经 AstLog）；线程契约告警（`GlobalSwitch: `——自检在
+非 EDT 上、有窗口显示时切主题/密度/语言）同罪。run_checked 在退出码之外逐行查 `AstMessages: ` 这个来源段（setLocale
 监听器容错打印 `locale listener threw` 不算）——产品运行期宽容、自检跑到的路径上缺键按
 构建期错误处理。
 
@@ -67,6 +68,7 @@ LIB_JUNIT = os.path.join(ROOT, "lib", "junit-4.13.2.jar")
 LIB_HAMCREST = os.path.join(ROOT, "lib", "hamcrest-core-1.3.jar")
 
 MISSING_KEY_MARK = "AstMessages: "   # 缺键告警行的来源段（"[WARN] AstMessages: …"，AstMessages.warnMissingKey）；ASCII，不受控制台编码影响
+THREAD_CONTRACT_MARK = "GlobalSwitch: "     # 线程契约告警行（"[WARN] GlobalSwitch: …"）：自检在非 EDT 上、有窗口显示时切了主题/密度/语言；合法的演练自己接住 System.err
 LISTENER_TOLERATED = "locale listener threw"   # AstMessages.setLocale 监听器容错告警（"[WARN] AstMessages: locale listener threw: …"，自检合法用例），不是缺键告警；ASCII
 
 IS_WIN = os.name == "nt"
@@ -272,17 +274,20 @@ def run_cmd(args, timeout=120, cwd=ROOT):
 
 
 def run_checked(args, timeout=120):
-    """run_cmd 的自检包装：退出码为 0 但输出里出现缺键告警时判失败。逐行匹配：含
-    MISSING_KEY_MARK 且不含 LISTENER_TOLERATED（setLocale 监听器容错打印是合法自检
-    用例）才算缺键告警。AstMessages 缺键已改为回落键名并每键告警一次（不再 -ea 断言），
-    自检拿同一键的两端比较、缺键时两端相等照样通过——构建期靠本包装拦住（告警行含键名，
+    """run_cmd 的自检包装：退出码为 0 但输出里出现缺键告警或线程契约告警时判失败。
+    缺键逐行匹配：含 MISSING_KEY_MARK 且不含 LISTENER_TOLERATED（setLocale 监听器
+    容错打印是合法自检用例）才算；线程契约告警（THREAD_CONTRACT_MARK）没有豁免——
+    自检在非 EDT 上、有窗口显示时切主题/密度/语言就是违规，告警行带调用位置。
+    AstMessages 缺键已改为回落键名并每键告警一次（不再 -ea 断言），自检拿同一键的
+    两端比较、缺键时两端相等照样通过——构建期靠本包装拦住（告警行含键名/调用帧，
     原样打印供定位）。"""
     rc, out = run_cmd(args, timeout=timeout)
     if rc == 0:
         hits = [l for l in out.splitlines()
-                if MISSING_KEY_MARK in l and LISTENER_TOLERATED not in l]
+                if (MISSING_KEY_MARK in l and LISTENER_TOLERATED not in l)
+                or THREAD_CONTRACT_MARK in l]
         if hits:
-            print("[gate] 自检输出里出现缺键告警（文案键缺失按构建期错误处理）：", flush=True)
+            print("[gate] 自检输出里出现缺键/线程契约告警（按构建期错误处理）：", flush=True)
             for line in hits:
                 print("  " + line, flush=True)
             return 1, out

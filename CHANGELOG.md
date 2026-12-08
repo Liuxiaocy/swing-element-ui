@@ -1,5 +1,14 @@
 ## [未发布]
 
+- **行为变更 · feat(core,framework): 全局切换的线程契约，有窗口显示时切换在 EDT 上执行**——
+  `ThemeManager.setCurrent`、`setDensity`、`AstMessages.setLocale` 原先在调用线程上同步切换，
+  有窗口显示时从后台线程调用，监听器就在非 EDT 上改动 Swing 组件。现在这三个入口经
+  `org.swelement.core.GlobalSwitch` 分发：调用线程是 EDT 或没有窗口正在显示时行为不变；
+  有窗口显示而从别的线程调用时，整个切换投递到 EDT、调用立即返回、稍后才生效，并每个入口
+  每个进程告警一次（带调用位置）。参数校验仍在调用线程上抛。配套修复两个竞态：
+  `ThemeManager` 的主题表无同步（多线程首访并发注册）；`AstMessages.setLocale` 与并发的 `get`
+  之间，切换前开始加载的旧语言包会被写回缓存、把切换盖掉。`ThemeTransition` 的切换快照
+  只在 EDT 上截，不在 EDT 上就不截图直接切换。
 - **行为变更 · feat(core,framework,ui,composite): 日志门面 `AstLog`，产品代码不再直接写控制台，文案两处同步**——
   库原先往 `System.err` 直写日志（77 处、42 个文件），没有级别，也没有统一的出口，使用方接不到自己的日志框架，
   英文 Windows 上中文还会变成问号。现在全部经零依赖的 `org.swelement.core.AstLog` 输出：每个类一个记录器字段，
