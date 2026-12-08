@@ -1,5 +1,15 @@
 ## [未发布]
 
+- **feat(agent): 反射工厂能构造目录里所有带公共构造器的组件，离屏冒烟随之覆盖它们**——`UiRenderTool`
+  此前只会合成空串、0、null 这类稀疏默认值，带「标题非空」「列数至少为 1」「min < max」校验的组件一律
+  被构造器拒绝，只能登记在 `SmokeCheck` 的 `SKIP` 里不参与冒烟。现在稀疏默认值被拒后再试富默认值
+  （`Sample`、1、true、含一个元素的数组与列表），并为参数之间有约束的七个组件登记了定向样本。
+  `SKIP` 里的这一类全部删掉，门禁的离屏冒烟和 CI 的各个 JDK 上都多覆盖了这些组件；MCP 与命令行的
+  `render` 对它们从报错变成可用。三步都被拒时报的仍是构造器自己的校验消息。顺带修掉一个潜在缺陷：
+  稀疏层遇到「构造参数是自身类型、且拒绝空值」的库内类会无限递归（深度上限被回落重置），现在两层
+  共用一道防环；对现有的全部产品类逐个比对，稀疏层的结果没有任何变化。新增 JUnit 检查
+  `UiRenderToolTest`。
+
 - **行为变更 · fix(tools): 发布脚本在 PowerShell 和 cmd 里找不到 gpg**——1.16.0 发布时 `python tools/release.py build` 报
   `gpg not found in PATH`。脚本只在 PATH 上找 gpg，而开发机上唯一的 gpg 是 Git for Windows 自带的，写进系统
   PATH 的只有 Git 的 cmd 目录，此前只有 Git Bash 里签得了名。现在 gpg 依次从环境变量 `GPG`、PATH、git 安装目录的

@@ -49,7 +49,7 @@ Agent 通过它知道**有哪些组件、文档在哪、selfCheck 怎么跑**。
 java -cp out org.swelement.agent.UiRenderTool org.swelement.ui.AstButton --theme dark --scale 2
 # 输出 PNG 截图到临时目录 + 组件树快照 JSON
 java -cp out org.swelement.agent.UiRenderTool --example AstChatList
-# L3：渲染 Showcase 真实示例面板（业务级排版；必选构造参数组件走此路）
+# L3：渲染 Showcase 真实示例面板（业务级排版：真实数据、整页示例）
 ```
 
 Agent 通过它**看到**组件长什么样（不用人眼）。

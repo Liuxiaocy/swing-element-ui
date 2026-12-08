@@ -44,7 +44,7 @@
 ### ✅（已修复）MCP render 无法实例化带必选构造参数的组件
 - **现象**：如 AstCalendarHeatmap 需要 CalendarHeatmapData + ColorScale，反射工厂无法构造
 - **修复**：反射工厂新增库内类型采样合成（A3）——接口注册表（ColorScale → LinearColorScale.blueGreenRed）、跨参数一致性类型定向样本（HeatmapData 1×1）、数组单元素、具体类无参构造/递归最短构造
-- **新用法**：`render(target="calendarheatmap")` 直接可渲染；varargs 组件（AstAnchor/AstTour 等需真实数据）仍建议 `example` 渲染真实示例面板
+- **新用法**：`render(target="calendarheatmap")` 直接可渲染。2026-12-08 起稀疏默认值被拒后工厂还会试富默认值和定向样本，组件目录里凡是有公共构造器的组件都能直接 `render`，包括此前只能走 `example` 的 varargs 组件（如 `render(target="anchor")`、`render(target="tour")`）；要看真实数据的样子仍用 `example`
 - **状态**：fixed（2026-11-02，AstCalendarHeatmap/AstHeatmap/AstAutoComplete 已验证）
 
 ### ✅（已修复）深色主题下系统滚动条不适配

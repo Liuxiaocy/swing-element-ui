@@ -3,23 +3,44 @@ package org.swelement.agent;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
+import org.swelement.chart.SankeyData;
+import org.swelement.chart.TreemapNode;
 import org.swelement.core.Animator;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.demo.ShowcaseRegistry;
 import org.swelement.framework.util.ChartExportUtil;
 import org.swelement.framework.util.MiniJson;
+import org.swelement.ui.AstBulletChart;
+import org.swelement.ui.AstCarousel;
+import org.swelement.ui.AstGauge;
+import org.swelement.ui.AstImage;
+import org.swelement.ui.AstSankey;
+import org.swelement.ui.AstTable;
+import org.swelement.ui.AstTreemap;
 
 /** UiRenderTool——L1 反射工厂离屏渲染 + 组件树结构化快照（D4/D8/D11）；L3 {@code --example}
  *  渲染 Showcase 注册表真实示例面板（agent-ready P1 Task 5）。
@@ -48,6 +69,13 @@ import org.swelement.framework.util.MiniJson;
  *  一致）——两者差异是「裸对象构造」与「带 UI 副作用的工厂」的边界。
  *  <p>headless：构造/渲染期 HeadlessException → {ok:false, error:"HEADLESS_UNSUPPORTED"}。 */
 public final class UiRenderTool {
+
+    /** 库内类型递归合成的深度上限，稀疏层 {@link #sampleOf} 与富层 {@link #richArg} 各自适用。 */
+    private static final int MAX_SAMPLE_DEPTH = 3;
+
+    /** 占位图和占位幻灯片用的两种中性色（不取主题色：样本本身不该随主题变）。 */
+    private static final Color PLACEHOLDER_BACKDROP = new Color(0xDCDFE6);
+    private static final Color PLACEHOLDER_BLOCK = new Color(0x8F95B2);
 
     public static void main(String[] args) throws Exception {
         if (args.length > 0 && "--selfcheck".equals(args[0])) { selfCheck(); return; }
@@ -227,12 +255,23 @@ public final class UiRenderTool {
     /** FQCN 直用；短名解析收敛至包内共享 {@link CatalogRef}（P2-2.2，与 CatalogTool
      *  单份实现）——name / 去 Ast 前缀的 name / doc 文件名（大小写不敏感）→ fqcn。 */
 
-    /** L1 反射工厂：优先公共无参构造（全目录仅 AstCrudPage/AstListPage 有）；
-     *  缺失时选参数最少的<b>公共</b>构造（{@link Class#getConstructor} 口径——
-     *  {@code getDeclaredConstructor} 会命中私有构造、newInstance 必抛
-     *  IllegalAccessException）并合成默认实参——boolean→false、数值→0、char→空格、
-     *  String→""（如 AstButton("测试")→AstButton("")）、枚举→首常量、库内类型走
-     *  {@link #sampleOf} 采样（A3 反馈修复：带必选构造参数的组件可预览）、其余引用→null。
+    /** L1 反射工厂：优先公共无参构造（全目录仅 AstCrudPage/AstListPage 有）。缺失时取参数最少的
+     *  <b>公共</b>构造（{@link Class#getConstructor} 口径——{@code getDeclaredConstructor} 会命中
+     *  私有构造、newInstance 必抛 IllegalAccessException），依次试下面三步，前一步成了就不再往下走
+     *  （设计：docs/superpowers/specs/2026-12-08-reflection-factory-sampling-design.md）：
+     *  <ol>
+     *  <li>{@link #directedSample}：登记过的类用工厂里手写的有效实参——参数之间有通用规则表达不了的
+     *      约束，或者空数据能构造、绘制才报错</li>
+     *  <li>稀疏默认值（{@link #defaultArg}）：boolean→false、数值→0、char→空格、String→""、
+     *      枚举→首常量、库内类型走 {@link #sampleOf} 采样（A3 反馈修复：AstButton("测试")→
+     *      AstButton("")）、其余引用→null</li>
+     *  <li>富默认值（{@link #richArg}）：String→"Sample"、数值→1、boolean→true、char→'A'、
+     *      数组与列表含一个元素——构造器校验「非空」「至少一个」「≥ 1」时稀疏值必被拒，这一步才用得上</li>
+     *  </ol>
+     *  稀疏和富都被拒时抛的是<b>稀疏那一层</b>的异常，也就是构造器自己的校验消息：富默认值是尽力而为，
+     *  它失败的原因对调用方没有诊断价值。定向样本自己抛的异常直接上抛——被登记为一定有效的东西失败了，
+     *  说明工厂写错了。走到富默认值时构造器已经跑过一遍（被拒的那次可能已经向主题、语言注册表登记），
+     *  富默认值会让它再跑一遍——这是开发工具自己承担的代价。
      *  最短参数并列时按「参数类型全名拼接」字典序稳定化（getConstructors 顺序是
      *  JVM 返回序、跨运行不保证——并列时选定哪个构造须可复现，P2-2.2）。 */
     static JComponent instantiate(Class<?> k) throws Exception {
@@ -241,9 +280,189 @@ public final class UiRenderTool {
         } catch (NoSuchMethodException noZeroArg) {
             Constructor<?> best = bestPublicConstructor(k);
             if (best == null) throw new IllegalStateException("无可公共调用的构造器: " + k.getName());
-            Object[] argv = new Object[best.getParameterCount()];
-            for (int i = 0; i < argv.length; i++) argv[i] = defaultArg(best.getParameterTypes()[i]);
-            return (JComponent) best.newInstance(argv);
+            JComponent directed = directedSample(k);
+            if (directed != null) return directed;
+            Exception sparseFailure;
+            try {
+                return construct(best, false);
+            } catch (Exception e) {
+                sparseFailure = e;
+            }
+            try {
+                return construct(best, true);
+            } catch (Exception richAlsoFailed) {
+                throw sparseFailure;
+            }
+        }
+    }
+
+    /** 按选定的公共构造合成实参并调用。rich 为 false 用稀疏默认值，为 true 用富默认值。 */
+    private static JComponent construct(Constructor<?> best, boolean rich) throws Exception {
+        Type[] types = best.getGenericParameterTypes();
+        Class<?>[] params = best.getParameterTypes();
+        Object[] argv = new Object[types.length];
+        for (int i = 0; i < argv.length; i++) {
+            if (!rich) {
+                argv[i] = defaultArg(params[i]);
+                continue;
+            }
+            argv[i] = richOrDefault(types[i], params[i], 0, newBuildingSet());
+        }
+        return (JComponent) best.newInstance(argv);
+    }
+
+    /** 新建的「正在合成中的库内类」集合（按同一性比较）——稀疏层的 {@link #sampleOf} 与富层的
+     *  {@link #richArg} 共用的防环标记：正在合成中的类不再递归。每次合成尝试各用一个。 */
+    private static Set<Class<?>> newBuildingSet() {
+        return Collections.newSetFromMap(new IdentityHashMap<Class<?>, Boolean>());
+    }
+
+    /** 定向样本：构造参数之间有通用规则表达不了的约束的组件，在这里手写一份有效的实参。
+     *  没有登记的类返回 null。排在稀疏默认值之前，是因为 AstSankey 用空数据能构造、要到绘制才
+     *  报「至少一个节点」，排在后面就永远轮不到它。 */
+    private static JComponent directedSample(Class<?> k) {
+        if (k == AstBulletChart.class) {
+            return new AstBulletChart(new AstBulletChart.BulletRow("Sample", 60, 80, 0, 100));
+        }
+        if (k == AstCarousel.class) {
+            List<AstCarousel.SlidePainter> slides = new ArrayList<AstCarousel.SlidePainter>();
+            slides.add(new AstCarousel.SlidePainter() {
+                @Override public void paint(Graphics2D g, int w, int h) { paintPlaceholder(g, w, h); }
+            });
+            return new AstCarousel(slides);
+        }
+        if (k == AstGauge.class) return new AstGauge(60, 0, 100);
+        if (k == AstImage.class) return new AstImage(placeholderImage(), 96, 64);
+        if (k == AstSankey.class) {
+            SankeyData data = new SankeyData();
+            data.addNode("A");
+            data.addNode("B");
+            data.addLink("A", "B", 1);
+            return new AstSankey(data);
+        }
+        if (k == AstTable.class) {
+            return new AstTable(new AstTable.Column[] {
+                    new AstTable.Column("Sample", 120), new AstTable.Column("Detail", 160) });
+        }
+        if (k == AstTreemap.class) {
+            return new AstTreemap(TreemapNode.group("Sample",
+                    Arrays.asList(TreemapNode.leaf("A", 3), TreemapNode.leaf("B", 2))));
+        }
+        return null;
+    }
+
+    /** 占位内容：浅色底上一个深色块。定向样本里的幻灯片（AstCarousel）和占位图（AstImage）共用。 */
+    private static void paintPlaceholder(Graphics2D g, int w, int h) {
+        g.setColor(PLACEHOLDER_BACKDROP);
+        g.fillRect(0, 0, w, h);
+        g.setColor(PLACEHOLDER_BLOCK);
+        g.fillRect(w / 4, h / 4, w / 2, h / 2);
+    }
+
+    private static BufferedImage placeholderImage() {
+        BufferedImage img = new BufferedImage(96, 64, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            paintPlaceholder(g, 96, 64);
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    /** 富默认值：把稀疏默认值里的「空」换成最小的非空值——String→"Sample"、数值→1、
+     *  boolean→true、char→'A'；数组与 List/Collection 的元素按同样规则可合成时给一个，否则仍是
+     *  空的（不是 null）；能装下 JPanel 的组件类型（Component、Container、JComponent）给一个 JPanel；
+     *  org.swelement.* 的具体类按「无参构造，否则最短公共构造加富默认值」递归合成。
+     *  枚举、其余 JDK 类、未登记的接口和抽象类这里不管——合不出来一律返回 null，要不要沿用稀疏默认值
+     *  由调用方经 {@link #richOrDefault} 决定。只在稀疏默认值被构造器拒绝之后才用（见
+     *  {@link #instantiate}）。递归的终止靠两样：本层自身深度不超过 {@link #MAX_SAMPLE_DEPTH}，
+     *  以及「正在合成中的类不再递归」的标记——回落到稀疏层时深度重新计数，挡住环的是后者。 */
+    private static Object richArg(Type t, int depth, Set<Class<?>> building) {
+        Class<?> raw = rawClass(t);
+        if (raw == null) return null;   // 通配符、类型变量、泛型数组：类型信息已擦除
+        if (raw == String.class) return "Sample";
+        if (raw == int.class) return Integer.valueOf(1);
+        if (raw == long.class) return Long.valueOf(1L);
+        if (raw == double.class) return Double.valueOf(1d);
+        if (raw == float.class) return Float.valueOf(1f);
+        if (raw == short.class) return Short.valueOf((short) 1);
+        if (raw == byte.class) return Byte.valueOf((byte) 1);
+        if (raw == boolean.class) return Boolean.TRUE;
+        if (raw == char.class) return Character.valueOf('A');
+        if (raw.isEnum()) return raw.getEnumConstants()[0];
+        if (raw.isArray()) {
+            Object one = richOrDefault(raw.getComponentType(), raw.getComponentType(), depth + 1, building);
+            Object arr = java.lang.reflect.Array.newInstance(raw.getComponentType(), one == null ? 0 : 1);
+            if (one != null) java.lang.reflect.Array.set(arr, 0, one);
+            return arr;
+        }
+        Type element = collectionElement(t);
+        if (element != null) {
+            List<Object> list = new ArrayList<Object>();   // 可变：组件在构造器里就地改列表的不在少数
+            Object one = richOrDefault(element, rawClass(element), depth + 1, building);
+            if (one != null) list.add(one);
+            return list;
+        }
+        if (Component.class.isAssignableFrom(raw) && raw.isAssignableFrom(JPanel.class)) {
+            return new JPanel();   // 能装下 JPanel 的组件类型；Object、Serializable 之类不在此列
+        }
+        return librarySample(raw, depth, building);
+    }
+
+    /** 富默认值；拿不到就沿用稀疏默认值——富默认值只补空、不减东西，稀疏层能给的它都给。
+     *  erased 是这个位置的擦除类型；它为 null（通配符、类型变量当元素）时无从回落，返回 null。 */
+    private static Object richOrDefault(Type t, Class<?> erased, int depth, Set<Class<?>> building) {
+        Object v = richArg(t, depth, building);
+        return v != null || erased == null ? v : defaultArg(erased, building);
+    }
+
+    /** List&lt;X&gt;、Collection&lt;X&gt; 的 X；别的类型（含不带类型实参的原始类型 List）返回 null。 */
+    private static Type collectionElement(Type t) {
+        if (!(t instanceof ParameterizedType)) return null;
+        Type raw = ((ParameterizedType) t).getRawType();
+        if (raw != List.class && raw != Collection.class) return null;
+        return ((ParameterizedType) t).getActualTypeArguments()[0];
+    }
+
+    private static Class<?> rawClass(Type t) {
+        if (t instanceof Class) return (Class<?>) t;
+        if (t instanceof ParameterizedType) {
+            Type raw = ((ParameterizedType) t).getRawType();
+            return raw instanceof Class ? (Class<?>) raw : null;
+        }
+        return null;
+    }
+
+    /** org.swelement.* 的具体类：公共无参构造优先，否则最短公共构造加富默认值；合不出返回 null。 */
+    private static Object librarySample(Class<?> raw, int depth, Set<Class<?>> building) {
+        if (raw.isInterface() || Modifier.isAbstract(raw.getModifiers())
+                || !raw.getName().startsWith("org.swelement.")) {
+            return null;
+        }
+        if (depth > MAX_SAMPLE_DEPTH || !building.add(raw)) return null;
+        try {
+            try {
+                return raw.getConstructor().newInstance();
+            } catch (NoSuchMethodException noZeroArg) {
+                Constructor<?> best = bestPublicConstructor(raw);
+                if (best == null) return null;
+                Type[] types = best.getGenericParameterTypes();
+                Class<?>[] params = best.getParameterTypes();
+                Object[] argv = new Object[types.length];
+                for (int i = 0; i < argv.length; i++) {
+                    argv[i] = richOrDefault(types[i], params[i], depth + 1, building);
+                }
+                try {
+                    return best.newInstance(argv);
+                } catch (Exception ctorThrew) {
+                    return null;
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            building.remove(raw);
         }
     }
 
@@ -271,6 +490,11 @@ public final class UiRenderTool {
     }
 
     private static Object defaultArg(Class<?> t) {
+        return defaultArg(t, newBuildingSet());
+    }
+
+    /** building：正在采样中的库内类，见 {@link #sampleOf(Class, int, Set)}。 */
+    private static Object defaultArg(Class<?> t, Set<Class<?>> building) {
         if (t == boolean.class) return Boolean.FALSE;
         if (t == int.class) return Integer.valueOf(0);
         if (t == long.class) return Long.valueOf(0L);
@@ -282,7 +506,7 @@ public final class UiRenderTool {
         if (t == String.class) return "";
         if (t.isEnum()) return t.getEnumConstants()[0];
         try {
-            Object s = sampleOf(t, 0);   // A3：库内类型采样（接口注册表 + 递归最短构造）
+            Object s = sampleOf(t, 0, building);   // A3：库内类型采样（接口注册表 + 递归最短构造）
             if (s != null) return s;
         } catch (Exception ignore) { /* 采样失败回落 null（构造方按旧口径报错） */ }
         return null;
@@ -300,10 +524,17 @@ public final class UiRenderTool {
      *  <li>具体 JComponent 参数 → 空 JPanel（如 AnchorItem(label, target) 的 target）</li>
      *  <li>库内具体类：公共无参构造优先（CalendarHeatmapData/SankeyData/ChartData…）；
      *      无则递归「最短公共构造 + 采样实参」（HeatmapData(List,List,double[][])），
-     *      深度上限 3 防自引用环；仅限 org.swelement.* —— JDK 类保持 null 避免意外副作用</li>
+     *      深度上限 3、正在采样中的类不再递归；仅限 org.swelement.* —— JDK 类保持 null 避免意外副作用</li>
      *  </ol> */
     static Object sampleOf(Class<?> t, int depth) {
-        if (t == null || depth > 3) return null;
+        return sampleOf(t, depth, newBuildingSet());
+    }
+
+    /** building 是当前正在采样的库内类。自引用的构造参数只靠深度上限挡不住：采样失败会回落到
+     *  {@link #defaultArg}，而它从深度 0 重新开始（2026-12-08 实证 StackOverflowError），
+     *  所以正在采样中的类不再递归。 */
+    static Object sampleOf(Class<?> t, int depth, Set<Class<?>> building) {
+        if (t == null || depth > MAX_SAMPLE_DEPTH) return null;
         // ① 库内接口注册表
         if (t == org.swelement.chart.ColorScale.class)
             return org.swelement.chart.LinearColorScale.blueGreenRed();
@@ -323,7 +554,7 @@ public final class UiRenderTool {
         // ③ 数组：优先单元素（varargs 构造多拒绝空数组），元素不可合成则零长
         if (t.isArray()) {
             Class<?> ct = t.getComponentType();
-            Object one = sampleOf(ct, depth + 1);
+            Object one = sampleOf(ct, depth + 1, building);
             Object arr = java.lang.reflect.Array.newInstance(ct, one == null ? 0 : 1);
             if (one != null) java.lang.reflect.Array.set(arr, 0, one);
             return arr;
@@ -332,20 +563,25 @@ public final class UiRenderTool {
         if (t.isInterface() || java.lang.reflect.Modifier.isAbstract(t.getModifiers())) return null;
         // 仅对库内具体类递归合成（JDK 类保持 null）
         if (!t.getName().startsWith("org.swelement.")) return null;
+        if (!building.add(t)) return null;
         try {
-            return t.getConstructor().newInstance();
-        } catch (NoSuchMethodException noZeroArg) {
-            Constructor<?> best = bestPublicConstructor(t);
-            if (best == null) return null;
-            Object[] argv = new Object[best.getParameterCount()];
-            for (int i = 0; i < argv.length; i++) {
-                Class<?> pt = best.getParameterTypes()[i];
-                Object v = sampleOf(pt, depth + 1);
-                argv[i] = v != null ? v : defaultArg(pt);
+            try {
+                return t.getConstructor().newInstance();
+            } catch (NoSuchMethodException noZeroArg) {
+                Constructor<?> best = bestPublicConstructor(t);
+                if (best == null) return null;
+                Object[] argv = new Object[best.getParameterCount()];
+                for (int i = 0; i < argv.length; i++) {
+                    Class<?> pt = best.getParameterTypes()[i];
+                    Object v = sampleOf(pt, depth + 1, building);
+                    argv[i] = v != null ? v : defaultArg(pt, building);
+                }
+                try { return best.newInstance(argv); } catch (Exception ctorThrew) { return null; }
             }
-            try { return best.newInstance(argv); } catch (Exception ctorThrew) { return null; }
         } catch (Exception e) {
             return null;
+        } finally {
+            building.remove(t);
         }
     }
 

@@ -37,7 +37,11 @@ public final class SmokeCheck {
     private static final int H = 240;
     private static final Pattern FQCN = Pattern.compile("\"fqcn\"\\s*:\\s*\"([^\"]+)\"");
 
-    /** 不参与冒烟的目录条目：fqcn → 原因。反射工厂合不出合适构造参数、或本身就要真实窗口的组件才登记。 */
+    /**
+     * 不参与冒烟的目录条目：fqcn → 原因。只收两类：本身不是 JComponent 的弹层封装类，和没有公共构造器
+     * 的工具类。构造参数一律由反射工厂合成（定向样本 → 稀疏默认值 → 富默认值，见 UiRenderTool#instantiate）
+     * ——合不出来先补工厂，不往这里加；JUnit 的 UiRenderToolTest 按这个口径检查本表。
+     */
     private static final java.util.Map<String, String> SKIP = new java.util.LinkedHashMap<String, String>();
     static {
         // —— 非 JComponent 的目录条目：弹层封装类（内部持有真实窗口，工厂强转 JComponent 抛 ClassCastException）
@@ -56,40 +60,11 @@ public final class SmokeCheck {
         SKIP.put("org.swelement.ui.AstScrollBarUI", "无公共构造器（UIManager UI 委托，经 installGlobally 全局安装），工厂无法实例化");
         SKIP.put("org.swelement.ui.AstSpace", "无公共构造器（私有 + h()/v() 静态工厂），工厂无法实例化");
         SKIP.put("org.swelement.ui.AstTooltip", "无公共构造器（附着式浮层，经宿主 API 使用），工厂无法实例化");
+    }
 
-        // —— 构造必选参数合不出：工厂只能合成空串/0/null/空集合，被构造器校验拒绝（工具限制，非组件缺陷）
-        SKIP.put("org.swelement.composite.AstAndonBoard", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstApprovalView", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstChecklistCard", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstDescCard", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstDeviceMonitorView", "构造 (int columns) 的 columns 限 1..6，工厂只能合成 0");
-        SKIP.put("org.swelement.composite.AstFormList", "构造 (String groupLabel, GroupSpec) 的 groupLabel 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstHandoverLog", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstIqcCard", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstKpiBoard", "构造 (int columns) 的 columns 限 1..6，工厂只能合成 0");
-        SKIP.put("org.swelement.composite.AstScheduleBoard", "构造 (String title, String[]) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstSectionCard", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.composite.AstToolLifeView", "构造 (String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.ui.AstAnchor", "构造 (AnchorItem[]) 的 anchors 必非空，元素 AnchorItem 合不出 → 零长数组被拒");
-        SKIP.put("org.swelement.ui.AstBarcode", "构造 (String text) 的 text 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.ui.AstBulletChart", "构造 (BulletRow[]) 的 rows 必非空，元素 BulletRow 合不出 → 零长数组被拒");
-        SKIP.put("org.swelement.ui.AstCarousel", "构造 (List slides) 的 slides 必非空，工厂只能合成空 List");
-        SKIP.put("org.swelement.ui.AstCascader", "构造 (List, int levels) 的 levels 须 >= 1，工厂只能合成 0");
-        SKIP.put("org.swelement.ui.AstDescriptions", "构造 (int columns) 的 columns 须 >= 1，工厂只能合成 0");
-        SKIP.put("org.swelement.ui.AstGauge", "构造 (double min, double value, double max) 要求 min < max，工厂全合成 0.0");
-        SKIP.put("org.swelement.ui.AstGrid", "构造 (int columns) 的 columns 须 >= 1，工厂只能合成 0");
-        SKIP.put("org.swelement.ui.AstImage", "构造 (Image/Icon, int, int) 的 image 必非 null，JDK 类型工厂不合成 → null 被拒");
-        SKIP.put("org.swelement.ui.AstInputNumber", "构造 (double, double, double step, int) 的 step 须 > 0，工厂只能合成 0.0");
-        SKIP.put("org.swelement.ui.AstQrCode", "构造 (String text) 的 text 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.ui.AstResult", "构造 (Type, String title) 的 title 必非空，工厂只能合成空串");
-        SKIP.put("org.swelement.ui.AstSankey", "构造 (SankeyData) 可过，但工厂合成空数据在绘制时被 SankeyLayout 拒绝（至少一个节点）");
-        SKIP.put("org.swelement.ui.AstSplit", "构造 (Component, Component) 两参必非 null，JDK 类型工厂不合成 → null 被拒");
-        SKIP.put("org.swelement.ui.AstSteps", "构造 (List steps) 的 steps 必非空，工厂只能合成空 List");
-        SKIP.put("org.swelement.ui.AstTable", "构造 (Column[]) 的 cols 至少一列，元素 Column 合不出 → 零长数组被拒");
-        SKIP.put("org.swelement.ui.AstTimeline", "构造 (List items) 的 items 必非空，工厂只能合成空 List");
-        SKIP.put("org.swelement.ui.AstTour", "构造 (TourStep[]) 的 steps 必非空，元素 TourStep 合不出 → 零长数组被拒");
-        SKIP.put("org.swelement.ui.AstTreemap", "构造 (TreemapNode root) 的 root 必非 null，TreemapNode 无公共无参构造、采样失败 → null 被拒");
-        SKIP.put("org.swelement.ui.AstWatermark", "构造 (JComponent, String text) 的 text 必非空，工厂只能合成空串");
+    /** {@link #SKIP} 的只读视图：JUnit 检查这张表的口径用。 */
+    static java.util.Map<String, String> skipTable() {
+        return java.util.Collections.unmodifiableMap(SKIP);
     }
 
     private SmokeCheck() { }

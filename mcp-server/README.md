@@ -103,7 +103,7 @@ Claude Desktop 无 `cwd` 也无 `env` 字段——自定义主题类路径注入
 | `show_component` | `name`（短名或 FQCN） | read_only | `CatalogTool.resolve()` + `catalog()` |
 | `theme_tokens` | `theme`（light\|dark\|自定义主题 FQCN） | read_only | `ThemeTool.resolveTheme` → `ThemeTokenExporter.toJson`（A1：FQCN 反射实例化，公共无参构造） |
 | `contrast` | `fg`、`bg`（#RRGGBB） | read_only | `ThemeTool.contrast`（WCAG AA 预检） |
-| `render` | `target`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render`（L1 反射工厂；A3：必选构造参数自动采样合成；theme 未注册名按 FQCN 反射实例化） |
+| `render` | `target`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render`（L1 反射工厂；必选构造参数自动合成：定向样本、稀疏默认值、富默认值依次尝试；theme 未注册名按 FQCN 反射实例化） |
 | `example` | `name`、`w?`、`h?`、`theme?`、`scale?` | tmp_write | `UiRenderTool.render(--example …)`（L3 示例面板） |
 | `verify` | `fqcn` | read_only | `UiVerifyTool.verify`（子进程 selfCheck） |
 | `page_preview` | `schema`（页面 JSON 字符串） | tmp_write | `PageSchema.validate` → `SchemaRunner.pngRender`（离屏 tmpdir） |

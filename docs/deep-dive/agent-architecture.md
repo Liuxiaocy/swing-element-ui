@@ -49,22 +49,34 @@ MCP 壳层（mcp-server/，不进 jar）
 result）严格分离——消费方（Agent/CI）按 error 字段是否存在区分「协议
 坏了」与「业务没成」。
 
-## 4. 反射工厂的采样合成（A3）
+## 4. 反射工厂的构造参数合成
 
-L1 render 对「带必选构造参数组件」（如 AstCalendarHeatmap 需要
-CalendarHeatmapData + ColorScale）的策略是**库内类型采样**：
+L1 `render` 和离屏冒烟 `SmokeCheck` 共用 `UiRenderTool.instantiate`。组件没有公共无参构造时，
+取参数最少的公共构造，按下面的顺序合成实参，前一步成了就不再往下走：
 
 ```
-接口注册表（ColorScale → LinearColorScale.blueGreenRed()）
-  > 跨参数一致性定向样本（HeatmapData 1×1）
-  > 数组单元素（varargs 构造多拒绝空数组）
-  > 库内具体类：无参构造优先，否则递归最短构造（深度上限 3 防环）
+① 定向样本（工厂里为登记过的类手写的有效实参）
+  > ② 稀疏默认值（false / 0 / "" / 首个枚举常量 / 库内类型采样 / null）
+  > ③ 富默认值（"Sample" / 1 / true / 含一个元素的数组与列表 / 库内类型递归）
 ```
 
-**教训**：通用递归无法满足跨参数约束（HeatmapData 要求 values 严格
-rows×cols，空 List + 零长数组必被拒）——这类类型需要定向样本登记。
-varargs 组件（AstAnchor/AstTour 等）仍然走 `--example`：空数组会被
-构造器拒绝是**正确行为**，真实数据场景本就该渲染真实示例。
+- **稀疏默认值**是第一层，库内类型走 `sampleOf`：接口注册表（`ColorScale` →
+  `LinearColorScale.blueGreenRed()`）、跨参数一致性的定向样本（`HeatmapData` 1×1）、数组单元素
+  （varargs 构造多拒绝空数组）、具体类无参构造优先、否则递归最短构造（深度上限 3，正在采样中的类
+  不再递归）。
+- **富默认值**只在构造器拒绝稀疏值之后才试：标题非空、数量为 1、开关为 true、列表和数组含一个按同样
+  规则合成的元素。凡是稀疏值能构造成功的组件走不到这一层，行为不变。
+- **定向样本**给参数之间有约束的组件用：`AstBulletChart`、`AstGauge`（`min < max`）、`AstCarousel`
+  （带绘制行为的接口）、`AstImage`（JDK 的 `Image`）、`AstTable`、`AstTreemap`，以及空数据能构造、
+  绘制才报错的 `AstSankey`。新组件的构造参数合不出来时在这里补一条，不往 `SmokeCheck.SKIP` 里加
+  （JUnit 的 `UiRenderToolTest` 按这个口径检查那张表）。
+
+三步都被拒时，报的是构造器针对稀疏默认值给出的校验消息——富默认值是尽力而为，它的失败原因对
+调用方没有诊断价值。
+
+**教训**：通用递归无法满足跨参数约束（`HeatmapData` 要求 values 严格 rows×cols，`BulletRow` 要求
+`min < max`）——这类约束要么按类型登记样本，要么按组件登记定向样本。要看真实数据的样子用 L3 的
+`example`，反射工厂给的只是「能构造、能绘制」的最小数据。
 
 ## 5. 主题注入通道（A1/A4）
 
