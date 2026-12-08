@@ -1,5 +1,6 @@
 package org.swelement.core.theme;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.WeakListenerList;
 
 import java.util.*;
@@ -35,6 +36,8 @@ import java.awt.Font;
  * </ul>
  */
 public final class ThemeManager {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(ThemeManager.class);
 
     /** 已注册的主题映射表，按注册顺序排列 */
     private static Map<String, Theme> themes = new LinkedHashMap<String, Theme>();
@@ -228,7 +231,7 @@ public final class ThemeManager {
             } catch (RuntimeException e) {
                 // 单个监听器异常不影响其他——但留痕（批二十一复审：空 catch 零日志）；
                 // B7：附监听器类名（半构造僵尸/真缺陷一眼定位）
-                System.err.println("[ThemeManager] theme listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("theme listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

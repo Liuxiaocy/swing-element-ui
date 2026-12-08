@@ -2,6 +2,7 @@ package org.swelement.ui;
 
 import org.swelement.core.Animator;
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
@@ -61,6 +62,9 @@ import java.util.List;
  * </ul>
  */
 public class AstSelect extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstSelect.class);
+
     /**
      * 下拉选项数据模型。
      */
@@ -108,7 +112,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      *       再回调新增值（true，新值序）；{@code setSelectedValue}/{@code setSelectedIndex}
      *       与选项点击同一套语义（全部"选择实际变化"写点均通知）</li>
      *   <li>回调在触发线程（通常 EDT）同步执行；监听器抛异常不影响后续监听器回调与
-     *       组件状态（堆栈打印 System.err，AstFormDialog SubmitListener 同策略）</li>
+     *       组件状态（单行 warn 日志，AstLog；AstFormDialog SubmitListener 同策略）</li>
      * </ul>
      */
     public interface SelectionListener {
@@ -126,7 +130,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     // ==================== W2-3 远程搜索 + allowCreate（spec 2026-10-26-select-remote） ====================
 
-    /** 远程供给器契约：后台线程执行；返回 null/抛异常按空结果处理（System.err 留痕）。 */
+    /** 远程供给器契约：后台线程执行；返回 null/抛异常按空结果处理（AstLog 留痕）。 */
     public interface RemoteOptionsProvider {
         /**
          * 按关键词取选项（后台线程；勿触碰 Swing）。
@@ -890,7 +894,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                     public void onFailure(Exception e) {
                         if (isDisposed() || seq != remoteSeq) return;
                         remoteFetching = false;
-                        System.err.println("[AstSelect] remote fetch failed for '" + keyword + "': " + e);
+                        LOG.warn("remote fetch failed for '" + keyword + "': " + e);
                         if (remoteProvider != null) { options.clear(); if (popupShown) rebuildList(null); }
                     }
                 });
@@ -963,7 +967,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     /**
      * 单值转移回调（B2）：快照迭代（监听器内允许再操作组件）；逐监听器异常隔离——
-     * 打印 System.err 后继续后续监听器与组件流程（AstFormDialog SubmitListener 同策略）。
+     * 记一条 warn 日志（AstLog）后继续后续监听器与组件流程（AstFormDialog SubmitListener 同策略）。
      */
     private void fireSelectionChanged(Option o, boolean sel) {
         String value = String.valueOf(o.value);
@@ -974,7 +978,7 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
                 // A5：只打单行标记（附消息）——printStackTrace 的异常首行会被 UiVerifyTool
                 // 的疑似失败行扫描误收进 failures[]（负向自检的预期异常污染判定列表）；
                 // 消息为空时退 SimpleTypeName 兜底可见性
-                System.err.println("AstSelect: SelectionListener threw (ignored): "
+                LOG.warn("SelectionListener threw (ignored): "
                         + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
             }
         }

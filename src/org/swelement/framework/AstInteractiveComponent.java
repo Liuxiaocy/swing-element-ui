@@ -1,6 +1,7 @@
 package org.swelement.framework;
 
 import org.swelement.core.AnimationManager;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.KeyboardInputSource;
 import org.swelement.core.theme.ThemeManager;
@@ -44,6 +45,8 @@ import javax.swing.event.EventListenerList;
  */
 public abstract class AstInteractiveComponent extends AstAbstractComponent
         implements ItemSelectable {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstInteractiveComponent.class);
 
     /** 键盘触发"激活"动作的标准 ActionMap 键 */
     public static final String ACTION_ACTIVATE = "swelement.activate";
@@ -763,7 +766,7 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
                         : "[FOCUSRING FAIL " + where + "] 鼠标源不得显示焦点环";
                 KeyboardInputSource.markKeyboardInputForTest();
             } else {
-                System.err.println("[FOCUSRING] " + where + " 真实焦点分支降级（平台未授予焦点）；①②已覆盖绘制与判定逻辑");
+                LOG.warn("[FOCUSRING] " + where + " 真实焦点分支降级（平台未授予焦点）；①②已覆盖绘制与判定逻辑");
             }
         } finally {
             KeyboardInputSource.markMouseInputForTest();

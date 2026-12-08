@@ -21,7 +21,7 @@
   - [主题公式](deep-dive/theme.md)
   - [表格架构](deep-dive/table-internals.md)
   - [图表引擎](deep-dive/chart-engine.md)
-  - [i18n 四级回落](deep-dive/i18n.md)
+  - [i18n 两级取值链](deep-dive/i18n.md)
   - [性能优化](deep-dive/performance.md)
   - [Agent-Ready 架构](deep-dive/agent-architecture.md)
 

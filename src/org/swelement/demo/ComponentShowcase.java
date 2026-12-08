@@ -341,7 +341,7 @@ public class ComponentShowcase {
 
     static {
         // demo 随系统语言取值（V1：注册表在类装载期定格一次；zh 环境与既有中文观感零差异，
-        // 无对应语言包的 locale 经四级取值链回落基础包 zh-CN）
+        // 无对应语言包的 locale 经取值链回落基础包 zh-CN）
         AstMessages.setLocale(java.util.Locale.getDefault());
         buildRegistry();
     }

@@ -67,7 +67,7 @@ refreshThrottler.cancel(); // 面板销毁时调用
 
 | 类型 / 方法 | 说明 |
 |-------------|------|
-| `static <T> SwingWorker<T, Void> run(BackgroundTask<T> task, SuccessCallback<T> onSuccess)` | 两参重载：默认失败处理 = System.err 打印堆栈 |
+| `static <T> SwingWorker<T, Void> run(BackgroundTask<T> task, SuccessCallback<T> onSuccess)` | 两参重载：默认失败处理 = 记 error 日志（`AstLog`，带栈轨迹） |
 | `static <T> SwingWorker<T, Void> run(BackgroundTask<T> task, SuccessCallback<T> onSuccess, FailureCallback onFailure)` | 显式失败回调 |
 | `interface BackgroundTask<T>` | `T run() throws Exception`——工作线程执行，可抛异常；**实现不得触碰 Swing 组件** |
 | `interface SuccessCallback<T>` | `void onSuccess(T result)`——EDT 执行 |
@@ -91,7 +91,7 @@ worker.cancel(true);                           // 页面关闭时可取消；取
 - 回调必在 **EDT**；
 - 异常经 `ExecutionException` 解包为**原始异常**（`InterruptedException` 恢复中断标记）；
 - 已取消则跳过全部回调（含 `cancel` 与 `done` 的竞态窗口）；
-- 回调自身抛错仅记 System.err，不杀 EDT、不影响另一回调。
+- 回调自身抛错仅记 error 日志（`AstLog`），不杀 EDT、不影响另一回调。
 
 ## 与加载组件对接
 

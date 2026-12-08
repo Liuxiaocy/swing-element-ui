@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
@@ -70,7 +71,7 @@ import java.util.Locale;
  *   <li><b>提交次序（事务语义）</b>：合法笔先回调 {@link ReportListener#onReport}
  *       （entry + <b>含本笔</b>的汇总快照）——回调抛 RuntimeException 则本笔
  *       <b>不入列</b>、数字不清零（业务回调如 MES 服务端提交失败即本地不记账，
- *       堆栈打印 System.err，AstFormDialog 异常保窗同策略）；回调通过后
+ *       带栈轨迹记 error 日志（AstLog））；回调通过后
  *       {@link #addReport} 入列（今日表 + 汇总重算）。</li>
  *   <li><b>连续报工惯例</b>：提交成功后三个数字字段清零（回 "0"），工位/班组
  *       <b>保留</b>——同工位同班组连报是产线常态，避免每笔重选。</li>
@@ -92,8 +93,7 @@ import java.util.Locale;
  * 旧表单连同字段级校验状态一并丢弃，但<b>五字段当前值原样回填</b>（重建不吞操作工
  * 已填内容）。报工按钮为单一实例跨重建复用（组件复父自动迁移）。</p>
  *
- * <p><b>i18n</b>：自有文案前缀 {@code woreport.*}（i18n 批 16 四份同源：
- * DEFAULTS 表 + 三 properties 包）；标签在构造/重建期解析，V1 已渲染组件不随
+ * <p><b>i18n</b>：自有文案前缀 {@code woreport.*}（i18n 批 16；基础包与英文包两处同步）；标签在构造/重建期解析，V1 已渲染组件不随
  * locale 切换自动刷新（AstMessages 既有契约）。时间列格式 {@code HH:mm:ss}
  * （locale 中性）。</p>
  *
@@ -114,6 +114,8 @@ import java.util.Locale;
  * 选项列表 setter——不重建表单、不动选项，null = 保留现值）。</p>
  */
 public class AstWorkOrderReportPage extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstWorkOrderReportPage.class);
 
     // ==================== 嵌套数据类（spec 契约照实现） ====================
 
@@ -231,7 +233,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
          *
          * @param entry   本笔报工记录
          * @param summary 含本笔的今日汇总快照
-         * @throws RuntimeException 异常 = 业务拒绝：本笔不入列、数字不清零（堆栈打印 System.err）
+         * @throws RuntimeException 异常 = 业务拒绝：本笔不入列、数字不清零（带栈轨迹记 error 日志，AstLog）
          */
         void onReport(ReportEntry entry, ReportSummary summary);
     }
@@ -559,7 +561,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
      * 口径同）、{@code finish.accept(false)} 拒绝（不入列、数字保留可重报）；收尾可任意
      * 线程调用（内部 marshal 回 EDT——AsyncTasks 终态回调先例）、重复调用忽略（首个
      * 结果生效——防双落列）；异步回调自身抛 RuntimeException 按业务拒绝处理
-     * （System.err 留痕、不入列不清零——同步异常同口径）。
+     * （带栈迹记 error 日志、不入列不清零——同步异常同口径）。
      * <p>
      * <b>两通道共存语义（写死）</b>：异步通道已配置时<b>优先</b>——同步
      * {@link ReportListener} 挂起不触发（业务二选一挂载或自行调和）；{@code null} 清除
@@ -626,8 +628,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
             try {
                 async.accept(entry, buildFinisher(entry));      // 异步通道：收尾消费者负责落列/拒绝
             } catch (RuntimeException ex) {
-                System.err.println("AstWorkOrderReportPage: onReport async threw (entry not recorded)");
-                ex.printStackTrace();
+                LOG.error("onReport async threw (entry not recorded)", ex);
                 return;                                        // 业务拒绝：不入列、数字不清零（同步口径同）
             }
             return;                                            // 提交终局交收尾——本路径不入列不清零
@@ -639,8 +640,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
             try {
                 listener.onReport(entry, next);
             } catch (RuntimeException ex) {
-                System.err.println("AstWorkOrderReportPage: ReportListener threw (entry not recorded)");
-                ex.printStackTrace();
+                LOG.error("ReportListener threw (entry not recorded)", ex);
                 return;                                        // 业务拒绝：不入列、数字不清零
             }
         }
@@ -813,7 +813,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
     }
 
     /** 全零警告 toast 宿主：页面窗口祖先（AstCrudPage notifyUser 同口径）。W18-T3
-     *  owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、System.err 留痕不炸提交链
+     *  owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、AstLog 留痕不炸提交链
      *  （AstRecordList notifyLoadError 先例同款）——不回退全局门面：无活动窗口场景
      *  {@code AstMessage.show(activeWindow()==null)} 自身抛 IAE（AstMessage :115
      *  owner must not be null）。 */
@@ -823,9 +823,9 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         if (w instanceof javax.swing.RootPaneContainer) {
             AstMessage.warning(w, text);
         } else {
-            // W18-T3 owner-null 守卫：未入窗静默跳过呈现、System.err 留痕（⑷b 未入窗钉）；
+            // W18-T3 owner-null 守卫：未入窗静默跳过呈现、AstLog 留痕（⑷b 未入窗钉）；
             // 不回退全局门面——无活动窗口场景其 owner==null 自身 IAE（AstMessage :115）。
-            System.err.println("[AstWorkOrderReportPage] " + text);
+            LOG.warn(text);
         }
     }
 
@@ -840,7 +840,10 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
 
     /** 自检截获 System.err 用：显式 UTF-8。两参的 PrintStream 按平台默认字符集编码，英文
      *  Windows（Cp1252）上中文全成 ?，「留痕含中文文案」的断言会假失败（2026-12-07 GitHub
-     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。 */
+     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。
+     *  截获期间调用处还把 {@code AstLog.ENCODING_PROPERTY} 钉成 UTF-8、截获完复原：JDK 17 及
+     *  更早的版本上 AstLog 问不到流自己的编码，按平台默认字符集把编不了的中文转义成反斜杠形式，
+     *  截获文本里就没有原文了（2026-12-08 本地 -Dfile.encoding=windows-1252 复现）。 */
     private static java.io.PrintStream utf8Err(java.io.ByteArrayOutputStream buf) {
         try {
             return new java.io.PrintStream(buf, true, "UTF-8");
@@ -984,6 +987,7 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
         {
             final java.io.ByteArrayOutputStream woErr = new java.io.ByteArrayOutputStream();
             final java.io.PrintStream woPrevErr = System.err;
+            final String woPrevLogEnc = System.setProperty(AstLog.ENCODING_PROPERTY, "UTF-8");   // 与截获流一致，见 utf8Err
             System.setErr(utf8Err(woErr));
             final AstWorkOrderReportPage offP = new AstWorkOrderReportPage();   // 未入窗真实形态
             offP.setStations(java.util.Arrays.asList("OP10", "OP20"));
@@ -994,12 +998,14 @@ public class AstWorkOrderReportPage extends AstContainerComponent {
             try { offP.submitBtn.doClick(); }          // 三数字默认 0 → 全零警告路
             catch (RuntimeException ex) { offThrew = ex; }
             System.setErr(woPrevErr);
+            if (woPrevLogEnc == null) System.clearProperty(AstLog.ENCODING_PROPERTY);
+            else System.setProperty(AstLog.ENCODING_PROPERTY, woPrevLogEnc);
             String woErrText = new String(woErr.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             assert offThrew == null : "未入窗全零提交不得抛异常（呈现静默跳过）, got " + offThrew;
             assert offP.getEntryCount() == 0 : "全零提交不应入列";
-            assert woErrText.contains("[AstWorkOrderReportPage]")
+            assert woErrText.contains("AstWorkOrderReportPage:")
                     && woErrText.contains(AstMessages.get("woreport.warn-all-zero"))
-                    : "未入窗全零警告应 System.err 留痕（静默跳过呈现）";
+                    : "未入窗全零警告应 AstLog 留痕（静默跳过呈现）";
             assert !woErrText.contains("IllegalArgumentException")
                     : "未入窗全零警告不得抛 IAE（修前 AstMessage :115 病理）, got " + woErrText;
         }

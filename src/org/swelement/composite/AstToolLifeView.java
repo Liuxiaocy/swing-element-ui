@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstCard;
@@ -72,6 +73,8 @@ import java.util.function.Predicate;
  * 线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstToolLifeView extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstToolLifeView.class);
 
     /** 刀具状态（REPLACED 终态）。 */
     public enum ToolStatus { ACTIVE, WARNING, EXPIRED, REPLACED }
@@ -367,7 +370,7 @@ public class AstToolLifeView extends AstContainerComponent {
      * 换刀（ACTIVE/WARNING/EXPIRED → REPLACED）。W17-T5 起流转前置两级拦截：
      * <b>只读拒</b>——{@link #setReadOnly(boolean)} 态直接 false（状态不变、回调不发）；
      * <b>业务守卫</b>——{@link #setReplaceGuard} 已配置时收待流转刀具，false 阻断
-     * （状态不变、回调不发），守卫抛 RuntimeException 按拒处理并 System.err 留痕
+     * （状态不变、回调不发），守卫抛 RuntimeException 按拒处理并 AstLog 留痕
      * （fail-closed，AstDescCard onBeforeSave 先例）。null 守卫 = 不拦截。
      *
      * @param t 刀具
@@ -382,7 +385,7 @@ public class AstToolLifeView extends AstContainerComponent {
             try {
                 allow = g.test(t);
             } catch (RuntimeException ex) {
-                System.err.println("[AstToolLifeView] replaceGuard threw: " + ex);
+                LOG.warn("replaceGuard threw: " + ex);
                 allow = false;                       // fail-closed（AstDescCard onBeforeSave 先例）
             }
             if (!allow) return false;                // 前置拦截——false 阻断，状态不变、回调不发
@@ -406,7 +409,7 @@ public class AstToolLifeView extends AstContainerComponent {
     /**
      * 设换刀前置守卫（W17-T5，null 清除 = 不拦截）：{@link #replace} 流转前收待流转
      * 刀具，返回 false 阻断（状态不变、统计不变、{@link ToolListener} 回调不发）；
-     * 守卫抛 RuntimeException 按拒处理并 System.err 留痕（fail-closed——不可疑存脏流转）。
+     * 守卫抛 RuntimeException 按拒处理并 AstLog 留痕（fail-closed——不可疑存脏流转）。
      * 与只读态的先后（写死）：readOnly 先拒（更强），守卫仅在可写态被咨询。
      *
      * @param guard 守卫谓词（null = 清除，不拦截）
@@ -420,7 +423,7 @@ public class AstToolLifeView extends AstContainerComponent {
      * 整行可点（含 REPLACED 历史刀行——追溯视角）。负载为
      * <b>(在档 {@link ToolItem} 规范引用, Swing 派发 {@link MouseEvent} 原对象)</b>：
      * tool 非拷贝（业务以引用同一性对位在档刀具）；事件对象为 Swing 派发对象，消费方
-     * <b>不得复用或改写</b>。回调异常经 System.err 留痕不外抛（渲染状态不受扰，
+     * <b>不得复用或改写</b>。回调异常经 AstLog 留痕不外抛（渲染状态不受扰，
      * AstRecordList notifyRecordClick 同款口径）。
      *
      * @param cb 点击回调（null = 清除）
@@ -475,14 +478,14 @@ public class AstToolLifeView extends AstContainerComponent {
     public boolean isLoading() { return loading; }
 
     /** 行点击回调通知（W17-T5）：负载为 (在档刀具引用, Swing 派发原事件对象)；回调异常
-     *  System.err 留痕不外抛（渲染状态不受扰，AstRecordList notifyRecordClick 同口径）。 */
+     *  AstLog 留痕不外抛（渲染状态不受扰，AstRecordList notifyRecordClick 同口径）。 */
     private void notifyToolClick(ToolItem t, MouseEvent e) {
         BiConsumer<ToolItem, MouseEvent> cb = onToolClick;
         if (cb == null) return;
         try {
             cb.accept(t, e);
         } catch (RuntimeException ex) {
-            System.err.println("[AstToolLifeView] onToolClick listener threw: " + ex);
+            LOG.warn("onToolClick listener threw: " + ex);
         }
     }
 

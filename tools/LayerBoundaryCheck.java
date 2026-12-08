@@ -19,9 +19,9 @@ import java.util.regex.Pattern;
 /**
  * 分层门禁（开发规范 §2.1），三条检查：
  *   1. 依赖方向：五个包的产品代码只能引用「可以引用」的那些包（含全限定名的内联引用；
- *      注释和字符串字面量不算引用）。产品代码指每个文件里第一个 {@code selfCheck(} 或
- *      {@code main(} 声明之前的代码；同一行内写完的空方法体声明（如内部类覆盖的空
- *      {@code selfCheck()}）不算分界（规则与已知限制见 {@link SourceScan#productCodeCut}）。
+ *      注释和字符串字面量不算引用）。产品代码指每个文件里第一个顶层 {@code selfCheck(} 或
+ *      {@code main(} 声明之前的代码，嵌套类型里重写的 {@code selfCheck()} 的方法体除外
+ *      （规则见 {@link SourceScan#productCodeCut}）。
  *      引用五个分层包之外的任何 {@code org.swelement.*} 顶层包（demo/agent 等）也算
  *      违规——demo/agent 不进产品 jar，产品代码引用它们运行期必然 NoClassDefFoundError。
  *      存量例外登记在 {@link #EXCEPTIONS}，不得再增加；例外消失后必须从清单删掉，
@@ -110,9 +110,13 @@ public class LayerBoundaryCheck {
         Set<String> used = new HashSet<String>();
         List<String> lines = SourceScan.strip(Files.readAllLines(f, StandardCharsets.UTF_8), false);
         int cut = SourceScan.productCodeCut(lines);
+        List<int[]> testBodies = SourceScan.nestedTestBodies(lines);
         String rel = src.relativize(f).toString().replace('\\', '/');
         Set<String> allowed = ALLOWED.get(pkg);
         for (int i = 0; i < cut; i++) {
+            if (SourceScan.covers(testBodies, i)) {
+                continue;       // 嵌套类型里 selfCheck 的方法体是测试代码
+            }
             Matcher m = REF.matcher(lines.get(i));
             while (m.find()) {
                 String dst = m.group(1);

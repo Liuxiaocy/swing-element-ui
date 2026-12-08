@@ -426,3 +426,71 @@ setter 里时，构造器在调用处包一层 `try/catch` 原样重抛：不把
 规范 §9.2 本来就这么要求，按行为变更记进 CHANGELOG。其三，规范 §9.4 要求触碰大文件时顺手抽一个内聚类，
 这次是逐行的机械替换、铺开近六十个源文件，没有夹带重构，留给单独的批次。三个组件回调里的判空守卫保留，
 作为兜底。设计文档 `docs/superpowers/specs/2026-12-08-construction-failure-leaves-no-listener-design.md`。
+
+**日志门面 `AstLog` 与文案两处同步（2026-12-08）**：规范 §10、§11 自 2026-12-07 起标着「迁移中」，这次落地。
+设计文档 `docs/superpowers/specs/2026-12-08-astlog-and-two-place-i18n-design.md`。取舍六条。
+
+其一，行格式和级别。`AstLog` 每条日志一行：`[级别] 来源: 消息`，原来两种写法（`[AstXxx] 消息`、`AstXxx: 消息`）
+的行首前缀变成「来源」，消息正文不动。库兜住一个异常、替使用方做了降级决定的打 `warn`；丢了工作的（后台任务
+失败、上报的条目没有入列、动画监听器被摘出时钟）打 `error`，原来紧跟的 `printStackTrace` 并进同一次调用。
+被隔离的单个监听器异常仍然只打一行、不带栈轨迹——`AstFormDialog`、`AstSelect` 等处的注释写明了原因：异常
+首行会被 `UiVerifyTool` 的疑似失败行扫描误收。行格式变了，按行为变更记进 CHANGELOG；自检里断言告警行文字的
+四处随之改掉。
+
+其二，默认输出端每次现取 `System.err`，不缓存：自检和 JUnit 靠临时换掉它截获输出，缓存了就截不到。全库只有
+`AstLog.StderrSink` 这一个类体直接读 `System.err`，新门禁 `LogDirectWriteCheck` 的唯一豁免就钉在它的类声明上，
+声明找不到时报「豁免点失效」，不让豁免落空。
+
+其三，编码。先前的设想是固定 UTF-8，实际定为：目标编码取 `System.err` 自己的编码（JDK 18 起的
+`PrintStream.charset()`，更早的 JDK 取平台默认字符集），编不了的字符转义成「反斜杠、u、四位十六进制」，
+编得了的原样交给 `System.err`。固定 UTF-8 会给按 GBK 显示的中文 Windows 控制台添乱；取输出流自己的编码，
+能显示中文的环境里观感不变，编不了的环境里信息不丢（不变问号）。系统属性 `swing.element.log.encoding`
+可以指定编码，`swing.element.log.level` 定启动阈值（类初始化时读一次，缺省 `info`），取代原来挂在 `ac.debug`
+属性下的两处调试打印。
+
+其四，删代码内嵌的 `DEFAULTS` 表和与基础包同内容的 `messages_zh_CN.properties`，取代早先「任何情况下不
+出现裸键，中文默认」的裁定。理由：打包已经拷全部资源文件并在验收里断言（D27 裁定 4），资源缺失是打包或
+部署的错误，应当暴露。现在资源包整个不在类路径上时界面显示键名，并每个进程打一条 `error` 说明原因；
+`zh_CN` 与基础包逐键取值相同由 JUnit 钉住。
+
+其五，执行中发现 `AstDialog` 有两处产品直写藏在分界之外：卡片内部类在文件中部重写了实例方法 `selfCheck()`，
+而三个静态门禁共用的 `SourceScan.productCodeCut` 把「第一个 `selfCheck` 声明」当作产品代码的终点，后面
+真正的产品代码（确认回调、关闭守卫）跟着被划到了自检一侧。规则收紧为只认顶层的 `selfCheck`/`main`，嵌套
+类型里的方法体由新加的 `nestedTestBodies` 给出、扫描时跳过；顺带关掉「花括号分两行写的空方法体被当成
+分界」这条已知限制。全库排查：首个 `selfCheck` 是实例方法的有 120 个文件，后面都另有静态的测试入口；
+分界落在嵌套类型里的只有 `AstDialog`、`AstSelect`、`AstKpiBoard`、`AstCollapse`、`AstNotification` 五个，
+多露出一段产品代码，`RuntimeAssertCheck`、`LayerBoundaryCheck` 在新规则下仍是绿的。（第一次排查报的是
+109 个和四个：普查脚本把匹配锚在行首，漏了 `@Override protected void selfCheck() { … }` 这种写法，
+评审指出后按门禁自己的匹配规则重数。）分界规则的回归用例内置在 `LogDirectWriteCheck` 里（九条，源码在
+内存里），每次运行先过用例再扫真树——规则被改坏时三个门禁一起变瞎，所以让它自己先红。评审又补了两条
+用例，各带一处修正：左花括号写在签名下一行的空方法体原先被当成非空（声明文字被算进了方法体）；Tab 缩进
+原先被当成顶层。没有方法体的声明（`AstAbstractComponent` 的抽象 `selfCheck()`）仍按分界算，它后面是
+自检辅助方法，与收紧之前一致。
+
+其六，记下一个既有隐患，本批不修。`ResourceBundle` 的缓存键只含（包名、语言、类加载器），不含 `Control`
+（JDK 8 源码 `CacheKey.equals` 核对过；写新用例时用默认 `getBundle` 读了一次基础包，原有的用例随即变红，
+才查出来）。应用若抢在库之前用默认 `ResourceBundle.getBundle` 读过本库的文案包，JDK 8 上默认 `Control`
+按 ISO-8859-1 读出的那份进了缓存，库的 UTF-8 `Control` 会命中它，界面上的中文变成乱码。可行的修法是让
+`AstMessages` 经一个私有的类加载器垫片取资源，把缓存键和应用的隔开；排在批次二 · 5 之后评估。
+
+其七，门禁的盲区。测试入口之后才定义的类型和方法，三个静态门禁都不扫。评审在盲区里找到一处漏迁的产品
+直写：`PrintUtil` 的打印预览面板（`PrintPreviewPane`，排在该文件的 `selfCheck()` 之后）渲染某页失败时写
+`System.err` 再打栈轨迹，已改成 `LOG.warn("预览页 … 渲染失败", cause)`。随后把全库测试入口之后的代码
+清点了一遍：除 `PrintUtil` 这一处，控制台直写都是自检代码（自检输出、`main` 的兜底栈轨迹、截获用的流）
+和基准工具（`BenchRunner`、`UiLargeBench`）的结果输出——后者是数据不是日志，按工具看待。产品的控制台
+直写就此清零，合计迁移 77 行、42 个文件。盲区本身不靠位置规则解决：测试辅助方法和产品内部类在源码上
+没有可靠的区分特征。约定新写的产品代码（包括内部类）排在测试入口之前（规范 §12.4）。
+
+其八，自检在英文 Windows 上的一次回归，评审发现，提交前修掉。`AstCrudPage`、`AstMasterDetailView`、
+`AstWorkOrderReportPage` 的自检用显式 UTF-8 的流截获 `System.err`，再断言截获文本里有中文文案。迁移之后
+日志行由 `AstLog` 编码：JDK 17 及更早的版本上它问不到 `PrintStream` 自己的编码，按平台默认字符集把编不了
+的中文转义成反斜杠形式，截获文本里就没有原文了。本地用 JDK 8 加 `-Dfile.encoding=windows-1252` 复现，
+三个自检都红（CI 的 windows-latest 正是这个环境）。修法是在这三处截获期间把 `swing.element.log.encoding`
+设成 UTF-8、截获完复原，让日志的编码与截获流一致。没有选「给自检的运行器统一加启动参数」：运行自检的
+入口太多（批处理、两个 Python 入口、CI、MCP 的单组件自检、发布验收），漏一个就红。`AstLog` 在 JDK 17
+及更早的版本上的回落行为不变。规则写进规范 §12.3。
+
+其九，删除的资源在老构建目录里留了旧拷贝。`messages_zh_CN.properties` 从 `src` 删掉之后，`out` 里的
+那份不会被 `build.bat` 和门禁的资源拷贝清掉：`AstMessagesTest` 里「`zh_CN` 资源应不存在」的断言在有旧
+构建的机器上会红，取值也会命中旧包。现在三处资源同步（`build.bat`、`tools/run-checks.py` 的
+`ensure_resources`、`tools/quick-checks.py`）都先清掉 `src` 里已没有的 `messages*.properties`。

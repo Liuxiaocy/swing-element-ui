@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
@@ -63,6 +64,8 @@ import java.util.List;
  * <p>文案经 {@link org.swelement.framework.util.AstMessages} 键化（i18n 批 1/14）。
  */
 public class AstWizard extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstWizard.class);
 
     /**
      * 步骤校验回调（可选）：next() 前调用当前步的校验器，返回 false 阻止前进
@@ -323,7 +326,7 @@ public class AstWizard extends AstContainerComponent {
             } catch (RuntimeException e) {
                 // 单个监听器异常不影响其他——但留痕（ThemeManager 批二十一复审同款：
                 // 空 catch 零日志禁止；B7 附监听器类名，半构造僵尸/真缺陷一眼定位）
-                System.err.println("[AstWizard] step change listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("step change listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

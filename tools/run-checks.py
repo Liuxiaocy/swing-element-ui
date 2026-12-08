@@ -14,7 +14,7 @@
   3. --junit：编译 test/ 并跑 JUnitCore 全部测试（数据层单测体系入口）。
 
 自检输出门（缺键告警即失败）：AstMessages 缺键不再在 -ea 下断言，改为回落键名并
-每键告警一次（前缀 `[AstMessages]`）；run_checked 在退出码之外逐行查该前缀（setLocale
+每键告警一次（行格式 `[WARN] AstMessages: …`，经 AstLog）；run_checked 在退出码之外逐行查 `AstMessages: ` 这个来源段（setLocale
 监听器容错打印 `locale listener threw` 不算）——产品运行期宽容、自检跑到的路径上缺键按
 构建期错误处理。
 
@@ -66,8 +66,8 @@ TEST_DIR = os.path.join(ROOT, "test")
 LIB_JUNIT = os.path.join(ROOT, "lib", "junit-4.13.2.jar")
 LIB_HAMCREST = os.path.join(ROOT, "lib", "hamcrest-core-1.3.jar")
 
-MISSING_KEY_MARK = "[AstMessages]"   # 缺键告警行前缀（AstMessages.warnMissingKey）；ASCII，不受控制台编码影响
-LISTENER_TOLERATED = "locale listener threw"   # AstMessages.setLocale 监听器容错打印（自检合法用例），不是缺键告警；ASCII
+MISSING_KEY_MARK = "AstMessages: "   # 缺键告警行的来源段（"[WARN] AstMessages: …"，AstMessages.warnMissingKey）；ASCII，不受控制台编码影响
+LISTENER_TOLERATED = "locale listener threw"   # AstMessages.setLocale 监听器容错告警（"[WARN] AstMessages: locale listener threw: …"，自检合法用例），不是缺键告警；ASCII
 
 IS_WIN = os.name == "nt"
 EXE = ".exe" if IS_WIN else ""
@@ -380,6 +380,11 @@ def ensure_resources():
     if not os.path.isdir(src_dir):
         return
     os.makedirs(dst_dir, exist_ok=True)
+    # src 里已删的资源，out 里的旧拷贝一并清掉：2026-12-08 删 messages_zh_CN.properties 之后，
+    # 老构建目录里残留的那份会让 AstMessagesTest 的「zh_CN 资源应不存在」变红，取值也会命中旧包
+    for f in glob.glob(os.path.join(dst_dir, "messages*.properties")):
+        if not os.path.exists(os.path.join(src_dir, os.path.basename(f))):
+            os.remove(f)
     for f in glob.glob(os.path.join(src_dir, "messages*.properties")):
         dst = os.path.join(dst_dir, os.path.basename(f))
         # 无条件覆盖（幂等）：只判存在会漏「src 已更新、out 是旧文件」——2026-10-04

@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 import org.swelement.ui.AstButton;
@@ -84,6 +85,8 @@ import java.util.Map;
  * i18n 零新键——复用 {@code formdialog.*} 与 {@code messagebox.button.cancel}。</p>
  */
 public class AstFormDrawer {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstFormDrawer.class);
 
     // ==================== 状态 ====================
 
@@ -224,7 +227,7 @@ public class AstFormDrawer {
 
     /**
      * A3：注册取消回调——未提交成功而关闭时触发（取消按钮/Esc/×/点遮罩/{@link #close()}/被顶替；
-     * 提交成功关抽屉不触发）。异常不外泄（单行 System.err，A6 口径）。
+     * 提交成功关抽屉不触发）。异常不外泄（单行 warn 日志，A6 口径）。
      *
      * @param r 回调（传 null 清除）
      * @return this（链式）
@@ -380,7 +383,7 @@ public class AstFormDrawer {
                     onCancel.run();
                 } catch (Throwable t) {
                     // A6 同口径：单行标记附消息、不打栈，异常不外泄到抽屉收口内部
-                    System.err.println("AstFormDrawer: onCancel threw: "
+                    LOG.warn("onCancel threw: "
                             + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
                 }
             }
@@ -454,7 +457,7 @@ public class AstFormDrawer {
         } catch (Throwable t) {
             // A6（A5 同口径）：单行标记附消息、不打栈——异常首行会被 UiVerifyTool
             // 的疑似失败行扫描误收进 failures[]（负向自检的预期异常污染判定列表）
-            System.err.println("AstFormDrawer: SubmitListener threw (drawer kept open): "
+            LOG.warn("SubmitListener threw (drawer kept open): "
                     + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
         } finally {
             if (async && !close) submitButton.setLoading(false);

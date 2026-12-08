@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.ListenerList;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.util.AstMessages;
@@ -38,6 +39,8 @@ import java.util.function.Consumer;
  * {@link #setPreviewImages(List, int)} 多图预览通道（←→ 步进换图）。</p>
  */
 public class AstImage extends AstAbstractComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstImage.class);
 
     /**
      * 异步加载状态（W15-T2 三态）：构造即同步给图故初始 {@link #LOADED}；
@@ -277,7 +280,7 @@ public class AstImage extends AstAbstractComponent {
             try {
                 l.accept(s);
             } catch (RuntimeException e) {
-                System.err.println("[AstImage] load listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("load listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

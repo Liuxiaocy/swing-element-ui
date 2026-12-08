@@ -13,7 +13,7 @@
 | `<el-form :rules>` | `AstForm.addField(label, input, rules...)` | 规则为不可变对象（`RequiredRule`/`RangeRule`/`AsyncRule` 等），异步校验见 form 文档 |
 | 事件 `@click` / `@change` | `addActionListener` / 各组件变化监听 | Java 8 匿名类风格；组件回调恒在 EDT |
 | 主题 CSS 变量 | `ThemeManager.setCurrent("element-light"|"element-dark")` | 全组件即时重绘；间距/圆角/色板均为主题 token |
-| i18n `vue-i18n` | `AstMessages.get("key")` / `getFmt("key", args...)` | 三包 base/zh_CN/en + 代码内 DEFAULTS 兜底，键集三包一致由自检断言 |
+| i18n `vue-i18n` | `AstMessages.get("key")` / `getFmt("key", args...)` | 基础包（中文）+ 英文包两处同步，键集一致由自检断言；缺键返回键名并告警 |
 
 **文本与尺寸**：控件高度走 `setSize(SizeTier.LARGE/DEFAULT/SMALL)`（40/32/28）；间距用 `Space` token（XS/SM/MD/LG/XL），不要手写像素。
 
@@ -74,4 +74,4 @@
 - **EDT 纪律**：所有组件构造与状态变更必须在 EDT；后台线程回 UI 用 `AsyncTasks.run`（回调自动回 EDT）。
 - **键鼠事件合成**：自检/自动化合成 Ctrl+点击要用 `Toolkit.getMenuShortcutKeyMask()`（平台差异），合成 KeyEvent 在 macOS 对无焦点窗口不可达——参照各组件 selfCheck 的自适应回退写法。
 - **像素断言**：跨平台字体度量/抗锯齿有差异，像素探针带容差、避开文字 AA 边缘带（各组件 selfCheck 有大量先例）。
-- **i18n 新键**：三包 + `AstMessages.DEFAULTS` 四处同步，漏一处自检键集断言即红。
+- **i18n 新键**：`messages.properties` 与 `messages_en.properties` 两处同步，漏一处自检键集断言即红。

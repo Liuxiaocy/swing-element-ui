@@ -59,7 +59,7 @@ status.setState(AstModelStatus.State.ERROR);  // 出错：danger ✗ + 重试提
 - 动画：THINKING 三点由 Animator 单通道 0..1 循环驱动（1200ms 周期，相位 0/1/3、2/3 错开，竖直正弦偏移）；`Animator.isAnimationsEnabled()==false` 时取中位静态代表帧，但 STREAMING 计时照走（计时不属动画）。
 - 对比度：IDLE/THINKING/STREAMING 文案 textRegular@fillBlank；DONE 文案用 AA 深化 success（纯 success 对白底仅 2.16:1，经 ensureContrastMemo 推进到 ≥4.5:1，派生口径同 Theme.getDangerText()）；ERROR 文案用 dangerText。左区点/勾/叉为伴随文字的装饰性图形（状态语义由 AA 达标文字承载）。
 - 生命周期：removeNotify 停弹跳通道与计时器；addNotify 按当前状态恢复（计时基于绝对时刻，恢复即续走）；dispose 终态门——dispose 后重挂/复调不得复活通道（B1 教训）。
-- i18n：`model.status.idle/thinking/streaming/done/error/thought/stats` 七键（基础包 zh + en + zh_CN + AstMessages.DEFAULTS 四源同步），语言切换经基类默认钩自动重绘。
+- i18n：`model.status.idle/thinking/streaming/done/error/thought/stats` 七键（基础包 zh + en 两处同步），语言切换经基类默认钩自动重绘。
 
 ## CANCELLED 与自定义错误文案（W15-T4）
 

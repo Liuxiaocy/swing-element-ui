@@ -48,6 +48,7 @@ import java.awt.print.Printable;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
 import org.swelement.core.Animator;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.GlassPane;
@@ -115,6 +116,9 @@ import org.swelement.core.theme.ThemeManager;
  * </p>
  */
 public final class PrintUtil {
+
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(PrintUtil.class);
 
     /** ceil 容差：切片页数比值贴着整数（浮点噪声如 3.0000000000000004）时不虚增一页。 */
     private static final double CEIL_EPS = 1e-9;
@@ -1294,8 +1298,7 @@ public final class PrintUtil {
                     return RENDER_ABANDONED;   // 关闭中断：弃图退出
                 } catch (InvocationTargetException e) {
                     Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    System.err.println("PrintUtil: 预览页 " + (page + 1) + " 渲染失败");
-                    cause.printStackTrace();   // 库内无日志框架的既有口径（对齐 AsyncTasks）
+                    LOG.warn("预览页 " + (page + 1) + " 渲染失败", cause);
                     return RENDER_FAILED;   // worker 存活：单页失败不杀渲染循环
                 }
             }

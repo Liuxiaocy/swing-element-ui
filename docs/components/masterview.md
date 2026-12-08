@@ -84,7 +84,7 @@ master 行**选择变化**（而非「点击」）驱动右侧换装。读源裁
 
 | 路径 | 行为 |
 |------|------|
-| renderer 抛 RuntimeException | **System.err 记录 + 保持旧详情不炸**（未渲染过则保持占位）；选择联动不受影响 |
+| renderer 抛 RuntimeException | **日志记录（AstLog）+ 保持旧详情不炸**（未渲染过则保持占位）；选择联动不受影响 |
 | renderer 返回 null | 同上：记录 + 保持旧详情 |
 | 无 renderer 配置 | 选中不换装（保持占位） |
 | 无选择 / 初始 / `setMasterData` 清选 | 右侧显示占位（默认或自定义） |

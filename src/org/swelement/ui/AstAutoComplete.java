@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.PopupPositioner;
@@ -67,6 +68,9 @@ import java.util.function.Function;
  * </ul>
  */
 public class AstAutoComplete extends AstAbstractComponent implements FormValueProvider, FormInvalidMarker {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstAutoComplete.class);
+
     /** 尺寸档位：大号（高 40，透传内嵌 {@link AstInput}）。 */
     public static final int SIZE_LARGE = 0,
         /** 尺寸档位：默认（高 32）。 */ SIZE_DEFAULT = 1,
@@ -585,8 +589,9 @@ public class AstAutoComplete extends AstAbstractComponent implements FormValuePr
         popup.setBounds(p.x, p.y, ps.width, ps.height);
         lp.repaint(p.x, p.y, ps.width, ps.height);
  
-        if (Boolean.getBoolean("ac.debug")) {
-            System.out.println("[AC-repos] pref=" + ps + " setBounds=" + popup.getBounds() + " spPref="
+        // 调试输出由日志阈值控制（-Dswing.element.log.level=debug）；消息要现算尺寸，低于阈值就不拼
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("[AC-repos] pref=" + ps + " setBounds=" + popup.getBounds() + " spPref="
                     + ((javax.swing.JScrollPane) popup.getContent().getComponent(0)).getViewport().getView().getPreferredSize());
         }
    }

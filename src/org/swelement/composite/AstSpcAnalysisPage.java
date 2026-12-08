@@ -2,6 +2,7 @@ package org.swelement.composite;
 
 import org.swelement.chart.SpcStatistics;
 import org.swelement.chart.SpcStatistics.SpcRule;
+import org.swelement.core.AstLog;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
@@ -75,7 +76,7 @@ import java.util.Locale;
  * 能力面板随模式/规格限/规则集重算）。</p>
  *
  * <p><b>i18n</b>：本件自有文案前缀 {@code spcpage.*}（模式/面板标题/列名/未设置规格限/
- * 规则说明，批 12 四份同源）；"USL"/"LSL"/"Nelson R#"/"MR-UCL" 等为 SPC 标准记号不翻译；
+ * 规则说明，批 12；基础包与英文包两处同步）；"USL"/"LSL"/"Nelson R#"/"MR-UCL" 等为 SPC 标准记号不翻译；
  * 数值格式 σ̂/μ 4 位小数、Cp/Cpk 2 位（与底层能力角标同式 BigDecimal HALF_UP）。</p>
  *
  * <p><b>W17-T6 增补</b>：规格限清空 {@link #clearSpecLimits}（立项 javadoc 明文留白
@@ -94,6 +95,8 @@ import java.util.Locale;
  * W17-T6 立项即补）；底部不汇总多特性/多参数（一页一特性，多页并置）。</p>
  */
 public class AstSpcAnalysisPage extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstSpcAnalysisPage.class);
 
     /** 分段下标：I-MR 联图模式。 */
     private static final int MODE_IMR = 0;
@@ -360,7 +363,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
      * 同式：X̄-R 下 idx × 子组大小 = 样本下标）。行号/下标取自最近一次
      * {@code refreshPanels} 的违规点快照（与清单行一一同源，模式/数据切换后旧负载
      * 不漂移）。仅实际点击清单行触发（程序路径无「点击」语义不派发）；空清单/
-     * 越界行点击不动作。回调异常经 System.err 留痕不外抛（清单渲染不受扰）。传
+     * 越界行点击不动作。回调异常经 AstLog 留痕不外抛（清单渲染不受扰）。传
      * {@code null} 清除回调。
      *
      * @param cb 违规点点击回调（null = 清除）
@@ -383,15 +386,14 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         });
     }
 
-    /** 违规点点击回调通知（W17-T6）：负载装箱快照；回调异常 System.err 留痕不外抛。 */
+    /** 违规点点击回调通知（W17-T6）：负载装箱快照；回调异常 AstLog 留痕不外抛。 */
     private void notifyViolationClicked(int row, int idx) {
         java.util.function.BiConsumer<Integer, Integer> cb = onViolationClicked;
         if (cb == null) return;
         try {
             cb.accept(Integer.valueOf(row), Integer.valueOf(idx));
         } catch (RuntimeException e) {
-            System.err.println("AstSpcAnalysisPage: violation click callback failed; keeping list flow");
-            e.printStackTrace(System.err);
+            LOG.warn("violation click callback failed; keeping list flow", e);
         }
     }
 
@@ -471,7 +473,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
      * （applyMode 落地后）、程序 {@link #setSubgroupSize}/{@link #setShowMr} 落地后——
      * 仅<b>实际模式变化</b>触发（水位去重）；X̄-R 样本不足回弹不触发（模式未落地）；
      * 构造初选为基线不触发（装配非切换，SectionCard tab 先例）；回调清除期间发生的
-     * 切换基线仍无条件追踪（重挂后首次切换收正确负载）。回调异常经 System.err 留痕
+     * 切换基线仍无条件追踪（重挂后首次切换收正确负载）。回调异常经 AstLog 留痕
      * 不外抛（模式落地与联动不受扰）。传 {@code null} 清除回调。
      *
      * @param cb 模式切换回调（null = 清除）
@@ -481,7 +483,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
     }
 
     /** 模式回调通知（W17-T6）：水位去重（下标等值不重发）；清挂期基线照常追踪；
-     *  回调异常 System.err 留痕不外抛。 */
+     *  回调异常 AstLog 留痕不外抛。 */
     private void notifyModeChanged() {
         int cur = currentModeIndex();
         if (cur == lastNotifiedMode) return;
@@ -491,8 +493,7 @@ public class AstSpcAnalysisPage extends AstContainerComponent {
         try {
             cb.accept(cur);
         } catch (RuntimeException e) {
-            System.err.println("AstSpcAnalysisPage: mode changed callback failed; keeping mode flow");
-            e.printStackTrace(System.err);
+            LOG.warn("mode changed callback failed; keeping mode flow", e);
         }
     }
 

@@ -31,7 +31,7 @@ echo OK
 
 echo [3/4] i18n check...
 "%JRUN%" -ea -cp out org.swelement.framework.util.AstMessages
-if errorlevel 1 echo WARN: DEFAULTS fallback will work.
+if errorlevel 1 echo WARN: i18n self-check failed - the UI will show raw keys.
 
 echo [4/4] Smoke test...
 "%JRUN%" -ea -cp out org.swelement.core.theme.ThemeManager

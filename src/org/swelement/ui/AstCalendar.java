@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.AstInteractiveComponent;
@@ -43,6 +44,9 @@ import java.util.function.Consumer;
  * @see AstInteractiveComponent
  */
 public class AstCalendar extends AstInteractiveComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstCalendar.class);
+
     /** 当前显示的年份 */
     private int year;
 
@@ -290,7 +294,7 @@ public class AstCalendar extends AstInteractiveComponent {
             try {
                 l.accept(old, now);
             } catch (RuntimeException e) {
-                System.err.println("[AstCalendar] month change listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("month change listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

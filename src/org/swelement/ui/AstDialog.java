@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.GlassPane;
 import org.swelement.core.ModalFocusTrap;
@@ -28,6 +29,9 @@ import java.util.function.BooleanSupplier;
  *   });
  */
 public class AstDialog {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstDialog.class);
+
     /** 用户点击"确定"按钮的返回码。 */
     public static final int RESULT_OK = 1;
     /** 用户点击"取消"按钮或关闭对话框的返回码。 */
@@ -620,7 +624,7 @@ public class AstDialog {
                     confirmHandler.onConfirm(done);
                 } catch (RuntimeException ex) {
                     // A6 同口径：单行标记附消息、不打栈；无消息用静态回退文案（不打异常类名）
-                    System.err.println("AstDialog: ConfirmHandler threw (kept open): "
+                    LOG.warn("ConfirmHandler threw (kept open): "
                             + (ex.getMessage() != null ? ex.getMessage() : "(无消息异常)"));
                     done.fail();                       // 经句柄 CAS：已结算则静默，未结算按 fail 落地
                     return;
@@ -780,7 +784,7 @@ public class AstDialog {
             try {
                 return beforeCloseHandler.getAsBoolean();
             } catch (RuntimeException ex) {
-                System.err.println("AstDialog: beforeCloseHandler threw (kept open): "
+                LOG.warn("beforeCloseHandler threw (kept open): "
                         + (ex.getMessage() != null ? ex.getMessage() : "(无消息异常)"));
                 return false;
             }

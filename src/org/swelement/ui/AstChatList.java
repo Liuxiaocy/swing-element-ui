@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Animator;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.ListenerList;
@@ -74,6 +75,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * </ul></p>
  */
 public class AstChatList extends AstDisplayComponent implements Scrollable {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstChatList.class);
 
     // ===== 布局常量（brief B3 Step 2 口径；间距/圆角/颜色本体全走主题 token） =====
     /** 气泡最大宽度占容器可用宽比例（brief：气泡宽 = min(容器宽×0.75, 560)）。 */
@@ -401,7 +404,7 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
             try {
                 l.accept(link);
             } catch (RuntimeException e) {
-                System.err.println("[AstChatList] link listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("link listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

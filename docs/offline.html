@@ -53,7 +53,7 @@
 <a href="#" onclick="showPage('deep-dive_theme');return false;" class="nav-link" data-page="deep-dive_theme">主题公式</a>
 <a href="#" onclick="showPage('deep-dive_table-internals');return false;" class="nav-link" data-page="deep-dive_table-internals">表格架构</a>
 <a href="#" onclick="showPage('deep-dive_chart-engine');return false;" class="nav-link" data-page="deep-dive_chart-engine">图表引擎</a>
-<a href="#" onclick="showPage('deep-dive_i18n');return false;" class="nav-link" data-page="deep-dive_i18n">i18n 四级回落</a>
+<a href="#" onclick="showPage('deep-dive_i18n');return false;" class="nav-link" data-page="deep-dive_i18n">i18n 两级取值链</a>
 <a href="#" onclick="showPage('deep-dive_performance');return false;" class="nav-link" data-page="deep-dive_performance">性能优化</a>
 <div class="nav-section">技术交流</div>
 <a href="#" onclick="showPage('community_adr');return false;" class="nav-link" data-page="community_adr">架构决策记录</a>
@@ -1542,33 +1542,37 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>axisInsets 三个点，其余（轴、图例、hover 管道、tooltip 面板、crosshair、</p>
 <p>zoom 协议、色板）全部基座化。新增一个图型的成本是「画图元 + 定义命中」，</p>
 <p>而不是「重新实现一遍图表」。</p></div>
-<div class="page" id="page_deep-dive_i18n"><h1>i18n 四级回落与键派生纪律</h1>
+<div class="page" id="page_deep-dive_i18n"><h1>i18n 两级取值链与键派生纪律</h1>
 <p>&gt; 本文剖析 <code>AstMessages</code>（framework/util）与 demo 层的键派生机制。</p>
 <p>&gt; i18n 的难点从来不是「查表」，而是<strong>键的生命周期管理</strong>——键从哪来、</p>
 <p>&gt; 改动要同步几处、缺键在什么时候被发现。</p>
-<h2>1. 四级回落链</h2>
+<h2>1. 两级取值链</h2>
 <pre><code>get(key)
-  ① 当前语言包（messages_en.properties 等，setLocale 切换）
-  ② 基础包 messages.properties（zh-CN 内容，构建即含全部键）
-  ③ DEFAULTS 内嵌表（代码里 HashMap 字面量，与基础包同文）
-  ④ key 本身（裸键兜底）</code></pre>
-<p>四级各有存在理由：①是运行态；②是构建期完备性锚点；③保证<strong>类路径上 properties 缺失/损坏时组件仍可渲染</strong>（消费方误删资源的兜底——教学项目</p>
-<p>「缺配置文件也不出问题」的实践沉淀）；④让未知键可被肉眼发现而非静默空白。</p>
+  ① 当前语言包（messages_en.properties 等，setLocale 切换；父链通到基础包）
+  ② key 本身（界面上看得见的兜底）</code></pre>
+<p>两级各有存在理由：①是取值——当前语言包里没有的键，由 <code>ResourceBundle</code> 的父链落到基础包</p>
+<p><code>messages.properties</code>（zh-CN 内容，构建即含全部键）。基础包是构建期完备性的锚点，没有语言包的</p>
+<p>语言（例如 <code>ja</code>）也直接落到这里；对 <code>get(key)</code> 来说这是一次查找，不单独算一级。②让未知键</p>
+<p>可被肉眼发现而非静默空白。</p>
+<p>2026-12-08 之前还有第四处：代码内嵌的 <code>DEFAULTS</code> 中文默认表（另有一份与基础包同内容的</p>
+<p><code>messages_zh_CN.properties</code>），保证类路径上 properties 缺失时组件仍能渲染中文。那次整改把它</p>
+<p>删了：打包已经拷全部资源文件并在验收里断言，资源缺失是打包或部署的错误，应当暴露——现在</p>
+<p>资源包整个不在类路径上时界面显示键名，并每个进程经 <code>AstLog</code> 打一条 <code>error</code> 说明原因。</p>
 <p><strong>语言包找不到时落到哪一级</strong>（2026-12-07）：没有语言包的语言（例如 <code>ja</code>）直接落到 ②，与</p>
 <p>运行机器的系统语言无关。JDK 的 <code>ResourceBundle</code> 默认会先按 JVM 默认语言再找一轮，英文系统上</p>
 <p>因此拿到的是英文，与这条链不一致；<code>UTF8_CONTROL</code> 关掉了这一步，由 <code>AstMessagesTest</code> 钉住。</p>
-<p><strong>缺键怎么被发现</strong>（2026-12-07 起）：get 命中第④级时返回键名本身，并每键每进程</p>
-<p>往标准错误输出告警一次——不开 <code>-ea</code> 也一样，不再抛断言错误。缺键仍然是</p>
-<p>「资源/类不同步或笔误」，所以它仍然是构建期错误，只是发现的位置从产品代码</p>
-<p>挪到了门禁：源码里直接写在 <code>AstMessages.get("…")</code> 实参上的字面量键由静态门禁</p>
-<p><code>tools/I18nKeyCheck.java</code> 查；键由变量拼出来、静态查不到的，靠自检运行期的</p>
-<p>告警——<code>tools/run-checks.py</code> 看到自检输出里有 <code>[AstMessages]</code> 缺键告警就判失败。</p>
+<p><strong>缺键怎么被发现</strong>（2026-12-07 起）：get 落到第③级时返回键名本身，并每键每进程</p>
+<p>经 <code>AstLog</code> 往标准错误告警一次（行格式 <code>[WARN] AstMessages: …</code>）——不开 <code>-ea</code> 也一样，不再抛</p>
+<p>断言错误。缺键仍然是「资源/类不同步或笔误」，所以它仍然是构建期错误，只是发现的位置从</p>
+<p>产品代码挪到了门禁：源码里直接写在 <code>AstMessages.get("…")</code> 实参上的字面量键由静态门禁</p>
+<p><code>tools/I18nKeyCheck.java</code> 查；键由变量拼出来、静态查不到的，靠自检运行期的告警——</p>
+<p><code>tools/run-checks.py</code> 看到自检输出里有 <code>[WARN] AstMessages: …</code> 缺键告警就判失败。</p>
 <p>这是「容错语义」与「错误语义」分离的典型案例：运行期容错，构建期报错。</p>
-<h2>2. 四源同步纪律</h2>
-<p>每个键存在于四处：messages.properties（基础）、messages_en、</p>
-<p>messages_zh_CN、<code>AstMessages.DEFAULTS</code>（代码内嵌）。selfCheck 双向断言</p>
-<p>DEFAULTS ⇄ 基础包键集一致——<strong>漏一处即构建期红</strong>。批四 AI 组件、批五</p>
-<p>图标 25 键等新键都走同一流程，这是键规模（数百键）不失控的根因。</p>
+<h2>2. 两处同步纪律</h2>
+<p>每个键存在于两处：<code>messages.properties</code>（基础包，中文）和 <code>messages_en.properties</code>。</p>
+<p><code>AstMessages</code> 的自检断言两包键集相等、英文值非空，<code>AstMessagesTest</code> 再钉住「zh_CN 与基础包</p>
+<p>逐键取值相同」——<strong>漏一处即构建期红</strong>。批四 AI 组件、批五图标 25 键等新键都走同一流程</p>
+<p>（当时是四处同步），这是键规模（数百键）不失控的根因。</p>
 <h2>3. 键派生：静态派生 + grep 警示</h2>
 <p>demo 层的图标键是<strong>派生键</strong>：<code>Type 枚举名小写 + 下划线转连字符</code></p>
 <p>（CHECK → demo.icon.check）。派生键带来一个独特风险——<strong>grep 不可见</strong>：</p>
@@ -1578,7 +1582,7 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <p>配合 <code>createIconGrid()</code> 里的键化守卫（<code>-ea</code> 下断言每个图标名非空且不等于键名</p>
 <p>本身），删除保护形成闭环：删掉一个派生键，演示程序一启动就会在控制台看到</p>
 <p>缺键告警，开着 <code>-ea</code> 时直接断言失败。批五图标 87→112 扩容时 25 个派生键的</p>
-<p>批量新增正是按此纪律执行（四源同步 + AstMessages 完备性自检）。</p>
+<p>批量新增正是按此纪律执行（当时的四源同步 + AstMessages 完备性自检）。</p>
 <h2>4. 值模板：{0} 占位与 getFmt</h2>
 <p>带参文案走 <code>getFmt(key, args...)</code>（MessageFormat 语义，如</p>
 <p><code>alarm.accessible.summary=报警面板：未确认 {0} 条，共 {1} 条</code>）。语言差异</p>
@@ -1596,17 +1600,16 @@ AstTableCore（内核：CoreTable(JTable 子类) + 渲染/编辑/滚动/冻结/�
 <h2>6. 不变式清单</h2>
 <table class="md-table">
 <tr><th>不变式</th><th>锚</th></tr>
-<tr><td>DEFAULTS ⇄ 基础包键集双向一致</td><td>AstMessages selfCheck</td></tr>
+<tr><td>基础包 ⇄ 英文包键集一致；zh_CN 与基础包逐键同值</td><td>AstMessages selfCheck / <code>AstMessagesTest</code></td></tr>
 <tr><td>缺键在门禁里被发现（字面量键静态查、变量键看自检告警）</td><td>I18nKeyCheck + run-checks.py 的缺键告警检查</td></tr>
-<tr><td>三包键位一致（spec 强制）</td><td>三包对齐断言</td></tr>
+<tr><td>资源包缺失时显示键名，并只打一条 error 说明原因</td><td><code>AstMessagesTest</code></td></tr>
 <tr><td>派生键删除前核调用链</td><td>iconKey javadoc 警示</td></tr>
 <tr><td>语言切换监听生命周期三段式</td><td>基类构造/removeNotify/addNotify</td></tr>
 </table>
 <h2>7. 小结</h2>
-<p>i18n 子系统的核心是「把键当作有生命周期的资产」：注册（四源同步）→</p>
-<p>消费（四级回落 + 缺键告警）→ 派生（枚举驱动 + grep 警示）。四级回落</p>
-<p>的第③④级看似冗余，实则是「库必须对自己的资源缺失兜底」与「错误必须</p>
-<p>尽早暴露」两个目标的分工。</p></div>
+<p>i18n 子系统的核心是「把键当作有生命周期的资产」：注册（两处同步）→</p>
+<p>消费（两级取值链 + 缺键告警）→ 派生（枚举驱动 + grep 警示）。资源在就用，</p>
+<p>不在就让人看见：库不对自己的资源缺失兜底，错误必须尽早暴露。</p></div>
 <div class="page" id="page_deep-dive_performance"><h1>性能工程：分配归零、memo 体系与可复核基准</h1>
 <p>&gt; 本文汇总全库的性能工程实践。Swing 性能问题的表现形式几乎总是「paint 热</p>
 <p>&gt; 路径上的分配与重算」，因此这里的手段有高度一致性：<strong>把每帧不变的东西算一次存起来，把每帧必变的东西压到 O(1)</strong>。所有结论有 bench（tools/</p>
@@ -2790,7 +2793,7 @@ AstBomExplorerView.BomNode sel = view.getSelected();  // 树行选择 → 节点
 <h3>详情侧</h3>
 <table class="md-table">
 <tr><th>方法</th><th>说明</th></tr>
-<tr><td><code>setDetailRenderer(Function&lt;BomNode, JComponent&gt; r)</code></td><td>详情渲染器：选中节点 → <code>r.apply(node)</code> 返回组件换装右侧。<strong>配置即生效</strong>——已有选中时立即按当前选中渲染；无选中保持占位。渲染失败兜底与 MasterDetailView 同契约（抛 RuntimeException / 返回 null → System.err + 保持旧详情不炸）。IAE：null</td></tr>
+<tr><td><code>setDetailRenderer(Function&lt;BomNode, JComponent&gt; r)</code></td><td>详情渲染器：选中节点 → <code>r.apply(node)</code> 返回组件换装右侧。<strong>配置即生效</strong>——已有选中时立即按当前选中渲染；无选中保持占位。渲染失败兜底与 MasterDetailView 同契约（抛 RuntimeException / 返回 null → 日志留痕，AstLog + 保持旧详情不炸）。IAE：null</td></tr>
 </table>
 <h3>BomNode（链式纯数据类）</h3>
 <table class="md-table">
@@ -6643,12 +6646,12 @@ new AstFormDialog("编辑物料",
 <p>（函数式接口，lambda 直赋）：校验通过后在 <strong>EDT</strong> 上收到全部字段值</p>
 <p>（标签 → 表单值串，FieldSpec 构造序）；返回 <code>true</code> 关窗，<code>false</code> 保窗</p>
 <p>（异步场景请用 AsyncSubmitListener，见下），抛 <code>RuntimeException</code></p>
-<p>等价返回 false（保窗，堆栈打印 System.err）。</p>
+<p>等价返回 false（保窗，并记一条 warn 日志）。</p>
 <table class="md-table">
 <tr><th>路径</th><th>行为</th></tr>
 <tr><td>确定 / Enter，校验通过，listener 返回 <code>true</code></td><td>走 <code>AstDialog.RESULT_OK</code> 关窗（淡出）</td></tr>
 <tr><td>确定 / Enter，listener 返回 <code>false</code></td><td><strong>保窗</strong>（弹层不动）</td></tr>
-<tr><td>确定 / Enter，listener 抛异常</td><td><strong>保窗</strong> + 堆栈打印 System.err（<code>setAsync</code>〔已弃用〕下同时退出 loading 恢复按钮）</td></tr>
+<tr><td>确定 / Enter，listener 抛异常</td><td><strong>保窗</strong> + 记一条 warn 日志（<code>[WARN] AstFormDialog: SubmitListener threw (dialog kept open): …</code>；<code>setAsync</code>〔已弃用〕下同时退出 loading 恢复按钮）</td></tr>
 <tr><td>取消按钮 / Esc / ×</td><td><code>RESULT_CANCEL</code> 直接关，<strong>不回调</strong> onSubmit</td></tr>
 <tr><td>确定 / Enter，校验失败</td><td><strong>不关窗</strong>（卡片留在 GlassPane，首个错误字段请求焦点，错误文案 / 抖动由 AstForm 既有机制呈现）</td></tr>
 </table>
@@ -8426,7 +8429,7 @@ view.setDetailRenderer((rawRow, values) -&gt; {        // 行值快照 → 详�
 <p>该行原始值数组快照）：</p>
 <table class="md-table">
 <tr><th>路径</th><th>行为</th></tr>
-<tr><td>renderer 抛 RuntimeException</td><td><strong>System.err 记录 + 保持旧详情不炸</strong>（未渲染过则保持占位）；选择联动不受影响</td></tr>
+<tr><td>renderer 抛 RuntimeException</td><td><strong>日志记录（AstLog）+ 保持旧详情不炸</strong>（未渲染过则保持占位）；选择联动不受影响</td></tr>
 <tr><td>renderer 返回 null</td><td>同上：记录 + 保持旧详情</td></tr>
 <tr><td>无 renderer 配置</td><td>选中不换装（保持占位）</td></tr>
 <tr><td>无选择 / 初始 / <code>setMasterData</code> 清选</td><td>右侧显示占位（默认或自定义）</td></tr>
@@ -8979,7 +8982,7 @@ status.setState(AstModelStatus.State.ERROR);  // 出错：danger ✗ + 重试提
 <li>动画：THINKING 三点由 Animator 单通道 0..1 循环驱动（1200ms 周期，相位 0/1/3、2/3 错开，竖直正弦偏移）；<code>Animator.isAnimationsEnabled()==false</code> 时取中位静态代表帧，但 STREAMING 计时照走（计时不属动画）。</li>
 <li>对比度：IDLE/THINKING/STREAMING 文案 textRegular@fillBlank；DONE 文案用 AA 深化 success（纯 success 对白底仅 2.16:1，经 ensureContrastMemo 推进到 ≥4.5:1，派生口径同 Theme.getDangerText()）；ERROR 文案用 dangerText。左区点/勾/叉为伴随文字的装饰性图形（状态语义由 AA 达标文字承载）。</li>
 <li>生命周期：removeNotify 停弹跳通道与计时器；addNotify 按当前状态恢复（计时基于绝对时刻，恢复即续走）；dispose 终态门——dispose 后重挂/复调不得复活通道（B1 教训）。</li>
-<li>i18n：<code>model.status.idle/thinking/streaming/done/error/thought/stats</code> 七键（基础包 zh + en + zh_CN + AstMessages.DEFAULTS 四源同步），语言切换经基类默认钩自动重绘。</li>
+<li>i18n：<code>model.status.idle/thinking/streaming/done/error/thought/stats</code> 七键（基础包 zh + en 两处同步），语言切换经基类默认钩自动重绘。</li>
 </ul>
 <h2>CANCELLED 与自定义错误文案（W15-T4）</h2>
 <p><code>State.CANCELLED</code> 枚举值（用户中止——textPlaceholder 中性短横 + i18n「已取消」文案，非</p>
@@ -9211,7 +9214,7 @@ AstPanel card = new AstPanel(true);                  // 面板模式：fillBlank
 <p>（danger 派生墨、与图表表面 ≥3:1）+ 右端 "80%" 标签。hover 命中最近柱顶中心</p>
 <p>（12px 内）显示类目名、频次、占比、累积% 三要素。图例"频次"与右轴标注"累积%"</p>
 <p>经 <code>AstMessages</code> 键位 <code>pareto.legend.count</code> / <code>pareto.legend.cumulative</code></p>
-<p>（i18n 框架首个消费者，中英三包 18 键）。结构沿用 AstControlChart 自治先例</p>
+<p>（i18n 框架首个消费者，基础包与英文包两处同步）。结构沿用 AstControlChart 自治先例</p>
 <p>（paintPlot 自绘、柱墨/线墨为主题色派生墨）。</p>
 <pre><code>import org.swelement.ui.AstParetoChart;
 
@@ -14761,7 +14764,7 @@ page.addReport(new ReportEntry("08:15:20", "CNC-01", 96, 3, 1, "甲班"));  // �
 <tr><td><code>getEntryCount()</code></td><td>今日报工笔数（入列记录数）</td></tr>
 <tr><td><code>WorkOrder(id, material, planned, completed)</code></td><td>工单纯数据类（getters 只读）</td></tr>
 <tr><td><code>ReportEntry(time, station, good, defect, scrap, team)</code></td><td>报工记录纯数据类（时间 HH:mm:ss 口径由提交方保证，本件只透传展示）</td></tr>
-<tr><td><code>ReportListener.onReport(entry, summary)</code></td><td>抛 RuntimeException = 业务拒绝：本笔不入列、数字不清零（堆栈打印 System.err）</td></tr>
+<tr><td><code>ReportListener.onReport(entry, summary)</code></td><td>抛 RuntimeException = 业务拒绝：本笔不入列、数字不清零（带栈迹记 error 日志，AstLog）</td></tr>
 </table>
 <h2>校验与提交语义</h2>
 <ul>

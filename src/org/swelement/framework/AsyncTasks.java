@@ -4,6 +4,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.swing.SwingWorker;
+import org.swelement.core.AstLog;
 
 /**
  * EDT 安全异步任务：后台线程执行 {@link BackgroundTask}，结果/异常统一回 EDT 调用回调。
@@ -12,11 +13,14 @@ import javax.swing.SwingWorker;
  * {@code docs/framework/async-and-throttle.md}（文档约定，不做代码耦合）。
  * <p>
  * 保证：回调必在 <b>EDT</b>；异常解包为原始异常（去 {@code ExecutionException} 壳）；
- * {@code InterruptedException} 恢复中断标记；回调自身抛 RuntimeException 仅记 System.err（Error 不拦——批二十一复审口径收窄）（不杀 EDT、不影响另一回调）。
- * 默认失败处理 = System.err 打印堆栈（库内无日志框架的既有口径）。
+ * {@code InterruptedException} 恢复中断标记；回调自身抛 RuntimeException 仅记 error 日志（AstLog）（Error 不拦——批二十一复审口径收窄）（不杀 EDT、不影响另一回调）。
+ * 默认失败处理 = 记 error 日志（AstLog，带栈轨迹）。
  * </p>
  */
 public final class AsyncTasks {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AsyncTasks.class);
+
     private AsyncTasks() {
     }
 
@@ -41,13 +45,12 @@ public final class AsyncTasks {
     private static final FailureCallback DEFAULT_FAILURE = new FailureCallback() {
         @Override
         public void onFailure(Exception e) {
-            System.err.println("AsyncTasks: background task failed");
-            e.printStackTrace();
+            LOG.error("background task failed", e);
         }
     };
 
     /**
-     * 执行异步任务（默认失败处理 = System.err 打印堆栈）。
+     * 执行异步任务（默认失败处理 = 记 error 日志，AstLog）。
      *
      * @param task       后台任务（非 null）
      * @param onSuccess  成功回调（非 null，EDT）
@@ -100,8 +103,7 @@ public final class AsyncTasks {
         try {
             r.run();
         } catch (RuntimeException e) {
-            System.err.println("AsyncTasks: callback threw");
-            e.printStackTrace();
+            LOG.error("callback threw", e);
         }
     }
 

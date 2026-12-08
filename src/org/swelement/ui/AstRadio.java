@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
@@ -177,6 +178,9 @@ public class AstRadio extends AstInteractiveComponent {
      * </p>
      */
     public static class Group {
+        /** 日志记录器（开发规范 §10）：名字沿用原来的 [AstRadio.Group] 标签。 */
+        private static final AstLog.Logger LOG = AstLog.get("AstRadio.Group");
+
         private final java.util.List<AstRadio> radios = new java.util.ArrayList<AstRadio>();
         private AstRadio selected;
         /** 整组选中变化监听表（W13-T2；多播监听，强引用，开发规范 §8.1；快照遍历 + 消费方逐监听器隔离）。 */
@@ -235,7 +239,7 @@ public class AstRadio extends AstInteractiveComponent {
                 try {
                     l.accept(radio);
                 } catch (RuntimeException e) {
-                    System.err.println("[AstRadio.Group] change listener " + l.getClass().getName() + " threw: " + e);
+                    LOG.warn("change listener " + l.getClass().getName() + " threw: " + e);
                 }
             }
         }

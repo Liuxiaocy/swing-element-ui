@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
@@ -75,7 +76,7 @@ import java.util.function.IntConsumer;
  *
  * <p><b>渲染契约与兜底</b>：选中行 r → {@code renderer.apply(r, rows.get(r))}
  * （rawRow = 数据视图行号、values = 该行原始值数组快照）；renderer <b>抛
- * RuntimeException 或返回 null → System.err 记录 + 保持旧详情不炸</b>（未渲染过则
+ * RuntimeException 或返回 null → 日志记录（AstLog）+ 保持旧详情不炸</b>（未渲染过则
  * 保持占位）；无 renderer 配置时选中不换装（保持占位）。无选择/初始/{@code setRows}
  * 清选（AstTable 既有口径）→ 右侧显示占位（默认 {@code AstEmpty(masterview.placeholder)}，
  * 可经 {@link #setDetailPlaceholder} 换装；无选择时设置立即生效）。</p>
@@ -97,6 +98,8 @@ import java.util.function.IntConsumer;
  * {@link #refreshDetail()} 强制重渲染（公开化既有私有联动落点，选择驱动路径不经它）。</p>
  */
 public class AstMasterDetailView extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstMasterDetailView.class);
 
     /** master（左）侧默认分栏权重：40/60。 */
     public static final double MASTER_SPLIT_WEIGHT = 0.4;
@@ -440,11 +443,11 @@ public class AstMasterDetailView extends AstContainerComponent {
             AstNotification.show(w, AstNotification.NotificationType.ERROR, title, message);
             return;
         }
-        // W18-T3 owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、System.err 留痕
+        // W18-T3 owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、AstLog 留痕
         // （AstRecordList.notifyLoadError 先例同款）；不回退全局门面——无活动窗口场景
         // AstNotification.show(owner==null) 自身 IAE（AstNotification :220），异常灌回
         // 回调链曾吞掉 onFailure 的 setLoading(false) 收尾（骨架滞留病理，㉕b 未入窗钉）。
-        System.err.println("[AstMasterDetailView] " + title + ": " + message);
+        LOG.warn(title + ": " + message);
     }
 
     // ==================== 加载态（W17-T1 统一模式） ====================
@@ -563,8 +566,8 @@ public class AstMasterDetailView extends AstContainerComponent {
      * master 选中行变化即触发——用户点击/键盘导航（监听路）、程序 {@link #setSelectedRawRow}
      * 路、数据重灌/增删行清选路统一覆盖；<b>同值重选不重发</b>（水位去重）。负载为选中行
      * 值数组<b>防御性快照</b>（每次通知独立拷贝，与 {@link #getSelectedRowValues()} 同物；
-     * W16 终审 M-1 可变负载快照先例）；清选（-1）收 {@code null}。回调异常经 System.err
-     * 留痕不外抛，选择与渲染联动不受扰（W13-T1 广播留痕先例）。仅<b>选中行号变化</b>才
+     * W16 终审 M-1 可变负载快照先例）；清选（-1）收 {@code null}。回调异常经 AstLog 留痕
+     * 不外抛，选择与渲染联动不受扰（W13-T1 广播留痕先例）。仅<b>选中行号变化</b>才
      * 通知——水位按行号去重，任何行号未变的选中保持均不触发本回调：{@link #refreshDetail()}
      * 强制重渲染、{@link #updateMasterRow} 行值原位更新均不重发（<b>含当前选中行被
      * updateMasterRow 原位更新</b>——行号未变即不重发，详情重渲染照常、选择回调不发）。
@@ -632,7 +635,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         try {
             JComponent c = renderer.apply(row, data.get(row));
             if (c == null) {
-                System.err.println("AstMasterDetailView: detail renderer returned null for row "
+                LOG.warn("detail renderer returned null for row "
                         + row + "; keeping previous detail");
                 return;
             }
@@ -641,15 +644,14 @@ public class AstMasterDetailView extends AstContainerComponent {
             lastRenderedRenderer = renderer;
             lastRenderedDataVersion = dataVersion;
         } catch (RuntimeException e) {
-            System.err.println("AstMasterDetailView: detail renderer failed for row "
-                    + row + "; keeping previous detail");
-            e.printStackTrace(System.err);
+            LOG.warn("detail renderer failed for row "
+                    + row + "; keeping previous detail", e);
         }
     }
 
     /**
      * 选择回调通知（W17-T1）：水位去重（选中行号未变化不重发——渲染收口路径高频进入），
-     * 负载为行值防御性快照（清选 null）；回调异常 System.err 留痕不外抛（联动不受扰）。
+     * 负载为行值防御性快照（清选 null）；回调异常 AstLog 留痕不外抛（联动不受扰）。
      */
     private void notifySelectionChanged() {
         int row = master == null ? -1 : master.getSelectedRow();
@@ -662,8 +664,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         try {
             cb.accept(payload);
         } catch (RuntimeException e) {
-            System.err.println("AstMasterDetailView: selection callback failed; keeping selection flow");
-            e.printStackTrace(System.err);
+            LOG.warn("selection callback failed; keeping selection flow", e);
         }
     }
 
@@ -721,7 +722,10 @@ public class AstMasterDetailView extends AstContainerComponent {
 
     /** 自检截获 System.err 用：显式 UTF-8。两参的 PrintStream 按平台默认字符集编码，英文
      *  Windows（Cp1252）上中文全成 ?，「留痕含中文文案」的断言会假失败（2026-12-07 GitHub
-     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。 */
+     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。
+     *  截获期间调用处还把 {@code AstLog.ENCODING_PROPERTY} 钉成 UTF-8、截获完复原：JDK 17 及
+     *  更早的版本上 AstLog 问不到流自己的编码，按平台默认字符集把编不了的中文转义成反斜杠形式，
+     *  截获文本里就没有原文了（2026-12-08 本地 -Dfile.encoding=windows-1252 复现）。 */
     private static java.io.PrintStream utf8Err(java.io.ByteArrayOutputStream buf) {
         try {
             return new java.io.PrintStream(buf, true, "UTF-8");
@@ -748,6 +752,7 @@ public class AstMasterDetailView extends AstContainerComponent {
         {
             final java.io.ByteArrayOutputStream mdErr = new java.io.ByteArrayOutputStream();
             final java.io.PrintStream mdPrevErr = System.err;
+            final String mdPrevLogEnc = System.setProperty(AstLog.ENCODING_PROPERTY, "UTF-8");   // 与截获流一致，见 utf8Err
             System.setErr(utf8Err(mdErr));
             final AstMasterDetailView mdOff = new AstMasterDetailView();   // 未入窗真实形态
             mdOff.setMasterColumns(new AstTableColumn("名称", 140), new AstTableColumn("数量", 80));
@@ -760,11 +765,13 @@ public class AstMasterDetailView extends AstContainerComponent {
             boolean mdOffSettled = false;
             for (int i = 0; i < 40 && !mdOffSettled; i++) { sleepMs(100); mdOffSettled = mdOffSplit.isVisible(); }
             System.setErr(mdPrevErr);
+            if (mdPrevLogEnc == null) System.clearProperty(AstLog.ENCODING_PROPERTY);
+            else System.setProperty(AstLog.ENCODING_PROPERTY, mdPrevLogEnc);
             String mdErrText = new String(mdErr.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             assert mdOffSettled : "未入窗失败路加载态必须退出（收尾不依赖呈现——守卫分支亦必达）";
-            assert mdErrText.contains("[AstMasterDetailView]")
+            assert mdErrText.contains("AstMasterDetailView:")
                     && mdErrText.contains(AstMessages.get("masterview.load-error-title"))
-                    : "未入窗失败路应 System.err 留痕（静默跳过呈现）";
+                    : "未入窗失败路应 AstLog 留痕（静默跳过呈现）";
             assert !mdErrText.contains("IllegalArgumentException")
                     : "未入窗失败路不得抛 IAE（修前 AstNotification :220 病理）, got " + mdErrText;
         }

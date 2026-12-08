@@ -40,6 +40,10 @@
 - [ ] **README 索引**：`README.md` 组件表加行。
 - [ ] **Showcase**：`ComponentShowcase` 页内演示入口。
 
+### 日志
+
+- [ ] **日志经 `AstLog`**：产品代码不直接写 `System.out` / `System.err`，也不调用不带参数的 `printStackTrace()`；每个类取一个 `private static final AstLog.Logger LOG = AstLog.get(本类.class);`（规范 §10，门禁 `LogDirectWriteCheck`）。
+
 ### 对比度（所有状态都要断言）
 
 - [ ] 文字与背景对比度：启用状态下 ≥ 4.5:1（WCAG 2.1 AA），默认/hover/active/focus/loading/plain/text 及尺寸档组合全覆盖；禁用态 ≥ 3:1（2026-12-07 裁定，见开发规范 §3.2）。
@@ -66,8 +70,8 @@
 
 详见[国际化](docs/framework/i18n.md)与 `src/org/swelement/framework/util/AstMessages.java` 类注释。
 
-- **用户可见文案零裸键**：一律经 `AstMessages.get/getFmt` 取值，任何情况下界面不得出现键名字符串。
-- **四份同源**：`messages.properties`（zh-CN 内容）、`messages_zh_CN.properties`、`messages_en.properties` 三包 + 代码内 `DEFAULTS` 中文默认表——键/值改动必须四处同步（selfCheck 双向断言 DEFAULTS ⇄ 基础包；`DEFAULTS` 原由一次性脚本生成，该脚本未入库，目前靠同步纪律维持。整改后改为两处同步，见开发规范 §11）。
+- **用户可见文案零裸键**：一律经 `AstMessages.get/getFmt` 取值，资源齐全时界面不得出现键名字符串。资源包整个缺失是打包或部署的错误：界面会显示键名，并每个进程打一条 `error` 说明原因，不替它兜底。
+- **两处同步**：`messages.properties`（中文）和 `messages_en.properties`——键/值改动两处一起改（2026-12-08 起；此前另有 `messages_zh_CN.properties` 和代码内的 `DEFAULTS` 表）。两包键集相等由 `AstMessages` 的自检断言，见开发规范 §11。
 - **键命名**：全小写、多词段连字符，`组件前缀.用途段`（如 `messagebox.button.ok`、`form.validation.date-range`）；参数化文案用 `{0}`/`{1}` 占位。
 - **字面量键必须有定义**：直接写在 `AstMessages.get("…")` 实参上的键要存在于 `messages.properties`（门禁 `I18nKeyCheck`）；缺键时返回键名并告警一次，自检里出现告警即门禁失败。
 - **en 非空门禁**：`messages_en.properties` 全键非空由 completeness 自检把关（白名单仅 `pagination.page`）；新增语言包照抄基础包键位翻译值，properties 一律 UTF-8 无 BOM。

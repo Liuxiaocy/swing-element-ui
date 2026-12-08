@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.ListenerList;
@@ -120,6 +121,8 @@ import java.util.TooManyListenersException;
  * 同源但列表承载，文件名含分号的切分有损边界由列表口径闭合。
  */
 public class AstUpload extends AstDisplayComponent implements FormValueProvider {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstUpload.class);
 
     // ==================== 常量（spec §4 锚点；间距均引用主题语义 token） ====================
 
@@ -882,7 +885,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 l.onRemoved(it);
             } catch (RuntimeException e) {
                 // 单监听器异常不影响其余监听器、不窜出 remove()（B7 留痕附类名）
-                System.err.println("[AstUpload] remove listener "
+                LOG.warn("remove listener "
                         + l.getClass().getName() + " threw: " + e);
             }
         }
@@ -898,7 +901,7 @@ public class AstUpload extends AstDisplayComponent implements FormValueProvider 
                 l.accept(f, reason);
             } catch (RuntimeException e) {
                 // 单监听器异常不影响其余监听器、不窜出 addFiles()（B7 留痕附类名）
-                System.err.println("[AstUpload] reject listener "
+                LOG.warn("reject listener "
                         + l.getClass().getName() + " threw: " + e);
             }
         }

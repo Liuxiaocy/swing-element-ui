@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstAbstractComponent;
 
@@ -64,6 +65,8 @@ import java.util.function.Consumer;
  * @see AstIcon
  */
 public class AstSteps extends AstAbstractComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstSteps.class);
 
     /** BOLD 派生字缓存（批二十二性能清偿：原每处调用 new Font；主题切换经键失效）。 */
     private Font boldFontCache;
@@ -364,7 +367,7 @@ public class AstSteps extends AstAbstractComponent {
             } catch (RuntimeException e) {
                 // 单个监听器异常不影响其他——但留痕（ThemeManager 批二十一复审同款：
                 // 空 catch 零日志禁止；B7 附监听器类名，半构造僵尸/真缺陷一眼定位）
-                System.err.println("[AstSteps] change listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("change listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

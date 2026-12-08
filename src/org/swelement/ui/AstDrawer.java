@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Animator;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.GlassPane;
 import org.swelement.core.ModalFocusTrap;
@@ -40,6 +41,9 @@ import java.util.function.BooleanSupplier;
  *    垂直方向传 height（默认 280，钳制 [160, ownerH*0.6]）。
  */
 public class AstDrawer {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstDrawer.class);
+
     /** 抽屉滑出方向枚举。 */
     public enum Direction { LEFT, RIGHT, TOP, BOTTOM }
     /** GlassPane 缓存键，用于复用宿主窗口的 GlassPane。 */
@@ -519,7 +523,7 @@ public class AstDrawer {
             try {
                 return beforeCloseHandler.getAsBoolean();
             } catch (RuntimeException ex) {
-                System.err.println("AstDrawer: beforeCloseHandler threw (kept open): "
+                LOG.warn("beforeCloseHandler threw (kept open): "
                         + (ex.getMessage() != null ? ex.getMessage() : "(无消息异常)"));
                 return false;
             }

@@ -4,6 +4,7 @@ import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.core.Animator;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.ui.AstButton;
 import org.swelement.ui.AstCard;
@@ -59,6 +60,8 @@ import java.util.List;
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstSectionCard extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstSectionCard.class);
 
     /** 折叠通道名（progress 1=展开 0=收起；AstCollapse "open" 同款语义）。 */
     private static final String CHANNEL_COLLAPSE = "collapse";
@@ -469,7 +472,7 @@ public class AstSectionCard extends AstContainerComponent {
      * 第 0 页为基线<b>不触发</b>（装配非切换）。回调清除（null）期间发生的切换
      * <b>基线仍无条件追踪</b>（不通知但 old 基线跟随）——重挂后首次切换回调收
      * <b>(最近实际选中, 新选中)</b>，负载契约不失真（W17-T4 评审修复，钉：null→切页→
-     * 重挂→首次回调收正确 (old,new)）。回调异常经 System.err 留痕不外抛（AstIqcCard
+     * 重挂→首次回调收正确 (old,new)）。回调异常经 AstLog 留痕不外抛（AstIqcCard
      * 广播留痕先例）。传 {@code null} 清除回调。
      *
      * @param cb 页签切换回调（null = 清除）
@@ -483,7 +486,7 @@ public class AstSectionCard extends AstContainerComponent {
      * 折叠钮点击同路统一覆盖）：负载为 <b>折叠态</b>（true=已折叠）。仅实际翻转触发
      * （同态重复设置幂等守卫不回调）；{@link #setCollapsible(false)} 内部展开收口经
      * setCollapsed 同样触发。回调随<b>状态语义</b>即时触发（视觉随动画收敛——本件既有
-     * 口径）。回调异常经 System.err 留痕不外抛。传 {@code null} 清除回调。
+     * 口径）。回调异常经 AstLog 留痕不外抛。传 {@code null} 清除回调。
      *
      * @param cb 折叠变化回调（null = 清除）
      */
@@ -491,7 +494,7 @@ public class AstSectionCard extends AstContainerComponent {
         this.onCollapsedChanged = cb;
     }
 
-    /** 页签切换回调通知（W17-T4）：负载为 (old, new)；回调异常 System.err 留痕不外抛
+    /** 页签切换回调通知（W17-T4）：负载为 (old, new)；回调异常 AstLog 留痕不外抛
      *  （AstIqcCard 广播留痕先例）。 */
     private void notifyTabChanged(int oldIdx, int newIdx) {
         java.util.function.BiConsumer<Integer, Integer> cb = onTabChanged;
@@ -499,11 +502,11 @@ public class AstSectionCard extends AstContainerComponent {
         try {
             cb.accept(oldIdx, newIdx);
         } catch (RuntimeException e) {
-            System.err.println("[AstSectionCard] onTabChanged listener threw: " + e);
+            LOG.warn("onTabChanged listener threw: " + e);
         }
     }
 
-    /** 折叠变化回调通知（W17-T4）：负载为折叠态；回调异常 System.err 留痕不外抛
+    /** 折叠变化回调通知（W17-T4）：负载为折叠态；回调异常 AstLog 留痕不外抛
      *  （同 {@link #notifyTabChanged} 口径）。 */
     private void notifyCollapsedChanged(boolean collapsedNow) {
         java.util.function.Consumer<Boolean> cb = onCollapsedChanged;
@@ -511,7 +514,7 @@ public class AstSectionCard extends AstContainerComponent {
         try {
             cb.accept(collapsedNow);
         } catch (RuntimeException e) {
-            System.err.println("[AstSectionCard] onCollapsedChanged listener threw: " + e);
+            LOG.warn("onCollapsedChanged listener threw: " + e);
         }
     }
 

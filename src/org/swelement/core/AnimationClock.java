@@ -17,6 +17,8 @@ import java.util.Set;
  * 便于将来接入更高精度时钟（Radiance PulseSource 模式）。
  */
 final class AnimationClock {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AnimationClock.class);
 
     /** 脉冲源抽象：start 后周期性调用 tick，stop 后必须停。 */
     interface PulseSource {
@@ -103,7 +105,7 @@ final class AnimationClock {
             } catch (RuntimeException ex) {
                 // fail-stop 单个：摘出时钟防每帧重复爆，同帧其余动画与后续帧不受影响。
                 // 只接 RuntimeException（与 AsyncTasks.safely 同口径）；Error 必须传播。
-                System.err.println("[AnimationClock] animator listener threw, detached: "
+                LOG.error("animator listener threw, detached: "
                         + a + " -> " + ex);
                 try { a.stop(); } catch (RuntimeException ignored) { }
             }

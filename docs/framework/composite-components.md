@@ -147,6 +147,6 @@ dialog.show(owner, values -> { save(values); return true; });
 1. 类名 = `Ast + 业务名词 + 词表后缀`，放入 `composite` 包；
 2. 依赖单向（不 import 回 composite 的基础层组件），`LayerBoundaryCheck` 门禁通过；
 3. selfCheck 含像素/交互断言（默认行为逐位不变 + 新特性 RED-GREEN）；
-4. `docs/components/` 文档页（片段经 DocSnippetCheck 真编译）+ README 索引 + demo 演示节（i18n 四份同源）+ run-checks 门禁条目。
+4. `docs/components/` 文档页（片段经 DocSnippetCheck 真编译）+ README 索引 + demo 演示节（i18n 两处同步）+ run-checks 门禁条目。
 
 各件 V1 边界与深化通道（loader/实时/分步等）见各自文档页「V1 边界」节。

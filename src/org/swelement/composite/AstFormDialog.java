@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.framework.util.AwaitUtil;
 import org.swelement.ui.AstButton;
@@ -53,7 +54,7 @@ import java.util.Map;
  *   <li>确定按钮/Enter：先 {@code validateForm()}——失败<b>不关窗</b>（卡片留在 GlassPane 上，
  *       首个错误字段请求焦点，错误文案/抖动由 AstForm 既有机制呈现）；通过后收集全部字段值回调
  *       {@link SubmitListener#onSubmit}——返回 {@code true} 走 {@link AstDialog#RESULT_OK} 路径关窗，
- *       返回 {@code false} 或抛异常保窗（异常同时打印 System.err）；</li>
+ *       返回 {@code false} 或抛异常保窗（异常同时记一条 warn 日志，AstLog）；</li>
  *   <li>取消按钮/Esc/× ：{@code RESULT_CANCEL} 直接关，<b>不回调</b> onSubmit；</li>
  *   <li>按钮文案：确定默认 {@code formdialog.submit}（提交）、取消默认复用
  *       {@code messagebox.button.cancel}；{@link #setCancelText("")} 传空串隐藏取消按钮
@@ -87,6 +88,8 @@ import java.util.Map;
  * 逐字不变（含 setAsync 旧外观与异常保窗）。</p>
  */
 public class AstFormDialog {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstFormDialog.class);
 
     /** 提交监听：校验通过后收到全部字段值；返回 true 关窗，false/抛异常保窗。 */
     public interface SubmitListener {
@@ -97,7 +100,7 @@ public class AstFormDialog {
          * @return true 关窗；false 保窗（含 setAsync 异步场景：loading 仅为按钮态——listener 内耗时
          *         操作请自起线程（同步执行会冻 EDT），完成后在 EDT 自行关窗；A3 起该场景推荐改用
          *         {@link AsyncSubmitListener}：组件托管 loading/关闭锁/防重复与结算）
-         * @throws RuntimeException 异常等价返回 false（保窗，堆栈打印 System.err）
+         * @throws RuntimeException 异常等价返回 false（保窗，记一条 warn 日志，AstLog）
          */
         boolean onSubmit(Map<String, String> values);
     }
@@ -246,7 +249,7 @@ public class AstFormDialog {
 
     /**
      * A3：注册取消回调——未提交成功而关闭时触发（取消按钮/Esc/×/点遮罩/{@link #close()}/被顶替；
-     * 提交成功关窗不触发）。异常不外泄（单行 System.err，A6 口径）。
+     * 提交成功关窗不触发）。异常不外泄（单行 warn 日志，A6 口径）。
      *
      * @param r 回调（传 null 清除）
      * @return this（链式）
@@ -392,7 +395,7 @@ public class AstFormDialog {
                             onCancel.run();
                         } catch (Throwable t) {
                             // A6 同口径：单行标记附消息、不打栈，异常不外泄到弹层内部
-                            System.err.println("AstFormDialog: onCancel threw: "
+                            LOG.warn("onCancel threw: "
                                     + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
                         }
                     }
@@ -479,7 +482,7 @@ public class AstFormDialog {
                 } catch (Throwable t) {
                     // A6（A5 同口径）：单行标记附消息、不打栈——异常首行会被 UiVerifyTool
                     // 的疑似失败行扫描误收进 failures[]（负向自检的预期异常污染判定列表）
-                    System.err.println("AstFormDialog: SubmitListener threw (dialog kept open): "
+                    LOG.warn("SubmitListener threw (dialog kept open): "
                             + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
                 } finally {
                     if (async && okBtn != null && !close) okBtn.setLoading(false);

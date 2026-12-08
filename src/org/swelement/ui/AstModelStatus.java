@@ -61,7 +61,7 @@ import java.util.Locale;
  *       （B1 教训：dispose 后重挂/复调不得复活共享时钟）。</li>
  *   <li>生命周期：removeNotify 停 THINKING 弹跳通道与 STREAMING 计时器（停表）；
  *       addNotify 按当前状态恢复（计时基于绝对时刻，恢复即续走）。</li>
- *   <li>i18n：文案 paint 期经 {@link AstMessages} 取值（三包 + DEFAULTS 四源同步），
+ *   <li>i18n：文案 paint 期经 {@link AstMessages} 取值（基础包与英文包两处同步），
  *       语言切换经基类默认钩自动重绘。</li>
  * </ul></p>
  */
@@ -696,7 +696,7 @@ public class AstModelStatus extends AstDisplayComponent {
 
     /**
      * 自检：brief 断言清单 ①-⑨ 全量（初态/高度 Density 档/计数定格/统计串/思考摘要/
-     * 五状态离屏/对比度矩阵/动画禁用/i18n 四源），另附 ⑩ removeNotify 停表、
+     * 五状态离屏/对比度矩阵/动画禁用/i18n 两处），另附 ⑩ removeNotify 停表、
      * ⑪ dispose 终态门、⑫ 跨线程 EDT 分路与 ⑬ dark 主题回归（finally 恢复）。
      */
     @Override
@@ -922,7 +922,7 @@ public class AstModelStatus extends AstDisplayComponent {
                         });
 
                         // ⑨ i18n：AstMessages.get("model.status.thinking") 非 key 原样回显（三包键齐）
-                        runGroup(failures, "⑨ i18n 四源", new Runnable() {
+                        runGroup(failures, "⑨ i18n 两处", new Runnable() {
                             public void run() {
                                 String[] keys = {
                                         "model.status.idle", "model.status.thinking", "model.status.streaming",

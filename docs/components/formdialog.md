@@ -73,13 +73,13 @@ new AstFormDialog("编辑物料",
 （函数式接口，lambda 直赋）：校验通过后在 **EDT** 上收到全部字段值
 （标签 → 表单值串，FieldSpec 构造序）；返回 `true` 关窗，`false` 保窗
 （异步场景请用 AsyncSubmitListener，见下），抛 `RuntimeException`
-等价返回 false（保窗，堆栈打印 System.err）。
+等价返回 false（保窗，并记一条 warn 日志）。
 
 | 路径 | 行为 |
 |------|------|
 | 确定 / Enter，校验通过，listener 返回 `true` | 走 `AstDialog.RESULT_OK` 关窗（淡出） |
 | 确定 / Enter，listener 返回 `false` | **保窗**（弹层不动） |
-| 确定 / Enter，listener 抛异常 | **保窗** + 堆栈打印 System.err（`setAsync`〔已弃用〕下同时退出 loading 恢复按钮） |
+| 确定 / Enter，listener 抛异常 | **保窗** + 记一条 warn 日志（`[WARN] AstFormDialog: SubmitListener threw (dialog kept open): …`；`setAsync`〔已弃用〕下同时退出 loading 恢复按钮） |
 | 取消按钮 / Esc / × | `RESULT_CANCEL` 直接关，**不回调** onSubmit |
 | 确定 / Enter，校验失败 | **不关窗**（卡片留在 GlassPane，首个错误字段请求焦点，错误文案 / 抖动由 AstForm 既有机制呈现） |
 

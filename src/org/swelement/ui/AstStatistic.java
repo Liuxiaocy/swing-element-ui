@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.framework.AstDisplayComponent;
 
@@ -16,6 +17,8 @@ import java.util.Locale;
  * 可选 AstSparkline（底部 40px）。内边距 getSpaceGroup()（S2 容器慷慨化）。
  */
 public class AstStatistic extends AstDisplayComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstStatistic.class);
 
     /** 趋势角标三角边长（px）。 */
     private static final int TRI = 8;
@@ -152,14 +155,14 @@ public class AstStatistic extends AstDisplayComponent {
 
     /**
      * 倒计时结束派发（快照多播 + 逐监听器异常隔离留痕——AstForm fireFieldChange
-     * 先例：单个回调异常不影响其余监听器，System.err 附监听器类名留痕）。
+     * 先例：单个回调异常不影响其余监听器，AstLog 附监听器类名留痕）。
      */
     private void fireCountdownFinish() {
         for (Runnable l : finishListeners.snapshot()) {
             try {
                 l.run();
             } catch (RuntimeException e) {
-                System.err.println("[AstStatistic] countdown finish listener "
+                LOG.warn("countdown finish listener "
                         + l.getClass().getName() + " threw: " + e);
             }
         }

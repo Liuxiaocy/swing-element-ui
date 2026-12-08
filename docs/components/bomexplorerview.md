@@ -60,7 +60,7 @@ raw 行号 → `BomNode` 映射表——`getSelected()` 按内层表选择（vie
 
 | 方法 | 说明 |
 |------|------|
-| `setDetailRenderer(Function<BomNode, JComponent> r)` | 详情渲染器：选中节点 → `r.apply(node)` 返回组件换装右侧。**配置即生效**——已有选中时立即按当前选中渲染；无选中保持占位。渲染失败兜底与 MasterDetailView 同契约（抛 RuntimeException / 返回 null → System.err + 保持旧详情不炸）。IAE：null |
+| `setDetailRenderer(Function<BomNode, JComponent> r)` | 详情渲染器：选中节点 → `r.apply(node)` 返回组件换装右侧。**配置即生效**——已有选中时立即按当前选中渲染；无选中保持占位。渲染失败兜底与 MasterDetailView 同契约（抛 RuntimeException / 返回 null → 日志留痕，AstLog + 保持旧详情不炸）。IAE：null |
 
 ### BomNode（链式纯数据类）
 

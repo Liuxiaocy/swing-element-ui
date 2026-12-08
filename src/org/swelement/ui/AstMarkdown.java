@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.ListenerList;
 import org.swelement.core.theme.Theme;
@@ -60,6 +61,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * </ul></p>
  */
 public class AstMarkdown extends AstDisplayComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstMarkdown.class);
 
     /** 首选宽度上限（px，无容器约束时的量尺宽上限，同 AstTypewriter PREF_W 惯例）。 */
     private static final int PREF_MAX_W = 560;
@@ -1007,7 +1010,7 @@ public class AstMarkdown extends AstDisplayComponent {
             try {
                 l.accept(link);
             } catch (RuntimeException ex) {
-                System.err.println("[AstMarkdown] link listener " + l.getClass().getName() + " threw: " + ex);
+                LOG.warn("link listener " + l.getClass().getName() + " threw: " + ex);
             }
         }
     }

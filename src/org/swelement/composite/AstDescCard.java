@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
@@ -53,6 +54,8 @@ import java.util.Map;
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstDescCard extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstDescCard.class);
 
     /** 键值条目 schema（链式）。 */
     public static final class ItemSpec {
@@ -307,7 +310,7 @@ public class AstDescCard extends AstContainerComponent {
     /** 提交：校验 → 前置拦截 → 收值落 items → 重建浏览态 → 回调。失败返回 false（错误行
      *  自带呈现）。W17-T3：表单校验通过后、落值前过 {@link #onBeforeSave} 业务口——收待落
      *  候选值快照，false 拒（值不落、保持编辑态、onSaved 不发）；拦截器抛异常按拒处理并
-     *  System.err 留痕（fail-closed——不可疑存脏值）。W18-T6 注记：候选快照与落值两循环
+     *  AstLog 留痕（fail-closed——不可疑存脏值）。W18-T6 注记：候选快照与落值两循环
      *  的编辑器类型白名单一致（FormValueProvider / AstInput），但白名单外类型（第三种
      *  编辑器）两路行为<b>分歧</b>——候选快照记 {@code ""}、落值静默跳过（该条旧值保留）。
      *  当前编辑器集合内无此类型（推测性分歧，无实害）；未来增编辑器类型须同步扩两处
@@ -333,7 +336,7 @@ public class AstDescCard extends AstContainerComponent {
             try {
                 allow = guard.test(candidate);
             } catch (RuntimeException e) {
-                System.err.println("[AstDescCard] onBeforeSave guard threw: " + e);
+                LOG.warn("onBeforeSave guard threw: " + e);
                 allow = false;
             }
             if (!allow) return false;
@@ -428,7 +431,7 @@ public class AstDescCard extends AstContainerComponent {
      * （label→编辑器当前值，独立快照非后续快照复用）；返回 false 阻止本次保存——值不落、
      * 保持编辑态、{@link SaveListener} 不发（返回 false 同款语义；拒绝提示归业务自呈现，
      * 表单错误行机制不介入——业务拒非结构校验）。表单校验失败先于本拦截（业务口只收
-     * 合法候选值，校验不过不进业务口）。拦截器抛异常按<b>拒绝</b>处理并 System.err 留痕
+     * 合法候选值，校验不过不进业务口）。拦截器抛异常按<b>拒绝</b>处理并 AstLog 留痕
      * （fail-closed——不可疑存脏值）。取消编辑（{@link #cancelEditing()}）不经过本拦截
      * （丢弃≠保存）。传 {@code null} 清除拦截（保存直通）。
      *

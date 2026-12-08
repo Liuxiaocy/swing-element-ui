@@ -60,7 +60,7 @@ page.addReport(new ReportEntry("08:15:20", "CNC-01", 96, 3, 1, "甲班"));  // �
 | `getEntryCount()` | 今日报工笔数（入列记录数） |
 | `WorkOrder(id, material, planned, completed)` | 工单纯数据类（getters 只读） |
 | `ReportEntry(time, station, good, defect, scrap, team)` | 报工记录纯数据类（时间 HH:mm:ss 口径由提交方保证，本件只透传展示） |
-| `ReportListener.onReport(entry, summary)` | 抛 RuntimeException = 业务拒绝：本笔不入列、数字不清零（堆栈打印 System.err） |
+| `ReportListener.onReport(entry, summary)` | 抛 RuntimeException = 业务拒绝：本笔不入列、数字不清零（带栈迹记 error 日志，AstLog） |
 
 ## 校验与提交语义
 

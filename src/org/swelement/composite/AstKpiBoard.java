@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -95,6 +96,8 @@ import java.util.Locale;
  * 栅格/空态铺满，动画仅加载期间运行；本件无 loader 通道，为纯手动开关）。</p>
  */
 public class AstKpiBoard extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstKpiBoard.class);
 
     /** 列数上限（clamp 1..6：超出看板可读性的密度上限）。 */
     public static final int MAX_COLUMNS = 6;
@@ -350,7 +353,7 @@ public class AstKpiBoard extends AstContainerComponent {
     /** 周期落点：对每张<b>有标题</b>的卡取值 → statistic.setValue（滚动通道自动）。
      *  未设标题（null）卡跳过；supplier 只被问到真实卡标题（未知标题返回值无落点、安全忽略）；
      *  setKpis/addKpi 重建后按当前 cards 列表打新卡。取值异常不灭表（下一周期重试），
-     *  栈迹走 System.err（AstFormDialog 回调保窗同策略）。 */
+     *  异常走 AstLog 留痕（AstFormDialog 回调保窗同策略）。 */
     private void tickLive() {
         KpiValueSupplier s = liveSource;
         if (s == null) return;
@@ -360,7 +363,7 @@ public class AstKpiBoard extends AstContainerComponent {
             try {
                 cards.get(i).statistic.setValue(s.currentValue(title));
             } catch (RuntimeException ex) {
-                System.err.println("AstKpiBoard live tick failed for '" + title + "': " + ex);
+                LOG.warn("live tick failed for '" + title + "': " + ex);
             }
         }
     }

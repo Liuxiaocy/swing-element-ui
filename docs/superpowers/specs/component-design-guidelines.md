@@ -585,14 +585,15 @@ public void removeXxxListener(XxxListener l);
 
 单文件超过约 3000 行时（`AstTableCore`、`AstChart`、`AstTable`、`AstSelect`、`AstIcon`），逢触碰批次顺手抽出一个内聚类（渲染器、手势、导出协调等）。纯内部重构，公共 API 不变，由自检和视觉基线守护。
 
-## 10. 日志（2026-12-07 新增，迁移中）
+## 10. 日志（2026-12-07 新增，2026-12-08 生效）
 
-- 产品代码只经 `AstLog` 输出日志，不直接调用 `System.out` 或 `System.err`。
-- `AstLog` 零依赖，默认输出到 `System.err`。使用方实现它的输出端接口，几行代码就能接到自己的日志框架。
-- 调试输出挂在系统属性开关下，经 `AstLog` 的调试级别输出。
+- 产品代码只经 `org.swelement.core.AstLog` 输出日志，不直接调用 `System.out`、`System.err`，也不调用不带参数的 `printStackTrace()`。门禁 `tools/LogDirectWriteCheck.java` 检查第一个顶层 `selfCheck` 或 `main` 之前的产品代码（§12.4）。自检代码不受此限：截获 `System.err` 做断言、往控制台打诊断都可以。
+- `AstLog` 零依赖。每个类取一个记录器当静态字段：`private static final AstLog.Logger LOG = AstLog.get(本类.class);`，嵌套类用带点号的名字（`AstLog.get("AstCheckbox.Group")`）。
+- 级别：库兜住了一个异常、替使用方做了降级决定的，打 `warn`；工作丢了（后台任务失败、上报的条目没有入列）打 `error` 并带上异常。被隔离的单个监听器异常只打一行，不带栈轨迹。调试输出走 `debug`，拼消息有代价时先问 `LOG.isDebugEnabled()`。
+- 默认输出到 `System.err`，每条一行：`[级别] 来源: 消息`，带异常时后面跟栈轨迹。使用方要接到自己的日志框架，实现 `AstLog.Sink` 并调一次 `AstLog.setSink`。默认输出端每次都现取 `System.err`，自检和 JUnit 截获它的做法照旧有效。
+- 阈值在 `AstLog` 类初始化时读系统属性 `swing.element.log.level`（四个级别名，不分大小写），缺省 `info`；`AstLog.setLevel` 可以在运行期改。
+- 目标编码编不了的字符转义输出，不变问号。编码取 `System.err` 自己的编码，系统属性 `swing.element.log.encoding` 可以指定。
 - 绘制路径里不打日志。
-
-迁移中：`AstLog` 落地之前，新增代码尽量不新增 `System.err` 直写。存量直写在整改批次二迁移。
 
 ## 11. 国际化
 
@@ -601,8 +602,8 @@ public void removeXxxListener(XxxListener l);
 - **界面上不得出现键名字符串**。英文包全键非空，由 `AstMessages` 的自检把关。
 - **新增语言**：照基础包的键位提供 `messages_<语言>.properties`，文件一律 UTF-8 无 BOM。
 - **语言包同步**：新增或修改键时，各语言包必须同步。
-  - 迁移中：删除代码内嵌的 `DEFAULTS` 表和 `messages_zh_CN.properties` 之前（整改批次二），仍需四处同步：`messages.properties`、`messages_zh_CN.properties`、`messages_en.properties` 和 `AstMessages` 里的 `DEFAULTS`。删除之后改为两处：`messages.properties`（中文）和 `messages_en.properties`。
-- **字面量键必须有定义**：`AstMessages.get("…")`、`getFmt("…")` 实参上直接写的键必须存在于 `messages.properties`，由门禁 `tools/I18nKeyCheck.java` 检查。缺键时 `get` 返回键名并每键告警一次，不抛异常；告警进自检输出即门禁失败（§12.4）。
+  - 2026-12-08 起两处同步：文案只放在 `messages.properties`（中文）和 `messages_en.properties` 两处，新增或修改键时一起改。代码里不内嵌默认表，与基础包同内容的 `messages_zh_CN.properties` 已删除（中文直接读基础包）。基础包与英文包的键集相等由 `AstMessages` 的自检把关。
+- **字面量键必须有定义**：`AstMessages.get("…")`、`getFmt("…")` 实参上直接写的键必须存在于 `messages.properties`，由门禁 `tools/I18nKeyCheck.java` 检查。缺键时 `get` 返回键名并每键告警一次，不抛异常；告警进自检输出即门禁失败（§12.4）。资源包整个不在类路径上时 `get` 同样返回键名，并每个进程打一条 `error` 说明原因——那是打包或部署的错误，要让使用方看见。
 
 ## 12. 测试与自检规范
 
@@ -610,7 +611,7 @@ public void removeXxxListener(XxxListener l);
 
 - **存量类内 `selfCheck` 冻结**（2026-12-07 起）：已有的 `selfCheck()` 和 `main` 可以修改已有断言，不再往里加新的检查。它们随产品 jar 一起发布，是测试代码和产品代码耦合的来源。
 - **新增检查写成 JUnit**（2026-12-07 起）：放在 `test/java/org/swelement/<包>/` 下，与被测类同包，类名用 `<类名>Test`。`run-tests.bat` 和 `python tools/run-checks.py --junit` 都自动发现 `test/java` 下的 `*Test`；快检在 `test/java` 有变更时补跑整套 JUnit。
-- **产品代码不得有改变行为的 `assert`**。断言只在 `-ea` 下生效，应用若因自身需要开着 `-ea`，库的行为就会变。必须生效的检查用显式的异常或日志。运行期 `assert` 由门禁 `tools/RuntimeAssertCheck.java` 把关：自检入口（第一个 `selfCheck` 或 `main`）之前的产品代码不得出现 `assert`；只在自检里调用的测试辅助方法以 `assert` 开头命名；开发期检查用 `ElementTheme.check(...)`，不用 `assert` 关键字。
+- **产品代码不得有改变行为的 `assert`**。断言只在 `-ea` 下生效，应用若因自身需要开着 `-ea`，库的行为就会变。必须生效的检查用显式的异常或日志。运行期 `assert` 由门禁 `tools/RuntimeAssertCheck.java` 把关：自检入口（第一个顶层 `selfCheck` 或 `main`）之前的产品代码不得出现 `assert`，嵌套类型里重写的 `selfCheck()` 的方法体除外（分界的认定见 §12.4）；只在自检里调用的测试辅助方法以 `assert` 开头命名；开发期检查用 `ElementTheme.check(...)`，不用 `assert` 关键字。
 - **对比度断言写在检查代码里**，先渲染出状态再断言，不写在绘制方法里。绘制路径里现有的对比度检查（`ElementTheme.assertContrast`）和规则检查（`ElementTheme.check`）保留，默认跟随 `-ea`，`-Dswing.element.checks=false` 关闭；之后逐步移出。门禁运行时不要设置这个属性：自检里的 `assertContrast` 会全部空过，对比度覆盖悄悄变成零。
 
 ### 12.2 检查必须覆盖什么
@@ -625,9 +626,11 @@ public void removeXxxListener(XxxListener l);
 - 等待条件用 `AwaitUtil.edtAwait(condition, timeoutMs, what)`，不许新增 `Thread.sleep`。条件满足即返回，超时抛 `AssertionError`，在 EDT 内外都不阻塞事件派发。
 - 像素断言依赖字体栅格，只能在 JDK 8 的基准环境里执行。其余断言必须能在 JDK 11、17、21 上通过。
 - **自检不依赖运行机器的默认设置**（2026-12-07 起，CI 的 Windows runner 首次跑全量门禁时实证）：系统语言、
-  默认字符集、JDK 8 的小版本都会变，runner 用的是最新的 JDK 8。断言不依赖 JVM 的默认语言；截获 `System.out` 或 `System.err` 做
-  中文断言时显式用 UTF-8 编解码；按像素硬阈值做的断言要给 JDK 小版本之间的抗锯齿差异留容差，改动这类断言
-  时在本机的 JDK 8 和最新的 JDK 8 上各跑一遍。
+  默认字符集、JDK 8 的小版本都会变，runner 用的是最新的 JDK 8。断言不依赖 JVM 的默认语言；截获 `System.out` 或
+  `System.err` 做中文断言时显式用 UTF-8 编解码，并且截获期间把系统属性 `swing.element.log.encoding` 设成 UTF-8、
+  截获完复原——日志行经 `AstLog` 输出，JDK 17 及更早的版本上它取不到流的编码，会按平台默认字符集把中文转义
+  （§10；2026-12-08 三个自检在模拟的英文 Windows 上实证）。按像素硬阈值做的断言要给 JDK 小版本之间的抗锯齿
+  差异留容差，改动这类断言时在本机的 JDK 8 和最新的 JDK 8 上各跑一遍。
 - 需要真实窗口才触发的行为（例如循环动画要宿主可见才推进），把组件放进 `JFrame`，并在 `finally` 里 `dispose()`。
 - 不依赖字体栅格的绘制检查写成离屏冒烟：在 `BufferedImage` 上布局、绘制，只断言不抛异常。全库级的离屏冒烟是 `org.swelement.agent.SmokeCheck`：把组件目录逐个实例化、绘制，再切主题、切语言各绘制一遍；不参与的目录条目登记在工具的 `SKIP` 里并写明原因。它在 JDK 8、11、17、21 上运行。
 
@@ -636,8 +639,10 @@ public void removeXxxListener(XxxListener l);
 - 每个检查都要挂进门禁清单 `run-checks.bat`（跨平台等价入口 `tools/run-checks.py`，Windows 用 `python` 启动，macOS 和 Linux 用 `python3`）。检查失败则门禁失败。
 - 迭代时用快检 `tools/quick-checks.py`：增量编译，只跑改动类自身的检查和文档、资源检查，秒级反馈。
 - 提交、合并、推送前必须跑全量门禁。快检不覆盖引用方，不能代替全量。
-- 静态门禁在产品源码有任何变更时都会重跑（快检同样）：`RuntimeAssertCheck`（产品代码零运行期 `assert`）、`I18nKeyCheck`（字面量文案键必须有定义）、`LayerBoundaryCheck`（依赖方向，见 §2.1）。
-- 自检的退出码是 0、但输出里出现 `AstMessages` 的缺键告警（带 `[AstMessages]` 前缀的告警行）时，门禁同样判失败。键由变量拼出来的调用静态查不到，靠这一条在自检里拦住。自检里故意查一个不存在的键时，把标准错误输出接住并在 `finally` 里恢复，不要让告警漏到控制台。语言监听器自己抛异常的告警（`locale listener threw`）不在此列——自检里故意注入抛异常的监听器是容错用例。
+- 静态门禁在产品源码有任何变更时都会重跑（快检同样）：`RuntimeAssertCheck`（产品代码零运行期 `assert`）、`LogDirectWriteCheck`（产品代码零控制台直写，§10）、`I18nKeyCheck`（字面量文案键必须有定义）、`LayerBoundaryCheck`（依赖方向，见 §2.1）。
+- 「产品代码」的边界由 `tools/SourceScan.java` 统一认定，几个静态门禁共用：第一个**顶层**的 `selfCheck` 或 `main` 声明之前（方法体为空的不算），嵌套类型里重写的 `selfCheck()` 的方法体除外——它不是测试入口，后面的代码仍可能是产品代码。这条规则改坏了几个门禁会一起变瞎，它的回归用例内置在 `LogDirectWriteCheck` 里，每次运行先过用例再扫真树。
+  测试入口之后才定义的类型和方法不在扫描范围内，靠评审把关；新写的产品代码（包括内部类）排在测试入口之前。
+- 自检的退出码是 0、但输出里出现 `AstMessages` 的缺键告警（`[WARN] AstMessages: …` 这样的行）时，门禁同样判失败。键由变量拼出来的调用静态查不到，靠这一条在自检里拦住。自检里故意查一个不存在的键时，把标准错误输出接住并在 `finally` 里恢复，不要让告警漏到控制台。语言监听器自己抛异常的告警（`locale listener threw`）不在此列——自检里故意注入抛异常的监听器是容错用例。
 
 ## 13. 文档与示例
 
@@ -710,7 +715,7 @@ public void removeXxxListener(XxxListener l);
 
 - [ ] 事件用 add/remove 成对注册（§8.1），动作用 `setOnXxx`（§8.3）
 - [ ] 必填参数为 null 时抛异常，废弃标注的说明里写了替代方法（§9）
-- [ ] 产品代码没有改变行为的 `assert`（§12.1），没有直接写 `System.out` 或 `System.err`（§10）
+- [ ] 产品代码没有改变行为的 `assert`（§12.1），没有直接写控制台，日志一律经 `AstLog`（§10）
 
 **检查与交付**
 

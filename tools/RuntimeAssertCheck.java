@@ -15,9 +15,9 @@ import java.util.regex.Pattern;
  * 运行期 assert 门禁（开发规范 §12.1：产品代码不得有改变行为的 assert）。
  *
  * <p>扫描 src/org/swelement 下（demo、agent 包不进产品 jar，跳过）的每个 .java：
- * 第一个 {@code void selfCheck(} 或 {@code void main(} 之前的代码是产品代码，其中不得出现 assert。
- * 同一行内写完的空方法体声明（如内部类覆盖的空 {@code selfCheck()}）不算分界——空方法体里没有测试代码，
- * 它后面的代码仍可能是产品代码（AstCascader 即此例）。
+ * 第一个顶层 {@code void selfCheck(} 或 {@code void main(} 之前的代码是产品代码，其中不得出现 assert。
+ * 空方法体的声明不算分界；嵌套类型里重写的 {@code selfCheck()} 不是测试入口，它的方法体是测试代码，跳过
+ * （规则见 {@link SourceScan#productCodeCut}）。
  * 唯一例外是以 assert 开头命名的测试辅助方法（如 {@code assertKeyboardAccessible}），它们只在自检里被调用。</p>
  *
  * <p>已知盲区：自检方法之后才定义的内部类不在扫描范围内，靠评审把关。</p>
@@ -74,9 +74,13 @@ public class RuntimeAssertCheck {
             List<String> raw = Files.readAllLines(f, StandardCharsets.UTF_8);
             List<String> lines = SourceScan.strip(raw, false);
             int cut = SourceScan.productCodeCut(lines);
+            List<int[]> testBodies = SourceScan.nestedTestBodies(lines);
             String method = "";
             for (int i = 0; i < cut; i++) {
                 String line = lines.get(i);
+                if (SourceScan.covers(testBodies, i)) {
+                    continue;       // 嵌套类型里 selfCheck 的方法体是测试代码
+                }
                 Matcher mm = METHOD.matcher(line);
                 if (mm.find()) {
                     if (!CONTROL.matcher(mm.group(1)).matches()) method = mm.group(1);

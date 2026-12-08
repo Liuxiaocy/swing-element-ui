@@ -25,8 +25,8 @@ tools/run-checks.py（AGENTS.md 权威自检清单不变）；本入口尾行会
      漂移）= 自身自检；文档 .md → DocSnippetCheck + SampleCodeCheck；资源 →
      静态映射；新增 src .java 未入清单 → discover 守卫补跑（与 --discover 同源）。
   5. 执行：复用 run-checks.py 的 run_one（同重试/超时/平台豁免语义）。
-  6. 静态门禁与 JUnit 补跑：src/org/swelement/ 下产品源码有任何变更都补跑三个静态
-     门禁（RuntimeAssertCheck / I18nKeyCheck / LayerBoundaryCheck，秒级）；test/java
+  6. 静态门禁与 JUnit 补跑：src/org/swelement/ 下产品源码有任何变更都补跑四个静态
+     门禁（RuntimeAssertCheck / LogDirectWriteCheck / I18nKeyCheck / LayerBoundaryCheck，秒级）；test/java
      有变更则补跑整套 JUnit（复用 run-checks.py 的 cmd_junit，自编 test/ → out-test）。
 
 用法：
@@ -126,7 +126,7 @@ def bat_identities():
         for a in cmd[1:]:
             if re.match(r"^org\.swelement\.[\w.]+$", a) \
                     or a in ("DocSnippetCheck", "CatalogGen", "VersionCheck",
-                             "RuntimeAssertCheck", "I18nKeyCheck", "LayerBoundaryCheck"):
+                             "RuntimeAssertCheck", "LogDirectWriteCheck", "I18nKeyCheck", "LayerBoundaryCheck"):
                 ident = a
                 break
         if ident:
@@ -139,13 +139,19 @@ def sync_resources(changed):
     n = 0
     for p in sorted(changed):
         norm = p.replace("\\", "/")
-        if norm.startswith("src/org/swelement/resources/") and os.path.exists(
-                os.path.join(ROOT, norm)):
-            dst = os.path.join(ROOT, "out", norm[len("src/"):])
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(os.path.join(ROOT, norm), dst)
-            print("资源同步 out/%s" % norm[len("src/"):])
-            n += 1
+        if not norm.startswith("src/org/swelement/resources/"):
+            continue
+        src = os.path.join(ROOT, norm)
+        dst = os.path.join(ROOT, "out", norm[len("src/"):])
+        if not os.path.exists(src):                  # src 已删的资源：out 里的旧拷贝一并清掉
+            if os.path.exists(dst):
+                os.remove(dst)
+                print("清除已删资源的旧拷贝 out/%s" % norm[len("src/"):])
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+        print("资源同步 out/%s" % norm[len("src/"):])
+        n += 1
     return n
 
 
@@ -223,7 +229,7 @@ def main():
                 break
     # 静态门禁：产品源码有任何变更都重跑（秒级）
     if any(p.replace("\\", "/").startswith("src/org/swelement/") for p in changed):
-        affected |= {t for t in ("RuntimeAssertCheck", "I18nKeyCheck", "LayerBoundaryCheck")
+        affected |= {t for t in ("RuntimeAssertCheck", "LogDirectWriteCheck", "I18nKeyCheck", "LayerBoundaryCheck")
                      if t in ident_set}
     junit_needed = any(p.replace("\\", "/").startswith("test/java/") for p in changed)
     # 新增 src .java 未入清单 → discover 守卫补跑（自检已写但清单漏登记的漂移口）

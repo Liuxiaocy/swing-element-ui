@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.Animator;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.ListenerList;
@@ -46,6 +47,9 @@ import java.awt.geom.RoundRectangle2D;
  * </ul>
  */
 public class AstAlert extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstAlert.class);
+
     /**
      * 告警类型（M3-12 常量体系统一）：枚举序数与旧 int 常量严格一致
      * （{@code Type.ERROR.ordinal() == ERROR == 3}），旧 int 调用经
@@ -246,7 +250,7 @@ public class AstAlert extends AstContainerComponent {
             try {
                 l.run();
             } catch (RuntimeException e) {
-                System.err.println("[AstAlert] close listener threw: " + e);
+                LOG.warn("close listener threw: " + e);
             }
         }
     }

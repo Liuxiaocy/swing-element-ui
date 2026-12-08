@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.Space;
 import org.swelement.core.theme.SizeTier;
@@ -35,6 +36,9 @@ import java.util.List;
  * 故表单校验方法命名为 validateForm() 以避免返回类型冲突。
  */
 public class AstForm extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstForm.class);
+
     /**
      * 标签位置（M3-12 常量体系统一）：枚举序数与旧 POS_* 常量严格一致
      * （{@code LabelPosition.LEFT.ordinal() == POS_LEFT == 0}），旧 int 调用经
@@ -841,7 +845,7 @@ public class AstForm extends AstContainerComponent {
      *   <li>监听器经 {@link org.swelement.core.ListenerList} 强引用持有（null 忽略、identity 去重幂等）——匿名 lambda 可以直接传入，由表单持有；</li>
      *   <li>回调线程跟随值变化源线程（组件交互路径为 EDT，程序赋值请按 Swing 惯例在 EDT）；</li>
      *   <li>单监听器异常隔离（修复轮 1，ThemeManager.fireThemeChanged 同款）：监听器抛
-     *       RuntimeException 被捕获并 System.err 留痕（附监听器类名）——不影响其余监听器、
+     *       RuntimeException 被捕获并 AstLog 留痕（附监听器类名）——不影响其余监听器、
      *       不窜出值变化调用链；</li>
      *   <li>同值赋值是否触发随各件监听口既有语义（AstInput/AstTextArea 同值也发事件；
      *       AstSwitch/AstCheckbox/AstRate/AstTriStateCheckBox 同值早退不触发）；</li>
@@ -861,7 +865,7 @@ public class AstForm extends AstContainerComponent {
      * 广播字段值变化（适配器落点）：新值经既有取值通道（FormValueProvider 优先）读取，
      * 与 {@link #getValues()} 值面同源。
      * <p>单监听器异常隔离（修复轮 1，存量口径）：照 {@code ThemeManager.fireThemeChanged} 先例
-     * 逐监听器 try/catch + System.err 留痕附监听器类名——业务监听器抛 RuntimeException 不得吞掉
+     * 逐监听器 try/catch + AstLog 留痕附监听器类名——业务监听器抛 RuntimeException 不得吞掉
      * 其余监听器，也不得窜入 Swing 文本事件分发链（AstInput/AstTextArea 的 fire 在
      * DocumentListener 钩内）。
      */
@@ -874,7 +878,7 @@ public class AstForm extends AstContainerComponent {
             } catch (RuntimeException e) {
                 // 单个监听器异常不影响其他——但留痕（ThemeManager 批二十一复审同款：
                 // 空 catch 零日志禁止；B7 附监听器类名，半构造僵尸/真缺陷一眼定位）
-                System.err.println("[AstForm] field change listener " + l.getClass().getName() + " threw: " + e);
+                LOG.warn("field change listener " + l.getClass().getName() + " threw: " + e);
             }
         }
     }

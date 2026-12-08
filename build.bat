@@ -31,6 +31,8 @@ echo BUILD OK
 
 rem ---- P1-E：i18n 资源拷贝（properties → out） ----
 if not exist "out\org\swelement\resources" mkdir "out\org\swelement\resources"
+rem src 已删的资源，out 里的旧拷贝不留（先清后拷，与 tools/run-checks.py ensure_resources 同口径）
+del /Q "out\org\swelement\resources\messages*.properties" 2>nul
 copy /Y "src\org\swelement\resources\messages*.properties" "out\org\swelement\resources\" >nul
 rem ---- pinyin table (Unihan-generated; regenerate via tools/PinyinGen.java) ----
 copy /Y "src\org\swelement\resources\pinyin.txt" "out\org\swelement\resources\" >nul

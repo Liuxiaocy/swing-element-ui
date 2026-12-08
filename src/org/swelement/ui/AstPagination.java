@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.SizeTier;
@@ -50,6 +51,9 @@ import java.util.function.IntConsumer;
  * @see AstAbstractComponent
  */
 public class AstPagination extends AstAbstractComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstPagination.class);
+
     public static final int SIZE_LARGE = 0, SIZE_DEFAULT = 1, SIZE_SMALL = 2;
     /**
      * 页码按钮高度（布局 T11 数组源迁移，demo 收敛 T0）：高度唯一来源 =
@@ -250,7 +254,7 @@ public class AstPagination extends AstAbstractComponent {
             try {
                 l.accept(newSize);
             } catch (RuntimeException e) {
-                System.err.println("[AstPagination] page size listener " + l.getClass().getName()
+                LOG.warn("page size listener " + l.getClass().getName()
                         + " threw: " + e);
             }
         }

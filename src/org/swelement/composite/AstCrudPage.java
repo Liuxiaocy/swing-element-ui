@@ -1,6 +1,7 @@
 package org.swelement.composite;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.AstLog;
 import org.swelement.core.ElementTheme;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.core.theme.SizeTier;
@@ -121,6 +122,8 @@ import java.util.function.IntConsumer;
  * 驱动件（{@link #getPagination} 可读），替换 pagination 槽将失去自动翻页。</p>
  */
 public class AstCrudPage extends AstListPage {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstCrudPage.class);
 
     /** 行选择模式常量：无选择。 */
     public static final int SELECTION_NONE = 0;
@@ -653,7 +656,7 @@ public class AstCrudPage extends AstListPage {
      * <b>仅 loader 模式异步装载触发</b>（内存模式切片同步落表不触发）；翻页/查询/定时刷新/
      * reload 每次成功装载各触发一次。<b>总数收缩回夹路径不触发</b>（该路径立即发起新装载，
      * 由新装载的落表回调收口）；在途作废（快速翻页/模式切换）与终局（dispose）守卫先行，
-     * 被作废装载不触发。回调异常 System.err 留痕不炸（W17-T1 先例）。
+     * 被作废装载不触发。回调异常 AstLog 留痕不炸（W17-T1 先例）。
      *
      * @param r 回调（null 清除）
      */
@@ -663,9 +666,9 @@ public class AstCrudPage extends AstListPage {
      * 装载失败回调（W17-T2；null = 清除）：挂 {@code notifyLoadError} 收口私有点——
      * {@code load} 抛异常与返回 null（按异常路径处理）两路统一，收原 Throwable
      * （null 路径收 {@code IllegalStateException}）。Notification 呈现照旧并行（本回调为
-     * 旁路监听，不替代呈现；未入窗〔无宿主〕呈现静默跳过——System.err 留痕——而本回调
+     * 旁路监听，不替代呈现；未入窗〔无宿主〕呈现静默跳过——AstLog 留痕——而本回调
      * 照发，W18-T3）；在途作废与终局守卫先行，被作废装载不触发。回调异常
-     * System.err 留痕不炸（W17-T1 先例）。
+     * AstLog 留痕不炸（W17-T1 先例）。
      *
      * @param c 回调（null 清除）
      */
@@ -703,7 +706,7 @@ public class AstCrudPage extends AstListPage {
         if (onLoaded == null) return;
         try { onLoaded.run(); }
         catch (RuntimeException e) {
-            System.err.println("[AstCrudPage] onLoaded 回调异常已留痕: " + e);
+            LOG.warn("onLoaded 回调异常已留痕: " + e);
         }
     }
 
@@ -712,7 +715,7 @@ public class AstCrudPage extends AstListPage {
         if (onLoadError == null) return;
         try { onLoadError.accept(t); }
         catch (RuntimeException e) {
-            System.err.println("[AstCrudPage] onLoadError 回调异常已留痕: " + e);
+            LOG.warn("onLoadError 回调异常已留痕: " + e);
         }
     }
 
@@ -1131,7 +1134,7 @@ public class AstCrudPage extends AstListPage {
         List<Object[]> shown = pageSlice;
         if (shown == null || shown.size() != table.getModel().rawRowCount()) {
             // 表格行与本页快照脱钩（直改 getTable() 行等）：所见行身份不可判定——不删，按当前全量重切当前页复位
-            System.err.println("[AstCrudPage] removeMemoryRows 已忽略：表格行与本页切片不一致（内存模式表格行"
+            LOG.warn("removeMemoryRows 已忽略：表格行与本页切片不一致（内存模式表格行"
                     + "由本页切片灌入，勿直改 getTable() 行）；已按当前内存全量重切当前页");
             resliceCurrentPage(page);
             return this;
@@ -1224,7 +1227,7 @@ public class AstCrudPage extends AstListPage {
      *
      * @param labels 操作标签（非 null、非空；元素非 null 非空白、互不重复——重复使
      *               回调 (行序,label) 寻址歧义）
-     * @param cb     点击回调（非 null；入参 = 数据视图行号 + 标签；回调异常 System.err
+     * @param cb     点击回调（非 null；入参 = 数据视图行号 + 标签；回调异常 AstLog
      *               留痕不炸）
      * @return this（链式）
      * @throws IllegalArgumentException labels 为 null/空/含 null 或空白元素/含重复标签，
@@ -1347,7 +1350,7 @@ public class AstCrudPage extends AstListPage {
                         try {
                             rowActionHandler.accept(Integer.valueOf(dataRow), label);
                         } catch (RuntimeException ex) {
-                            System.err.println("[AstCrudPage] 行操作回调异常已留痕: " + ex);
+                            LOG.warn("行操作回调异常已留痕: " + ex);
                         }
                     }
                 });
@@ -1513,7 +1516,7 @@ public class AstCrudPage extends AstListPage {
     }
 
     /** 通知落点：页面窗口祖先为宿主（确定性，不依赖活动窗口解析）。W18-T3 owner-null
-     *  守卫：页面未入窗（无 RootPaneContainer 宿主）时<b>静默跳过呈现</b>、System.err
+     *  守卫：页面未入窗（无 RootPaneContainer 宿主）时<b>静默跳过呈现</b>、AstLog
      *  留痕不炸调用链（AstRecordList.notifyLoadError 先例同款）——不再回退全局门面：
      *  无活动窗口场景全局门面 {@code show(activeWindow()==null)} 自身抛 IAE
      *  （AstNotification :220 owner must not be null），异常灌回回调链曾吞掉 onFailure
@@ -1524,10 +1527,10 @@ public class AstCrudPage extends AstListPage {
             AstNotification.show(w, type, title, message);
             return;
         }
-        // W18-T3 owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、System.err 留痕
+        // W18-T3 owner-null 守卫：未入窗〔自检/无头〕静默跳过呈现、AstLog 留痕
         // （AstRecordList.notifyLoadError 先例同款）；不回退全局门面——无活动窗口场景
         // 其 owner==null 自身 IAE（AstNotification :220）。
-        System.err.println("[AstCrudPage] " + title + ": " + message);
+        LOG.warn(title + ": " + message);
     }
 
     // ==================== 脏行提交通道（DirtyBar） ====================
@@ -1653,7 +1656,10 @@ public class AstCrudPage extends AstListPage {
 
     /** 自检截获 System.err 用：显式 UTF-8。两参的 PrintStream 按平台默认字符集编码，英文
      *  Windows（Cp1252）上中文全成 ?，「留痕含中文文案」的断言会假失败（2026-12-07 GitHub
-     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。 */
+     *  windows-latest 实证，系统语言 en-US）。读回时同样按 UTF-8 解码。
+     *  截获期间调用处还把 {@code AstLog.ENCODING_PROPERTY} 钉成 UTF-8、截获完复原：JDK 17 及
+     *  更早的版本上 AstLog 问不到流自己的编码，按平台默认字符集把编不了的中文转义成反斜杠形式，
+     *  截获文本里就没有原文了（2026-12-08 本地 -Dfile.encoding=windows-1252 复现）。 */
     private static java.io.PrintStream utf8Err(java.io.ByteArrayOutputStream buf) {
         try {
             return new java.io.PrintStream(buf, true, "UTF-8");
@@ -1680,6 +1686,7 @@ public class AstCrudPage extends AstListPage {
         {
             final java.io.ByteArrayOutputStream errA = new java.io.ByteArrayOutputStream();
             final java.io.PrintStream prevErrA = System.err;
+            final String prevLogEncA = System.setProperty(AstLog.ENCODING_PROPERTY, "UTF-8");   // 与截获流一致，见 utf8Err
             System.setErr(utf8Err(errA));
             final java.util.concurrent.atomic.AtomicBoolean cbA = new java.util.concurrent.atomic.AtomicBoolean();
             final AstCrudPage offA = new AstCrudPage();   // 未入窗真实形态
@@ -1695,13 +1702,15 @@ public class AstCrudPage extends AstListPage {
             boolean offASettled = false;
             for (int i = 0; i < 40 && !offASettled; i++) { sleep(100); offASettled = cbA.get(); }
             System.setErr(prevErrA);
+            if (prevLogEncA == null) System.clearProperty(AstLog.ENCODING_PROPERTY);
+            else System.setProperty(AstLog.ENCODING_PROPERTY, prevLogEncA);
             String errAText = new String(errA.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             assert offASettled : "未入窗失败路应照发 onLoadError（呈现静默跳过不得炸回调链）";
             assert !offA.loadingCard.isVisible() && offA.getTable().isVisible()
                     : "失败路加载态必须退出（收尾不依赖呈现——守卫分支亦必达）";
-            assert errAText.contains("[AstCrudPage]")
+            assert errAText.contains("AstCrudPage:")
                     && errAText.contains(AstMessages.get("crudpage.load-error-title"))
-                    : "未入窗失败路应 System.err 留痕（静默跳过呈现）";
+                    : "未入窗失败路应 AstLog 留痕（静默跳过呈现）";
             assert !errAText.contains("IllegalArgumentException")
                     : "未入窗失败路不得抛 IAE（修前 AstNotification :220 病理）, got " + errAText;
             // null PageResult 同构路（契约：null 按异常路径处理——修前该路无 setLoading(false)，
@@ -1724,7 +1733,7 @@ public class AstCrudPage extends AstListPage {
             assert offBSettled : "null PageResult 失败路应照发 onLoadError";
             assert !offB.loadingCard.isVisible() && offB.getTable().isVisible()
                     : "null PageResult 失败路加载态必须退出（收尾必达）";
-            assert errBText.contains("[AstCrudPage]") : "null 失败路应 System.err 留痕";
+            assert errBText.contains("AstCrudPage:") : "null 失败路应 AstLog 留痕";
             assert !errBText.contains("IllegalArgumentException") : "null 失败路不得抛 IAE";
         }
 

@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -159,6 +160,8 @@ import java.util.function.Function;
  * @see AstTableColumn
  */
 public class AstTable extends AstContainerComponent implements org.swelement.framework.util.PrintableTable {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstTable.class);
 
     /**
      * 列文本对齐方式。
@@ -902,13 +905,13 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      */
     public void setDragSortable(boolean sortable) {
         if (sortable && model.getSortLeaf() >= 0) {
-            System.err.println("[AstTable] setDragSortable(true) 已忽略：排序激活中，数据重排无意义"
+            LOG.warn("setDragSortable(true) 已忽略：排序激活中，数据重排无意义"
                 + "（先 setSort(" + model.getSortLeaf() + ", SortDir.NONE) 清除排序再开启）");
             core.setDragSortable(false);
             return;
         }
         if (sortable && model.isTreeMode()) {
-            System.err.println("[AstTable] setDragSortable(true) 已忽略：树模式不支持行拖拽排序（V1 边界）");
+            LOG.warn("setDragSortable(true) 已忽略：树模式不支持行拖拽排序（V1 边界）");
             core.setDragSortable(false);
             return;
         }

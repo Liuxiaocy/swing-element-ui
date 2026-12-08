@@ -5,7 +5,7 @@
 （danger 派生墨、与图表表面 ≥3:1）+ 右端 "80%" 标签。hover 命中最近柱顶中心
 （12px 内）显示类目名、频次、占比、累积% 三要素。图例"频次"与右轴标注"累积%"
 经 `AstMessages` 键位 `pareto.legend.count` / `pareto.legend.cumulative`
-（i18n 框架首个消费者，中英三包 18 键）。结构沿用 AstControlChart 自治先例
+（i18n 框架首个消费者，基础包与英文包两处同步）。结构沿用 AstControlChart 自治先例
 （paintPlot 自绘、柱墨/线墨为主题色派生墨）。
 
 ```java

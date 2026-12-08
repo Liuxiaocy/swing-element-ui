@@ -1,5 +1,6 @@
 package org.swelement.ui;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.theme.SizeTier;
 import org.swelement.framework.AstInteractiveComponent;
@@ -307,6 +308,9 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
      * }</pre>
      */
     public static class Group {
+        /** 日志记录器（开发规范 §10）：名字沿用原来的 [AstCheckbox.Group] 标签。 */
+        private static final AstLog.Logger LOG = AstLog.get("AstCheckbox.Group");
+
         /** 组内成员（引用置入——{@link #add} 显式登记；读态实时汇总成员现态，无影子选中集可漂移）。 */
         private final java.util.List<AstCheckbox> boxes = new java.util.ArrayList<AstCheckbox>();
         /** 下限（取消方向拦截；0=不设限，默认）。 */
@@ -457,7 +461,7 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
                 try {
                     l.accept(val);
                 } catch (RuntimeException e) {
-                    System.err.println("[AstCheckbox.Group] change listener " + l.getClass().getName() + " threw: " + e);
+                    LOG.warn("change listener " + l.getClass().getName() + " threw: " + e);
                 }
             }
         }

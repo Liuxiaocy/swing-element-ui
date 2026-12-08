@@ -6,6 +6,7 @@ import org.swelement.chart.LinearScale;
 import org.swelement.chart.Series;
 import org.swelement.chart.SpcStatistics;
 import org.swelement.chart.SpcStatistics.SpcRule;
+import org.swelement.core.AstLog;
 import org.swelement.framework.util.AstMessages;
 
 import java.awt.BasicStroke;
@@ -85,6 +86,8 @@ import java.util.Set;
  * （可经 {@link CustomRule} 自行组合）、每图多规则集、规格线自动绘制。
  */
 public class AstControlChart extends AstChart {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstControlChart.class);
 
     /** 线宽（px）：与 AstLineChart 同款 2px 序列折线。 */
     private static final int LINE_W = 2;
@@ -445,7 +448,7 @@ public class AstControlChart extends AstChart {
      * setSubgroupSize/set·clearControlLimitsFixed/setMaxSamples）不派发——派发时机钉在
      * 两个数据入口；子组模式短样本静默积累（未判异）不派发，满组 rebuild 判异后派发。
      * <p><b>注册口径</b>：监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以
-     * 直接传入。单监听器 RuntimeException 隔离留痕（System.err）不阻断后续监听器
+     * 直接传入。单监听器 RuntimeException 隔离留痕（AstLog）不阻断后续监听器
      * （W13-T1 AstAlert 先例）。
      *
      * @param l 监听器（null 抛 IAE——addCloseListener 同款先例）
@@ -476,7 +479,7 @@ public class AstControlChart extends AstChart {
             try {
                 l.accept(snap);
             } catch (RuntimeException e) {
-                System.err.println("[AstControlChart] violation listener threw: " + e);
+                LOG.warn("violation listener threw: " + e);
             }
         }
     }

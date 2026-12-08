@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.theme.Space;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
@@ -79,6 +80,8 @@ import java.util.List;
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstRecordList extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstRecordList.class);
 
     // ==================== 公共类型 ====================
 
@@ -424,7 +427,7 @@ public class AstRecordList extends AstContainerComponent {
         if (w != null) {
             AstNotification.show(w, AstNotification.NotificationType.ERROR, title, message);
         } else {
-            System.err.println("[AstRecordList] " + title + ": " + message);
+            LOG.warn(title + ": " + message);
         }
     }
 
@@ -507,7 +510,7 @@ public class AstRecordList extends AstContainerComponent {
      * （含自定义渲染器行——回调挂行外包装层，与 hover 高亮同层）。负载为
      * <b>(在档 {@link RecordSpec} 规范引用, Swing 派发 {@link java.awt.event.MouseEvent}
      * 原对象)</b>：record 非拷贝（业务以引用同一性对位在档记录）；事件对象为 Swing 派发
-     * 对象，消费方<b>不得复用或改写</b>。回调异常经 System.err 留痕不外抛（渲染状态
+     * 对象，消费方<b>不得复用或改写</b>。回调异常经 AstLog 留痕不外抛（渲染状态
      * 不受扰，AstIqcCard 广播留痕先例）。传 {@code null} 清除回调。
      * <p><b>按键口径（W18-T6 裁定落地，写死现状）</b>：行包装层 {@code mouseClicked}
      * 直派本回调——<b>任意鼠标按键（含右键/中键）均算行点击</b>，修饰符不过滤（回调
@@ -526,7 +529,7 @@ public class AstRecordList extends AstContainerComponent {
      * <b>(在档 {@link RecordSpec} 规范引用, 勾选态)</b>。触发通道 = 行勾选框 ItemEvent
      * （AstCheckbox 仅状态<b>实际变化</b>触发——同态重复设置不回调），因此用户点击、
      * 程序 {@link #setRecordChecked}/{@link #setAllChecked}、全选头联动（逐行级联）与
-     * 翻页跨页勾选恢复回填均逐行触发。回调异常经 System.err 留痕不外抛。传 {@code null}
+     * 翻页跨页勾选恢复回填均逐行触发。回调异常经 AstLog 留痕不外抛。传 {@code null}
      * 清除回调。
      *
      * @param cb 勾选回调（null = 清除）
@@ -601,18 +604,18 @@ public class AstRecordList extends AstContainerComponent {
     }
 
     /** 行点击回调通知（W17-T4）：负载为 (在档规范引用, Swing 派发原事件对象)；回调异常
-     *  System.err 留痕不外抛（渲染状态不受扰，AstIqcCard 广播留痕先例）。 */
+     *  AstLog 留痕不外抛（渲染状态不受扰，AstIqcCard 广播留痕先例）。 */
     private void notifyRecordClick(RecordSpec r, java.awt.event.MouseEvent e) {
         java.util.function.BiConsumer<RecordSpec, java.awt.event.MouseEvent> cb = onRecordClick;
         if (cb == null) return;
         try {
             cb.accept(r, e);
         } catch (RuntimeException ex) {
-            System.err.println("[AstRecordList] onRecordClick listener threw: " + ex);
+            LOG.warn("onRecordClick listener threw: " + ex);
         }
     }
 
-    /** 行勾选回调通知（W17-T4）：负载为 (在档规范引用, 勾选态)；回调异常 System.err
+    /** 行勾选回调通知（W17-T4）：负载为 (在档规范引用, 勾选态)；回调异常 AstLog
      *  留痕不外抛（同 {@link #notifyRecordClick} 口径）。 */
     private void notifyCheckedChanged(RecordSpec r, boolean checked) {
         java.util.function.BiConsumer<RecordSpec, Boolean> cb = onCheckedChanged;
@@ -620,7 +623,7 @@ public class AstRecordList extends AstContainerComponent {
         try {
             cb.accept(r, checked);
         } catch (RuntimeException ex) {
-            System.err.println("[AstRecordList] onCheckedChanged listener threw: " + ex);
+            LOG.warn("onCheckedChanged listener threw: " + ex);
         }
     }
 

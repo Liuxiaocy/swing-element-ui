@@ -37,6 +37,9 @@ import java.awt.geom.RoundRectangle2D;
  */
 public class AnimatedPopup extends JComponent {
 
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AnimatedPopup.class);
+
     /** 弹出方向枚举 */
     public enum Direction { ABOVE, BELOW, LEFT, RIGHT, TOP_CENTER, BOTTOM_RIGHT_CORNER }
     /** 弹层层级枚举，决定 z-order 叠放顺序 */
@@ -812,8 +815,9 @@ public class AnimatedPopup extends JComponent {
 
     /** 立即关闭弹层：停止所有动画和定时器，从父容器移除，卸载上下文监听。 */
     private void hidePopup() {
-        if (Boolean.getBoolean("ac.debug") && getParent() != null) {
-            new Exception("[AC-UNMOUNT] hidePopup called while mounted").printStackTrace();
+        // 调试输出由日志阈值控制（-Dswing.element.log.level=debug）；这条要现取调用栈，低于阈值就不构造
+        if (LOG.isDebugEnabled() && getParent() != null) {
+            LOG.debug("[AC-UNMOUNT] hidePopup called while mounted", new Exception());
         }
 
         unregisterGlobal();   // 关闭路径统一出栈：不残留僵尸条目（globalRegistered 标志保留）

@@ -700,8 +700,8 @@ public final class ShowcaseKit {
     /**
      * 图标显示名 i18n 键（demo 演示批键化：Type 枚举名小写 + 下划线转连字符，
      * 如 CHECK → demo.icon.check；112 枚举派生键 + 3 个直用键（demo.icon.all /
-     * semantic / spin-hint——图标页分区标题与提示，非枚举成员）= 115 键随三包 +
-     * DEFAULTS 同源；缺键时取回键名本身，自检输出里出现缺键告警由 tools/run-checks.py 判失败。注意：派生键 grep 不可见，
+     * semantic / spin-hint——图标页分区标题与提示，非枚举成员）= 115 键，基础包与英文包
+     * 两处同步；缺键时取回键名本身，自检输出里出现缺键告警由 tools/run-checks.py 判失败。注意：派生键 grep 不可见，
      * 删除任意 demo.icon.* 键前须核本方法调用链）。
      */
     public static String iconKey(AstIcon.Type t) {

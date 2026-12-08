@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
@@ -60,7 +61,7 @@ import java.util.function.Function;
  * 多路统一，节点引用负载、异常留痕不炸（W17-T6，MasterDetailView
  * {@code setOnSelectionChanged} 同款先例）。默认详情 = Descriptions 六项（物料号 / 名称 /
  * 用量 / 单位 / 类型 / 层级深度）；renderer 抛 RuntimeException 或返回 null →
- * System.err 记录 + 保持旧详情不炸。类型缺省按结构推导：叶 = 原料、根 = 成品、
+ * 日志记录（AstLog）+ 保持旧详情不炸。类型缺省按结构推导：叶 = 原料、根 = 成品、
  * 中间层 = 半成品（{@link BomNode#type} 可显式覆写）。同值重选不重复渲染
  * （节点身份 + renderer 身份 + 数据版本三元组等值短路）。</p>
  *
@@ -71,6 +72,8 @@ import java.util.function.Function;
  * （AstTable 既有口径）→ 右侧回占位。</p>
  */
 public class AstBomExplorerView extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstBomExplorerView.class);
 
     /** 树表（左）侧默认分栏权重：55/45。 */
     public static final double TREE_SPLIT_WEIGHT = 0.55;
@@ -296,7 +299,7 @@ public class AstBomExplorerView extends AstContainerComponent {
      * 路、{@link #setBom} 重灌清选路、{@link #expandAll()}/{@link #collapseAll()} 展开
      * 清选路统一覆盖。<b>同节点重选不重发</b>（水位去重，节点身份比较）；程序选中
      * 展开定位期的展开清选不产生瞬时 null（select 收口为恰一次目标节点通知）。负载为选中
-     * {@link BomNode} 引用；清选收 {@code null}。回调异常经 System.err 留痕不外抛，
+     * {@link BomNode} 引用；清选收 {@code null}。回调异常经 AstLog 留痕不外抛，
      * 选择与渲染联动不受扰（W13-T1 广播留痕先例）。传 {@code null} 清除回调。
      *
      * @param cb 选中回调（null = 清除）
@@ -377,7 +380,7 @@ public class AstBomExplorerView extends AstContainerComponent {
      * 选中回调通知（W17-T6）：水位去重（节点身份等值不重发——渲染收口路径高频进入），
      * 负载为选中 {@link BomNode} 引用（清选 null）；程序选中展开定位期（{@code selecting}）
      * 通知抑制——展开清选（AstTable 口径）不产生瞬时 null，select/selectByMaterial
-     * 收口为恰一次目标节点通知；回调异常 System.err 留痕不外抛（联动不受扰）。
+     * 收口为恰一次目标节点通知；回调异常 AstLog 留痕不外抛（联动不受扰）。
      */
     private void notifySelect(BomNode node) {
         if (selecting) return;
@@ -388,8 +391,7 @@ public class AstBomExplorerView extends AstContainerComponent {
         try {
             cb.accept(node);
         } catch (RuntimeException e) {
-            System.err.println("AstBomExplorerView: select callback failed; keeping selection flow");
-            e.printStackTrace(System.err);
+            LOG.warn("select callback failed; keeping selection flow", e);
         }
     }
 
@@ -399,7 +401,7 @@ public class AstBomExplorerView extends AstContainerComponent {
      * 设置详情渲染器：选中节点 → {@code r.apply(node)} 的返回组件换装右侧（默认 =
      * Descriptions 六项，见类注释）。<b>配置即生效</b>——已有选中时立即按当前选中
      * 渲染；无选中保持占位。渲染失败兜底与 MasterDetailView 同契约（异常 / null →
-     * System.err + 保持旧详情不炸）。
+     * 日志（AstLog，带栈轨迹）+ 保持旧详情不炸）。
      *
      * @param r 渲染器（非 null）
      * @throws IllegalArgumentException r 为 null
@@ -475,7 +477,7 @@ public class AstBomExplorerView extends AstContainerComponent {
         try {
             JComponent c = custom ? renderer.apply(node) : buildDefaultDetail(node, d);
             if (c == null) {
-                System.err.println("AstBomExplorerView: detail renderer returned null for "
+                LOG.warn("detail renderer returned null for "
                         + node.getMaterial() + "; keeping previous detail");
                 return;
             }
@@ -484,9 +486,8 @@ public class AstBomExplorerView extends AstContainerComponent {
             lastRenderedRenderer = key;
             lastRenderedDataVersion = dataVersion;
         } catch (RuntimeException e) {
-            System.err.println("AstBomExplorerView: detail renderer failed for "
-                    + node.getMaterial() + "; keeping previous detail");
-            e.printStackTrace(System.err);
+            LOG.warn("detail renderer failed for "
+                    + node.getMaterial() + "; keeping previous detail", e);
         }
     }
 

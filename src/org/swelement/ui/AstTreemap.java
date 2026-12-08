@@ -4,6 +4,7 @@ import org.swelement.chart.ChartPalette;
 import org.swelement.chart.LinearScale;
 import org.swelement.chart.Squarify;
 import org.swelement.chart.TreemapNode;
+import org.swelement.core.AstLog;
 import org.swelement.core.Easing;
 import org.swelement.core.ScreenLayer;
 import org.swelement.framework.AstDisplayComponent;
@@ -42,6 +43,8 @@ import java.util.List;
  * 无 zoom/brush 语义，无拖拽；mouseDragged 仅随拖更新 hover。
  */
 public class AstTreemap extends AstDisplayComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstTreemap.class);
 
     private static final String A_FADE = "fade";
     /** 标签文字与矩形边缘的最小留白（px，ellipsize 宽度预算）。 */
@@ -139,7 +142,7 @@ public class AstTreemap extends AstDisplayComponent {
      * <b>{@link #setRoot(TreemapNode) setRoot} 换根重置不派发</b>（javadoc 写死——换根是
      * 数据面替换而非下钻导航）。
      * <p><b>强引用注册</b>：监听器由组件强引用持有（开发规范 §8.1），匿名 lambda 可以直接传入。
-     * 单监听器 RuntimeException 隔离留痕（System.err）
+     * 单监听器 RuntimeException 隔离留痕（AstLog）
      * 不阻断后续监听器（W13-T1 先例）。
      *
      * @param l 监听器（null 抛 IAE）
@@ -161,7 +164,7 @@ public class AstTreemap extends AstDisplayComponent {
             try {
                 l.accept(current);
             } catch (RuntimeException e) {
-                System.err.println("[AstTreemap] drill listener threw: " + e);
+                LOG.warn("drill listener threw: " + e);
             }
         }
     }

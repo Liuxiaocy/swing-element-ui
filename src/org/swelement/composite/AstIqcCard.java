@@ -1,5 +1,6 @@
 package org.swelement.composite;
 
+import org.swelement.core.AstLog;
 import org.swelement.framework.AstContainerComponent;
 import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.AstButton;
@@ -59,6 +60,8 @@ import java.util.List;
  * <p>线程口径（库内一致）：所有公开方法须在 EDT 上调用。
  */
 public class AstIqcCard extends AstContainerComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstIqcCard.class);
 
     /** 检验结论。 */
     public enum Verdict { PENDING, PASS, FAIL, CONCESSION }
@@ -463,7 +466,7 @@ public class AstIqcCard extends AstContainerComponent {
      * {@link #passItem(int)}/{@link #failItem(int)} 与行内钮点击同路统一覆盖）。每次判定
      * 生效即通知——同值重判也通知（判定动作语义，不去重）；越界拒绝不通知。负载为
      * <b>(在档 {@link IqcItem} 规范引用, 判定态)</b>：item 非拷贝（业务以引用同一性对位
-     * 在档项）。回调异常经 System.err 留痕不外抛，判定生效与渲染联动不受扰（W13-T1
+     * 在档项）。回调异常经 AstLog 留痕不外抛，判定生效与渲染联动不受扰（W13-T1
      * 广播留痕先例）。{@link #setResults(ItemResult[], boolean, boolean)} 整态灌入<b>不</b>
      * 触发本回调（状态恢复非判定动作）。传 {@code null} 清除回调。
      *
@@ -504,7 +507,7 @@ public class AstIqcCard extends AstContainerComponent {
         return this;
     }
 
-    /** 项目判定回调通知（W17-T3）：负载为 (在档规范引用, 判定态)；回调异常 System.err
+    /** 项目判定回调通知（W17-T3）：负载为 (在档规范引用, 判定态)；回调异常 AstLog
      *  留痕不外抛（渲染联动不受扰，W13-T1 广播留痕先例）。 */
     private void notifyItemJudged(IqcItem item, ItemResult r) {
         java.util.function.BiConsumer<IqcItem, ItemResult> cb = onItemJudged;
@@ -512,7 +515,7 @@ public class AstIqcCard extends AstContainerComponent {
         try {
             cb.accept(item, r);
         } catch (RuntimeException e) {
-            System.err.println("[AstIqcCard] onItemJudged listener threw: " + e);
+            LOG.warn("onItemJudged listener threw: " + e);
         }
     }
 

@@ -1,6 +1,7 @@
 package org.swelement.ui;
 
 import org.swelement.core.AnimatedPopup;
+import org.swelement.core.AstLog;
 import org.swelement.core.PopupPositioner;
 import org.swelement.framework.AstAbstractComponent;
 import org.swelement.framework.HoverRelay;
@@ -38,6 +39,9 @@ import java.awt.geom.RoundRectangle2D;
  *  - 关闭：再次点击触发器、点击卡片外部（AnimatedPopup 内置 AWT dismiss）、或调用 hidePopover()。
  */
 public class AstPopover extends AstAbstractComponent {
+    /** 日志记录器（开发规范 §10）。 */
+    private static final AstLog.Logger LOG = AstLog.get(AstPopover.class);
+
     public enum Trigger { CLICK, HOVER }
 
     private String title;
@@ -331,7 +335,7 @@ public class AstPopover extends AstAbstractComponent {
             try {
                 l.accept(opened);
             } catch (RuntimeException ex) {
-                System.err.println("[AstPopover] open change listener threw: " + ex);
+                LOG.warn("open change listener threw: " + ex);
             }
         }
         Runnable r = opened ? onShow : onHide;

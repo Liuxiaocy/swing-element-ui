@@ -57,8 +57,8 @@ private static void fireThemeChanged(Theme oldTheme, Theme newTheme) {
     for (ThemeChangeListener l : snapshot) {
         try { l.onThemeChanged(oldTheme, newTheme); }
         catch (RuntimeException e) {
-            System.err.println("[ThemeManager] theme listener "
-                + l.getClass().getName() + " threw: " + e);   // B7：附类名
+            LOG.warn("theme listener "
+                + l.getClass().getName() + " threw: " + e);   // B7：附类名；LOG 是 AstLog 记录器
         }
     }
 }
