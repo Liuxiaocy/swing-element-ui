@@ -890,16 +890,12 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
         }
 
         /**
-         * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-         * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
-         * {@link JComponent.AccessibleJComponent}，触发框语义经 AccessibleName 暴露给辅助技术。
+         * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：组合框（展开选择）。
+         * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
          */
         @Override
-        public javax.accessibility.AccessibleContext getAccessibleContext() {
-            if (accessibleContext == null) {
-                accessibleContext = new JComponent.AccessibleJComponent() { };
-            }
-            return accessibleContext;
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.COMBO_BOX;
         }
 
         @Override public Dimension getPreferredSize() { return new Dimension(200, triggerTierH(tier)); }
@@ -1239,6 +1235,19 @@ public class AstCascader extends AstContainerComponent implements FormValueProvi
 
         /** 对应的选项 */
         private final Option option;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：列表项。语义名 = 选项文字。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.LIST_ITEM;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return option != null ? option.label : null;
+        }
 
         /** 行索引 */
         private final int index;

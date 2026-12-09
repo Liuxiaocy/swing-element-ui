@@ -120,6 +120,9 @@ public class AstCommandPalette extends AstInteractiveComponent {
             public void run() { open = false; }
         });
         installHotKey();
+        // 批次三 · 3a：内嵌原生输入件构造期设名（名称 = 占位提示，AstInput 同口径；
+        // buildPanel 懒执行不可依赖）
+        searchField.getAccessibleContext().setAccessibleName(AstMessages.get("palette.placeholder"));
     }
 
     /**
@@ -390,16 +393,20 @@ public class AstCommandPalette extends AstInteractiveComponent {
         }
     }
 
-    /** M3-14：惰性语义名。 */
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：组合框（检索选择）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() {
-                /** 语义名。 */
-                @Override public String getAccessibleName() { return AstMessages.get("palette.accessible"); }
-            };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.COMBO_BOX;
+    }
+
+    /**
+     * 语义名（M3-14 口径保留）。
+     */
+    @Override
+    protected String accessibleName() {
+        return AstMessages.get("palette.accessible");
     }
 
     /**

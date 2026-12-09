@@ -382,18 +382,13 @@ public class AstSegmented extends AstInteractiveComponent {
     }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，选中段语义经 AccessibleName 暴露给辅助技术。
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：分段选择（页签列表语义）。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PAGE_TAB_LIST;
     }
-
     /**
      * M3-14 无障碍基础：AccessibleName = 当前选中段文字（屏幕阅读器可读的语义名）。
      * 纯图标段无文字可读，回落既有键 {@code a11y.value}（「当前值：{0}」）携带段下标；

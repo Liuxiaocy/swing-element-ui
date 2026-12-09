@@ -1380,6 +1380,21 @@ public class AstForm extends AstContainerComponent {
     private final class FormField extends AstInteractiveComponent {
         /** 字段标签文字。 */
         final String label;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：字段容器（聚焦语义由内层输入组件承担）。
+         * 语义名 = 字段标签。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.PANEL;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return label;
+        }
+
         /** 输入组件。 */
         final JComponent input;
         /** 校验规则数组（W13-T1 起 {@link AstForm#setFieldRules} 可整体替换）。 */

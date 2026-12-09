@@ -476,14 +476,15 @@ public abstract class AstChart extends AstDisplayComponent {
      */
     public String getTitle() { return title; }
 
-    /** M3-14 无障碍基础（批四十回填）：语义名 = 图表标题（每次取用即刷新）。 */
+    /**
+     * 语义名（批四十口径保留）：图表标题（每次取用即刷新）。
+     * 批次三 · 3a：遮蔽基类的旧覆写迁移为名称钩子——原覆写在每次 getAccessibleContext()
+     * 都把 title 写回显式名，会覆盖子类写点（AstParetoChart 的数据摘要名）；钩子方案下
+     * 子类显式 setAccessibleName 优先、无写点时回落 title，冲突消解。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
-        accessibleContext.setAccessibleName(title);
-        return accessibleContext;
+    protected String accessibleName() {
+        return title;
     }
 
     /**

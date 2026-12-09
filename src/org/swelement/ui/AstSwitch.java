@@ -517,27 +517,30 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
     }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：开关（JDK 8 无 SWITCH 角色，Swing 自绘开关的标准近似）。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.TOGGLE_BUTTON;
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName = 旁注文字（设置了 activeText/inactiveText 时
-     * 优先用对应侧文字），否则开关状态键（a11y.state-on / a11y.state-off），
-     * 构造与切换处联动更新。
+     * 勾选语义：选中态以 CHECKED 暴露（读屏播报「已选中」而非列表选中）。
+     */
+    @Override
+    protected javax.accessibility.AccessibleState selectedAccessibleState() {
+        return javax.accessibility.AccessibleState.CHECKED;
+    }
+    /**
+     * 语义名（批次三 · 3a）：旁注文字（设置了 activeText/inactiveText 时优先用
+     * 对应侧文字），无旁注时用中性开关名（a11y.switch，不随状态切换）——
+     * 开/关态改经 AccessibleState.CHECKED 暴露。构造与切换处联动更新。
      */
     private void updateAccessibleName() {
         String byText = isSelected() ? activeText : inactiveText;
         getAccessibleContext().setAccessibleName(byText != null && !byText.isEmpty()
-                ? byText : AstMessages.get(isSelected() ? "a11y.state-on" : "a11y.state-off"));
+                ? byText : AstMessages.get("a11y.switch"));
     }
 
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
@@ -707,21 +710,21 @@ public class AstSwitch extends AstInteractiveComponent implements FormValueProvi
         assert anim.get("slide").getBaseDurationMs() == theme().getAnimSlow()
                 : "Switch slide 时长应为 slow 档, got " + anim.get("slide").getBaseDurationMs();
         AstSwitch s = new AstSwitch();
-        // M3-14 无障碍基础：AccessibleName = 开关状态键，切换联动更新
-        assert AstMessages.get("a11y.state-off").equals(s.getAccessibleContext().getAccessibleName())
-                : "AstSwitch 初始 accessibleName 应为 已关闭, got " + s.getAccessibleContext().getAccessibleName();
+        // 批次三 · 3a：无旁注时名称 = 中性开关名（开/关态经 CHECKED 暴露，不随状态切换）
+        assert AstMessages.get("a11y.switch").equals(s.getAccessibleContext().getAccessibleName())
+                : "AstSwitch 初始 accessibleName 应为中性开关名, got " + s.getAccessibleContext().getAccessibleName();
         // S-14 热区：默认 48×26（原 44×22）
         assert s.getPreferredSize().width == 48 : "default width, got " + s.getPreferredSize().width;
         assert s.getPreferredSize().height == 26 : "default height, got " + s.getPreferredSize().height;
         assert !s.isSelected() : "default not selected";
         s.setSelected(true);
         assert s.isSelected() : "setSelected true";
-        assert AstMessages.get("a11y.state-on").equals(s.getAccessibleContext().getAccessibleName())
-                : "AstSwitch 开态 accessibleName 应联动为 已开启, got " + s.getAccessibleContext().getAccessibleName();
+        assert AstMessages.get("a11y.switch").equals(s.getAccessibleContext().getAccessibleName())
+                : "AstSwitch 开态 accessibleName 应保持中性开关名（开态经 CHECKED）, got " + s.getAccessibleContext().getAccessibleName();
         s.setSelected(false);
         assert !s.isSelected() : "setSelected false";
-        assert AstMessages.get("a11y.state-off").equals(s.getAccessibleContext().getAccessibleName())
-                : "AstSwitch 关态 accessibleName 应联动为 已关闭, got " + s.getAccessibleContext().getAccessibleName();
+        assert AstMessages.get("a11y.switch").equals(s.getAccessibleContext().getAccessibleName())
+                : "AstSwitch 关态 accessibleName 应保持中性开关名, got " + s.getAccessibleContext().getAccessibleName();
 
         // ---- FormValueProvider 契约（表单取值清偿）：值 "true"/"false"，非法值忽略不抛 ----
         AstSwitch fvpSw = new AstSwitch();

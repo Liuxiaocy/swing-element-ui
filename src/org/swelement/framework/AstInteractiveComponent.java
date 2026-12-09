@@ -15,6 +15,12 @@ import java.awt.RenderingHints;
 import java.awt.event.*;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
+import org.swelement.framework.util.AstMessages;
+
+import javax.accessibility.AccessibleAction;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
 import java.awt.geom.RoundRectangle2D;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
@@ -88,7 +94,77 @@ public abstract class AstInteractiveComponent extends AstAbstractComponent
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
+    // ==================== 语义无障碍（规范 §3.8，批次三 · 3a） ====================
+
+    /**
+     * 交互件无障碍上下文：覆写为 {@link AccessibleAstInteractive}（角色/名称继承
+     * {@link org.swelement.framework.AstAbstractComponent.AccessibleAstComponent} 的钩子语义）。
+     */
+    @Override
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) accessibleContext = new AccessibleAstInteractive();
+        return accessibleContext;
+    }
+
+    /**
+     * 选中态的无障碍语义角色：列表/页签语义覆写返回 {@link AccessibleState#SELECTED}（默认）；
+     * 复选框/单选钮/开关族覆写返回 {@link AccessibleState#CHECKED}（读屏播报「已选中」）。
+     * 半选等无对应 AccessibleState 的中间态由组件在名称里以 {@code a11y.partial} 后缀表达。
+     *
+     * @return 选中态映射到的无障碍状态，null 表示本组件不暴露选中态
+     */
+    protected AccessibleState selectedAccessibleState() {
+        return AccessibleState.SELECTED;
+    }
+
+    /**
+     * 交互件上下文：状态集补按下（PRESSED）与选中（经 {@link #selectedAccessibleState()}）；
+     * 暴露单个无障碍动作「激活」，执行转发 {@link #doClick()}——与键盘激活
+     * （{@code ACTION_ACTIVATE}，构造期恒装）同出口，即等价于点击。
+     * ENABLED/FOCUSED/FOCUSABLE/VISIBLE 等由 Swing 从组件状态自动维护，无须手工同步。
+     */
+    protected class AccessibleAstInteractive extends AstAbstractComponent.AccessibleAstComponent
+            implements AccessibleAction {
+
+        /** 状态集：super 拿 Swing 自动维护项，再补按下与选中语义。 */
+        @Override
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            if (pressing) states.add(AccessibleState.PRESSED);
+            AccessibleState selectedState = selectedAccessibleState();
+            if (selected && selectedState != null) states.add(selectedState);
+            return states;
+        }
+
+        /** 本上下文即无障碍动作的提供者（单个动作：激活）。 */
+        @Override
+        public AccessibleAction getAccessibleAction() {
+            return this;
+        }
+
+        /** 恒一个动作（激活）。 */
+        @Override
+        public int getAccessibleActionCount() {
+            return 1;
+        }
+
+        /** 动作描述（i18n：激活/Activate）。 */
+        @Override
+        public String getAccessibleActionDescription(int i) {
+            return i == 0 ? AstMessages.get("a11y.action.activate") : null;
+        }
+
+        /** 执行等价于点击一次（与 Space/Enter 键盘激活同出口）；返回是否成功执行。 */
+        @Override
+        public boolean doAccessibleAction(int i) {
+            if (i != 0) return false;
+            doClick();
+            return true;
+        }
+    }
+
     // ==================== 惰性通道注册（perf2-lazy） ====================
+
 
     /**
      * 确保交互状态通道已注册（perf2-lazy：ACTIVE/FOCUS/SELECTED 首次驱动点注册）。

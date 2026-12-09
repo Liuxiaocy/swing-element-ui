@@ -571,3 +571,42 @@ setter 里时，构造器在调用处包一层 `try/catch` 原样重抛：不把
 `slider-disabled.png` 与空占位 `input-disabled.png` 未涉及禁用色变化，不无谓改动）。在明暗两主题各自真实底色（`#FFFFFF`/`#141414`）
 下生成覆盖四类视觉变化的前后对比板，经用户目检确认后合入。设计文档
 `docs/superpowers/specs/2026-12-08-disabled-3to1-design.md`。
+
+## 语义无障碍基类与交互件角色（2026-12-09，批次三 · 3a）
+
+其一，裁定回顾（AskUserQuestion 三项）：范围＝交互件先行——基类设施 + 28 个交互类（19 顶层 + 9 内部行类），
+展示/composite 件的具体角色排批次三 · 3b；状态口径＝状态进 StateSet（勾选族选中态经 CHECKED 暴露、
+开关同为 CHECKED，名称留纯内容）；NVDA 分工＝门禁断言 + 验收清单 + 演示页，实测由用户执行。
+
+其二，RED 阶段实锤的事实修正（已回写设计文档）：JDK 8 的 `JComponent` 并未覆写
+`getAccessibleContext()`，继承 `java.awt.Component` 的是字段直返默认 null——惰性创建只在
+`JButton`/`JPanel` 等具体组件的覆写里。因此全库约七成组件（含全部 composite 与多数展示件）
+此前对读屏完全不可见；基类覆写一次性拉活。另核实 JDK 8 `AccessibleRole` 无 SWITCH（63 常量），
+`AstSwitch` 用 TOGGLE_BUTTON 近似。
+
+其三，机制。`AstAbstractComponent` 覆写 `getAccessibleContext()` 惰性创建
+`AccessibleAstComponent extends JComponent.AccessibleJComponent`（写回 JComponent 自带
+protected 字段），提供 `accessibleRole()`（默认 PANEL）与 `accessibleName()`（显式
+setAccessibleName 优先）两个钩子；`AstInteractiveComponent` 覆写为
+`AccessibleAstInteractive implements AccessibleAction`：StateSet 在 super 基础上补
+pressing→PRESSED、selected→`selectedAccessibleState()`（默认 SELECTED，勾选族覆写 CHECKED）；
+动作 count=1、描述 `a11y.action.activate`、`doAccessibleAction(0)` 等价 `doClick()`。
+ENABLED/FOCUSED 由 Swing 自动维护，无须手工同步。组件禁止再自覆写 `getAccessibleContext()`。
+
+其四，名称口径变更（行为变更）：四族（Checkbox/Radio/TriState/Switch）名称去选中前缀——
+选中态经 CHECKED 暴露、名称留纯内容，无标签时不再拼状态文本；TriState 半选无对应
+AccessibleState，保留 `a11y.partial` 名称后缀；Switch 无旁注用中性 `a11y.switch`
+（不随状态切换）。存量 selfCheck 的钉名断言按「只改已有断言」跟随新口径。
+
+其五，顺手修复：`AstChart` 的旧覆写每次 `getAccessibleContext()` 都把 title 写回显式名，
+会覆盖子类写点（`AstParetoChart` 的数据摘要名实测被清掉），迁移为名称钩子——显式写点优先、
+无写点回落 title。五处内嵌原生输入件构造期设名：分页跳页框（`pagination.jumper.accessible`）、
+命令面板搜索框与取色器色值框（占位提示即名，AstInput 同口径）、浮动标签（`AstFloatField`，
+含 setPlaceholder 写点）、提及文本域（`mentions.field.accessible`）；`AstSearchInput` 经内嵌
+`AstInput` 的「名称 = placeholder」机制覆盖（空 placeholder 不设名是其既有口径）。
+
+其六，门禁与演示：两套 JUnit 契约测试共 14 用例（`AccessibilityContractTest`：角色映射表钉死、
+目录全量非 null、动作等价点击、StateSet 跟踪、空白件名称、数据驱动名与内嵌件名；
+`AccessibilityInnerRowTest`：九个内部行类经反射挖掘断言）。Showcase 新增「无障碍」演示分类
+（`A11yPages`：语义说明 + 交互件 + 启用/选中态实时切换钮 + 验收指引）。NVDA 人工验收清单
+`docs/testing/nvda-checklist.md`。规范 §3.8 去「迁移中」，注明 3b 范围。

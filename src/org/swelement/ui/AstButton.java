@@ -202,18 +202,13 @@ public class AstButton extends AstInteractiveComponent {
     }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：按钮（可激活）。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PUSH_BUTTON;
     }
-
     /**
      * M3-14 无障碍基础：AccessibleName = 按钮文字（构造与 {@link #setText} 联动；
      * 空文字不设，避免清空屏幕阅读器已有语义）。loading 态临时换文不联动（退出后经

@@ -452,6 +452,22 @@ public class AstSplitButton extends AstInteractiveComponent {
         return base;
     }
 
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：按钮（可激活，次级展开菜单）。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PUSH_BUTTON;
+    }
+
+    /**
+     * 语义名：主区文字（无文字时由子组件/tooltip 承担）。
+     */
+    @Override
+    protected String accessibleName() {
+        return text != null && !text.isEmpty() ? text : null;
+    }
+
     /** 主区文字色（禁用态直取主题禁用令牌，对 fillLight >= 3:1，批次二 · 6 收口）。 */
     private Color textColor() {
         return isEnabled() ? theme().getTextPrimary() : theme().getTextDisabled();

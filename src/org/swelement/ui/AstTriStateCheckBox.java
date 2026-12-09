@@ -38,9 +38,9 @@ import java.awt.image.BufferedImage;
  * <p><b>标签文本（W13-T3）：</b>{@link #AstTriStateCheckBox(String)} 构造与 {@link #setText(String)}
  * 支持带标签形态——方框靠左 + 右侧标签文本（AstCheckbox 文本形态同款字体/配色），首选宽随
  * 文本拓宽（垫 + 框 + 8px 间隙 + 文本宽 + 垫，高度仍 24，S-14 热区不缩）；无标签维持纯方框
- * 24×24 居中形态（既有口径零变化）。AccessibleName 合成规则（写死）：有标签 =
- * 「标签，状态名」（标签 + 全角逗号 + 三态名，随状态循环联动）；无标签 = 纯三态状态键
- * （W13-T3 之前口径零变化，回归面）。
+ * 24×24 居中形态（既有口径零变化）。语义名（批次三 · 3a）：有标签 = 纯标签文案；
+ * 半选（INDETERMINATE）无对应 AccessibleState，保留「标签，半选中」后缀；全选/未选经
+ * AccessibleState.CHECKED 暴露，名称不拼状态前缀。
  * <p><b>表单值契约（W9）：</b>{@code getFormValue()} 三态枚举字符串——"true"（SELECTED）/
  * "false"（UNSELECTED）/"null"（INDETERMINATE）；{@code setFormValue(String)} 按字符串映射
  * 三态，未知串（含 null）映射 null 态（INDETERMINATE），不抛。
@@ -75,8 +75,8 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
 
     /**
      * 构造带标签文本的三态复选框（W13-T3），初始状态为 {@link State#UNSELECTED}。
-     * 方框靠左 + 右侧标签文本（首选宽随文本拓宽，高度仍 24）；AccessibleName
-     * 合成为「标签，状态名」（见 {@link #updateAccessibleName()} 写死规则）。
+     * 方框靠左 + 右侧标签文本（首选宽随文本拓宽，高度仍 24）；语义名规则见
+     * {@link #updateAccessibleName()}（批次三 · 3a：纯标签 + 半选后缀，状态经 CHECKED）。
      *
      * @param text 标签文本，null 归一为空串（即无标签形态，getText 恒非 null）
      */
@@ -109,33 +109,34 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
     }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：复选框（勾选语义）。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.CHECK_BOX;
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName 规则（W13-T3 写死）——
-     * <ul>
-     *   <li>无标签（text 为空串）：纯三态状态键（a11y.unselected / a11y.partial /
-     *       a11y.selected），与 W13-T3 之前口径<b>零变化</b>（回归面）</li>
-     *   <li>有标签：合成「标签，状态名」（标签 + 全角逗号 + 三态名，AstCheckbox 同款）</li>
-     * </ul>
-     * 构造、setText 与 setState 处联动更新。
+     * 勾选语义：选中态以 CHECKED 暴露（读屏播报「已选中」而非列表选中）。
+     */
+    @Override
+    protected javax.accessibility.AccessibleState selectedAccessibleState() {
+        return javax.accessibility.AccessibleState.CHECKED;
+    }
+    /**
+     * 语义名（批次三 · 3a）：全选/未选态经 AccessibleState.CHECKED 暴露（基类
+     * selectedAccessibleState），名称不再拼状态前缀；半选（INDETERMINATE）无对应
+     * AccessibleState，保留 a11y.partial 名称后缀（设计 §2 裁定）。构造、setText
+     * 与 setState 处联动更新。
      */
     private void updateAccessibleName() {
-        String key = state == State.SELECTED ? "a11y.selected"
-                : state == State.INDETERMINATE ? "a11y.partial" : "a11y.unselected";
-        String stateName = AstMessages.get(key);
-        getAccessibleContext().setAccessibleName(
-                text.isEmpty() ? stateName : text + "，" + stateName);
+        if (state == State.INDETERMINATE) {
+            String partial = AstMessages.get("a11y.partial");
+            getAccessibleContext().setAccessibleName(text.isEmpty() ? partial : text + "，" + partial);
+        } else {
+            getAccessibleContext().setAccessibleName(text.isEmpty() ? null : text);
+        }
     }
 
     /**
@@ -407,9 +408,9 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
         AstTriStateCheckBox cb = this;
 
         // ---- 组①：点击循环顺序 ----
-        // M3-14 无障碍基础：AccessibleName = 三态键，setState/点击循环联动更新
-        assert AstMessages.get("a11y.unselected").equals(cb.getAccessibleContext().getAccessibleName())
-                : "TriState 初始 accessibleName 应为 未选中, got " + cb.getAccessibleContext().getAccessibleName();
+        // 批次三 · 3a：全选/未选经 CHECKED 暴露，无标签时名称为 null；半选保留 a11y.partial
+        assert cb.getAccessibleContext().getAccessibleName() == null
+                : "TriState 初始（无标签未选）accessibleName 应为 null, got " + cb.getAccessibleContext().getAccessibleName();
         cb.setState(State.UNSELECTED);
         assert cb.getState() == State.UNSELECTED : "初始应为 UNSELECTED";
         cb.doClick();
@@ -420,13 +421,13 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
         cb.doClick();
         assert cb.getState() == State.SELECTED
                 : "第 2 次点击应为 SELECTED, got " + cb.getState();
-        assert AstMessages.get("a11y.selected").equals(cb.getAccessibleContext().getAccessibleName())
-                : "选中后 accessibleName 应联动为 a11y.selected, got " + cb.getAccessibleContext().getAccessibleName();
+        assert cb.getAccessibleContext().getAccessibleName() == null
+                : "选中后（无标签）accessibleName 应为 null（选中态经 CHECKED）, got " + cb.getAccessibleContext().getAccessibleName();
         cb.doClick();
         assert cb.getState() == State.UNSELECTED
                 : "第 3 次点击应回到 UNSELECTED, got " + cb.getState();
-        assert AstMessages.get("a11y.unselected").equals(cb.getAccessibleContext().getAccessibleName())
-                : "回未选后 accessibleName 应联动为 a11y.unselected, got " + cb.getAccessibleContext().getAccessibleName();
+        assert cb.getAccessibleContext().getAccessibleName() == null
+                : "回未选后（无标签）accessibleName 应为 null, got " + cb.getAccessibleContext().getAccessibleName();
         assert !cb.isSelected() && !cb.isIndeterminate() : "UNSELECTED 态两个布尔均 false";
 
         // ---- 组②：setState 直设与布尔语义 ----
@@ -646,22 +647,22 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
             assert cb9.getBorder() == null : "W9 setInvalid(false) 应移除边框";
         }
 
-        // ---- W13-T3：文本形态钉（(String text) 构造 / setText / 绘制含文本 / a11y 合成「标签，状态名」）----
+        // ---- W13-T3：文本形态钉（(String text) 构造 / setText / 绘制含文本 / a11y 名称规则见 updateAccessibleName）----
         {
             AstTriStateCheckBox tc = new AstTriStateCheckBox("全选");
-            // a11y 合成规则（javadoc 写死）：有标签 = 标签 + "，" + 状态名（AstCheckbox 同款）
-            assert ("全选，" + AstMessages.get("a11y.unselected")).equals(tc.getAccessibleContext().getAccessibleName())
-                    : "带标签初始 accessibleName 应为 全选，未选中, got " + tc.getAccessibleContext().getAccessibleName();
+            // 批次三 · 3a：有标签 = 纯标签（全选/未选经 CHECKED）；半选保留「标签，partial」
+            assert "全选".equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签初始 accessibleName 应为 全选, got " + tc.getAccessibleContext().getAccessibleName();
             // 状态循环联动合成名（三态各一）
             tc.doClick();
             assert ("全选，" + AstMessages.get("a11y.partial")).equals(tc.getAccessibleContext().getAccessibleName())
                     : "带标签半选 accessibleName 应为 全选，半选中, got " + tc.getAccessibleContext().getAccessibleName();
             tc.doClick();
-            assert ("全选，" + AstMessages.get("a11y.selected")).equals(tc.getAccessibleContext().getAccessibleName())
-                    : "带标签选中 accessibleName 应为 全选，已选中, got " + tc.getAccessibleContext().getAccessibleName();
+            assert "全选".equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签选中 accessibleName 应保持 全选（选中态经 CHECKED）, got " + tc.getAccessibleContext().getAccessibleName();
             tc.doClick();
-            assert ("全选，" + AstMessages.get("a11y.unselected")).equals(tc.getAccessibleContext().getAccessibleName())
-                    : "带标签回未选 accessibleName 应为 全选，未选中, got " + tc.getAccessibleContext().getAccessibleName();
+            assert "全选".equals(tc.getAccessibleContext().getAccessibleName())
+                    : "带标签回未选 accessibleName 应保持 全选, got " + tc.getAccessibleContext().getAccessibleName();
             // 首选尺寸：文本拓宽（高度保持 24——S-14 热区不变；无 text 的 24×24 回归面由组③既有钉承担）
             FontMetrics tfm = tc.getFontMetrics(theme().getFontBase());
             int expTextW = INSET + BOX + TEXT_GAP + tfm.stringWidth("全选") + INSET;
@@ -672,8 +673,8 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
                     : "带标签首选高应保持 24（S-14 热区）, got " + tc.getPreferredSize().height;
             // setText 更新标签：a11y 合成名与首选宽联动
             tc.setText("反选");
-            assert ("反选，" + AstMessages.get("a11y.unselected")).equals(tc.getAccessibleContext().getAccessibleName())
-                    : "setText 后 accessibleName 应为 反选，未选中, got " + tc.getAccessibleContext().getAccessibleName();
+            assert "反选".equals(tc.getAccessibleContext().getAccessibleName())
+                    : "setText 后 accessibleName 应为 反选, got " + tc.getAccessibleContext().getAccessibleName();
             int expNewW = INSET + BOX + TEXT_GAP + tfm.stringWidth("反选") + INSET;
             assert tc.getPreferredSize().width == expNewW
                     : "setText 后首选宽应随新文本变化, got " + tc.getPreferredSize().width + " expect " + expNewW;
@@ -682,13 +683,13 @@ public class AstTriStateCheckBox extends AstInteractiveComponent implements Form
             assert "".equals(tc.getText()) && tc.getPreferredSize().width == BOX + INSET * 2
                     && tc.getPreferredSize().height == BOX + INSET * 2
                     : "setText(null) 应归一空串并回到 24×24, got " + tc.getText() + " " + tc.getPreferredSize();
-            assert AstMessages.get("a11y.unselected").equals(tc.getAccessibleContext().getAccessibleName())
-                    : "无 text 应维持既有三态键口径（零变化回归）, got " + tc.getAccessibleContext().getAccessibleName();
+            assert tc.getAccessibleContext().getAccessibleName() == null
+                    : "无 text 名称应为 null（状态经 CHECKED，批次三 · 3a）, got " + tc.getAccessibleContext().getAccessibleName();
             // 构造 null 文本归一空串，getText 恒非 null（AstCheckbox 同款守卫）
             AstTriStateCheckBox tn = new AstTriStateCheckBox(null);
             assert "".equals(tn.getText()) : "构造 null 文本应归一空串";
-            assert AstMessages.get("a11y.unselected").equals(tn.getAccessibleContext().getAccessibleName())
-                    : "构造 null 文本 a11y 应为纯状态键, got " + tn.getAccessibleContext().getAccessibleName();
+            assert tn.getAccessibleContext().getAccessibleName() == null
+                    : "构造 null 文本名称应为 null（批次三 · 3a）, got " + tn.getAccessibleContext().getAccessibleName();
             // 绘制级钉：文本区（x ≥ 垫+框+间隙）出现墨迹，框区仍为三态绘制（组③已覆盖无 text 形态）
             tc.setText("全选");
             tc.setSize(tc.getPreferredSize());

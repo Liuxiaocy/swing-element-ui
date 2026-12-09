@@ -76,6 +76,23 @@ public class AstDropdown extends AstInteractiveComponent {
     private final JPanel scrollView; // viewport (Box Y layout of ItemRows)
     /** 菜单项行列表。 */
     private final ArrayList<ItemRow> rows;
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：组合框（展开选择）。
+     * 上下文由基类统一提供，本组件只声明角色与语义名。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.COMBO_BOX;
+    }
+
+    /**
+     * 语义名：触发按钮文字（宿主自身不持有 label，经 invoker 取）。
+     */
+    @Override
+    protected String accessibleName() {
+        return invoker != null ? invoker.getText() : null;
+    }
     /** 菜单是否处于展开状态。 */
     private boolean open;
     /** 键盘导航高亮行（rows 下标；-1 = 无。W11-T2，AstContextMenu activeIndex 同语义）。 */
@@ -507,6 +524,19 @@ public class AstDropdown extends AstInteractiveComponent {
         /** 行数据（W11-T3：非最终——setItemEnabled 等值替换时同步换引用）。 */
         Item item;
         private final JLabel lbl;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：列表项。语义名 = 行文字。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.LIST_ITEM;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return item != null && item.label != null ? item.label : null;
+        }
 
         ItemRow(final Item src) {
             this.item = src;   // 注意：不命名为 item——构造器参数会遮蔽字段，匿名监听器将捕获

@@ -232,17 +232,20 @@ W4 B2⑦ 探针钉此行为）。
 双主题断言（明暗各一），覆盖该图形的全部状态（默认/hover/选中/开关等；禁用态豁免不强制）；
 绘制级取色的关键路径宜加像素钉（采样描边像素 == 期望 token，撤修即红）。
 
-### 3.8 语义无障碍（2026-12-07 新增，迁移中）
+### 3.8 语义无障碍（2026-12-07 新增；2026-12-09 批次三 · 3a 基类落地）
 
 对比度只是无障碍的一部分。读屏软件还需要知道每个组件是什么、处于什么状态、能做什么。
 
-- **角色**：每个组件通过基类提供 `AccessibleRole`。按钮、复选框、单选、页签、菜单项等交互组件用对应的角色，展示组件至少有标签或面板角色。
-- **状态**：禁用、选中、聚焦、按下等状态要反映到 `AccessibleStateSet`。
-- **动作**：交互组件提供 `AccessibleAction`，执行它等价于点击该组件。
-- **名称**：有可见文字的控件，无障碍名称与文字一致。没有文字的控件（图标按钮等）必须显式设置名称。
-- 自检断言角色非空，交互组件断言至少有一个动作。
+- **上下文**：`AstAbstractComponent` 覆写 `getAccessibleContext()` 惰性创建 `AccessibleAstComponent`。**组件禁止再自覆写 `getAccessibleContext()`**——JDK 8 的 `JComponent` 并未覆写它（继承 `Component` 的字段直返 null），旧覆写会遮蔽基类的角色/名称/动作/状态通道。
+- **角色**：覆写 `protected accessibleRole()` 钩子（基类默认 PANEL）。按钮、复选框、单选、页签、菜单项等交互组件声明对应角色（映射表钉在 `AccessibilityContractTest`）。JDK 8 无 SWITCH 角色，开关用 TOGGLE_BUTTON。
+- **状态**：`AstInteractiveComponent` 的 StateSet 自动补 pressing→PRESSED、selected→`selectedAccessibleState()`（默认 SELECTED，勾选族覆写 CHECKED）；ENABLED/FOCUSED 由 Swing 自动维护。
+- **动作**：交互组件的 `AccessibleAction` 由基类提供：count=1、描述 `a11y.action.activate`、执行等价 `doClick()`。
+- **名称**：有可见文字的控件，无障碍名称与文字一致——覆写 `accessibleName()` 钩子或走 `setAccessibleName` 写点（显式值优先于钩子；写点每次读上下文都回写的旧模式禁止，见 `AstChart` 教训）。没有文字的控件（图标按钮、纯图标步进/分页箭头）必须显式设置名称。选中/开关态不进名称（经 CHECKED 暴露）；三态半选无对应 AccessibleState，保留 `a11y.partial` 名称后缀。
+- 测试断言角色非空、交互组件至少有一个动作（JUnit：`AccessibilityContractTest` / `AccessibilityInnerRowTest`；存量 `selfCheck` 冻结，见 §12）。NVDA 人工验收清单见 `docs/testing/nvda-checklist.md`。
 
-迁移中：基类的默认实现落地之前，新组件沿用现有的 `getAccessibleContext()` 写法设置名称，整改（批次三）时再统一到基类。
+3b 范围（待办）：展示/composite 件的具体角色。注意存量仍有 17 处展示/容器件的旧
+`getAccessibleContext()` 覆写（遮蔽基类通道，角色落 `AccessibleJComponent` 默认、名称走显式
+写点），按「禁止自覆写」的过渡豁免处理，随 3b 清退到基类钩子。
 
 ### 3.9 减少动态
 

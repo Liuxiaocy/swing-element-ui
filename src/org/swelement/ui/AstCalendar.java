@@ -50,6 +50,14 @@ public class AstCalendar extends AstInteractiveComponent {
     /** 当前显示的年份 */
     private int year;
 
+    /**
+     * 语义名（规范 §3.8，批次三 · 3a）：当前年月（读屏可定位日历视图）。
+     */
+    @Override
+    protected String accessibleName() {
+        return org.swelement.framework.util.AstMessages.getFmt("a11y.calendar", year, month + 1);
+    }
+
     /** 当前显示的月份（0-11，0 表示一月） */
     private int month;
 

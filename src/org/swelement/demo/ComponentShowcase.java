@@ -183,6 +183,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.swelement.demo.showcase.A11yPages;
 import org.swelement.demo.showcase.BasicPages;
 import org.swelement.demo.showcase.ShowcaseKit;
 import org.swelement.demo.showcase.ChartPages;
@@ -368,6 +369,7 @@ public class ComponentShowcase {
         OtherPages.register();
         CompositePages.register();
         LayoutPages.register();
+        A11yPages.register();   // 批次三 · 3a：无障碍演示分类（侧栏末位）
     }
 
     // ==================== 双主题 ====================
@@ -730,6 +732,7 @@ public class ComponentShowcase {
         if (ShowcaseKit.CAT_OTHER.equals(catKey)) return AstIcon.Type.SPARKLES;
         if (ShowcaseKit.CAT_COMPOSITE.equals(catKey)) return AstIcon.Type.EQUIPMENT;
         if (ShowcaseKit.CAT_LAYOUT.equals(catKey)) return AstIcon.Type.ROBOT;
+        if (ShowcaseKit.CAT_A11Y.equals(catKey)) return AstIcon.Type.EYE;   // 批次三 · 3a
         return null;
     }
 

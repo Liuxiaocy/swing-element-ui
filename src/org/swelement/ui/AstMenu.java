@@ -555,18 +555,13 @@ public class AstMenu extends AstInteractiveComponent {
     }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，菜单容器语义经 AccessibleName 暴露给辅助技术。
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：菜单。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.MENU;
     }
-
     /**
      * M3-14 无障碍基础：菜单容器 AccessibleName = 首项标签。
      * <p>AstMenu 无标题 API，主项行为自绘（非组件、不逐项设名）——容器级语义名
@@ -1111,6 +1106,20 @@ public class AstMenu extends AstInteractiveComponent {
     private class SubMenuItem extends AstInteractiveComponent {
         private final String text;
         private final Runnable action;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：菜单项。语义名 = 项文字。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.MENU_ITEM;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return text;
+        }
+
         /** 所属父项/自身子项索引（选中态判定：active/activeSub 命中即高亮——收起态 flyout 选中传导）。 */
         final int parentIdx;
         final int subIdx;

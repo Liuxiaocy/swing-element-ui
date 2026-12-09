@@ -73,26 +73,29 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
     }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstWizard 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露给辅助技术。
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：复选框（勾选语义）。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.CHECK_BOX;
     }
 
     /**
-     * M3-14 无障碍基础：AccessibleName = 复选文案 + "，" + 选中态键
-     * （a11y.selected / a11y.unselected），构造与选中变化处联动更新。
+     * 勾选语义：选中态以 CHECKED 暴露（读屏播报「已选中」而非列表选中）。
+     */
+    @Override
+    protected javax.accessibility.AccessibleState selectedAccessibleState() {
+        return javax.accessibility.AccessibleState.CHECKED;
+    }
+    /**
+     * 语义名（批次三 · 3a）：纯标签文案。选中态改经 AccessibleState.CHECKED
+     * 暴露（基类 selectedAccessibleState），名称不再拼选中前缀；无标签时清空
+     * （读屏念「复选框 已选中」已足够）。构造与选中变化处联动更新。
      */
     private void updateAccessibleName() {
         String label = text != null ? text : "";
-        String state = AstMessages.get(isSelected() ? "a11y.selected" : "a11y.unselected");
-        getAccessibleContext().setAccessibleName(label.isEmpty() ? state : label + "，" + state);
+        getAccessibleContext().setAccessibleName(label.isEmpty() ? null : label);
     }
 
     // ==================== 表单取值契约（FormValueProvider 清偿） ====================
@@ -647,19 +650,19 @@ public class AstCheckbox extends AstInteractiveComponent implements FormValuePro
     @Override
     protected void selfCheck() {
         AstCheckbox c = new AstCheckbox("选项");
-        // M3-14 无障碍基础：AccessibleName = 文案+选中态键，选中变化联动更新
-        assert ("选项，" + AstMessages.get("a11y.unselected")).equals(c.getAccessibleContext().getAccessibleName())
-                : "AstCheckbox 初始 accessibleName 应为 文案+未选中, got " + c.getAccessibleContext().getAccessibleName();
+        // 批次三 · 3a：语义名 = 纯文案（选中态经 CHECKED 暴露，AccessibilityContractTest 钉）
+        assert "选项".equals(c.getAccessibleContext().getAccessibleName())
+                : "AstCheckbox 初始 accessibleName 应为纯文案, got " + c.getAccessibleContext().getAccessibleName();
         assert c.getPreferredSize().height == 28 : "default height, got " + c.getPreferredSize().height;
         assert !c.isSelected() : "default not selected";
         c.setSelected(true);
         assert c.isSelected() : "setSelected true";
-        assert ("选项，" + AstMessages.get("a11y.selected")).equals(c.getAccessibleContext().getAccessibleName())
-                : "AstCheckbox 选中后 accessibleName 应联动为 已选中, got " + c.getAccessibleContext().getAccessibleName();
+        assert "选项".equals(c.getAccessibleContext().getAccessibleName())
+                : "AstCheckbox 选中后 accessibleName 应保持纯文案（选中态经 CHECKED）, got " + c.getAccessibleContext().getAccessibleName();
         c.setSelected(false);
         assert !c.isSelected() : "setSelected false";
-        assert ("选项，" + AstMessages.get("a11y.unselected")).equals(c.getAccessibleContext().getAccessibleName())
-                : "AstCheckbox 取消后 accessibleName 应联动为 未选中, got " + c.getAccessibleContext().getAccessibleName();
+        assert "选项".equals(c.getAccessibleContext().getAccessibleName())
+                : "AstCheckbox 取消后 accessibleName 应保持纯文案, got " + c.getAccessibleContext().getAccessibleName();
         // B6：addChangeListener——程序 set 触发、同值不触发、remove 生效、null IAE
         final java.util.List<Boolean> got = new java.util.ArrayList<Boolean>();
         final java.util.function.Consumer<Boolean> cl = new java.util.function.Consumer<Boolean>() {

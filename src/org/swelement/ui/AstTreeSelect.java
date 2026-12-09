@@ -1375,17 +1375,13 @@ public class AstTreeSelect extends AstInteractiveComponent implements FormValueP
     }
 
     /**
-     * {@inheritDoc}
-     * <p>照 JPanel/AstButton 口径惰性创建（Component 默认返回 null）。</p>
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：组合框（展开选择）。
+     * 上下文由基类统一提供（角色/名称钩子 + 交互动作/状态），本组件只声明角色。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.COMBO_BOX;
     }
-
     /**
      * 命中测试：组件坐标是否落在可清空 × 区域内（AstSelect isClearHit 同款几何：
      * × 心 (w-18, h/2)，命中半径 10；清空 × 未淡入过半时不命中）。

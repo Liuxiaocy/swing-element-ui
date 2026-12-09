@@ -1438,6 +1438,10 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         optionList.revalidate();
         optionList.repaint();
         layoutWindow();
+        // 批次三 · 3a 审查修复：筛选/选项变化路径（filterChanged、setOptions 族）不经
+        // updateDisplay → refreshSelectAllBar，全选行勾选态在此收口同步（绘制文案读
+        // live allFilteredSelected，CHECKED 不能落后于可见文案）
+        selectAllRow.setSelected(allFilteredSelected());
     }
 
     /**
@@ -1749,9 +1753,11 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         fireSelectionDiff(before);
     }
 
-    /** 刷新全选行可见性/勾选态（updateDisplay 与 setSelectAllEnabled 的写点）。 */
+    /** 刷新全选行可见性/勾选态（updateDisplay 与 setSelectAllEnabled 的写点；
+     * 勾选态同步到 selected → AccessibleState.CHECKED，批次三 · 3a）。 */
     private void refreshSelectAllBar() {
         selectAllRow.setVisible(multiple && selectAllEnabled);
+        selectAllRow.setSelected(allFilteredSelected());
         selectAllRow.repaint();
     }
 
@@ -1829,19 +1835,6 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
         tagsPanel.repaint();
         refreshSelectAllBar();   // II1：选择变化刷新全选行勾选态/文案
         updateClear();
-    }
-
-    /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，触发框语义经 AccessibleName 暴露给辅助技术。
-     */
-    @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
     }
 
     /**
@@ -2083,6 +2076,26 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
      * 「全选 / 取消全选」文案；hover 淡染与选项行同款视觉；点击（鼠标/键盘）切换批量选择。
      */
     private class SelectAllRow extends AstInteractiveComponent {
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：复选框（勾选语义）。
+         * 语义名 = 全选文案（select.selectAll，绘制文案同键族）；勾选态经 CHECKED 暴露
+         * （refreshSelectAllBar 写点同步 selected）。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.CHECK_BOX;
+        }
+
+        @Override
+        protected javax.accessibility.AccessibleState selectedAccessibleState() {
+            return javax.accessibility.AccessibleState.CHECKED;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return AstMessages.get("select.selectAll");
+        }
+
         /** 构造全选行：手型光标（行高与选项行同档）。 */
         SelectAllRow() {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -2133,6 +2146,20 @@ public class AstSelect extends AstAbstractComponent implements FormValueProvider
 
     private class OptionRow extends AstInteractiveComponent {
         private final Option option;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：列表项（禁用项由 ENABLED 缺席表达）。
+         * 语义名 = 选项文字。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.LIST_ITEM;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return option != null ? option.label : null;
+        }
 
         OptionRow(Option o) {
             this.option = o;

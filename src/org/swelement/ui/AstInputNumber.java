@@ -70,6 +70,16 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
     private String placeholder;
     /** 是否禁用。 */
     private boolean disabled;
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：数字微调器
+     * （值语义经内嵌输入框名称暴露，步进按钮是内部 PUSH_BUTTON）。
+     * 本类非交互基类（容器形态），仅声明角色；上下文由 AstAbstractComponent 提供。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.SPIN_BOX;
+    }
     /** 值变化监听器。 */
     private Consumer<Double> valueListener;
     /** A5：值变化多播监听（强引用，开发规范 §8.1）。 */
@@ -682,6 +692,20 @@ public class AstInputNumber extends AstAbstractComponent implements FormValuePro
      */
     private final class StepButton extends AstInteractiveComponent {
         private final boolean plus;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：步进按钮（无文字图标控件，
+         * 名称显式设置，规范 §3.8）。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.PUSH_BUTTON;
+        }
+
+        @Override
+        protected String accessibleName() {
+            return AstMessages.get(plus ? "inputnumber.step.increase" : "inputnumber.step.decrease");
+        }
 
         StepButton(boolean plus) {
             this.plus = plus;

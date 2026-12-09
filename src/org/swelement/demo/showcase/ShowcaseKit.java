@@ -208,6 +208,8 @@ public final class ShowcaseKit {
     public static final String CAT_OTHER = "demo.category.other";
     public static final String CAT_COMPOSITE = "demo.category.composite";
     public static final String CAT_LAYOUT = "demo.category.layout";
+    /** 无障碍演示分类（批次三 · 3a：读屏语义演示页）。 */
+    public static final String CAT_A11Y = "demo.category.a11y";
     /** 注册一条 ExampleEntry（name = 类名导航键；displayName = 菜单/概览显示的中文名）。 */
     public static void reg(String category, String name, String displayName, String keywords, Supplier<JComponent> factory) {
         ShowcaseRegistry.reg(category, name, displayName, keywords, factory);

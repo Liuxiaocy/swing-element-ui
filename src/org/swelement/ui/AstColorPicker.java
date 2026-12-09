@@ -95,6 +95,8 @@ public class AstColorPicker extends AstAbstractComponent implements FormValuePro
         setLayout(new BorderLayout());
         this.triggerBox = new TriggerBox();
         add(triggerBox, BorderLayout.CENTER);
+        // 批次三 · 3a：内嵌原生输入件构造期设名（名称 = 占位提示，AstInput 同口径）
+        hexField.getAccessibleContext().setAccessibleName(AstMessages.get("colorpicker.placeholder"));
     }
 
     // ==================== 属性 API ====================

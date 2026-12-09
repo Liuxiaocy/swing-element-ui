@@ -169,14 +169,20 @@ public class AstFloatButton extends AstInteractiveComponent {
         fireClicked();
     }
 
-    /** M3-14：惰性 AccessibleJComponent + 语义名 = tooltip。 */
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：按钮（可激活）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new AccessibleJComponent() { };
-            accessibleContext.setAccessibleName(tooltip != null ? tooltip : icon.name());
-        }
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PUSH_BUTTON;
+    }
+
+    /**
+     * 语义名：tooltip 优先，否则图标名（无文字控件必须显式设置名称，规范 §3.8）。
+     */
+    @Override
+    protected String accessibleName() {
+        return tooltip != null ? tooltip : icon.name();
     }
 
     // ==================== 尺寸与绘制 ====================

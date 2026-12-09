@@ -402,14 +402,20 @@ public class AstTree extends AstInteractiveComponent {
      *
      * @return 树根节点
      */
-    /** M3-14 无障碍基础（批四十七回填）：语义名 = 根节点标签（数据派生，每次取用即刷新）。 */
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：树。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
-        accessibleContext.setAccessibleName(root != null ? root.label : null);
-        return accessibleContext;
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.TREE;
+    }
+
+    /**
+     * 语义名（批四十七回填口径保留）：根节点标签（数据派生，每次取用即刷新）。
+     */
+    @Override
+    protected String accessibleName() {
+        return root != null ? root.label : null;
     }
 
     public TreeNode getRoot() { return root; }

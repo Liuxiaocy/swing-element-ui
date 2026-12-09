@@ -26,10 +26,13 @@ import java.util.List;
  *        禁用灰对比度低于 AA，但属于 WCAG 1.4.3 明确豁免的"disabled UI"场景，符合规范。
  */
 public class AstCloseButton extends AstInteractiveComponent {
-    /** M3-14：JComponent 默认 getAccessibleContext() 为 null，惰性创建（AstWizard B4 口径）。 */
-    @Override public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) accessibleContext = new AccessibleJComponent() {};
-        return accessibleContext;
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3a 设计 §4 映射表）：按钮（可激活）。
+     * 名称经构造期 setAccessibleName(a11y.close) 设置（基类上下文恒非 null，属性写点直接生效）。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PUSH_BUTTON;
     }
 
     private int size;

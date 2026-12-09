@@ -5,6 +5,8 @@ import org.swelement.core.ElementTheme;
 import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
 import javax.swing.JComponent;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
@@ -96,6 +98,60 @@ public abstract class AstAbstractComponent extends JComponent
         ThemeManager.removeThemeChangeListener(this);
         org.swelement.framework.util.AstMessages.removeLocaleChangeListener(this);
         return e;
+    }
+
+    // ==================== 语义无障碍（规范 §3.8，批次三 · 3a） ====================
+
+    /**
+     * 无障碍上下文（覆写 java.awt.Component 的字段直返默认——JDK 8 的 JComponent 并未覆写，
+     * 未覆写的自定义组件返回 null，读屏完全不可见；本覆写把全库组件一次性拉到有语义）。
+     * 惰性创建，写回 JComponent 自带的 {@code accessibleContext} 字段（既有 38 处组件覆写同模式）。
+     */
+    @Override
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) accessibleContext = new AccessibleAstComponent();
+        return accessibleContext;
+    }
+
+    /**
+     * 组件声明无障碍角色（子类覆写；默认 {@link AccessibleRole#PANEL}——展示/容器件在批次三 · 3b
+     * 逐个声明具体角色前的保底）。交互件在 {@link org.swelement.framework.AstInteractiveComponent}
+     * 之上还应给出具体控件角色（按钮/复选框/开关等，设计文档 §4 映射表）。
+     *
+     * @return 当前组件的无障碍角色
+     */
+    protected AccessibleRole accessibleRole() {
+        return AccessibleRole.PANEL;
+    }
+
+    /**
+     * 名称钩子（子类覆写返回派生名称；默认 null=无名）。显式 {@code setAccessibleName} 设置的
+     * 名称优先于本钩子（见 {@link AccessibleAstComponent#getAccessibleName()}）。
+     *
+     * @return 派生无障碍名称，null 表示未提供
+     */
+    protected String accessibleName() {
+        return null;
+    }
+
+    /**
+     * 基类无障碍上下文：角色经 {@link #accessibleRole()} 钩子声明；名称先取显式设置的
+     * {@code accessibleName} 属性，未设时回落 {@link #accessibleName()} 钩子。
+     * protected 非 static：供交互基类的 {@code AccessibleAstInteractive} 继承扩展。
+     */
+    protected class AccessibleAstComponent extends JComponent.AccessibleJComponent {
+        /** 角色来自组件钩子（设计文档 §3）。 */
+        @Override
+        public AccessibleRole getAccessibleRole() {
+            return accessibleRole();
+        }
+
+        /** 显式名称优先，否则走组件的派生名称钩子。 */
+        @Override
+        public String getAccessibleName() {
+            String explicit = super.getAccessibleName();
+            return explicit != null ? explicit : AstAbstractComponent.this.accessibleName();
+        }
     }
 
     // ==================== 主题 ====================

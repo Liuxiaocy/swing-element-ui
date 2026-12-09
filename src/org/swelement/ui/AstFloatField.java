@@ -138,6 +138,8 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
         field.setFont(theme().getFontSmall());
         field.setForeground(theme().getTextPrimary());
         field.setDisabledTextColor(theme().getTextDisabled());
+        // 批次三 · 3a：内嵌原生输入件设名——浮动 label 即语义名（AstInput「名称 = placeholder」同口径）
+        field.getAccessibleContext().setAccessibleName(this.placeholder.isEmpty() ? null : this.placeholder);
         field.setCaretColor(theme().getTextPrimary());
         add(field);
 
@@ -230,6 +232,7 @@ public class AstFloatField extends AstAbstractComponent implements FormValueProv
      */
     public void setPlaceholder(String placeholder) {
         this.placeholder = placeholder == null ? "" : placeholder;
+        field.getAccessibleContext().setAccessibleName(this.placeholder.isEmpty() ? null : this.placeholder);
         repaint();
     }
 

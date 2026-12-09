@@ -1,5 +1,26 @@
 ## [未发布]
 
+- **行为变更 · feat(framework,ui,demo): 语义无障碍基类与交互件角色（批次三 · 3a）**——
+  `AstAbstractComponent` 现在覆写 `getAccessibleContext()` 惰性创建无障碍上下文并提供
+  `accessibleRole()`/`accessibleName()` 两个钩子（JDK 8 的 `JComponent` 并未覆写该方法、继承
+  `java.awt.Component` 的字段直返 null，全库约七成组件此前对读屏软件完全不可见）；
+  `AstInteractiveComponent` 的上下文额外实现 `AccessibleAction`（动作=激活、执行等价
+  `doClick()`）并在 `AccessibleStateSet` 中补 PRESSED 与选中态（勾选族=CHECKED、开关=CHECKED）。
+  28 个交互类（19 顶层 + 9 内部行类）声明了精确角色（映射表钉死在 JUnit 契约测试），
+  删除 21 处遮蔽基类通道的旧 `getAccessibleContext()` 覆写（19 个交互文件 + `AstChart`/
+  `AstMentions` 迁移为名称钩子；其余展示件存量覆写随批次三 · 3b 清退）。**名称口径变更**：复选/单选/三态/开关
+  不再把「已选中/未选中」拼进无障碍名称（选中态经 CHECKED 暴露，读屏播报等效），三态半选保留
+  「半选中」后缀、无旁注开关改用中性「开关」名（`a11y.switch`）；分页箭头/步进按钮等纯图标控件
+  经 i18n 键显式命名。五处内嵌原生输入件构造期设名（分页跳页框、命令面板搜索框、取色器色值框、
+  浮动标签、提及文本域），`AstSearchInput` 经内嵌 `AstInput` 的「名称=placeholder」机制覆盖。
+  修复 `AstChart` 旧覆写每次读取上下文都把标题写回显式名、覆盖子类写点的缺陷
+  （`AstParetoChart` 数据摘要名实测丢失），迁移为名称钩子。名称口径停用的
+  `a11y.selected`/`a11y.unselected`/`a11y.state-on`/`a11y.state-off` 四键随批清退。
+  `AstPagination` 补 `setEnabled` 级联（跳页框与页码按钮随容器禁用，AstInputNumber 先例），
+  `AstSelect` 全选行勾选态在筛选/选项变化路径同步到 CHECKED。Showcase 新增「无障碍」演示分类
+  （交互件实物 + 启用/选中态实时切换钮），NVDA 人工验收清单见 `docs/testing/nvda-checklist.md`。
+  新增 JUnit 契约测试 14 例（角色映射、目录全量非 null、动作等价点击、StateSet 跟踪、
+  空白件/数据驱动/内嵌件名称、内部行类反射挖掘）。
 - **行为变更 · feat(core,framework,ui,composite): 禁用态对比度统一 3:1 与唯一令牌收口**——
   按 2026-12-07 禁用态裁定（规范 §3.2），浅色主题 `ElementLightTheme.getTextDisabled()` 由 `#C0C4CC`
   （对白底 1.75:1）经 `ensureContrast(..., FILL_BLANK, 3.3f)` 派生为 `#86898F`，覆盖全库全部浅色禁用

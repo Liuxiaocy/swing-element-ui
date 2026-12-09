@@ -111,6 +111,8 @@ public class AstPagination extends AstAbstractComponent {
         jumper.setBorder(new EmptyBorder(theme().getSpaceXs(), theme().getSpaceXs(), theme().getSpaceXs(), theme().getSpaceXs())); // 归档：2→spaceXs（就近 token +2px，spec §9.3）、4→spaceXs
         applyJumperTokens();
         jumper.addActionListener(this::onJump);
+        // 批次三 · 3a：内嵌原生输入件构造期显式设名（跳页框与「前往/页」标签无 labelFor 绑定）
+        jumper.getAccessibleContext().setAccessibleName(AstMessages.get("pagination.jumper.accessible"));
     }
 
     /** 跳页框 token 应用：字体随档位，前景/光标走 textRegular（主题切换后须重新 apply）。 */
@@ -390,19 +392,6 @@ public class AstPagination extends AstAbstractComponent {
     Color jumperBorder() { return theme().getControlBorder(); }
 
     /**
-     * M3-14 无障碍基础：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-     * （JComponent 不覆写），照 JPanel/AstButton 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，分页状态经 AccessibleName 暴露给辅助技术。
-     */
-    @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
-    }
-
-    /**
      * 重新构建分页 UI 组件树。
      * <p>包括：上一页按钮、页码按钮（含省略号）、下一页按钮、总条数提示、跳页输入框。</p>
      * <p>所有文字块（省略号 / "共 N 条" / "前往" / "页"）的前景与字体均取自当前主题 token：
@@ -446,8 +435,24 @@ public class AstPagination extends AstAbstractComponent {
         // M3-14 无障碍基础：组件级 AccessibleName = 「第{0}页，共{1}页」——翻页/改总数/改页大小
         // 均经 rebuild() 收口，屏幕阅读器可感知当前分页状态（a11y.page）
         getAccessibleContext().setAccessibleName(AstMessages.getFmt("a11y.page", current, pages()));
+        if (!isEnabled()) cascadeEnabled(false);   // 重建后的新行继承当前禁用态
         row.revalidate();
         row.repaint();
+    }
+
+    /**
+     * 禁用级联（批次三 · 3a 审查修复，{@code AstInputNumber#setEnabled} 先例）：
+     * Swing 容器灰化不自动传播——跳页框与页码/箭头按钮在禁用后必须同样不可交互
+     * （Tab 不可聚焦、读屏「不可用」）；rebuild() 重建行后按当前态重放。
+     */
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        cascadeEnabled(enabled);
+    }
+
+    /** 把启用态传播到行内全部子件（重建与 setEnabled 共用写点）。 */
+    private void cascadeEnabled(boolean enabled) {
+        for (java.awt.Component c : row.getComponents()) c.setEnabled(enabled);
     }
 
     /**
@@ -472,6 +477,25 @@ public class AstPagination extends AstAbstractComponent {
         private final String text;
         /** 箭头图标（prev/next）：非 null 时绘制 AstIcon 矢量箭头而非 {@link #text}。 */
         private final AstIcon.Type icon;
+
+        /**
+         * 无障碍角色（批次三 · 3a 设计 §4 映射表）：分页按钮。语义名 = 箭头时取
+         * 上一页/下一页键，数字页码取页文本。
+         */
+        @Override
+        protected javax.accessibility.AccessibleRole accessibleRole() {
+            return javax.accessibility.AccessibleRole.PUSH_BUTTON;
+        }
+
+        @Override
+        protected String accessibleName() {
+            if (icon != null) {
+                return AstMessages.get(page < 0
+                        ? (icon == AstIcon.Type.CHEVRON_LEFT ? "pagination.prev-disabled" : "pagination.next-disabled")
+                        : (icon == AstIcon.Type.CHEVRON_LEFT ? "pagination.prev" : "pagination.next"));
+            }
+            return text;
+        }
 
         /**
          * 创建分页按钮。

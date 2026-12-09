@@ -100,6 +100,8 @@ public class AstMentions extends AstAbstractComponent {
         textArea.setDisabledTextColor(theme().getTextDisabled());
         textArea.setLineWrap(true);
         textArea.setWrapStyleWord(true);
+        // 批次三 · 3a：内嵌原生输入件构造期设名（焦点目标是读屏的第一落点）
+        textArea.getAccessibleContext().setAccessibleName(AstMessages.get("mentions.field.accessible"));
         add(new JScrollPane(textArea), BorderLayout.CENTER);
         popup.setDismissListener(new Runnable() {
             /** 外部关闭。 */
@@ -632,16 +634,12 @@ public class AstMentions extends AstAbstractComponent {
         for (Consumer<List<String>> l : mentionListeners.snapshot()) l.accept(new ArrayList<String>(mentioned));   // A5 多播（每监听独立拷贝，防交叉篡改）
     }
 
-    /** M3-14 语义名。 */
+    /**
+     * 语义名（M3-14 口径保留；角色具体化排批次三 · 3b）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() {
-                /** 语义名。 */
-                @Override public String getAccessibleName() { return AstMessages.get("mentions.accessible"); }
-            };
-        }
-        return accessibleContext;
+    protected String accessibleName() {
+        return AstMessages.get("mentions.accessible");
     }
 
     /**
