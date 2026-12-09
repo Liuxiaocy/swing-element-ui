@@ -1647,4 +1647,13 @@ public class AstChatList extends AstDisplayComponent implements Scrollable {
         }
         System.exit(0);   // 含渲染烟雾的重量级自检显式退出——库内既定口径
     }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：列表。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.LIST;
+    }
 }

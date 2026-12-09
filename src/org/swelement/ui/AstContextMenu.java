@@ -759,4 +759,14 @@ public class AstContextMenu extends AstAbstractComponent {
     public static void main(String[] args) {
         new AstContextMenu().selfCheck();
     }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：菜单。
+     * 右键菜单弹层组件（AstMenu 先例口径）。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.MENU;
+    }
 }

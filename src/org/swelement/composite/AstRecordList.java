@@ -1553,4 +1553,13 @@ public class AstRecordList extends AstContainerComponent {
     public static void main(String[] args) {
         new AstRecordList().selfCheck();
     }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：列表。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.LIST;
+    }
 }

@@ -1194,4 +1194,13 @@ public class AstLoading extends AstAbstractComponent {
     public static void main(String[] args) {
         new AstLoading(Mode.WRAP, new JLabel("test")).selfCheck();
     }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：进度栏。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PROGRESS_BAR;
+    }
 }

@@ -667,4 +667,13 @@ public class AstPopconfirm extends AstAbstractComponent {
     public static void main(String[] args) {
         new AstPopconfirm(new JButton("t"), "m").selfCheck();
     }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：工具提示。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.TOOL_TIP;
+    }
 }

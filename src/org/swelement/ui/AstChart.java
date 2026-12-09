@@ -4396,4 +4396,14 @@ public abstract class AstChart extends AstDisplayComponent {
         };
         chart.selfCheck();
     }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：画布。
+     * 图表基类一处声明，10 个子类（柱状/折线/饼图/雷达/散点/箱线/K线/控制/瀑布/帕累托）继承白得。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.CANVAS;
+    }
 }
