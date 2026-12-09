@@ -258,15 +258,14 @@ public class AstTransfer extends AstContainerComponent {
      *
      * @return 当前已选数据的 key 列表
      */
-    /** M3-14 无障碍基础（批四十七回填）：语义名 = 待选/已选计数（locale-neutral，每次取用即刷新）。 */
+    /**
+     * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
+     * 名称 = 待选/已选计数（locale-neutral，每次取用即刷新）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
-        accessibleContext.setAccessibleName(org.swelement.framework.util.AstMessages.getFmt(
-                "transfer.accessible.name", leftModel.size(), rightModel.size()));
-        return accessibleContext;
+    protected String accessibleName() {
+        return org.swelement.framework.util.AstMessages.getFmt(
+                "transfer.accessible.name", leftModel.size(), rightModel.size());
     }
 
     public List<String> getSelectedKeys() {

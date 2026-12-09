@@ -364,16 +364,15 @@ public class AstPageHeader extends AstAbstractComponent {
         g2.dispose();
     }
 
-    /** 无障碍：语义名 = 标题 + 内容标题（空内容只取标题）。 */
+    /**
+     * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
+     * 名称 = 标题 + 内容标题（空内容只取标题）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
+    protected String accessibleName() {
         StringBuilder name = new StringBuilder(getTitle());
         if (!content.isEmpty()) name.append(' ').append(content);
-        accessibleContext.setAccessibleName(name.toString());
-        return accessibleContext;
+        return name.toString();
     }
 
     // ==================== 自检 ====================

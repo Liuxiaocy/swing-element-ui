@@ -556,15 +556,22 @@ public class AstTabs extends AstAbstractComponent {
     /** 页签数（2026-11-30 演示页新增的公开读口；titles 与 panels 恒等长）。 */
     public int getTabCount() { return titles.size(); }
 
-    /** M3-14 无障碍基础（批四十回填）：语义名 = 选中页签名（每次取用即刷新——选择动态）。 */
+    /**
+     * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
+     * 名称 = 选中页签名（每次取用即刷新——选择动态）；无选中页签时返回 null（保留清名语义）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
-        accessibleContext.setAccessibleName(selected >= 0 && selected < titles.size()
-                ? titles.get(selected) : null);
-        return accessibleContext;
+    protected String accessibleName() {
+        return (selected >= 0 && selected < titles.size()) ? titles.get(selected) : null;
+    }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：页标签列表。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.PAGE_TAB_LIST;
     }
 
     /**

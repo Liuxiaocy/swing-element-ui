@@ -971,16 +971,23 @@ public class AstTable extends AstContainerComponent implements org.swelement.fra
      */
     public int getColumnCount() { return model.leafCount(); }
 
-    /** M3-14 无障碍基础（批四十回填）：语义名 = 行×列摘要（每次取用即刷新——数据动态）。 */
+    /**
+     * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
+     * 名称 = 行×列摘要（locale-neutral，每次取用即刷新——数据动态）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
-        accessibleContext.setAccessibleName(
-                org.swelement.framework.util.AstMessages.getFmt(
-                        "table.accessible.name", getRowCount(), getColumnCount()));
-        return accessibleContext;
+    protected String accessibleName() {
+        return org.swelement.framework.util.AstMessages.getFmt(
+                "table.accessible.name", getRowCount(), getColumnCount());
+    }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：表格（行列数据）。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.TABLE;
     }
     /**
      * 获取数据视图行 row、叶子列 col 处的单元格值（编辑覆盖层优先——2.0 编辑能力）。

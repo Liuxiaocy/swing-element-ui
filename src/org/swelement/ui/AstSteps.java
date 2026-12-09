@@ -298,15 +298,14 @@ public class AstSteps extends AstAbstractComponent {
      *
      * @return 步骤数量
      */
-    /** M3-14 无障碍基础（批四十七回填）：语义名 = 步号进度（locale-neutral，每次取用即刷新）。 */
+    /**
+     * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
+     * 名称 = 步号进度（locale-neutral，每次取用即刷新）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
-        accessibleContext.setAccessibleName(org.swelement.framework.util.AstMessages.getFmt(
-                "steps.accessible.name", current + 1, steps.size()));
-        return accessibleContext;
+    protected String accessibleName() {
+        return org.swelement.framework.util.AstMessages.getFmt(
+                "steps.accessible.name", current + 1, steps.size());
     }
 
     public int getStepCount() { return steps.size(); }

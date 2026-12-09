@@ -234,19 +234,18 @@ public class AstCollapse extends AstAbstractComponent {
      *
      * @return 折叠项数量
      */
-    /** M3-14 无障碍基础（批四十七回填）：语义名 = 面板标题拼接（数据派生，每次取用即刷新）。 */
+    /**
+     * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
+     * 名称 = 前 3 个折叠面板标题拼接（" / " 连接，数据派生，每次取用即刷新）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-        }
+    protected String accessibleName() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < items.size() && i < 3; i++) {
             if (sb.length() > 0) sb.append(" / ");
             sb.append(items.get(i).title);   // 内部类私有字段外部类直访
         }
-        accessibleContext.setAccessibleName(sb.toString());
-        return accessibleContext;
+        return sb.toString();
     }
 
     public int getItemCount() { return items.size(); }

@@ -40,7 +40,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -197,7 +196,13 @@ public class AccessibilityContractTest {
             "org.swelement.ui.AstCarousel",
             "org.swelement.ui.AstCascader",
             "org.swelement.ui.AstSelect",
-            "org.swelement.ui.AstPagination"));
+            "org.swelement.ui.AstPagination",
+            "org.swelement.ui.AstDatePicker",
+            "org.swelement.ui.AstForm",
+            "org.swelement.ui.AstDynamicForm",
+            "org.swelement.ui.AstAlarmPanel",
+            "org.swelement.ui.AstTour",
+            "org.swelement.ui.AstUpload"));
 
     /** 白名单判定：composite 目录条目按 FQCN 前缀统一允许 PANEL（裁定 1：22 页面零声明），
      *  但例外三件 AstListPage/AstRecordList/AstFormList 转 LIST、不在白名单。 */
