@@ -4,8 +4,6 @@ import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 import org.swelement.framework.AstDisplayComponent;
 
-import javax.accessibility.AccessibleContext;
-import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -940,14 +938,23 @@ public class AstQrCode extends AstDisplayComponent {
 
     // ==================== 无障碍（M3-14 口径） ====================
 
-    /** M3-14：AccessibleName = 二维码文本（读屏可读码值）。 */
+    /**
+     * 名称钩子：批次三 · 3b C 类写点改钩子（数据派生、每次取用即刷新——AstChart 先例；
+     * 旧写点仅构造期执行一次，setText 不刷新缺陷随迁移天然修复）；
+     * 名称 = 二维码文本（读屏可读码值）。
+     */
     @Override
-    public AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-            accessibleContext.setAccessibleName(text);
-        }
-        return accessibleContext;
+    protected String accessibleName() {
+        return text;
+    }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：画布。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.CANVAS;
     }
 
     // ==================== 自检 ====================

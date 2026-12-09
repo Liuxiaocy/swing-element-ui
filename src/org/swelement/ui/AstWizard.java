@@ -422,30 +422,20 @@ public class AstWizard extends AstContainerComponent {
         @Override
         protected void selfCheck() { }
 
-        /**
-         * B4 最小语义：{@code java.awt.Component.getAccessibleContext()} 默认返回 null
-         * （JComponent 不覆写，JPanel/JLabel 等各自自带——cardPanel 先例是 JPanel 才可用），
-         * 照 JPanel 口径惰性创建 {@link JComponent.AccessibleJComponent}，错误文案经
-         * AccessibleName 暴露给辅助技术。
-         */
-        @Override
-        public javax.accessibility.AccessibleContext getAccessibleContext() {
-            if (accessibleContext == null) {
-                accessibleContext = new JComponent.AccessibleJComponent() { };
-            }
-            return accessibleContext;
-        }
-
         /** 当前展开进度（自检口径）。 */
         float errorProgress() { return anim.getProgress("error"); }
 
         /** 当前文案（自检口径；null = 从未展示）。 */
         String errorText() { return text; }
 
-        /** 展示错误：置文案、展开（从当前进度续接）并触发一次性抖动。 */
+        /**
+         * 展示错误：置文案、展开（从当前进度续接）并触发一次性抖动。
+         * <p>无障碍（批次三 · 3b）：保留显式名写点——旧 {@code getAccessibleContext()} 覆写删除，
+         * 基类上下文「显式 {@code setAccessibleName} 名称优先」语义生效（AstChart 先例）。</p>
+         */
         void show(String msg) {
             text = msg;
-            getAccessibleContext().setAccessibleName(msg);   // 最小语义（B4 口径；AccessibleContext 见覆写说明）
+            getAccessibleContext().setAccessibleName(msg);   // 显式名写点（覆写已删，基类显式名优先）
             anim.stop("error");
             anim.go("error", anim.getProgress("error"), 1f);
             anim.go("shake", 0f, 1f);

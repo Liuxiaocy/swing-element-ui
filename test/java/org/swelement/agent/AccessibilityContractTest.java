@@ -327,17 +327,24 @@ public class AccessibilityContractTest {
         }
     }
 
+    // 批次三 · 3b Task 3：displayNamesFollowDerivationHooks 按组件拆成独立用例
+    // （Task 1 Minor 3）——断言内容逐字保留，只拆结构。
+
     @Test
-    public void displayNamesFollowDerivationHooks() {
-        // 批次三 · 3b Step 3：迁移件名称派生行为钉（A 类读时派生 + C 类改名不刷新缺陷修复钉）。
-        // AstBreadcrumb：两级路径 → 名称 = " / " 连接（A 类读时派生，写回覆盖缺陷随迁移消除）。
+    public void breadcrumbNameFollowsDerivationHook() {
+        // 批次三 · 3b Step 3：迁移件名称派生行为钉（A 类读时派生，写回覆盖缺陷随迁移消除）。
+        // AstBreadcrumb：两级路径 → 名称 = " / " 连接。
         AstBreadcrumb breadcrumb = new AstBreadcrumb();
         made.add(breadcrumb);
         breadcrumb.setItems(Arrays.asList("首页", "详情"));
         assertEquals("AstBreadcrumb 名称应为路径 \" / \" 连接",
                 "首页 / 详情", breadcrumb.getAccessibleContext().getAccessibleName());
+    }
 
-        // AstTag：setText 后名称即时跟上（C 类 setText 不刷新缺陷钉）。
+    @Test
+    public void tagNameRefreshesOnSetText() {
+        // 批次三 · 3b Step 3：迁移件名称派生行为钉（C 类 setText 不刷新缺陷钉）。
+        // AstTag：setText 后名称即时跟上。
         AstTag tag = new AstTag("标签", AstTag.Type.PRIMARY, false);
         made.add(tag);
         // 先读一次物化惰性上下文——旧缺陷是写点只在构造期执行一次，不先物化则钉不住。
@@ -346,8 +353,12 @@ public class AccessibilityContractTest {
         tag.setText("新");
         assertEquals("AstTag setText 后名称应即时为新文本",
                 "新", tag.getAccessibleContext().getAccessibleName());
+    }
 
-        // AstStatistic：setLabel 后名称即时更新（C 类 setLabel 不刷新缺陷钉）。
+    @Test
+    public void statisticNameRefreshesOnSetLabel() {
+        // 批次三 · 3b Step 3：迁移件名称派生行为钉（C 类 setLabel 不刷新缺陷钉）。
+        // AstStatistic：setLabel 后名称即时更新。
         // 名称断言用「含新标签、不含旧标签」口径——格式化值走系统 NumberFormat，不依赖 locale。
         AstStatistic statistic = new AstStatistic("销售额", 1234.5);
         made.add(statistic);
@@ -362,8 +373,12 @@ public class AccessibilityContractTest {
                 statName.contains("利润"));
         assertTrue("AstStatistic setLabel 后名称不应含旧标签: " + statName,
                 !statName.contains("销售额"));
+    }
 
-        // AstTabs：无页签时名称 null，加页签后名称 = 选中页签名（A 类选择动态派生，清名语义保留）。
+    @Test
+    public void tabsNameFollowsSelectionDerivation() {
+        // 批次三 · 3b Step 3：迁移件名称派生行为钉（A 类选择动态派生，清名语义保留）。
+        // AstTabs：无页签时名称 null，加页签后名称 = 选中页签名。
         AstTabs tabs = new AstTabs();
         made.add(tabs);
         assertNull("AstTabs 无页签时名称应为 null", tabs.getAccessibleContext().getAccessibleName());

@@ -328,14 +328,22 @@ public class AstTag extends AstDisplayComponent {
         repaint();
     }
 
-    /** M3-14 无障碍基础（批三十七回填）：惰性 AccessibleJComponent + 语义名。 */
+    /**
+     * 名称钩子：批次三 · 3b C 类写点改钩子（数据派生、每次取用即刷新——AstChart 先例；
+     * 旧写点仅构造期执行一次，setText 不刷新缺陷随迁移天然修复）；名称 = 标签文本。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() { };
-            accessibleContext.setAccessibleName(text);
-        }
-        return accessibleContext;
+    protected String accessibleName() {
+        return text;
+    }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：标签。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.LABEL;
     }
 
     /**

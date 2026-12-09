@@ -191,7 +191,6 @@ public class AstSkeleton extends AstDisplayComponent {
         this.kind = kind;
         this.rows = defaultRows(kind);
         updatePulse();   // 构造器体：字段初始化器已完成（active/animated/style 已就位）
-        updateAccessibleName();
     }
 
     /** 各型默认行数。 */
@@ -685,20 +684,13 @@ public class AstSkeleton extends AstDisplayComponent {
     // ==================== 无障碍（M3-14 口径） ====================
 
     /**
-     * M3-14 无障碍基础：JComponent 默认返回 null，照 AstSwitch/AstWizard 口径惰性创建
-     * {@link JComponent.AccessibleJComponent}，本组件语义经 AccessibleName 暴露。
+     * 名称钩子：批次三 · 3b C 类写点改钩子（数据派生、每次取用即刷新——AstChart 先例；
+     * 旧 updateAccessibleName() 构造/selfCheck 写点随迁移删除，i18n 键派生平移进钩子）；
+     * 名称 = 加载中（键 skeleton.accessible.name，纯装饰件一句语义）。
      */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new JComponent.AccessibleJComponent() { };
-        }
-        return accessibleContext;
-    }
-
-    /** AccessibleName = 加载中（键 skeleton.accessible.name，纯装饰件一句语义）。 */
-    private void updateAccessibleName() {
-        getAccessibleContext().setAccessibleName(AstMessages.get("skeleton.accessible.name"));
+    protected String accessibleName() {
+        return AstMessages.get("skeleton.accessible.name");
     }
 
     // ==================== self-check ====================
@@ -824,7 +816,6 @@ public class AstSkeleton extends AstDisplayComponent {
     @Override
     protected void selfCheck() {
         ThemeManager.ensureDefaultTheme();
-        updateAccessibleName();
         final List<AstSkeleton> instances = new ArrayList<AstSkeleton>();
         try {
             runSelfCheck(instances);

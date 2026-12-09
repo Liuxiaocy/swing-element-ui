@@ -389,16 +389,22 @@ public class AstImage extends AstAbstractComponent {
         g2.dispose();
     }
 
-    /** M3-14 语义名。 */
+    /**
+     * 名称钩子：批次三 · 3b B 类平移（匿名 getAccessibleName 派生逐字平移进钩子，
+     * AstChart 先例）；名称 = image.accessible i18n 值（每次取用即刷新——语言切换跟随）。
+     */
     @Override
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new javax.swing.JComponent.AccessibleJComponent() {
-                /** 语义名。 */
-                @Override public String getAccessibleName() { return AstMessages.get("image.accessible"); }
-            };
-        }
-        return accessibleContext;
+    protected String accessibleName() {
+        return AstMessages.get("image.accessible");
+    }
+
+    /**
+     * 无障碍角色（规范 §3.8，批次三 · 3b 设计 §4 映射表）：图标。
+     * 上下文由基类统一提供（角色/名称钩子），本组件只声明角色。
+     */
+    @Override
+    protected javax.accessibility.AccessibleRole accessibleRole() {
+        return javax.accessibility.AccessibleRole.ICON;
     }
 
     /** 打开全屏预览弹窗。 */

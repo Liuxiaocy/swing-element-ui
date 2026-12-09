@@ -2040,15 +2040,13 @@ public class AstDatePicker extends AstAbstractComponent implements FormValueProv
             g2.dispose();
         }
 
-        /** M3-14：惰性语义名 = 快捷文案（交互件口径）。 */
-        @Override public javax.accessibility.AccessibleContext getAccessibleContext() {
-            if (accessibleContext == null) {
-                accessibleContext = new javax.swing.JComponent.AccessibleJComponent() {
-                    /** 语义名 = 快捷文案。 */
-                    @Override public String getAccessibleName() { return sc.label(); }
-                };
-            }
-            return accessibleContext;
+        /**
+         * 名称钩子：批次三 · 3b B 类平移（匿名 getAccessibleName 派生逐字平移进钩子，
+         * AstChart 先例）；名称 = 快捷文案（sc.label()，每次取用即刷新）。
+         */
+        @Override
+        protected String accessibleName() {
+            return sc.label();
         }
     }
 
