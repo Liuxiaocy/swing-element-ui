@@ -17,7 +17,7 @@
   AstQrCode/AstTag 的 setText、AstStatistic 的 setLabel/setValue 后无障碍名称自动跟上（名称
   钩子每次取用即刷新）。继承核实：AstGauge 不挂 AstChart 须自声明 PROGRESS_BAR，
   ui.AstListPage 经 composite 声明白得 LIST。`AccessibilityContractTest.expectedRoles` 从 23 条
-  扩到 79 条并加「非 PANEL 白名单」断言（遗漏与漂移双向钉死），契约测试 11/11 全绿；
+  扩到 80 条并加「非 PANEL 白名单」断言（遗漏与漂移双向钉死），AccessibilityContractTest 11 用例全绿；
   NVDA 人工验收清单增补「E. 展示件」章节。
 - **行为变更 · feat(framework,ui,demo): 语义无障碍基类与交互件角色（批次三 · 3a）**——
   `AstAbstractComponent` 现在覆写 `getAccessibleContext()` 惰性创建无障碍上下文并提供

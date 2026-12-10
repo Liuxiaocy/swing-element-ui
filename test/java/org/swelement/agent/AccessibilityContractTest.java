@@ -129,6 +129,7 @@ public class AccessibilityContractTest {
         // 非 JComponent、无基类钩子，2026-12-09 控制器裁定 2 口径，角色落点在内层面板，不进本表）
         m.put("org.swelement.ui.AstAlert", AccessibleRole.ALERT);
         m.put("org.swelement.ui.AstPopconfirm", AccessibleRole.TOOL_TIP);
+        m.put("org.swelement.ui.AstContextMenu", AccessibleRole.MENU);
         // 图表/图形 → CANVAS（AstChart 基类一处声明 10 子类白得 + 图形近似族 11 件）
         m.put("org.swelement.ui.AstBarChart", AccessibleRole.CANVAS);
         m.put("org.swelement.ui.AstLineChart", AccessibleRole.CANVAS);

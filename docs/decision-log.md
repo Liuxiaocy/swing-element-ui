@@ -645,10 +645,10 @@ AstTabs PAGE_TAB_LIST、列表族 LIST（AstChatList/AstTimeline/AstDescriptions
 AstContextMenu MENU（AstMenu 先例）。继承白得另核两处：AstGauge 不挂 AstChart、须自声明
 PROGRESS_BAR；ui.AstListPage extends composite.AstListPage、经 composite 声明白得 LIST。
 
-其四，测试钉法双向钉死：`AccessibilityContractTest.expectedRoles` 从 3a 的 23 条扩到 79 条，
+其四，测试钉法双向钉死：`AccessibilityContractTest.expectedRoles` 从 3a 的 23 条扩到 80 条，
 并加「非 PANEL 白名单」断言——ui 侧白名单 34 条（布局容器族 + 有意 PANEL 宿主），composite
 22 页面按 FQCN 前缀放行（例外三件 LIST 不放行），白名单之外的目录条目 role 不得等于 PANEL，
-漏声明钩子自动回落 PANEL 立即红，遗漏与漂移双向钉死。契约测试 11/11 全绿、快检 40/40 PASS。
+漏声明钩子自动回落 PANEL 立即红，遗漏与漂移双向钉死。AccessibilityContractTest 11 用例全绿、快检 40/40 PASS。
 
 其五，文档与验收：规范 §3.8 删「存量 17 处过渡豁免」句、改已完成口径；CHANGELOG 增 3b
 条目；NVDA 人工验收清单 `docs/testing/nvda-checklist.md` 增补「E. 展示件」章节（统计数值
