@@ -610,3 +610,48 @@ AccessibleState，保留 `a11y.partial` 名称后缀；Switch 无旁注用中性
 `AccessibilityInnerRowTest`：九个内部行类经反射挖掘断言）。Showcase 新增「无障碍」演示分类
 （`A11yPages`：语义说明 + 交互件 + 启用/选中态实时切换钮 + 验收指引）。NVDA 人工验收清单
 `docs/testing/nvda-checklist.md`。规范 §3.8 去「迁移中」，注明 3b 范围。
+
+## 展示件角色族级声明与旧覆写清零（2026-12-09，批次三 · 3b）
+
+其一，裁定回顾（AskUserQuestion 四项 + 静态 API 三件移出扩表）：composite 22 页面容器统一
+PANEL 零声明（基类默认即 PANEL，白名单断言钉住）；图表/图形族 CANVAS，AstChart 基类一处
+声明、10 子类继承白得（JDK 8 `AccessibleRole` 无 CHART，自绘组件标准角色 CANVAS）；输入
+例外族（非交互基类但可输入）宿主声明 TEXT（内层 `JTextComponent` 本就是 Swing 原生 TEXT，
+宿主对齐一致）；浮层内层面板（Dialog 卡片、Message Toast、Drawer、RichTooltip、
+ProgressOverlay）不动留 PANEL（容器角色收益有限）。另将 AstMessageBox/AstTooltip/
+AstRichTooltip 移出扩表——三者是静态窗口 API 而非 JComponent，角色落点在内层面板，扩表只
+收落在 JComponent 上的 AstPopconfirm（TOOL_TIP）。
+
+其二，存量旧 `getAccessibleContext()` 自覆写 17 处全部清退，全库组件级自覆写清零（仅剩 3a
+基类 AstAbstractComponent/AstInteractiveComponent 两处）。按旧覆写形态分三类迁移：A 类
+读时写回型 7 处（AstBreadcrumb/AstCollapse/AstPageHeader/AstTable/AstTransfer/AstSteps/
+AstTabs，与 AstChart 旧缺陷同型——每次读取都把派生名写回显式名、覆盖业务写点），名称派生
+平移进 `accessibleName()` 钩子，覆盖缺陷随迁移消除；B 类读时派生型 3 处（AstEllipsis/
+AstImage/AstDatePicker 内层 ShortcutItem），匿名 `getAccessibleName` 平移进钩子；C 类写点型
+7 处（AstAlert/AstBarcode/AstQrCode/AstTag/AstStatistic/AstWizard 内层 ErrorRow/AstSkeleton）
+改钩子派生（ErrorRow 保留 show() 显式名写点、只删覆写；Skeleton 全改钩子）。顺带修复 4 处
+「改名不刷新」旧缺陷：AstBarcode/AstQrCode/AstTag 的 setText 与 AstStatistic 的 setLabel/
+setValue 原先只在构造期写一次名，钩子每次取用即刷新，改名自动跟上。
+
+其三，46 处族级角色声明（清退迁移顺带 9 处 + 其余展示件族级落地主批 37 处，映射表钉在契约
+测试）：文本/标签族 LABEL（AstStyledLabel/AstMarkdown/AstTypewriter/AstBadge/AstEllipsis/
+AstTag/AstStatistic）、AstDivider SEPARATOR、图形族 ICON（AstIcon/AstImage/AstAvatar）、
+进度族 PROGRESS_BAR（AstProgress/AstCircularProgress/AstLoading/AstGauge）、AstTable TABLE、
+AstTabs PAGE_TAB_LIST、列表族 LIST（AstChatList/AstTimeline/AstDescriptions 与 composite
+三件 AstListPage/AstRecordList/AstFormList）、AstAlert ALERT、AstPopconfirm TOOL_TIP、
+图表族 CANVAS（AstChart 基类一处声明 10 子类白得，直挂 AstDisplayComponent 的图形近似件
+9 处各自声明，另 AstBarcode/AstQrCode）、AstModelStatus STATUS_BAR、输入例外族 TEXT
+（AstInput 族 6 件声明，AstScanField extends AstInput 白得）、AstColorPicker COLOR_CHOOSER、
+AstContextMenu MENU（AstMenu 先例）。继承白得另核两处：AstGauge 不挂 AstChart、须自声明
+PROGRESS_BAR；ui.AstListPage extends composite.AstListPage、经 composite 声明白得 LIST。
+
+其四，测试钉法双向钉死：`AccessibilityContractTest.expectedRoles` 从 3a 的 23 条扩到 79 条，
+并加「非 PANEL 白名单」断言——ui 侧白名单 34 条（布局容器族 + 有意 PANEL 宿主），composite
+22 页面按 FQCN 前缀放行（例外三件 LIST 不放行），白名单之外的目录条目 role 不得等于 PANEL，
+漏声明钩子自动回落 PANEL 立即红，遗漏与漂移双向钉死。契约测试 11/11 全绿、快检 40/40 PASS。
+
+其五，文档与验收：规范 §3.8 删「存量 17 处过渡豁免」句、改已完成口径；CHANGELOG 增 3b
+条目；NVDA 人工验收清单 `docs/testing/nvda-checklist.md` 增补「E. 展示件」章节（统计数值
+LABEL、进度条 PROGRESS_BAR、表格 TABLE、图表 CANVAS、分割线 SEPARATOR、警告 ALERT 的
+到达播报抽查，展示件多不可聚焦、走对象导航）。设计文档
+`docs/superpowers/specs/2026-12-09-accessibility-3b-design.md`。

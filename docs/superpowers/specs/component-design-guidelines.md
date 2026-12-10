@@ -232,7 +232,7 @@ W4 B2⑦ 探针钉此行为）。
 双主题断言（明暗各一），覆盖该图形的全部状态（默认/hover/选中/开关等；禁用态豁免不强制）；
 绘制级取色的关键路径宜加像素钉（采样描边像素 == 期望 token，撤修即红）。
 
-### 3.8 语义无障碍（2026-12-07 新增；2026-12-09 批次三 · 3a 基类落地）
+### 3.8 语义无障碍（2026-12-07 新增；2026-12-09 批次三 · 3a 基类落地、3b 展示件角色落地）
 
 对比度只是无障碍的一部分。读屏软件还需要知道每个组件是什么、处于什么状态、能做什么。
 
@@ -243,9 +243,12 @@ W4 B2⑦ 探针钉此行为）。
 - **名称**：有可见文字的控件，无障碍名称与文字一致——覆写 `accessibleName()` 钩子或走 `setAccessibleName` 写点（显式值优先于钩子；写点每次读上下文都回写的旧模式禁止，见 `AstChart` 教训）。没有文字的控件（图标按钮、纯图标步进/分页箭头）必须显式设置名称。选中/开关态不进名称（经 CHECKED 暴露）；三态半选无对应 AccessibleState，保留 `a11y.partial` 名称后缀。
 - 测试断言角色非空、交互组件至少有一个动作（JUnit：`AccessibilityContractTest` / `AccessibilityInnerRowTest`；存量 `selfCheck` 冻结，见 §12）。NVDA 人工验收清单见 `docs/testing/nvda-checklist.md`。
 
-3b 范围（待办）：展示/composite 件的具体角色。注意存量仍有 17 处展示/容器件的旧
-`getAccessibleContext()` 覆写（遮蔽基类通道，角色落 `AccessibleJComponent` 默认、名称走显式
-写点），按「禁止自覆写」的过渡豁免处理，随 3b 清退到基类钩子。
+全库组件级自覆写已清零（2026-12-09 批次三 · 3b），角色一律经 `accessibleRole()` 钩子声明。
+3b 范围（已完成）：展示/composite 件的具体角色已按族声明（LABEL、SEPARATOR、ICON、
+PROGRESS_BAR、TABLE、PAGE_TAB_LIST、LIST、ALERT、TOOL_TIP、CANVAS、STATUS_BAR、TEXT、
+COLOR_CHOOSER、MENU——映射表钉在 `AccessibilityContractTest`）；composite 页面容器与布局
+容器为有意 PANEL 零声明（基类默认即 PANEL，经「非 PANEL 白名单」断言钉住，见
+`docs/superpowers/specs/2026-12-09-accessibility-3b-design.md` §4）。
 
 ### 3.9 减少动态
 

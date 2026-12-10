@@ -1,5 +1,24 @@
 ## [未发布]
 
+- **feat(ui,composite): 展示件无障碍角色族级声明与旧覆写清零（批次三 · 3b）**——
+  全库组件级旧 `getAccessibleContext()` 自覆写 17 处全部清退（A 类读时写回型 7 处迁名称钩子、
+  B 类读时派生型 3 处平移、C 类写点型 7 处改钩子），仅剩 3a 基类两处，展示/容器件的角色与
+  名称从此统一走基类钩子通道。**行为变更**：46 处展示件声明族级精确角色（此前角色多为
+  PANEL，读屏播报随角色变化）——文本/标签族 LABEL（AstStyledLabel/AstMarkdown/AstTypewriter/
+  AstBadge/AstEllipsis/AstTag/AstStatistic）、AstDivider SEPARATOR、图形族 ICON（AstIcon/
+  AstImage/AstAvatar）、进度族 PROGRESS_BAR（AstProgress/AstCircularProgress/AstLoading/
+  AstGauge）、AstTable TABLE、AstTabs PAGE_TAB_LIST、列表族 LIST（AstChatList/AstTimeline/
+  AstDescriptions 与 composite 三件 AstListPage/AstRecordList/AstFormList）、AstAlert ALERT、
+  AstPopconfirm TOOL_TIP、图表族 CANVAS（AstChart 基类一处声明 10 子类白得、直挂
+  AstDisplayComponent 的图形近似件 9 处各自声明，另 AstBarcode/AstQrCode）、AstModelStatus
+  STATUS_BAR、输入例外族 TEXT（AstInput 族 6 件声明，AstScanField 继承白得）、AstColorPicker
+  COLOR_CHOOSER、AstContextMenu MENU；composite 22 页面容器与 ui 布局容器为有意 PANEL
+  零声明（裁定钉在「非 PANEL 白名单」断言）。顺带修复 4 处「改名不刷新」缺陷：AstBarcode/
+  AstQrCode/AstTag 的 setText、AstStatistic 的 setLabel/setValue 后无障碍名称自动跟上（名称
+  钩子每次取用即刷新）。继承核实：AstGauge 不挂 AstChart 须自声明 PROGRESS_BAR，
+  ui.AstListPage 经 composite 声明白得 LIST。`AccessibilityContractTest.expectedRoles` 从 23 条
+  扩到 79 条并加「非 PANEL 白名单」断言（遗漏与漂移双向钉死），契约测试 11/11 全绿；
+  NVDA 人工验收清单增补「E. 展示件」章节。
 - **行为变更 · feat(framework,ui,demo): 语义无障碍基类与交互件角色（批次三 · 3a）**——
   `AstAbstractComponent` 现在覆写 `getAccessibleContext()` 惰性创建无障碍上下文并提供
   `accessibleRole()`/`accessibleName()` 两个钩子（JDK 8 的 `JComponent` 并未覆写该方法、继承
