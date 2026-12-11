@@ -126,6 +126,15 @@ public class AstProgress extends AstDisplayComponent {
     }
 
     /**
+     * 语义名（递延小批，2026-12-11）：当前值进无障碍面（AstSlider 值进名称先例，
+     * a11y.value 键；读时派生，setValue 后即时刷新）。角色 PROGRESS_BAR（批次三 · 3b）。
+     */
+    @Override
+    protected String accessibleName() {
+        return org.swelement.framework.util.AstMessages.getFmt("a11y.value", String.valueOf(value));
+    }
+
+    /**
      * 获取当前进度值。
      *
      * @return 当前进度值（0~100）

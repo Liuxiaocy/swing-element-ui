@@ -1,5 +1,12 @@
 ## [未发布]
 
+- **feat(ui): 进度条当前值进无障碍面 + 3b 递延文档收尾（递延小批）**——
+  `AstProgress` 增加语义名钩子：名称 = 当前值（`a11y.value` 键，AstSlider 值进名称先例，
+  读时派生——`setValue` 后即时刷新，NVDA 清单 E2 口径更新），角色 PROGRESS_BAR 不变；
+  契约测试新增 `progressNameExposesCurrentValue` 钉（RED→GREEN）。顺带：三处批四十七
+  孤儿 javadoc 归位（AstCollapse「获取折叠项总数」/AstSteps「获取步骤总数」/
+  AstTransfer「返回当前已选数据的 key 列表」此前漂在 3b 名称钩子前，真实宿主方法裸奔，
+  纯注释搬移零行为）；3b 设计 §4 表补右键菜单行（AstContextMenu → MENU，与测试精确钉对账）。
 - **feat(ui,composite): 展示件无障碍角色族级声明与旧覆写清零（批次三 · 3b）**——
   全库组件级旧 `getAccessibleContext()` 自覆写 17 处全部清退（A 类读时写回型 7 处迁名称钩子、
   B 类读时派生型 3 处平移、C 类写点型 7 处改钩子），仅剩 3a 基类两处，展示/容器件的角色与

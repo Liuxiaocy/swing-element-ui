@@ -56,6 +56,7 @@
 | 列表语义 | AstChatList、AstTimeline、AstListPage（ui+composite）、AstRecordList、AstFormList | LIST |
 | 键值对 | AstDescriptions | LIST |
 | 反馈 | AstAlert → ALERT；AstMessageBox → OPTION_PANE；AstTooltip、AstPopconfirm、AstRichTooltip → TOOL_TIP | 见左（实现期核实：AstMessageBox/AstTooltip/AstRichTooltip 为静态窗口 API 非组件，移出扩表；见决策日志 2026-12-09 3b 条目） |
+| 右键菜单 | AstContextMenu | MENU（AstMenu 先例；2026-12-10 终审补钉进契约测试精确角色表） |
 | 图表/图形 | **AstChart 基类 → CANVAS**（10 子类白得）；AstBulletChart、AstFunnel、AstGantt、AstHeatmap、AstSankey、AstSparkline、AstTreemap、AstWaferMap、AstCalendarHeatmap 若不挂 AstChart 则各自声明 CANVAS | CANVAS |
 | 图形件 | AstImage、AstAvatar → ICON；AstBarcode、AstQrCode → CANVAS（名 = 码值） | 见左 |
 | 状态 | AstModelStatus → STATUS_BAR；AstResult、AstEmpty → PANEL | 见左 |

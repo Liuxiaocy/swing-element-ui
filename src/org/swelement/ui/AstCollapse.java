@@ -230,11 +230,6 @@ public class AstCollapse extends AstAbstractComponent {
     }
 
     /**
-     * 获取折叠项总数。
-     *
-     * @return 折叠项数量
-     */
-    /**
      * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
      * 名称 = 前 3 个折叠面板标题拼接（" / " 连接，数据派生，每次取用即刷新）。
      */
@@ -248,6 +243,11 @@ public class AstCollapse extends AstAbstractComponent {
         return sb.toString();
     }
 
+    /**
+     * 获取折叠项总数。
+     *
+     * @return 折叠项数量
+     */
     public int getItemCount() { return items.size(); }
 
     /**

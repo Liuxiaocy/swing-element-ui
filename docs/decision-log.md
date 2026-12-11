@@ -655,3 +655,19 @@ PROGRESS_BAR；ui.AstListPage extends composite.AstListPage、经 composite 声�
 LABEL、进度条 PROGRESS_BAR、表格 TABLE、图表 CANVAS、分割线 SEPARATOR、警告 ALERT 的
 到达播报抽查，展示件多不可聚焦、走对象导航）。设计文档
 `docs/superpowers/specs/2026-12-09-accessibility-3b-design.md`。
+## 进度条值进无障碍面与 3b 递延收尾（2026-12-11，递延小批）
+
+其一，来源。3b 终审递延项三件：AstProgress 当前值未进无障碍面（NVDA 清单 E2 如实记录过
+「读到裸进度条即通过」）、设计 §4 表缺右键菜单行（AstContextMenu → MENU 只在测试精确钉与
+代码声明，表外）、AstCollapse/AstSteps/AstTransfer 三处批四十七孤儿 javadoc（3b 迁移按
+「逐字保形」未动）。
+
+其二，AstProgress 值进名称的口径。延用 3a 的 AstSlider 先例——语义名 = 当前值（`a11y.value`
+键），经基类 `accessibleName()` 钩子读时派生：`setValue` 后读屏下一次取用即拿到新值，无须
+写点联动（写点模式正是 3b 清退掉的旧缺陷形态）。角色 PROGRESS_BAR 不变（3b 已声明）。契约
+测试加独立钉 `progressNameExposesCurrentValue`（构造 → setValue(40) 断言含 40 → setValue(80)
+断言含 80，RED→GREEN）。
+
+其三，纯文档项。设计 §4 表补「右键菜单 AstContextMenu → MENU（AstMenu 先例）」行与
+2026-12-10 终审补钉对账；三处孤儿 javadoc 归位到真实宿主（getItemCount / getStepCount /
+getSelectedKeys），纯注释搬移零行为。

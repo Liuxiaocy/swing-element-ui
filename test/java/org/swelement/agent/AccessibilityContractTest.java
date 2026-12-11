@@ -14,6 +14,7 @@ import org.swelement.ui.AstFloatField;
 import org.swelement.ui.AstMentions;
 import org.swelement.ui.AstPagination;
 import org.swelement.ui.AstParetoChart;
+import org.swelement.ui.AstProgress;
 import org.swelement.ui.AstSearchInput;
 import org.swelement.ui.AstSplitButton;
 import org.swelement.ui.AstStatistic;
@@ -374,6 +375,22 @@ public class AccessibilityContractTest {
                 statName.contains("利润"));
         assertTrue("AstStatistic setLabel 后名称不应含旧标签: " + statName,
                 !statName.contains("销售额"));
+    }
+
+    @Test
+    public void progressNameExposesCurrentValue() {
+        // 递延小批（3b 终审递延，2026-12-11）：AstProgress 当前值进无障碍面
+        // （AstSlider 值进名称先例——读时派生，setValue 后即时刷新，NVDA E2 口径）。
+        AstProgress progress = new AstProgress();
+        made.add(progress);
+        progress.setValue(40);
+        String name = progress.getAccessibleContext().getAccessibleName();
+        assertNotNull("AstProgress 应有无障碍名称（当前值）", name);
+        assertTrue("AstProgress 名称应含当前值 40: " + name, name.contains("40"));
+        progress.setValue(80);
+        String refreshed = progress.getAccessibleContext().getAccessibleName();
+        assertTrue("AstProgress setValue 后名称应即时刷新含 80: " + refreshed,
+                refreshed.contains("80"));
     }
 
     @Test

@@ -294,11 +294,6 @@ public class AstSteps extends AstAbstractComponent {
     }
 
     /**
-     * 获取步骤总数。
-     *
-     * @return 步骤数量
-     */
-    /**
      * 名称钩子：批次三 · 3b 读时写回型迁移，写点覆盖缺陷随迁移消除（3a AstChart 先例）；
      * 名称 = 步号进度（locale-neutral，每次取用即刷新）。
      */
@@ -308,6 +303,11 @@ public class AstSteps extends AstAbstractComponent {
                 "steps.accessible.name", current + 1, steps.size());
     }
 
+    /**
+     * 获取步骤总数。
+     *
+     * @return 步骤数量
+     */
     public int getStepCount() { return steps.size(); }
 
     /**
