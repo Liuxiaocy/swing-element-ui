@@ -3103,6 +3103,36 @@ public class AstIcon extends AstDisplayComponent implements Icon {
             throw new RuntimeException(t);
         }
 
+        // ---- 对比度（AGENTS 规范）：跟随主题的常规图标墨 = textRegular，须在三种常用底上 ≥4.5:1
+        //      （图标承载信息，按文字口径从严；显式 setColor 的自定义墨由调用方负责，不在此口径内）。
+        //      状态图标（INFO/SUCCESS/WARNING/ERROR）按实心语义色绘制，属 Element 同款观感例外，
+        //      这里改用「等值断言」防派生回潮：effectiveColor() 必须逐位等于主题语义 token。
+        for (String tn : new String[]{"element-light", "element-dark"}) {
+            String pick = ThemeManager.getCurrent().getName();
+            try {
+                ThemeManager.setCurrent(tn);
+                org.swelement.core.ElementTheme.assertContrast(
+                        theme().getTextRegular(), theme().getFillBlank(), tn + " AstIcon 主题墨 on fillBlank");
+                org.swelement.core.ElementTheme.assertContrast(
+                        theme().getTextRegular(), theme().getFillBase(), tn + " AstIcon 主题墨 on fillBase");
+                if (!theme().isDark()) {
+                    org.swelement.core.ElementTheme.assertContrast(
+                            theme().getTextRegular(), Color.WHITE, tn + " AstIcon 主题墨 on 白底");
+                }
+                Type[] stateTypes = {Type.INFO, Type.SUCCESS, Type.WARNING, Type.ERROR};
+                Color[] stateColors = {theme().getInfo(), theme().getSuccess(),
+                        theme().getWarning(), theme().getDanger()};
+                for (int i = 0; i < stateTypes.length; i++) {
+                    AstIcon probe = new AstIcon(stateTypes[i]);
+                    probe.setThemeColor();   // null = 跟随主题（构造器默认给主色，非跟随态）
+                    assert probe.effectiveColor().getRGB() == stateColors[i].getRGB()
+                            : tn + " " + stateTypes[i] + " 跟随态应取语义 token, got " + probe.effectiveColor();
+                }
+            } finally {
+                ThemeManager.setCurrent(pick);
+            }
+        }
+
         System.out.println("AstIcon self-check OK (" + TYPES.length + " icons)");
     }
 

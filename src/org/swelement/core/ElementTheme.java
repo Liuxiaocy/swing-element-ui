@@ -1,5 +1,6 @@
 package org.swelement.core;
 
+import org.swelement.core.theme.Theme;
 import org.swelement.core.theme.ThemeManager;
 
 import java.awt.Color;
@@ -98,6 +99,85 @@ public final class ElementTheme {
      *  @deprecated 改用 {@code ThemeManager.getCurrent().getFontBase()} */
     @Deprecated
     public static Font font()        { return ThemeManager.getCurrent().getFontBase(); }
+
+    // ==================== 语义类型色 token（芯片族共用） ====================
+    // 标签（AstTag）/头像（AstAvatar、AstAvatarGroup）等「类型色芯片族」的统一取色口：
+    // 组件不再持有色值字面量——淡底/淡描边由类型色按 Element light-9 / light-8 比例派生，
+    // 浅底深墨落下面的 token 表（手调值，light 系主题逐位不变）。
+
+    /** 类型槽位数（0 primary / 1 success / 2 warning / 3 danger / 4 info）。 */
+    public static final int TYPE_SLOTS = 5;
+
+    /** 浅底深墨 token 表：各值对自身淡底 ≥ 4.5:1（selfCheck 断言），亦即 light 系历史字面值。 */
+    private static final Color[] TYPE_TEXT_DEEP = {
+            new Color(0x1D6FB5), new Color(0x2D6B18), new Color(0x955D12),
+            new Color(0xB83232), new Color(0x606266)
+    };
+
+    /** 图表扩展序列色回退（槽 5..7：紫 / 青 / 橙；主题 chartSeriesN 未定义时使用）。 */
+    private static final Color[] CHART_SERIES_EXTRA = {
+            new Color(0x8E44AD), new Color(0x16A085), new Color(0xD35400)
+    };
+
+    /**
+     * 语义类型色（0 primary / 1 success / 2 warning / 3 danger / 4 info；越界按 primary）。
+     *
+     * @param type 类型槽位
+     * @return 当前主题的类型色
+     */
+    public static Color typeColor(int type) {
+        Theme t = ThemeManager.getCurrent();
+        switch (type) {
+            case 1: return t.getSuccess();
+            case 2: return t.getWarning();
+            case 3: return t.getDanger();
+            case 4: return t.getInfo();
+            default: return t.getPrimary();
+        }
+    }
+
+    /**
+     * 类型淡底（Element light-9：白 90% + 类型色 10%）。
+     *
+     * @param type 类型槽位
+     * @return 淡底填充色
+     */
+    public static Color typeFill(int type) {
+        return lerp(typeColor(type), Color.WHITE, 0.9f);
+    }
+
+    /**
+     * 类型淡描边（Element light-8：白 80% + 类型色 20%）。
+     *
+     * @param type 类型槽位
+     * @return 淡描边色
+     */
+    public static Color typeBorder(int type) {
+        return lerp(typeColor(type), Color.WHITE, 0.8f);
+    }
+
+    /**
+     * 浅底深墨（token 表，再按当前主题淡底做 ≥4.5:1 兜底——element 系主题逐位不变，
+     * 换色主题下自动压深）。
+     *
+     * @param type 类型槽位
+     * @return 淡底上的文字墨
+     */
+    public static Color typeTextDeep(int type) {
+        int i = (type >= 0 && type < TYPE_SLOTS) ? type : 0;
+        return ensureContrast(TYPE_TEXT_DEEP[i], typeFill(i), 4.5f);
+    }
+
+    /**
+     * 图表扩展序列色回退（索引 0..2 对应序列槽 5..7；越界钳制到首/末位）。
+     *
+     * @param index 扩展槽索引（0..2）
+     * @return 回退序列色
+     */
+    public static Color chartSeriesFallback(int index) {
+        int i = Math.max(0, Math.min(CHART_SERIES_EXTRA.length - 1, index));
+        return CHART_SERIES_EXTRA[i];
+    }
 
     // ==================== 与主题无关的工具方法 ====================
 
@@ -363,6 +443,21 @@ public final class ElementTheme {
             // 恢复现场：切回原主题并反注册探测主题
             org.swelement.core.theme.ThemeManager.setCurrent(original.getName());
         }
+        // ---- 语义类型色 token 契约（芯片族取色单一来源；浅底/描边由类型色派生）----
+        for (int t = 0; t < TYPE_SLOTS; t++) {
+            Color fill = typeFill(t);
+            assertContrast(typeTextDeep(t), fill, "typeTextDeep[" + t + "] 对 typeFill");
+            assertContrast(typeTextDeep(t), Color.WHITE, "typeTextDeep[" + t + "] 对白底");
+        }
+        assert typeColor(-1).equals(typeColor(0)) && typeColor(9).equals(typeColor(0))
+                : "类型槽位越界应按 primary 处理";
+        assert typeFill(0).getRGB() == new Color(0xECF5FF).getRGB()
+                : "primary 淡底应为 Element light-9 #ECF5FF, got " + typeFill(0);
+        assert typeBorder(0).getRGB() == new Color(0xD9ECFF).getRGB()
+                : "primary 淡描边应为 Element light-8 #D9ECFF, got " + typeBorder(0);
+        assert chartSeriesFallback(-5).equals(chartSeriesFallback(0))
+                && chartSeriesFallback(99).equals(chartSeriesFallback(2))
+                : "图表扩展序列回退应钳制到首/末位";
         System.out.println("ElementTheme self-check OK");
     }
 

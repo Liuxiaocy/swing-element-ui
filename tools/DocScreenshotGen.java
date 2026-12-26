@@ -1,4 +1,16 @@
 import org.swelement.core.theme.ThemeManager;
+import org.swelement.demo.ShowcaseRegistry;
+import org.swelement.demo.showcase.A11yPages;
+import org.swelement.demo.showcase.BasicPages;
+import org.swelement.demo.showcase.ChartPages;
+import org.swelement.demo.showcase.CompositePages;
+import org.swelement.demo.showcase.DataPages;
+import org.swelement.demo.showcase.FeedbackPages;
+import org.swelement.demo.showcase.InputPages;
+import org.swelement.demo.showcase.LayoutPages;
+import org.swelement.demo.showcase.NavPages;
+import org.swelement.demo.showcase.OtherPages;
+import org.swelement.framework.util.AstMessages;
 import org.swelement.ui.*;
 
 import javax.imageio.ImageIO;
@@ -6,6 +18,15 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 离屏渲染组件截图，写入 docs/screenshots/，供组件文档引用。
@@ -55,10 +76,15 @@ public class DocScreenshotGen {
             macSet();
         } else if ("table".equals(set)) {
             tableSet();
+        } else if ("registry".equals(set)) {
+            registrySet(set != null && hasArg(args, "--force"));
         } else {
             defaultSet();
         }
         System.out.println("DocScreenshotGen OK");
+        // 演示面板会留下非守护 AWT 线程（动画 Timer / 弹层宿主），显式收尾防 JVM 挂住
+        for (java.awt.Window w : java.awt.Window.getWindows()) w.dispose();
+        System.exit(0);
     }
 
     /**
@@ -489,6 +515,235 @@ public class DocScreenshotGen {
         p.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 8));
         for (JComponent c : comps) p.add(c);
         renderPanel(file, p);
+    }
+
+    /** 注册表模式的统一画布尺寸（组间可比）。 */
+    static final int PANEL_W = 720;
+    static final int PANEL_H = 480;
+
+    /** 参数表里是否有某开关（无值 flag）。 */
+    static boolean hasArg(String[] args, String key) {
+        for (String a : args) if (key.equals(a)) return true;
+        return false;
+    }
+
+    /** 组件目录（docs/generated/components.json，单行 JSON）的 name → {layer, doc, 已有截图数}；工具只读。 */
+    static Map<String, String[]> catalogIndex() throws IOException {
+        String json = new String(Files.readAllBytes(Paths.get("docs", "generated", "components.json")),
+                StandardCharsets.UTF_8);
+        Matcher m = Pattern.compile("\"name\":\"([A-Za-z0-9_]+)\",\"fqcn\":\"[^\"]+\",\"layer\":\"([a-z]+)\","
+                + "\"doc\":\"([^\"]*)\",\"selfCheck\":\"[^\"]*\",\"screenshots\":\\[([^\\]]*)\\]").matcher(json);
+        Map<String, String[]> out = new LinkedHashMap<String, String[]>();
+        while (m.find()) {
+            String shots = m.group(4).trim();
+            out.put(m.group(1), new String[]{m.group(2), m.group(3), shots.isEmpty() ? "0" : "1"});
+        }
+        return out;
+    }
+
+    /**
+     * 注册表驱动截图集：把演示中心每个 <b>ui 层</b>组件的示例面板离屏渲染成 {@code <docName>.png}
+     * ——正是 components.json 的 {@code screenshots} 字段引用的那批图（CatalogGen 按
+     * {@code <docName>-*.png | <docName>.png} 前缀收集）。
+     * <p>只补「目录里 screenshots 为空」的组件；{@code --force} 全量重出。
+     * <p>7 个布局件与 2 个非 widget 件没有独立 Entry（由布局体系页/宿主装配演示），
+     * 这里用最小夹具单独出图，保证 116 条 ui 组件每人至少一张。
+     *
+     * @param force 是否忽略已有文件全量重出
+     * @throws Exception 目录读取失败
+     */
+    static void registrySet(boolean force) throws Exception {
+        AstMessages.setLocale(Locale.SIMPLIFIED_CHINESE);   // 与演示中心一致：截图内文案锁定中文
+        BasicPages.register();     InputPages.register();    DataPages.register();
+        ChartPages.register();     FeedbackPages.register(); NavPages.register();
+        OtherPages.register();     CompositePages.register(); LayoutPages.register();
+        A11yPages.register();
+        Map<String, String[]> index = catalogIndex();
+        int made = 0, skipped = 0, failed = 0;
+        java.util.Set<String> done = new java.util.HashSet<String>();
+        for (ShowcaseRegistry.ExampleEntry e : ShowcaseRegistry.all()) {
+            String[] meta = index.get(e.name);
+            if (meta == null || !"ui".equals(meta[0])) continue;              // 只出 ui 层组件
+            String doc = meta[1];
+            if (doc == null || !doc.startsWith("docs/components/")) continue; // 框架域文档页不在此列
+            // 出图名用「类名去 Ast 前缀小写」——CatalogGen.screenshotsFor 正是按这个 docName
+            // 前缀收集（别名文档页如 astcontextmenu.md / sankeychart.md 也按类名口径找图）
+            String docName = e.name.substring(3).toLowerCase();
+            if (!force && ("1".equals(meta[2]) || new File(DIR, docName + ".png").isFile())) {
+                skipped++;
+                done.add(docName);
+                continue;
+            }
+            try {
+                JComponent panel = e.factory.get();
+                panel.setPreferredSize(new Dimension(PANEL_W, PANEL_H));
+                renderPanel(docName + ".png", panel);
+                done.add(docName);
+                made++;
+            } catch (RuntimeException ex) {
+                failed++;
+                System.err.println("SKIP " + e.name + ": " + ex);
+                StackTraceElement[] st = ex.getStackTrace();
+                for (int i = 0; i < Math.min(4, st.length); i++) System.err.println("    at " + st[i]);
+            }
+        }
+        // 无独立 Entry 的 ui 件（布局族 + 滚动条 UI + 富文本提示管理器）：最小夹具单独出图
+        Object[][] direct = {
+                {"row", (java.util.function.Supplier<JComponent>) () -> {
+                    AstRow r = new AstRow();
+                    r.add(new AstButton("左", AstButton.Type.PRIMARY, false));
+                    r.add(new AstButton("中"));
+                    r.add(new AstButton("右", AstButton.Type.SUCCESS, false));
+                    return wrap(r);
+                }},
+                {"column", (java.util.function.Supplier<JComponent>) () -> {
+                    AstColumn c = new AstColumn();
+                    c.add(new AstButton("第一行", AstButton.Type.PRIMARY, false));
+                    c.add(new AstButton("第二行"));
+                    c.add(new AstButton("第三行", AstButton.Type.INFO, true));
+                    return wrap(c);
+                }},
+                {"grid", (java.util.function.Supplier<JComponent>) () -> {
+                    AstGrid g = new AstGrid(3);
+                    for (int i = 1; i <= 6; i++) g.add(new AstButton("格 " + i));
+                    return wrap(g);
+                }},
+                {"panel", (java.util.function.Supplier<JComponent>) () -> {
+                    AstPanel p = new AstPanel(true);
+                    p.add(new AstButton("面板内的裸 Swing 内容", AstButton.Type.PRIMARY, false));
+                    return wrap(p);
+                }},
+                {"section", (java.util.function.Supplier<JComponent>) () -> {
+                    AstSection s = new AstSection("区块标题", "区块说明：标题 + 说明 + 内容三段式");
+                    s.add(new AstButton("内容块"));
+                    return wrap(s);
+                }},
+                {"split", (java.util.function.Supplier<JComponent>) () -> {
+                    AstSplit sp = new AstSplit(new AstButton("左侧主视图"), new AstButton("右侧详情"));
+                    sp.setPreferredSize(new Dimension(PANEL_W, 220));
+                    return wrap(sp);
+                }},
+                {"space", (java.util.function.Supplier<JComponent>) () -> {
+                    AstRow r = new AstRow();
+                    r.add(new AstButton("前"));
+                    r.add(AstSpace.h(org.swelement.core.theme.Space.XL));   // token 占位：两钮之间的间隙
+                    r.add(new AstButton("后"));
+                    return wrap(r);
+                }},
+                {"scrollbarui", (java.util.function.Supplier<JComponent>) () -> {
+                    JPanel box = new JPanel(new java.awt.GridLayout(0, 1));
+                    for (int i = 1; i <= 24; i++) box.add(new JLabel("列表项 " + i));
+                    JScrollPane sp = new JScrollPane(box);
+                    org.swelement.framework.AstScrollBarUI.install(sp);
+                    sp.setPreferredSize(new Dimension(320, 200));
+                    return wrap(sp);
+                }},
+                {"richtooltipmanager", (java.util.function.Supplier<JComponent>) () -> {
+                    // 管理器本身无外观，出图用它的产物体：AstRichTooltip$TooltipPanel（包内可见，反射构造）
+                    try {
+                        Class<?> k = Class.forName("org.swelement.ui.AstRichTooltip$TooltipPanel");
+                        java.lang.reflect.Constructor<?> ctor = k.getDeclaredConstructor();
+                        ctor.setAccessible(true);
+                        JComponent tp = (JComponent) ctor.newInstance();
+                        java.lang.reflect.Method setContent =
+                                k.getDeclaredMethod("setContent", String.class, String[].class);
+                        setContent.setAccessible(true);
+                        setContent.invoke(tp, "提示标题", new String[]{
+                                "管理器：悬停 500ms 后弹出", "离开或按下立即消失"});
+                        return wrap(tp);
+                    } catch (Exception ex) {
+                        throw new RuntimeException("构造 TooltipPanel 失败", ex);
+                    }
+                }},
+                {"chatlist", (java.util.function.Supplier<JComponent>) () -> {
+                    AstChatList chat = new AstChatList();
+                    chat.addMessage(AstChatList.Role.USER, "介绍一下流式渲染");
+                    chat.addMessage(AstChatList.Role.ASSISTANT,
+                            "分片到达逐段上屏：首字更快、反馈连续、结束换装 Markdown 终渲。");
+                    chat.addMessage(AstChatList.Role.USER, "收到，谢谢！");
+                    chat.setPreferredSize(new Dimension(PANEL_W - 32, PANEL_H - 32));
+                    return wrap(chat);
+                }},
+        };
+        for (Object[] row : direct) {
+            String docName = (String) row[0];
+            String[] meta = index.get(docNameToComponentName(docName, index));
+            if (!force && (done.contains(docName)
+                    || (meta != null && "1".equals(meta[2]))
+                    || new File(DIR, docName + ".png").isFile())) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            java.util.function.Supplier<JComponent> f = (java.util.function.Supplier<JComponent>) row[1];
+            try {
+                renderPanel(docName + ".png", f.get());
+                made++;
+            } catch (RuntimeException ex) {
+                failed++;
+                System.err.println("SKIP " + docName + ": " + ex);
+            }
+        }
+        System.out.println("registrySet: 新出 " + made + " 张 / 跳过 " + skipped + " 张 / 失败 " + failed + " 张");
+        if (!new File(DIR, "progressoverlay.png").isFile() || force) progressOverlayShot();
+    }
+
+    /**
+     * AstProgressOverlay 出图：遮罩装在目标组件的 JLayeredPane 祖先上（不在组件自身树内），
+     * 所以必须建真实窗口 → install → 渲染 layered pane。淡入通道由等一拍 EDT 冲刷。
+     */
+    static void progressOverlayShot() {
+        JFrame f = new JFrame();
+        try {
+            f.setUndecorated(true);
+            JPanel host = new JPanel(new java.awt.BorderLayout());
+            host.setBackground(BG);
+            JLabel tip = new JLabel("宿主面板：AstProgressOverlay.install(host, \"加载中…\") 的遮罩实景");
+            tip.setBorder(new javax.swing.border.EmptyBorder(24, 24, 24, 24));
+            host.add(tip, java.awt.BorderLayout.NORTH);
+            host.setPreferredSize(new Dimension(PANEL_W, PANEL_H));
+            f.setContentPane(host);
+            f.pack();
+            f.setLocation(0, 0);
+            f.setVisible(true);
+            AstProgressOverlay.Handle handle = AstProgressOverlay.install(host, "加载中…");
+            try {
+                Thread.sleep(400);   // 淡入动画（AnimationManager 定时通道）走完
+                Container pane = f.getLayeredPane();
+                BufferedImage img = new BufferedImage(Math.max(1, pane.getWidth()),
+                        Math.max(1, pane.getHeight()), BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = img.createGraphics();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                pane.paint(g);
+                g.dispose();
+                ImageIO.write(img, "png", new File(DIR, "progressoverlay.png"));
+            } finally {
+                handle.remove();
+            }
+        } catch (Exception ex) {
+            System.err.println("SKIP progressoverlay: " + ex);
+        } finally {
+            f.dispose();
+        }
+    }
+
+    /** 反查：docName → 组件名（目录里 name 去 Ast 前缀小写即 docName；别名页走别名表）。 */
+    static String docNameToComponentName(String docName, Map<String, String[]> index) {
+        for (Map.Entry<String, String[]> e : index.entrySet()) {
+            String doc = e.getValue()[1];
+            if (doc != null && doc.startsWith("docs/components/")
+                    && doc.substring("docs/components/".length(), doc.length() - 3).equals(docName)) {
+                return e.getKey();
+            }
+        }
+        return docName;
+    }
+
+    /** 最小夹具的居中容器（避免裸组件贴左上角）。 */
+    static JComponent wrap(JComponent inner) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 16));
+        p.setBackground(BG);
+        p.add(inner);
+        return p;
     }
 
     /** 反射向上查找名字为 name 的字段（含父类）。 */

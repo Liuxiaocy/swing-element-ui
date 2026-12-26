@@ -459,6 +459,18 @@ public class AstContainer extends AstContainerComponent {
                 : "折叠后主区应扩展 ASIDE_W=" + ASIDE_W + ", " + asideW15[0] + " vs " + asideW15[1];
         assert asideW15[2] == ASIDE_W : "展开应恢复 aside 宽 ASIDE_W=" + ASIDE_W + ", got " + asideW15[2];
         assert asideW15[3] == 0 : "先折叠后挂 aside 宽应为 0, got " + asideW15[3];
+
+        // ---- 对比度（AGENTS 规范：承载文字的每个面都须 ≥4.5:1）----
+        // 容器自身给正文提供三种底面：主内容区 fillBlank、页头/侧栏/页脚 fillBase；
+        // 正文墨取 token（textPrimary / textRegular），两两断言防换主题后出现浅字浅底。
+        org.swelement.core.ElementTheme.assertContrast(
+                theme().getTextPrimary(), theme().getFillBlank(), "AstContainer 正文 on 主内容区");
+        org.swelement.core.ElementTheme.assertContrast(
+                theme().getTextPrimary(), theme().getFillBase(), "AstContainer 正文 on 页头/侧栏");
+        org.swelement.core.ElementTheme.assertContrast(
+                theme().getTextRegular(), theme().getFillBase(), "AstContainer 说明文字 on 页头/侧栏");
+        org.swelement.core.ElementTheme.assertContrast(
+                theme().getTextRegular(), theme().getFillBlank(), "AstContainer 说明文字 on 主内容区");
         System.out.println("AstContainer self-check OK");
     }
     /**

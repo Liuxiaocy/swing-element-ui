@@ -379,24 +379,34 @@ public class AstAvatar extends AstDisplayComponent {
     }
 
     /**
-     * 背景色工厂：根据字符哈希值从预定义调色板中选取颜色。
-     * <p>评审批 D：调色板 8 色中 3 个非 token 色（{@code #8e44ad/#16a085/#d35400}）
-     * 并入主题 {@code chartSeries5/6/7} 通道——主题显式定义该键时优先取主题色，
-     * 未定义（element 系主题）回落内置默认，行为与旧实现一致。</p>
+     * 背景色工厂：根据字符哈希值从 8 槽调色板中选取颜色。
+     * <p>色值全部下沉到 {@link org.swelement.core.ElementTheme} 的类型色 token：槽 0..4 =
+     * {@code typeColor(0..4)}（primary/success/warning/danger/info，主题切换即时跟随）；
+     * 槽 5..7 = 图表扩展序列色（主题显式定义 {@code chartSeries6/7/8} 时优先取主题色，
+     * 未定义（element 系主题）回退 {@code ElementTheme.chartSeriesFallback}）。</p>
+     * <p>评审批 D 的「非 token 三色并入 chartSeries 通道」结论保持不变，只是回退值也集中到 token。</p>
      */
     private static final class ColorFactory {
-        private static final Color[] POOL = {
-                new Color(0x409EFF), new Color(0x67C23A), new Color(0xE6A23C), new Color(0xF56C6C),
-                new Color(0x909399), new Color(0x8e44ad), new Color(0x16a085), new Color(0xd35400)
-        };
         static Color pick(char c) {
-            int slot = (c & 0x7fffffff) % POOL.length;
-            if (slot >= 5) {
-                Color themed = org.swelement.core.theme.ThemeManager.getCurrent()
-                        .getColor("chartSeries" + (slot + 1));
-                if (themed != null) return themed;
+            Color[] pool = palette();
+            return pool[(c & 0x7fffffff) % pool.length];
+        }
+
+        /** 当前主题下的 8 槽调色板（自检遍历用；口径与 {@link #pick(char)} 完全一致）。 */
+        static Color[] palette() {
+            int types = org.swelement.core.ElementTheme.TYPE_SLOTS;
+            Color[] out = new Color[types + 3];
+            for (int i = 0; i < out.length; i++) {
+                if (i < types) {
+                    out[i] = org.swelement.core.ElementTheme.typeColor(i);
+                } else {
+                    Color themed = org.swelement.core.theme.ThemeManager.getCurrent()
+                            .getColor("chartSeries" + (i + 1));
+                    out[i] = themed != null ? themed
+                            : org.swelement.core.ElementTheme.chartSeriesFallback(i - types);
+                }
             }
-            return POOL[slot];
+            return out;
         }
     }
 
@@ -426,12 +436,15 @@ public class AstAvatar extends AstDisplayComponent {
                     && Math.abs(egot.getBlue() - bgL.getBlue()) <= 6
                     : "hover 左缘应为提亮底而非 primary 描边, expect " + bgL + " got " + egot;
         }
-        // ColorFactory chartSeries 通道（评审批 D）：无 chartSeries 键时回落内置默认；
-        // 显式定义 chartSeries6 时 slot 5 命中主题色
+        // ColorFactory 调色板 token 化（2026-12-26 B1）：槽 0..4 = 类型色 token；
+        // 槽 5..7 = 主题 chartSeriesN 优先、缺失回退 ElementTheme.chartSeriesFallback
         {
-            char probe = 0;
-            int slot = (probe & 0x7fffffff) % 8;
-            assert slot >= 0 && slot < 8 : "slot 合法";
+            Color[] pool = ColorFactory.palette();
+            assert pool.length == 8 : "调色板应为 8 槽, got " + pool.length;
+            for (int i = 0; i < org.swelement.core.ElementTheme.TYPE_SLOTS; i++) {
+                assert pool[i].getRGB() == org.swelement.core.ElementTheme.typeColor(i).getRGB()
+                        : "调色板槽 " + i + " 应取类型色 token, got " + pool[i];
+            }
         }
         AstAvatar dark = new AstAvatar(new Color(0x111111), "X", 40, CIRCLE);
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(80, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
@@ -505,7 +518,7 @@ public class AstAvatar extends AstDisplayComponent {
             try {
                 for (String tn : new String[]{"element-light", "element-dark"}) {
                     org.swelement.core.theme.ThemeManager.setCurrent(tn);
-                    for (Color base : ColorFactory.POOL) {
+                    for (Color base : ColorFactory.palette()) {
                         for (float hov : new float[]{0f, 0.5f, 1f}) {
                             // 复刻 paintComponent 实际绘制底：提亮 15% 再按 hover 半程混合
                             Color bgPaint = new Color(lerp(base, lerp(base, Color.WHITE, 0.15f), hov * 0.5f).getRGB());

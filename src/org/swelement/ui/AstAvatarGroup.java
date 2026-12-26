@@ -340,6 +340,28 @@ public class AstAvatarGroup extends AstContainerComponent {
         }
         assert savedTheme.equals(theme().getName()) : "自检应恢复主题现场";
 
+        // ---- ③c 对比度 ----
+        // (a) +N 尾枚是文字件：textRegular on fillBase ≥4.5:1（AGENTS 规范，明暗双主题都跑）；
+        // (b) 色环（叠压分界）为图形件：与底色可辨即可——沿用聚焦环口径（RGB 距离 ≥60，
+        //     而非 3:1；类型色原色对浅灰底天然只有 2~3:1，属 Element 同款观感）。
+        for (String tn : new String[]{"element-light", "element-dark"}) {
+            String pick = theme().getName();
+            try {
+                org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                org.swelement.core.ElementTheme.assertContrast(
+                        theme().getTextRegular(), theme().getFillBase(), tn + " AvatarGroup +N 文字 on fillBase");
+                Color fb2 = theme().getFillBase();
+                for (Color ring : RING) {
+                    int dist = Math.abs(ring.getRed() - fb2.getRed())
+                            + Math.abs(ring.getGreen() - fb2.getGreen())
+                            + Math.abs(ring.getBlue() - fb2.getBlue());
+                    assert dist >= 60 : tn + " 色环对底色可辨距离须 ≥60, got " + dist + " ring=" + ring;
+                }
+            } finally {
+                org.swelement.core.theme.ThemeManager.setCurrent(pick);
+            }
+        }
+
         // ---- ④ W14-T1 成员全名提示：默认 false 零变化 + 命中检测（后枚左压 topmost-wins）----
         AstAvatarGroup tg = new AstAvatarGroup();
         assert !tg.isNameTooltipEnabled() : "全名提示默认应关闭（零变化锚）";

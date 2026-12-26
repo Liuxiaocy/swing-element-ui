@@ -101,12 +101,9 @@ public class AstTag extends AstDisplayComponent {
     /** 关闭按钮右侧安全距离（间距 S3/R5：6→8 = getSpaceSm() 尺码档，静态常量直取）。 */
     private static final int CLOSE_RIGHT = 8;
 
-    /** LIGHT 样式下各类型的浅色背景色（light 主题专用；dark 走 lightBg() 派生） */
-    private static final Color[] LIGHT_BG = {new Color(0xECF5FF), new Color(0xF0F9EB), new Color(0xFDF6EC), new Color(0xFEF0F0), new Color(0xF4F4F5)};
-    /** LIGHT 样式下各类型的浅色边框色（light 主题专用；dark 走 lightBorder() 派生） */
-    private static final Color[] LIGHT_BORDER = {new Color(0xD9ECFF), new Color(0xE1F3D8), new Color(0xFAECD8), new Color(0xFDE2E2), new Color(0xE9E9EB)};
-    /** 深色文字变体，浅色/白底上对比度 >= 4.5:1（取值同 Button PLAIN_FG；light 主题专用） */
-    private static final Color[] DEEP_FG = {new Color(0x1d6fb5), new Color(0x2d6b18), new Color(0x955d12), new Color(0xb83232), new Color(0x606266)};
+    /** LIGHT 样式的浅底/浅边/深墨一律取自 {@link org.swelement.core.ElementTheme} 的类型色 token
+     *  （typeFill / typeBorder / typeTextDeep；light 语义为 Element light-9 / light-8 / 手调深墨，
+     *  dark 主题由下方 lightBg()/lightBorder()/lightFg() 自行派生）。 */
 
     /** 关闭回调回调函数 */
     private Runnable onClosed;
@@ -190,7 +187,7 @@ public class AstTag extends AstDisplayComponent {
      * @return 当前主题下 plain 芯片的前景墨
      */
     Color plainFg() {
-        if (!theme().isDark()) return DEEP_FG[type];
+        if (!theme().isDark()) return org.swelement.core.ElementTheme.typeTextDeep(type);
         return org.swelement.core.ElementTheme.ensureContrast(
                 darkBg(type), theme().getFillBlank(), 4.5f);
     }
@@ -202,7 +199,7 @@ public class AstTag extends AstDisplayComponent {
      * 不再是浮在深界面上的浅色块。</p>
      */
     Color lightBg() {
-        if (!theme().isDark()) return LIGHT_BG[type];
+        if (!theme().isDark()) return org.swelement.core.ElementTheme.typeFill(type);
         return org.swelement.core.ElementTheme.lerp(darkBg(type), theme().getFillBlank(), 0.85f);
     }
 
@@ -213,7 +210,7 @@ public class AstTag extends AstDisplayComponent {
      * 「边比底更饱和」的层级关系一致。</p>
      */
     Color lightBorder() {
-        if (!theme().isDark()) return LIGHT_BORDER[type];
+        if (!theme().isDark()) return org.swelement.core.ElementTheme.typeBorder(type);
         return org.swelement.core.ElementTheme.lerp(darkBg(type), theme().getFillBlank(), 0.7f);
     }
 
@@ -223,7 +220,7 @@ public class AstTag extends AstDisplayComponent {
      * 派生 {@code ensureContrast(类型色, 芯片底, 4.5)} —— 深底上向亮派生的浅变体（深底浅字）。</p>
      */
     Color lightFg() {
-        if (!theme().isDark()) return DEEP_FG[type];
+        if (!theme().isDark()) return org.swelement.core.ElementTheme.typeTextDeep(type);
         return org.swelement.core.ElementTheme.ensureContrast(darkBg(type), lightBg(), 4.5f);
     }
 
@@ -509,11 +506,13 @@ public class AstTag extends AstDisplayComponent {
         assert Effect.values().length == 3 && Effect.DARK.ordinal() == EFFECT_DARK
                 && Effect.LIGHT.ordinal() == EFFECT_LIGHT && Effect.PLAIN.ordinal() == EFFECT_PLAIN
                 : "Effect 枚举序数须与旧 int 常量一致";
-        // 对比度：light 与 plain 各 type 深色文字变体 vs 对应背景
+        // 对比度：light 与 plain 各 type 深色文字变体 vs 对应背景（墨/底均取 ElementTheme 类型色 token）
         for (int t = 0; t < 5; t++) {
-            assertContrast(DEEP_FG[t], LIGHT_BG[t], "tag light type=" + t);
-            assertContrast(DEEP_FG[t], Color.WHITE, "tag plain type=" + t);
-            assertContrast(theme().getTextPrimary(), LIGHT_BG[t], "tag hover-x on light type=" + t);
+            assertContrast(org.swelement.core.ElementTheme.typeTextDeep(t),
+                    org.swelement.core.ElementTheme.typeFill(t), "tag light type=" + t);
+            assertContrast(org.swelement.core.ElementTheme.typeTextDeep(t), Color.WHITE, "tag plain type=" + t);
+            assertContrast(theme().getTextPrimary(),
+                    org.swelement.core.ElementTheme.typeFill(t), "tag hover-x on light type=" + t);
         }
         // ---- plain 芯片底 token 化回归（dark 白底治理 C 类裁定）----
         // 芯片底随 fillBlank：light 两主题 fillBlank=#FFFFFF ⇒ 与旧硬编码白逐像素一致（零变化证据）；
@@ -591,10 +590,14 @@ public class AstTag extends AstDisplayComponent {
         assert savedTagTheme.equals(theme().getName()) : "AstTag 边框钉后主题现场应恢复";
         // ---- S-1 回归：LIGHT 效果底/边/字三组 token 化 ----
         // 1) light 主题零变化证据：lightBg/lightBorder/lightFg 必须与旧硬编码逐位一致
+        //    （旧字面值改为断言侧锚点：token 表漂移在此拦下）
         String savedTagTheme2 = theme().getName();
-        Color[] legacyBg = {LIGHT_BG[0], LIGHT_BG[1], LIGHT_BG[2], LIGHT_BG[3], LIGHT_BG[4]};
-        Color[] legacyBd = {LIGHT_BORDER[0], LIGHT_BORDER[1], LIGHT_BORDER[2], LIGHT_BORDER[3], LIGHT_BORDER[4]};
-        Color[] legacyFg = {DEEP_FG[0], DEEP_FG[1], DEEP_FG[2], DEEP_FG[3], DEEP_FG[4]};
+        Color[] legacyBg = {new Color(0xECF5FF), new Color(0xF0F9EB), new Color(0xFDF6EC),
+                new Color(0xFEF0F0), new Color(0xF4F4F5)};
+        Color[] legacyBd = {new Color(0xD9ECFF), new Color(0xE1F3D8), new Color(0xFAECD8),
+                new Color(0xFDE2E2), new Color(0xE9E9EB)};
+        Color[] legacyFg = {new Color(0x1D6FB5), new Color(0x2D6B18), new Color(0x955D12),
+                new Color(0xB83232), new Color(0x606266)};
         try {
             for (String tn : new String[]{"element-light"}) {
                 org.swelement.core.theme.ThemeManager.setCurrent(tn);
@@ -628,7 +631,7 @@ public class AstTag extends AstDisplayComponent {
                             + Math.abs((tp & 0xFF) - bgExpect.getBlue());
                     assert (tp >>> 24) > 200 && dS <= 6 : tn + " LIGHT 芯片底应为派生深 tint, type=" + t
                             + " px=" + Integer.toHexString(tp) + " expect=" + bgExpect;
-                    assert (tp & 0xFFFFFF) != (new Color(0xECF5FF).getRGB())
+                    assert (tp & 0xFFFFFF) != (org.swelement.core.ElementTheme.typeFill(0).getRGB() & 0xFFFFFF)
                             : tn + " LIGHT 芯片不得残留浅色硬编码底, type=" + t;
                     assert org.swelement.core.ElementTheme.luminance(bgExpect) < 0.35f
                             : tn + " LIGHT 派生底应为深色面, type=" + t;
@@ -760,9 +763,10 @@ public class AstTag extends AstDisplayComponent {
                 // 色等式先行（变异锚点：setType 不换 type / 不重派生时在此红）
                 tt.setType(AstTag.Type.DANGER);
                 int di = AstTag.Type.DANGER.ordinal();
-                assert tt.lightBg().getRGB() == LIGHT_BG[di].getRGB()
+                Color dangerFill = org.swelement.core.ElementTheme.typeFill(di);
+                assert tt.lightBg().getRGB() == dangerFill.getRGB()
                         : "setType(DANGER) 后 LIGHT 底应按 DANGER 派生, got " + tt.lightBg();
-                assert tt.lightFg().getRGB() == DEEP_FG[di].getRGB()
+                assert tt.lightFg().getRGB() == org.swelement.core.ElementTheme.typeTextDeep(di).getRGB()
                         : "setType(DANGER) 后 LIGHT 字应按 DANGER 派生, got " + tt.lightFg();
                 assert tt.getType() == AstTag.Type.DANGER : "setType 后 getType()==DANGER";
                 assertContrast(tt.lightFg(), tt.lightBg(), "tag runtime DANGER light");
@@ -774,12 +778,12 @@ public class AstTag extends AstDisplayComponent {
                 Graphics2D tg = tim.createGraphics();
                 try { tt.paintComponent(tg); } finally { tg.dispose(); }
                 int tp2 = tim.getRGB(3, tim.getHeight() / 2);
-                int dS2 = Math.abs(((tp2 >> 16) & 0xFF) - LIGHT_BG[di].getRed())
-                        + Math.abs(((tp2 >> 8) & 0xFF) - LIGHT_BG[di].getGreen())
-                        + Math.abs((tp2 & 0xFF) - LIGHT_BG[di].getBlue());
+                int dS2 = Math.abs(((tp2 >> 16) & 0xFF) - dangerFill.getRed())
+                        + Math.abs(((tp2 >> 8) & 0xFF) - dangerFill.getGreen())
+                        + Math.abs((tp2 & 0xFF) - dangerFill.getBlue());
                 assert (tp2 >>> 24) > 200 && dS2 <= 6
                         : "setType(DANGER) 后芯片底像素应按 DANGER 派生, px="
-                          + Integer.toHexString(tp2) + " expect=" + LIGHT_BG[di];
+                          + Integer.toHexString(tp2) + " expect=" + dangerFill;
                 // null IAE
                 boolean ttThrew = false;
                 try { tt.setType(null); } catch (IllegalArgumentException e) { ttThrew = true; }
