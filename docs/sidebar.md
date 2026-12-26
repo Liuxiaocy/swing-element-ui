@@ -59,6 +59,12 @@
   - [Scanfield](components/scanfield.md)
   - [Upload](components/upload.md)
   - [Colorpicker](components/colorpicker.md)
+  - [Autocomplete](components/autocomplete.md)
+  - [Mentions](components/mentions.md)
+  - [Calendar](components/calendar.md)
+  - [Floatfield](components/floatfield.md)
+  - [Searchinput](components/searchinput.md)
+  - [Tristatecheckbox](components/tristatecheckbox.md)
 
 - **数据展示**
   - [Table](components/table.md)
@@ -79,6 +85,11 @@
   - [Qrcode](components/qrcode.md)
   - [Empty](components/empty.md)
   - [Skeleton](components/skeleton.md)
+  - [Circularprogress](components/circularprogress.md)
+  - [Image](components/image.md)
+  - [Markdown](components/markdown.md)
+  - [Ellipsis](components/ellipsis.md)
+  - [Styledlabel](components/styledlabel.md)
 
 - **导航**
   - [Menu](components/menu.md)
@@ -90,6 +101,10 @@
   - [Dropdown](components/dropdown.md)
   - [Steps](components/steps.md)
   - [Wizard](components/wizard.md)
+  - [Contextmenu](components/astcontextmenu.md)
+  - [Pageheader](components/pageheader.md)
+  - [Segmented](components/segmented.md)
+  - [Splitbutton](components/splitbutton.md)
 
 - **反馈**
   - [Alert](components/alert.md)
@@ -104,6 +119,9 @@
   - [Loading](components/loading.md)
   - [Result](components/result.md)
   - [Alarmpanel](components/alarmpanel.md)
+  - [Richtooltip](components/richtooltip.md)
+  - [Typewriter](components/typewriter.md)
+  - [Modelstatus](components/modelstatus.md)
 
 - **图表**
   - [Barchart](components/barchart.md)
@@ -125,6 +143,7 @@
   - [Paretochart](components/paretochart.md)
   - [Controlchart](components/controlchart.md)
   - [Wafermap](components/wafermap.md)
+  - [Gantt](components/gantt.md)
 
 - **聚合业务件**
   - [Crudpage](components/crudpage.md)
@@ -147,6 +166,15 @@
   - [Workorderreportpage](components/workorderreportpage.md)
   - [Spcanalysispage](components/spcanalysispage.md)
 
+- **布局**
+  - [Row](components/row.md)
+  - [Column](components/column.md)
+  - [Grid](components/grid.md)
+  - [Panel](components/panel.md)
+  - [Section](components/section.md)
+  - [Split](components/split.md)
+  - [Space](components/space.md)
+
 - **其他**
   - [Floatbutton](components/floatbutton.md)
   - [Watermark](components/watermark.md)
@@ -155,6 +183,10 @@
   - [Commandpalette](components/commandpalette.md)
   - [Divider](components/divider.md)
   - [Container](components/container.md)
+  - [Chatlist](components/chatlist.md)
+  - [Closebutton](components/closebutton.md)
+  - [Richtooltipmanager](components/richtooltipmanager.md)
+  - [Scrollbarui](components/scrollbarui.md)
 
 - **开发指南**
   - [Animation System](framework/animation-system.md)
@@ -162,6 +194,7 @@
   - [Async And Throttle](framework/async-and-throttle.md)
   - [Ci](framework/ci.md)
   - [Composite Components](framework/composite-components.md)
+  - [Component Taxonomy](framework/component-taxonomy.md)
   - [Custom Component](framework/custom-component.md)
   - [Getting Started](framework/getting-started.md)
   - [I18N](framework/i18n.md)

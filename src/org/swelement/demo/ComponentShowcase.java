@@ -235,7 +235,7 @@ import static org.swelement.demo.showcase.ShowcaseKit.*;
  * <ul>
  *   <li>无参：GUI 展示（EDT 启动）</li>
  *   <li>{@code --selfcheck}：无头构建注册表全部示例面板（invokeAndWait）+
-     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(101) 且 ≥ 覆盖清单
+     *       断言注册表条目数 ≥ {@link #MIN_REGISTRY}(139) 且 ≥ 覆盖清单
  *       {@link #EXPECTED_COMPONENTS} 的每一项、每条工厂无异常实例化并离屏绘制、
  *       菜单过滤行数、双主题 setCurrent 往返不抛异常、
  *       {@link ShowcaseSections} 三工厂基本断言（尺寸档位/明暗快照/交互区）、
@@ -248,10 +248,14 @@ public class ComponentShowcase {
 
     // ==================== 注册表 ====================
 
-    /** 注册表条目数下限（验收硬指标：≥ ui 包公开组件数）。 */
-    static final int MIN_REGISTRY = 101;
+    /** 注册表条目数下限：当前注册表实际规模（130 条组件 Entry + 9 条非组件演示页，
+     *  明细见 docs/framework/component-taxonomy.md §3）。下调即意味着演示页被删，须同步本常量。 */
+    static final int MIN_REGISTRY = 139;
 
-    /** 覆盖核对清单：ui 包全部公开组件（105 项 = 85 widget + 20 图表）。 */
+    /** 覆盖核对清单：ui 包公开组件（108 项 = 88 widget + 20 图表）。
+     *  <p>不含 9 项：7 个布局件（AstRow/AstColumn/AstGrid/AstPanel/AstSection/AstSplit/AstSpace，
+     *  由布局分类的 LayoutSystem 单页整体演示，无独立 Entry，见文末豁免注释）+
+     *  AstRichTooltipManager / AstScrollBarUI（非 widget，已文档化豁免）。 */
     static final String[] EXPECTED_COMPONENTS = { "AstStatistic",
             // 基础组件
             "AstButton", "AstIcon", "AstStyledLabel", "AstEllipsis", "AstTag", "AstDivider", "AstCard",
@@ -291,6 +295,8 @@ public class ComponentShowcase {
             "AstPageHeader",
             // 其他
             "AstEmpty", "AstCloseButton", "AstFloatButton", "AstBacktop",
+            // 其他（配色选择 / 命令面板：此前漏登记，2026-12-26 B0 补齐）
+            "AstColorPicker", "AstCommandPalette",
             // 其他（AI 组件族 B5：聊天气泡列表）
             "AstChatList",
             // 图表组件（数据可视化 V4-V7；暗色图表批 T3 入册）
@@ -303,6 +309,9 @@ public class ComponentShowcase {
     // 豁免（非 widget，不入清单，终审账面补记）：
     // - AstRichTooltipManager：管理器单例（非组件），已由 demoRichTooltip 经
     //   getInstance().register(...) 真实调用；
+    // - AstScrollBarUI：滚动条 UI 委托（非组件），由宿主 JScrollPane 装配路径覆盖；
+    // - 7 个布局件（AstRow/AstColumn/AstGrid/AstPanel/AstSection/AstSplit/AstSpace）：
+    //   由 CAT_LAYOUT 的 LayoutSystem 单页整体演示，无独立 ExampleEntry；
     // - AstTableColumn / AstTableModel：表格列/模型支撑类，已由 demoTable 随
     //   AstTable 真实实例化（包私有 AstTableCore / AstTableBridgeModel 同随）；
     // - FormValueProvider / FormInvalidMarker：接口，非组件。
@@ -1046,7 +1055,7 @@ public class ComponentShowcase {
 
     /**
      * 无头自检（{@code java -ea -cp out org.swelement.demo.ComponentShowcase --selfcheck}）：
-     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(86)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
+     * ① 注册表完整性（条目数 ≥ {@link #MIN_REGISTRY}(139)、覆盖 {@link #EXPECTED_COMPONENTS} 全集、
      * 名字唯一、每分类非空、中文显示名全量合规 + 抽样 5 个中文名 + 中文/英文搜索命中
      * + MES 补齐批新项关键词可检出——registry 直查与菜单过滤双路径）；
      * ② 全量示例工厂无异常实例化（面板非 null 断言 + 构建计数）+ 离屏绘制
