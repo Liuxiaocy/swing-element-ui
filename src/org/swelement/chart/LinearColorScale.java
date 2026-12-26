@@ -48,9 +48,15 @@ public final class LinearColorScale implements ColorScale {
         this.threeStop = false;
     }
 
-    /** 预设：Element 语义色系（primary → success → danger）。 */
+    /** 预设：Element 语义色系（primary → success → danger）。
+     *  <p>色值取 {@link org.swelement.core.ElementTheme#typeColor(int)} 类型色 token（槽 0/1/3），
+     *  不再持有字面量：element 系主题逐位不变（#409EFF → #67C23A → #F56C6C），
+     *  品牌主题下随类型色单源联动。</p> */
     public static LinearColorScale blueGreenRed() {
-        return new LinearColorScale(new Color(0x409EFF), new Color(0x67C23A), new Color(0xF56C6C));
+        return new LinearColorScale(
+                org.swelement.core.ElementTheme.typeColor(0),
+                org.swelement.core.ElementTheme.typeColor(1),
+                org.swelement.core.ElementTheme.typeColor(3));
     }
 
     /**
@@ -104,10 +110,10 @@ public final class LinearColorScale implements ColorScale {
         boolean threw = false;
         try { new LinearColorScale(null, m, h); } catch (IllegalArgumentException e) { threw = true; }
         assert threw : "null 色应抛 IllegalArgumentException";
-        // 预设端点
+        // 预设端点（与类型色 token 同源，主题无关断言）
         LinearColorScale p = blueGreenRed();
-        assert p.colorFor(0d).equals(new Color(0x409EFF)) : "预设 low";
-        assert p.colorFor(1d).equals(new Color(0xF56C6C)) : "预设 high";
+        assert p.colorFor(0d).equals(org.swelement.core.ElementTheme.typeColor(0)) : "预设 low";
+        assert p.colorFor(1d).equals(org.swelement.core.ElementTheme.typeColor(3)) : "预设 high";
 
         System.out.println("LinearColorScale self-check OK");
     }

@@ -45,11 +45,24 @@ public class AstAvatarGroup extends AstContainerComponent {
 
     /** 默认直径（px）。 */
     private static final int DEFAULT_SIZE = 32;
-    /** 色环六色档（成员索引取模轮换——白底文字 AA 由色环承担）。 */
-    private static final Color[] RING = new Color[]{
-            new Color(0x40, 0x9E, 0xFF), new Color(0x67, 0xC2, 0x3A),
-            new Color(0xE6, 0xA2, 0x3C), new Color(0xF5, 0x6C, 0x6C),
-            new Color(0x90, 0x93, 0x99), new Color(0x8E, 0x71, 0xD1)};
+    /** 色环档位数（成员索引取模轮换）：5 类型色槽 + 1 补充紫。 */
+    private static final int RING_SLOTS = org.swelement.core.ElementTheme.TYPE_SLOTS + 1;
+
+    /**
+     * 色环第 {@code i} 档颜色（成员索引取模轮换——白底文字 AA 由色环承担）。
+     * <p>B2 令牌纪律：槽 0..4 = {@code ElementTheme.typeColor(0..4)}（primary/success/warning/
+     * danger/info，主题切换即时跟随），槽 5 = {@code ElementTheme.chipRingAccent()}（身份紫）。
+     * element 系主题下与原字面量逐位相同（#409EFF/#67C23A/#E6A23C/#F56C6C/#909399/#8E71D1）。</p>
+     *
+     * @param i 成员索引（负数取模仍落合法槽）
+     * @return 该档色环色
+     */
+    private static Color ringColor(int i) {
+        int slot = ((i % RING_SLOTS) + RING_SLOTS) % RING_SLOTS;
+        return slot < org.swelement.core.ElementTheme.TYPE_SLOTS
+                ? org.swelement.core.ElementTheme.typeColor(slot)
+                : org.swelement.core.ElementTheme.chipRingAccent();
+    }
 
     /** 成员全名（每枚头像取首字符绘制；W14-T1 起存全名供全名提示）。 */
     private final List<String> members = new ArrayList<String>();
@@ -198,7 +211,7 @@ public class AstAvatarGroup extends AstContainerComponent {
                     RenderingHints.VALUE_ANTIALIAS_ON);
             int x = 0;
             for (int i = 0; i < members.size(); i++) {
-                drawAvatar(g2, x, 1, members.get(i).charAt(0), RING[i % RING.length]);
+                drawAvatar(g2, x, 1, members.get(i).charAt(0), ringColor(i));
                 x += pitch();
             }
             if (overflow > 0) {
@@ -324,7 +337,8 @@ public class AstAvatarGroup extends AstContainerComponent {
                                 && Math.abs(((px >> 16) & 0xFF) - fb.getRed()) < 10
                                 && Math.abs(((px >> 8) & 0xFF) - fb.getGreen()) < 10
                                 && Math.abs((px & 0xFF) - fb.getBlue()) < 10) overflowPx++;
-                        for (Color ring : RING) {
+                        for (int slot = 0; slot < RING_SLOTS; slot++) {
+                            Color ring = ringColor(slot);
                             if (((px >>> 24) & 0xFF) > 200
                                     && ((px >> 16) & 0xFF) == ring.getRed()
                                     && ((px >> 8) & 0xFF) == ring.getGreen()
@@ -351,7 +365,8 @@ public class AstAvatarGroup extends AstContainerComponent {
                 org.swelement.core.ElementTheme.assertContrast(
                         theme().getTextRegular(), theme().getFillBase(), tn + " AvatarGroup +N 文字 on fillBase");
                 Color fb2 = theme().getFillBase();
-                for (Color ring : RING) {
+                for (int slot = 0; slot < RING_SLOTS; slot++) {
+                    Color ring = ringColor(slot);
                     int dist = Math.abs(ring.getRed() - fb2.getRed())
                             + Math.abs(ring.getGreen() - fb2.getGreen())
                             + Math.abs(ring.getBlue() - fb2.getBlue());

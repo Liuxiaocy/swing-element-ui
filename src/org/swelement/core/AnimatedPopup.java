@@ -257,7 +257,7 @@ public class AnimatedPopup extends JComponent {
     public JPanel getContent() { return content; }
 
     /**
-     * 弹层描边色：light 惯例浅灰 #E4E7ED（历史值，light 两主题零变化）；
+     * 弹层描边色：light 取 {@code getBorderLight()}（= #E4E7ED，历史值逐位不变，两主题零变化）；
      * dark 从 borderBase 派生（dark 下浅灰描边成为刺眼亮边框）。
      * 包私有供自检用同一公式断言，避免绘制与断言两套算法漂移。
      *
@@ -265,7 +265,7 @@ public class AnimatedPopup extends JComponent {
      */
     static Color popupBorderColor() {
         org.swelement.core.theme.Theme t = org.swelement.core.theme.ThemeManager.getCurrent();
-        return t.isDark() ? t.getBorderBase() : new Color(228, 231, 237);
+        return t.isDark() ? t.getBorderBase() : t.getBorderLight();
     }
 
     /** 方向 → 快照缩放原点（内容坐标系 [0,1]，指向宿主一侧）。 */

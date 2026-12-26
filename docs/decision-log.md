@@ -671,3 +671,30 @@ LABEL、进度条 PROGRESS_BAR、表格 TABLE、图表 CANVAS、分割线 SEPARA
 其三，纯文档项。设计 §4 表补「右键菜单 AstContextMenu → MENU（AstMenu 先例）」行与
 2026-12-10 终审补钉对账；三处孤儿 javadoc 归位到真实宿主（getItemCount / getStepCount /
 getSelectedKeys），纯注释搬移零行为。
+
+## B2 令牌纪律收敛：明暗冲突的取舍（2026-12-26，基础层批次 B2）
+
+其一，口径复核。报告 §7 的「57 处 / 15 类」是「产品代码段全部 `new Color(...)` 字面量」的宽口径
+（把 selfCheck 夹具与图表加速校准探针也算进去了）。按「产品绘制路径」复算：产品段 `new Color(`
+站点 120 处，其中 79 处是既有 token 色的 α 重组（不是硬编码）、8 处实为 selfCheck 夹具
+（AstTable 4 / ChartExportUtil 3 / ReportExporter 1），全字面量真实产品站点 33 处（透明惯用法 18 /
+白色叠加 4 / AstColorPicker 预设 10 / AstLoading 全屏亮纱 1）。本轮实际收口 15 处字面量：
+AstAvatarGroup 色环 6、AstChart 校准探针 4、LinearColorScale 预设 3、AstTextArea 禁用描边 1、
+AnimatedPopup 弹层描边 1。
+
+其二，明暗冲突的裁定（**待用户确认**）。「明暗单源」与「像素零变化」在暗色下不能同时成立：
+AstTextArea 禁用描边从固定 #E4E7ED 改为 `theme().getBorderLight()`，light 逐位不变（#E4E7ED），
+dark 由 #E4E7ED 变 #414243（420×260 探针实测 1375 px / 1.259%）。**取舍：接受该暗色差异**——
+#E4E7ED 在深色底上是刺眼亮边，暗色本就该走主题边框色；其余 14 处 light/dark 均逐位不变。
+备选是保留 `theme().isDark() ? 旧字面量 : token` 的双分支（像素全不变，但把硬编码留在代码里），
+本批不取。
+
+其三，新增 token 的理由。`ElementTheme.chipRingAccent()`（固定值 #8E71D1）——头像组色环第 6 档是
+**身份色**（成员配色不随主题改），且该值无等值派生式（与 chartSeriesFallback 紫 #8E44AD 不同）；
+为满足「像素零变化 + 色值离开组件」两条硬约束，落成 token 固定值。槽 0..4 仍走
+`typeColor(0..4)`，品牌主题下随类型色联动。
+
+其四，例外与延后。AstColorPicker 预设十色登记为「产品语义色」例外（可选色清单必须与主题无关，
+主题化会改业务选色语义）；`new Color(0,0,0,0)` 透明与黑白叠加（AstImage / AstTour / AstMessageBox /
+AstAffix / AstSegmented 等）登记为「主题中性惯用法」例外；AstLoading 全屏亮纱 #E9EBEF@70% 延后——
+它已有 dark 分支，单源化需在 Theme 接口新增遮罩 token，属主题 API 扩展，超出本批边界。

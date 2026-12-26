@@ -1868,23 +1868,29 @@ public abstract class AstChart extends AstDisplayComponent {
         }
     }
 
-    /** 校准图元集：静态层图元类型代表样本（半透明填充兼暴露 BITMASK 1-bit alpha 量化）。 */
+    /** 校准图元集：静态层图元类型代表样本（半透明填充兼暴露 BITMASK 1-bit alpha 量化）。
+     *  <p>色值走主题 token（B2 令牌纪律）：网格线 = borderLighter、参考线 = borderBase、
+     *  圆角填充 = primary、半透明圆 = success@0.35α；light 系主题逐位不变
+     *  （#EBEEF5 / #DCDFE6 / #409EFF / #67C23A@89）。本方法只服务加速通道像素比对，
+     *  不进入任何产品绘制路径。</p> */
     private static void paintCalibration(Graphics2D g2, int w, int h) {
+        org.swelement.core.theme.Theme th = org.swelement.core.theme.ThemeManager.getCurrent();
         g2.setComposite(java.awt.AlphaComposite.Src);
         g2.setColor(FULLY_TRANSPARENT);
         g2.fillRect(0, 0, w, h);
         g2.setComposite(java.awt.AlphaComposite.SrcOver);
-        g2.setColor(new Color(0xEBEEF5));
+        g2.setColor(th.getBorderLighter());
         g2.drawLine(2, 3, w - 2, 3);            // 水平网格线
         g2.drawLine(5, 2, 9, h - 2);            // 斜线（AA 覆盖率路径）
         g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
                 10f, new float[]{4f, 3f}, 0f));
-        g2.setColor(new Color(0xDCDFE6));
+        g2.setColor(th.getBorderBase());
         g2.drawLine(2, h - 5, w - 2, h - 5);    // 虚线（参考线描边）
         g2.setStroke(new BasicStroke(1f));
-        g2.setColor(new Color(0x409EFF));
+        g2.setColor(th.getPrimary());
         g2.fillRoundRect(2, 8, 12, 12, 4, 4);   // 圆角填充（图例色块/滑块带轨道）
-        g2.setColor(new Color(103, 194, 58, 89)); // 0.35 alpha（图例弱化项）
+        Color sc = th.getSuccess();
+        g2.setColor(new Color(sc.getRed(), sc.getGreen(), sc.getBlue(), 89)); // 0.35 alpha（图例弱化项）
         g2.fillOval(20, 10, 9, 9);
         g2.drawOval(w - 14, 10, 10, 10);        // AA 圆环（marker）
     }

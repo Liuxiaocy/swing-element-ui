@@ -32,7 +32,8 @@ import java.awt.geom.RoundRectangle2D;
  * - 无文本且未聚焦时显示占位符文本。
  * - 聚焦时边框变 PRIMARY 色（描边宽度不变，恒 1px——仅变色，2026-11-27 起不再叠外发光）。
  * - Hover 时背景在 FILL_BLANK 与 FILL_BASE 间过渡。
- * - 禁用态：边框固定为 #E4E7ED，背景为 FILL_BASE。
+ * - 禁用态：边框取 {@code theme().getBorderLight()}（light = #E4E7ED，逐像素不变；暗色随主题），
+ *   背景为 FILL_BASE。
  * - 三档尺寸 {@code setSize(int)} / {@code setSize(SizeTier)}（布局 T12 档位补齐）：
  *   首选高 = 行高 × rows + 档位上下内边距（{10,8,6}，本类自有定值——多行文本每行都有完整行高，
  *   不存在单行输入框那种裁字问题；AstInput 的单行文字带自 2026-11-27 起按字体行高派生，两者不再同表；
@@ -259,7 +260,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
      * 焦点描边 ink：primary 派生到对底面 ≥3.0:1（WCAG 1.4.11 非文字对比度）。
      * <p>1px 描边（宽度不变、仅变色）是焦点状态的图形载体；
      * 底色 hover 时 lerp(fillBlank→fillBase)，对照面取最不利 fillBase。
-     * 禁用描边 #E4E7ED 豁免（WCAG 不要求禁用控件）。</p>
+     * 禁用描边取 {@code theme().getBorderLight()}（light = #E4E7ED）豁免（WCAG 不要求禁用控件）。</p>
      *
      * @return 派生后的焦点描边 ink
      */
@@ -351,7 +352,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         float focus = anim.getProgress("focus");
         float hover = anim.getProgress("hover");
         Color border = lerp(theme().getControlBorder(), focusInk(), Math.max(focus, hover));
-        if (!isEnabled()) border = new Color(0xE4E7ED);
+        if (!isEnabled()) border = theme().getBorderLight();
         if (invalid) border = invalidInk();
         Color bg = isEnabled() ? lerp(theme().getFillBlank(), theme().getFillBase(), hover) : theme().getFillBase();
         int radius = borderRadius();
@@ -677,7 +678,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边（对绘制实际使用的色断言）----
         // 1px 描边（宽度不变、仅变色）是焦点状态的图形载体；
         // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
-        // 禁用描边 #E4E7ED：WCAG 1.4.11 豁免禁用控件，不断言。
+        // 禁用描边 theme().getBorderLight()：WCAG 1.4.11 豁免禁用控件，不断言。
         String savedTaBorderTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {

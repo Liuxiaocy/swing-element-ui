@@ -120,6 +120,12 @@ public final class ElementTheme {
     };
 
     /**
+     * 芯片族色环补充槽（头像组第 6 档，紫）：身份色——成员色环不随主题改色，
+     * 故此处是固定值而非主题派生；light 系历史字面值 #8E71D1，逐位不变。
+     */
+    private static final Color CHIP_RING_ACCENT = new Color(0x8E71D1);
+
+    /**
      * 语义类型色（0 primary / 1 success / 2 warning / 3 danger / 4 info；越界按 primary）。
      *
      * @param type 类型槽位
@@ -177,6 +183,15 @@ public final class ElementTheme {
     public static Color chartSeriesFallback(int index) {
         int i = Math.max(0, Math.min(CHART_SERIES_EXTRA.length - 1, index));
         return CHART_SERIES_EXTRA[i];
+    }
+
+    /**
+     * 芯片族色环补充槽（头像组第 6 档，紫 #8E71D1）。身份色，与主题无关。
+     *
+     * @return 色环补充色
+     */
+    public static Color chipRingAccent() {
+        return CHIP_RING_ACCENT;
     }
 
     // ==================== 与主题无关的工具方法 ====================
