@@ -677,17 +677,19 @@ getSelectedKeys），纯注释搬移零行为。
 其一，口径复核。报告 §7 的「57 处 / 15 类」是「产品代码段全部 `new Color(...)` 字面量」的宽口径
 （把 selfCheck 夹具与图表加速校准探针也算进去了）。按「产品绘制路径」复算：产品段 `new Color(`
 站点 120 处，其中 79 处是既有 token 色的 α 重组（不是硬编码）、8 处实为 selfCheck 夹具
-（AstTable 4 / ChartExportUtil 3 / ReportExporter 1），全字面量真实产品站点 33 处（透明惯用法 18 /
-白色叠加 4 / AstColorPicker 预设 10 / AstLoading 全屏亮纱 1）。本轮实际收口 15 处字面量：
+（AstTable 4 / ChartExportUtil 3 / ReportExporter 1），全字面量真实产品站点 33 处（黑色系 18 = 透明 14
++ 带 α 黑 4 / 白色叠加 4 / AstColorPicker 预设 10 / AstLoading 全屏亮纱 1）。本轮实际收口 15 处字面量：
 AstAvatarGroup 色环 6、AstChart 校准探针 4、LinearColorScale 预设 3、AstTextArea 禁用描边 1、
 AnimatedPopup 弹层描边 1。
 
-其二，明暗冲突的裁定（**待用户确认**）。「明暗单源」与「像素零变化」在暗色下不能同时成立：
-AstTextArea 禁用描边从固定 #E4E7ED 改为 `theme().getBorderLight()`，light 逐位不变（#E4E7ED），
-dark 由 #E4E7ED 变 #414243（420×260 探针实测 1375 px / 1.259%）。**取舍：接受该暗色差异**——
-#E4E7ED 在深色底上是刺眼亮边，暗色本就该走主题边框色；其余 14 处 light/dark 均逐位不变。
-备选是保留 `theme().isDark() ? 旧字面量 : token` 的双分支（像素全不变，但把硬编码留在代码里），
-本批不取。
+其二，**缺陷修复裁定（2026-12-26 用户确认：保留修正、接受暗色 1.259% 差异）**。「明暗单源」与
+「像素零变化」在暗色下不能同时成立：AstTextArea 禁用描边从固定 #E4E7ED 改为
+`theme().getBorderLight()`，light 逐位不变（#E4E7ED），dark 由 #E4E7ED 变 #414243（420×260 探针
+实测 1375 px / 1.259%）。裁定按**缺陷修复**记：禁用态对比度虽被 WCAG 1.4.11 豁免，但豁免 ≠ 允许
+色值错误——#E4E7ED 在深色底上是刺眼亮边，暗色必须走主题边框色。同源先例：AstInput 禁用描边早于
+Wave3 已被 token 化（`AstInput.java` 有同款回归断言）。其余 14 处 light/dark 均逐位不变。
+配套：AstTextArea selfCheck 增「禁用描边明暗双主题 = borderLight」像素回归断言，防止回潮；
+未取「`isDark() ? 旧字面量 : token`」双分支方案（像素全不变但把硬编码留在代码里）。
 
 其三，新增 token 的理由。`ElementTheme.chipRingAccent()`（固定值 #8E71D1）——头像组色环第 6 档是
 **身份色**（成员配色不随主题改），且该值无等值派生式（与 chartSeriesFallback 紫 #8E44AD 不同）；

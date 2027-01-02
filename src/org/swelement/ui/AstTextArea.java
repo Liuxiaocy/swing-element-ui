@@ -678,7 +678,7 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
         // ---- 四主题非文字对比度矩阵（WCAG 1.4.11 ≥3.0）：焦点描边（对绘制实际使用的色断言）----
         // 1px 描边（宽度不变、仅变色）是焦点状态的图形载体；
         // 底色 hover 时 lerp(fillBlank→fillBase)，最不利相邻面取 fillBase。
-        // 禁用描边 theme().getBorderLight()：WCAG 1.4.11 豁免禁用控件，不断言。
+        // 禁用描边 theme().getBorderLight()：WCAG 1.4.11 豁免禁用控件的对比度（见下方回归断言）。
         String savedTaBorderTheme = theme().getName();
         try {
             for (String tn : new String[]{"element-light", "element-dark"}) {
@@ -693,6 +693,48 @@ public class AstTextArea extends AstAbstractComponent implements FormInvalidMark
             org.swelement.core.theme.ThemeManager.setCurrent(savedTaBorderTheme);
         }
         assert savedTaBorderTheme.equals(theme().getName()) : "AstTextArea 非文字矩阵后主题现场应恢复";
+
+        // ---- 禁用描边 token 化回归（缺陷 2026-12-26 B2：禁用边框硬编码 light 字面值 #E4E7ED，
+        //      dark 下成为刺眼浅边框）。WCAG 1.4.11 豁免禁用控件的对比度，但豁免 ≠ 允许色值错误：
+        //      暗色禁用描边必须等于 borderLight token（#414243），浅色仍为 #E4E7ED。
+        final Throwable[] taDisErr = {null};
+        try { SwingUtilities.invokeAndWait(new Runnable() { public void run() {
+            try {
+                for (String tn : new String[]{"element-light", "element-dark"}) {
+                    String saved = theme().getName();
+                    try {
+                        org.swelement.core.theme.ThemeManager.setCurrent(tn);
+                        AstTextArea dta = new AstTextArea("禁用", 3, 20);
+                        dta.setSize(dta.getPreferredSize());
+                        dta.setEnabled(false);
+                        java.awt.image.BufferedImage dimg = new java.awt.image.BufferedImage(
+                                dta.getWidth(), dta.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D dg = dimg.createGraphics();
+                        try { dta.paint(dg); } finally { dg.dispose(); }
+                        Color expBorder = theme().getBorderLight();
+                        // 左缘探针：直边段描边落在 x=0..2（含半像素覆盖），取最接近 borderLight 的墨
+                        Color best = null;
+                        int bestD = Integer.MAX_VALUE;
+                        for (int x = 0; x <= 2; x++) {
+                            for (int y = dta.getHeight() / 3; y < dta.getHeight() * 2 / 3; y++) {
+                                Color px = new Color(dimg.getRGB(x, y), true);
+                                if (px.getAlpha() < 60) continue;
+                                int d = Math.abs(px.getRed() - expBorder.getRed())
+                                        + Math.abs(px.getGreen() - expBorder.getGreen())
+                                        + Math.abs(px.getBlue() - expBorder.getBlue());
+                                if (d < bestD) { bestD = d; best = px; }
+                            }
+                        }
+                        assert best != null && bestD <= 30
+                                : tn + " 禁用描边应为 borderLight(" + expBorder + "), got "
+                                  + (best == null ? "无边框墨" : best.toString());
+                    } finally {
+                        org.swelement.core.theme.ThemeManager.setCurrent(saved);
+                    }
+                }
+            } catch (Throwable t) { taDisErr[0] = t; }
+        }}); } catch (Throwable t) { taDisErr[0] = t; }
+        if (taDisErr[0] != null) throw new RuntimeException(taDisErr[0]);
 
         // 批二（2026-11-05）：addChangeListener + setValidator（TextFieldSupport 共享实现）
         final Throwable[] ta2Err = {null};
